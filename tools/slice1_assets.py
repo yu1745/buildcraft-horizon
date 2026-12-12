@@ -311,8 +311,9 @@ def pipe_part_boxes(joined, plug, wire):
                 box[axis + 3 if step[axis] > 0 else axis] = 1.0 if step[axis] > 0 else 0.0
             boxes.append(box)
         elif plug:
+            # The 2 px slab against the face itself, not the rest of the cell.
             box = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
-            box[axis + 3 if step[axis] > 0 else axis] = 0.875 if step[axis] > 0 else 0.125
+            box[axis if step[axis] > 0 else axis + 3] = 0.875 if step[axis] > 0 else 0.125
             boxes.append(box)
     return boxes
 
