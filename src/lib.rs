@@ -49,6 +49,11 @@ impl Hooks for BuildCraft {
         transport::block_changed(name, pos, pipe);
     }
 
+    /// A pipe broken whole drops its parts with itself (`transport::plug`).
+    fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        transport::plug::edit::drops(level, event)
+    }
+
     /// Every pipe of a level advances once here.
     fn level_tick_post(&self, side: HostSide<'_>, event: &mut LevelTickPostEvent) {
         let HostSide::Server(host) = side else { return };
@@ -82,11 +87,13 @@ impl Hooks for BuildCraft {
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
+        transport::plug::render::reset();
         gui::reset();
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
+        transport::plug::render::reset();
         energy::reset();
     }
 
@@ -97,6 +104,37 @@ impl Hooks for BuildCraft {
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));
+    }
+
+    /// The models the pipes' parts are drawn with, each turned to every face at baking.
+    fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
+        transport::plug::render::standalone_models(&mut event.forms);
+    }
+
+    fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
+        transport::plug::render::baked(host);
+    }
+
+    /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
+    fn block_highlight(&self, host: &dyn ClientHost, event: &mut BlockHighlightEvent) -> Flow {
+        let part = (event.state.block() == transport::block_key())
+            .then(|| transport::plug::render::selection(host, event.pos, event.state))
+            .flatten();
+        match part {
+            Some((target, boxes)) => {
+                transport::plug::render::remember(event.pos, target, boxes);
+                Flow::Cancel
+            }
+            None => {
+                transport::plug::render::forget();
+                Flow::Continue
+            }
+        }
+    }
+
+    fn submit_custom_geometry(&self, _: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        transport::plug::render::outline(event);
     }
 
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server

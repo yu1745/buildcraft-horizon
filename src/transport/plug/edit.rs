@@ -1,0 +1,590 @@
+//! Server side: the clicks, the breaks and the commands that change a pipe's parts, what a pipe
+//! drops, and the part a ray meets. BCCE's `BlockPipeHolder.activatePipe`, its
+//! `onDestroyededByPlayer` and `getPickStack`, on a pipe whose host gives a coarse outline: the
+//! ray of the player's eye goes on from where the outline is hit to the part itself.
+
+use mod_api::*;
+
+use super::{self as plug, geom, Fittings, Pipe, Pluggable, Plug, Snapshot};
+use crate::transport;
+use crate::util::Pos;
+
+/// How far the server's own ray reaches: past the longest a player's may.
+const REACH: f64 = 6.0;
+
+/// The pipe block's part that takes the clicks on its parts and answers for its redstone.
+pub struct PlugBlock;
+
+#[mod_api::horizon_part]
+impl BlockPart for PlugBlock {
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        use_item_on(host, event)
+    }
+
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        use_without_item(host, event)
+    }
+
+    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+        on_destroyed(host, event)
+    }
+
+    fn clone_item_stack(&self, host: &dyn Host, event: &mut CloneItemStackEvent<'_>) -> Option<ItemStack> {
+        pick(host, event)
+    }
+
+    /// `getDirectSignal`: what a pluggable set the pipe to give beyond that face.
+    fn block_signal(&self, _level: &dyn LevelHost, event: &mut BlockSignalEvent) {
+        if event.state.block() == transport::block_key() {
+            event.signal = i32::from(plug::signal(event.dimension.key().id(), at(event.pos), event.face as usize));
+        }
+    }
+
+    fn neighbor_changed(&self, _level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        if event.state.block() == transport::block_key() {
+            plug::neighbour_changed(event.dimension.key().id(), at(event.pos));
+        }
+    }
+
+    fn on_neighbor_change(&self, _level: &dyn LevelHost, event: &mut OnNeighborChangeEvent) {
+        if event.state.block() == transport::block_key() {
+            plug::neighbour_changed(event.dimension.key().id(), at(event.pos));
+        }
+    }
+}
+
+/// A `BlockPos` as the mod numbers positions.
+fn at(pos: BlockPos) -> Pos {
+    [pos.x, pos.y, pos.z]
+}
+
+/// What a pipe broken whole drops besides itself: its pluggables and its wires, as BCCE's
+/// `getDrops` lists them. `Hooks::block_drops`.
+pub fn drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+    if event.state.block() != transport::block_key() {
+        return Flow::Continue;
+    }
+    let Some(fittings) = event.block_entity.and_then(|entity| level.block_entity_data(entity)).map(|nbt| plug::read(&nbt)) else {
+        return Flow::Continue;
+    };
+    let at = [f64::from(event.pos.x) + 0.5, f64::from(event.pos.y) + 0.5, f64::from(event.pos.z) + 0.5];
+    let mut drops = Vec::new();
+    for plug in fittings.plugs.iter().flatten() {
+        drops.extend(plug.def.drops(&plug.data));
+    }
+    for colour in fittings.wires.into_iter().filter(|colour| *colour != 0) {
+        drops.extend(plug::wire_item(colour).and_then(|item| ItemStack::new(item, 1)));
+    }
+    event.drops.extend(drops.into_iter().map(|stack| ItemDrop::new(stack, at, [0.0; 3], 10)));
+    Flow::Continue
+}
+
+/// The player's eye and where they look (`Entity.getLookAngle`).
+fn look(host: &dyn Host, player: PlayerRef) -> Option<([f64; 3], [f64; 3])> {
+    let entity = player.entity();
+    let eye = entity.eye_position(host)?;
+    let [yaw, pitch] = entity.rotation(host)?;
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    Some((eye, [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()]))
+}
+
+/// The player's own ray from their eye to where they look, clipped by the host's outline.
+fn ray(host: &dyn Host, player: PlayerRef, level: LevelRef) -> Option<([f64; 3], [f64; 3], Option<ClipHit>)> {
+    let (eye, direction) = look(host, player)?;
+    let reach = std::array::from_fn(|axis| eye[axis] + direction[axis] * REACH);
+    let hit = level.clip(host, eye, reach, ClipBlock::Outline, ClipFluid::None);
+    Some((eye, direction, hit))
+}
+
+/// What the player looks at in the pipe at `pos` (`BlockPipeHolder.rayTrace`): the host's outline
+/// gives the point, then the ray goes on from it to the first real part. Where the host's clip
+/// does not end on this pipe, `reported` is the point, as the client sent it.
+struct Aimed {
+    snapshot: Snapshot,
+    target: geom::Target,
+    eye: [f64; 3],
+    direction: [f64; 3],
+    /// Where the ray meets the part, on the part itself.
+    point: [f64; 3],
+    /// The face of the host's outline the ray entered by, 0 to 5.
+    face: usize,
+}
+
+fn aimed(host: &dyn Host, player: PlayerRef, level: LevelRef, pos: Pos, reported: Option<([f64; 3], usize)>) -> Option<Aimed> {
+    let name = level.dimension().id(host)?;
+    let snapshot = plug::snapshot(&name, pos)?;
+    let (eye, direction, hit) = ray(host, player, level)?;
+    let (outline, face) = match &hit {
+        Some(hit) if !hit.miss && hit.block == pos => (hit.location, hit.face as usize),
+        _ => reported?,
+    };
+    let target = snapshot.select(eye, outline);
+    // The point on the part itself: where the ray enters its box, else the outline's point.
+    let bounds = match target {
+        geom::Target::Plug(side) => Some(snapshot.plug_box(side)),
+        geom::Target::Wire(part) => Some(geom::wire_box(part)),
+        geom::Target::Between(index) => Some(geom::between_box(&geom::BETWEENS[index])),
+        geom::Target::Core | geom::Target::Arm(_) => None,
+    };
+    let origin: [f64; 3] = std::array::from_fn(|axis| eye[axis] - f64::from(pos[axis]));
+    let point = bounds
+        .and_then(|bounds| geom::entry_distance(origin, direction, &bounds))
+        .map_or(outline, |distance| std::array::from_fn(|axis| eye[axis] + direction[axis] * distance));
+    Some(Aimed { snapshot, target, eye, direction, point, face })
+}
+
+/// The wire item's place (`activatePipe`): on a wire, the corner past the face the ray entered
+/// it by, in this pipe or the next; anywhere else, the corner of the point the ray reached.
+fn wire_place(aimed: &Aimed, reported_face: usize) -> (Pos, usize) {
+    match aimed.target {
+        geom::Target::Wire(part) => {
+            let origin: [f64; 3] = std::array::from_fn(|axis| aimed.eye[axis] - f64::from(aimed.snapshot.pos[axis]));
+            let face = geom::entry_face(origin, aimed.direction, &geom::wire_box(part)).unwrap_or(reported_face);
+            let (step, next) = geom::wire_offset(part, face);
+            (std::array::from_fn(|axis| aimed.snapshot.pos[axis] + step[axis]), next)
+        }
+        _ => {
+            let local = std::array::from_fn::<f64, 3, _>(|axis| (aimed.point[axis] - f64::from(aimed.snapshot.pos[axis])).rem_euclid(1.0));
+            (aimed.snapshot.pos, corner(local[0] > 0.5, local[1] > 0.5, local[2] > 0.5))
+        }
+    }
+}
+
+fn corner(x: bool, y: bool, z: bool) -> usize {
+    (usize::from(x) << 2) | (usize::from(y) << 1) | usize::from(z)
+}
+
+/// One edit of one pipe: the parts it has after it, in one transaction with what it costs.
+struct Edit {
+    pos: Pos,
+    next: Fittings,
+    /// A join of the pipe's own to write with it: the face, and whether it is joined.
+    join: Option<(usize, bool)>,
+    /// One of the stack in a player's hand, which a creative player is not asked for.
+    cost: Option<(u128, Hand)>,
+}
+
+/// Writes `edit` into the pipe's block entity and its block's state, in one transaction with
+/// what it costs; the server's table says so from the first write to the host, and is put back
+/// if the transaction fails. Whether it held.
+fn commit(host: &mut dyn ServerHost, level: LevelRef, name: &str, edit: &Edit) -> bool {
+    let pos = edit.pos;
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let mut patch = Compound::new();
+    plug::write(&edit.next, &mut patch);
+    let before = plug::fittings(name, pos);
+    plug::store(name, pos, &edit.next);
+    let done = host.transaction(|host, tx| -> Result<(), ()> {
+        if let Some((player, hand)) = edit.cost
+            && host.player(player).ok_or(())?.game_mode(&*host) != Some(GameMode::Creative)
+        {
+            let hand = ItemPlace::PlayerHand { player, hand };
+            let resource = hand.resource(host).ok_or(())?;
+            if hand.extract(host, tx, &resource, 1) != 1 {
+                return Err(());
+            }
+        }
+        host.set_block_property(pos, "plug", if edit.next.any_plug() { "true" } else { "false" });
+        host.set_block_property(pos, "wire", if edit.next.any_wire() { "true" } else { "false" });
+        if let Some((side, joined)) = edit.join {
+            host.set_block_property(pos, plug::SIDES[side], if joined { "true" } else { "false" });
+        }
+        entity.merge_data(host, patch).map(|_| ()).map_err(|_| ())
+    });
+    if done.is_err() {
+        if let Some(before) = before {
+            plug::store(name, pos, &before);
+        }
+        return false;
+    }
+    host.block_entity_sync(pos);
+    true
+}
+
+/// What follows an edit of the pipe at `pos`: its connections and its neighbours' are checked at
+/// the level's next tick, and a pluggable that was taken off is told so.
+fn after(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, removed: Option<(&'static dyn Pluggable, Compound)>) {
+    transport::recheck(name, pos);
+    for face in 0..6 {
+        transport::recheck(name, plug::offset(pos, face));
+    }
+    let Some(mut fittings) = plug::fittings(name, pos) else { return };
+    if let Some((definition, data)) = removed {
+        let _ = plug::ask(host, level, pos, &mut fittings, |_, _, pipe, _| definition.removed(pipe, &data));
+    }
+    let saved = plug::ask(host, level, pos, &mut fittings, |definition, _, pipe, data| definition.connection_changed(pipe, data));
+    if saved {
+        plug::store(name, pos, &fittings);
+        plug::write_one(host, level, name, pos);
+    }
+}
+
+/// A pluggable is placed on the free face `side` of the pipe: `activatePipe`'s `onPlace`.
+fn place(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    level: LevelRef,
+    name: &str,
+    snapshot: &Snapshot,
+    side: usize,
+    definition: &'static dyn Pluggable,
+    hand: Option<Hand>,
+) -> bool {
+    if snapshot.here.plugs[side].is_some() || snapshot.here.unknown[side] {
+        return false;
+    }
+    let mut next = snapshot.here.clone();
+    let allowed = {
+        let pipe = Pipe { host: &mut *host, level, pos: snapshot.pos, side, fittings: &mut next };
+        definition.can_place(&pipe, side)
+    };
+    if !allowed {
+        return false;
+    }
+    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+    // A blocking pluggable on a joined face: the pipe lets go of it at once.
+    let join = (definition.blocking() && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
+    let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
+    commit(host, level, name, &edit) && {
+        after(host, level, name, snapshot.pos, None);
+        true
+    }
+}
+
+/// What taking the part aimed at off the pipe changes: the pipe after it, what it drops and the
+/// pluggable that left, if one did. `None` for the pipe's core and arms: those are the pipe.
+fn removal(snapshot: &Snapshot, target: geom::Target) -> Option<(Pos, Fittings, Vec<ItemStack>, Option<Plug>)> {
+    let mut next = snapshot.here.clone();
+    let (mut drops, mut left) = (Vec::new(), None);
+    let wire = |colour: u8, count: u32| plug::wire_item(colour).and_then(|item| ItemStack::new(item, count));
+    match target {
+        geom::Target::Plug(side) => {
+            let plug = next.plugs[side].take()?;
+            drops.extend(plug.def.drops(&plug.data));
+            left = Some(plug);
+        }
+        geom::Target::Wire(part) => {
+            let colour = next.wires[part];
+            if colour == 0 {
+                return None;
+            }
+            next.wires[part] = 0;
+            drops.extend(wire(colour, 1));
+        }
+        geom::Target::Between(index) => {
+            let segment = &geom::BETWEENS[index];
+            let [near, far] = segment.parts;
+            let colour = next.wires[near];
+            if colour == 0 {
+                return None;
+            }
+            // A segment inside one block is two wires; one to a neighbour is the one this pipe owns.
+            let inside = segment.to.is_none();
+            next.wires[near] = 0;
+            if inside {
+                next.wires[far] = 0;
+            }
+            drops.extend(wire(colour, if inside { 2 } else { 1 }));
+        }
+        geom::Target::Core | geom::Target::Arm(_) => return None,
+    }
+    for part in 0..8 {
+        if next.wires[part] == 0 {
+            next.powered &= !(1 << part);
+        }
+    }
+    Some((snapshot.pos, next, drops, left))
+}
+
+/// A player right-clicks the pipe with something in hand (`activatePipe`).
+fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+    let click = event.click;
+    let stack = click.stack?;
+    let player = host.player(click.player)?;
+    let level = player.level(&*host)?;
+    let name = level.dimension().id(&*host)?;
+    let item = stack.item();
+    let face = plug::face_of(click.hit.face).unwrap_or(0);
+    let aimed = aimed(&*host, player, level, click.pos, Some((click.hit.point, face)))?;
+    // A pluggable that is clicked uses the click first.
+    if let geom::Target::Plug(side) = aimed.target {
+        let mut fittings = aimed.snapshot.here.clone();
+        let mut used = false;
+        let saved = plug::ask(host, level, click.pos, &mut fittings, |definition, at, pipe, data| {
+            if at == side {
+                used |= definition.activate(pipe, data, player);
+            }
+        });
+        if used {
+            if saved {
+                plug::store(&name, click.pos, &fittings);
+                plug::write_one(host, level, &name, click.pos);
+            }
+            return Some(InteractionResult::Success);
+        }
+    }
+    let side = geom::Piece::side_of(aimed.target, aimed.face);
+    // The wrench takes the part aimed at off and gives it to the player.
+    if item.id(&*host) == WRENCH {
+        return unwrench(host, player, level, &name, &aimed).then_some(InteractionResult::Success);
+    }
+    // A pluggable's item goes on the face aimed at, where none stands.
+    if let Some(definition) = plug::pluggable_of(item) {
+        return place(host, player, level, &name, &aimed.snapshot, side, definition, Some(click.hand))
+            .then_some(InteractionResult::Success);
+    }
+    // A wire item lays a wire.
+    if let Some(colour) = plug::wire_colour_of(item) {
+        let (at, part) = wire_place(&aimed, aimed.face);
+        let mut next = plug::fittings(&name, at)?;
+        if next.wires[part] != 0 {
+            return None;
+        }
+        next.wires[part] = colour;
+        let edit = Edit { pos: at, next, join: None, cost: Some((click.player, click.hand)) };
+        return commit(host, level, &name, &edit).then_some(InteractionResult::Success);
+    }
+    None
+}
+
+/// An empty hand on the pipe: a pluggable that is clicked may use it.
+fn use_without_item(host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+    let click = event.click;
+    let player = host.player(click.player)?;
+    let level = player.level(&*host)?;
+    let name = level.dimension().id(&*host)?;
+    let face = plug::face_of(click.hit.face).unwrap_or(0);
+    let aimed = aimed(&*host, player, level, click.pos, Some((click.hit.point, face)))?;
+    let geom::Target::Plug(side) = aimed.target else { return None };
+    let mut fittings = aimed.snapshot.here.clone();
+    let mut used = false;
+    let saved = plug::ask(host, level, click.pos, &mut fittings, |definition, at, pipe, data| {
+        if at == side {
+            used |= definition.activate(pipe, data, player);
+        }
+    });
+    if !used {
+        return None;
+    }
+    if saved {
+        plug::store(&name, click.pos, &fittings);
+        plug::write_one(host, level, &name, click.pos);
+    }
+    Some(InteractionResult::Success)
+}
+
+/// A break takes the part the player aims at off and leaves the pipe; what it drops lies where
+/// the pipe is, unless the player is creative. Aiming at the pipe's core, the break is the
+/// game's own and the pipe goes whole through `block_drops`.
+fn on_destroyed(host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
+    let player = host.player(event.player)?;
+    let level = player.level(&*host)?;
+    let name = level.dimension().id(&*host)?;
+    let aimed = aimed(&*host, player, level, event.pos, None)?;
+    let Some((pos, next, drops, left)) = removal(&aimed.snapshot, aimed.target) else {
+        return None;
+    };
+    let edit = Edit { pos, next, join: None, cost: None };
+    if !commit(host, level, &name, &edit) {
+        return Some(false);
+    }
+    after(host, level, &name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+    if player.is_creative(&*host) != Some(true) {
+        let at = pos.map(|value| f64::from(value) + 0.5);
+        for stack in drops {
+            let _ = level.spawn_item(host, at[0], at[1], at[2], stack, 20);
+        }
+    }
+    Some(false)
+}
+
+/// `getCloneItemStack`: what a pick gives for the part the player aims at: a pluggable its pick,
+/// a wire its item. The pipe's core and arms are left to the game, which gives the pipe's item.
+fn pick(host: &dyn Host, event: &mut CloneItemStackEvent<'_>) -> Option<ItemStack> {
+    if event.state.block() != transport::block_key() {
+        return None;
+    }
+    // Told no player: of this level's, the one whose own ray ends on the pipe.
+    let aimed = online_players(host)?.into_iter().find_map(|player| {
+        let level = player.level(host)?;
+        aimed(host, player, level, at(event.pos), None)
+    })?;
+    let wire = |colour: u8| plug::wire_item(colour).and_then(|item| ItemStack::new(item, 1));
+    match aimed.target {
+        geom::Target::Plug(side) => aimed.snapshot.here.plugs[side].as_ref().and_then(|plug| plug.def.pick(&plug.data)),
+        geom::Target::Wire(part) => wire(aimed.snapshot.here.wires[part]),
+        geom::Target::Between(index) => wire(aimed.snapshot.here.wires[geom::BETWEENS[index].parts[0]]),
+        geom::Target::Core | geom::Target::Arm(_) => None,
+    }
+}
+
+/// The players of the host's level, as a hook told no player finds them.
+fn online_players(host: &dyn Host) -> Option<Vec<PlayerRef>> {
+    let level = host.level(&host.dimension())?;
+    level.online_players(host)
+}
+
+/// The wrench, as the package that has it registers it (`buildcraftcore:wrench`): compared by
+/// name, since this package may be built before that one is in.
+const WRENCH: &str = "buildcraftcore:wrench";
+
+/// The wrench takes the part aimed at off its pipe and gives it to the player. The pipe's core
+/// and arms are not the wrench's here.
+fn unwrench(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, name: &str, aimed: &Aimed) -> bool {
+    let Some((pos, next, drops, left)) = removal(&aimed.snapshot, aimed.target) else {
+        return false;
+    };
+    let edit = Edit { pos, next, join: None, cost: None };
+    if !commit(host, level, name, &edit) {
+        return false;
+    }
+    after(host, level, name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+    for stack in drops {
+        let _ = player.give_stack(host, stack);
+    }
+    true
+}
+
+// ---------------------------------------------------------------------------------------
+// The commands
+// ---------------------------------------------------------------------------------------
+
+pub type Argument<'a> = &'a dyn Fn(&str) -> Option<&'a CommandArgumentValue>;
+
+fn position(argument: Argument<'_>) -> Result<Pos, String> {
+    match argument("pos") {
+        Some(CommandArgumentValue::BlockPos(pos)) => Ok(*pos),
+        _ => Err("a block position is wanted".into()),
+    }
+}
+
+fn side_of(argument: Argument<'_>) -> Result<usize, String> {
+    match argument("side") {
+        Some(CommandArgumentValue::String(word)) => {
+            crate::util::direction(word).ok_or_else(|| format!("side must be one of {}", plug::SIDES.join(", ")))
+        }
+        _ => Err("a side is wanted".into()),
+    }
+}
+
+fn word<'a>(argument: Argument<'a>, name: &str) -> Result<&'a str, String> {
+    match argument(name) {
+        Some(CommandArgumentValue::String(word)) => Ok(word),
+        _ => Err(format!("a word is wanted for {name}")),
+    }
+}
+
+/// What the server holds for the pipe at `pos`: the `bc plug` answer.
+fn describe(name: &str, pos: Pos) -> Result<String, String> {
+    let fittings = plug::fittings(name, pos).ok_or("no pipe there")?;
+    let joined = (0..6).filter(|side| fittings.joined >> side & 1 != 0).map(|side| plug::SIDES[side]).collect::<Vec<_>>();
+    let mut plugs = String::new();
+    for side in 0..6 {
+        match (&fittings.plugs[side], fittings.unknown[side]) {
+            (Some(plug), _) => plugs.push_str(&format!("{}={}:{} ", plug::SIDES[side], plug.def.id(), plug.data.len())),
+            (None, true) => plugs.push_str(&format!("{}=? ", plug::SIDES[side])),
+            (None, false) => {}
+        }
+    }
+    let colours: Vec<&str> =
+        fittings.wires.iter().map(|colour| plug::DYES[usize::from(colour.saturating_sub(1))]).collect();
+    let mut outputs = String::new();
+    for side in 0..6 {
+        for colour in 1..=16 {
+            if fittings.wire_output(side, colour) {
+                outputs.push_str(&format!("{}:{} ", plug::SIDES[side], plug::DYES[usize::from(colour - 1)]));
+            }
+        }
+    }
+    Ok(format!(
+        "{pos:?} kind={} joined=[{}] plugs=[{}] wires=[{}] powered=0b{:08b} outputs=[{}] signal={:?} epoch={}",
+        fittings.kind,
+        joined.join(","),
+        plugs,
+        colours.join(","),
+        fittings.powered,
+        outputs,
+        fittings.redstone,
+        fittings.epoch
+    ))
+}
+
+/// `bc plug <pos>` tells what the pipe holds. `bc plug <pos> <side> <id|none>` places a
+/// pluggable or takes it off; `bc wire <pos> <corner 0-7> <colour|none>` lays a wire or takes it
+/// off: both as a click would, without a player. `bc emit <pos> <side> <colour> <on|off>` feeds a
+/// wire as a pluggable's action would; `bc signal <pos> <side> <0-15>` sets what the pipe gives
+/// beyond a face; `bc wrench <pos>` takes the part the player looks at off and gives it to them.
+pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) -> Result<String, String> {
+    let name = host.dimension();
+    let level = host.level(&name).ok_or("no level")?;
+    let pos = position(argument)?;
+    let pipe = || plug::fittings(&name, pos).ok_or_else(|| "no pipe there".to_owned());
+    let saved = |host: &mut dyn ServerHost, next: Fittings, join, left: Option<Plug>| -> Result<String, String> {
+        let edit = Edit { pos, next, join, cost: None };
+        if !commit(host, level, &name, &edit) {
+            return Err("the pipe's block entity is not there".into());
+        }
+        after(host, level, &name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+        describe(&name, pos)
+    };
+    match what {
+        "plug" if argument("side").is_none() => describe(&name, pos),
+        "plug" => {
+            let side = side_of(argument)?;
+            let mut next = pipe()?;
+            let mut left = None;
+            match word(argument, "id")? {
+                "none" | "-" => left = next.plugs[side].take(),
+                id => {
+                    let definition = plug::lookup(id).ok_or_else(|| format!("no pluggable {id}"))?;
+                    if next.plugs[side].is_some() {
+                        return Err("a pluggable already stands there".into());
+                    }
+                    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+                }
+            }
+            next.unknown[side] = false;
+            // A blocking pluggable on a joined face: the pipe lets go of it at once.
+            let join = (next.plugs[side].as_ref().is_some_and(|plug| plug.def.blocking()) && next.joined >> side & 1 != 0)
+                .then_some((side, false));
+            saved(host, next, join, left)
+        }
+        "wire" => {
+            let part = match argument("corner") {
+                Some(CommandArgumentValue::Integer(value)) if (0..8).contains(value) => *value as usize,
+                _ => return Err("a corner from 0 to 7 is wanted".into()),
+            };
+            let mut next = pipe()?;
+            next.wires[part] = match word(argument, "colour")? {
+                "none" | "-" => 0,
+                word => plug::colour_named(word).ok_or_else(|| format!("no dye {word}"))?,
+            };
+            if next.wires[part] == 0 {
+                next.powered &= !(1 << part);
+            }
+            saved(host, next, None, None)
+        }
+        "emit" => {
+            let side = side_of(argument)?;
+            let colour = plug::colour_named(word(argument, "colour")?).ok_or("no dye")?;
+            let active = matches!(word(argument, "on")?, "on" | "true" | "1");
+            plug::emit(&name, pos, side, colour, active);
+            describe(&name, pos)
+        }
+        "signal" => {
+            let side = side_of(argument)?;
+            let value = match argument("level") {
+                Some(CommandArgumentValue::Integer(value)) => (*value).clamp(0, 15) as u8,
+                _ => return Err("a level from 0 to 15 is wanted".into()),
+            };
+            plug::output(host, level, &name, pos, Some(side), value);
+            describe(&name, pos)
+        }
+        "wrench" => {
+            let player = host.players().acting_player().ok_or("a player must run this")?;
+            let aimed = aimed(&*host, player, level, pos, None).ok_or("look at the pipe")?;
+            unwrench(host, player, level, &name, &aimed).then_some(String::from("taken")).ok_or_else(|| "nothing to take".into())
+        }
+        _ => Err("unknown".into()),
+    }
+}

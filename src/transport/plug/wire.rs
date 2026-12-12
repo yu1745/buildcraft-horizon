@@ -487,6 +487,16 @@ impl Wires {
         self.job.is_none() && !self.topology && self.flagged.is_empty()
     }
 
+    /// Whether a change is still to be walked.
+    pub fn pending(&self) -> bool {
+        self.topology || self.job.is_some() || !self.flagged.is_empty()
+    }
+
+    /// Whether the next [`Wires::step`] begins a job: the seeds are wanted then, and only then.
+    pub fn starting(&self) -> bool {
+        self.job.is_none() && (self.topology || !self.flagged.is_empty())
+    }
+
     /// `WireManager.isPowered`: some wire of this one's system is fed.
     pub fn powered(&self, node: Node) -> bool {
         self.by_node.get(&node).is_some_and(|&index| self.systems[index].powered)

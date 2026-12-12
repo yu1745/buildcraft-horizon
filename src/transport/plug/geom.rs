@@ -162,17 +162,20 @@ impl Parts {
     }
 }
 
-/// The part a player aims at. `Plug` is a pluggable's face (a facade included).
+/// The part a player aims at. `Plug` is a pluggable's face (a facade included); `Core` and `Arm`
+/// are both the pipe itself, and tell which face a pluggable held against it goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Core,
+    Arm(usize),
     Plug(usize),
     Wire(usize),
     Between(usize),
 }
 
-/// Where the ray from `origin` along `direction` enters `bounds`, if it does.
-fn entry(origin: [f64; 3], direction: [f64; 3], bounds: &Box16) -> Option<f64> {
+/// How far along the ray from `origin` along `direction` it enters `bounds`, if it does: in blocks,
+/// 0 where the ray starts inside.
+pub fn entry_distance(origin: [f64; 3], direction: [f64; 3], bounds: &Box16) -> Option<f64> {
     let (mut enter, mut exit) = (f64::NEG_INFINITY, f64::INFINITY);
     for axis in 0..3 {
         let (low, high) = (f64::from(bounds[0][axis]) / 16.0, f64::from(bounds[1][axis]) / 16.0);
@@ -187,6 +190,30 @@ fn entry(origin: [f64; 3], direction: [f64; 3], bounds: &Box16) -> Option<f64> {
         exit = exit.min(a.max(b));
     }
     (exit >= enter.max(0.0)).then_some(enter.max(0.0))
+}
+
+/// The face of `bounds` the ray from the eye enters by (`BlockHitResult.getDirection` of a hit
+/// on that box): its side, 0 to 5. `None` where the ray misses the box.
+pub fn entry_face(origin: [f64; 3], direction: [f64; 3], bounds: &Box16) -> Option<usize> {
+    let mut face = None;
+    let mut latest = f64::NEG_INFINITY;
+    for axis in 0..3 {
+        let (low, high) = (f64::from(bounds[0][axis]) / 16.0, f64::from(bounds[1][axis]) / 16.0);
+        if direction[axis].abs() < 1e-9 {
+            if origin[axis] < low || origin[axis] > high {
+                return None;
+            }
+            continue;
+        }
+        let (near, far) = ((low - origin[axis]) / direction[axis], (high - origin[axis]) / direction[axis]);
+        // The negative face of each axis comes first among the sides: x is west and east.
+        let (distance, side) = if near <= far { (near, [4, 0, 2][axis]) } else { (far, [4, 0, 2][axis] + 1) };
+        // The box's face is on the axis the ray enters last; a ray from inside has no entry face.
+        if distance > latest {
+            (latest, face) = (distance, Some(side));
+        }
+    }
+    face.filter(|_| latest > 1e-9)
 }
 
 /// The stretch of the ray that lies in the block's unit cell, from the eye.
@@ -242,21 +269,21 @@ pub fn select(
     };
     for side in 0..6 {
         if parts.plugs >> side & 1 != 0 {
-            consider(entry(origin, direction, &plug_box(side)), 1, Target::Plug(side));
+            consider(entry_distance(origin, direction, &plug_box(side)), 1, Target::Plug(side));
         }
     }
     for part in 0..8 {
         if parts.wires[part] != 0 {
-            consider(entry(origin, direction, &wire_box(part)), 1, Target::Wire(part));
+            consider(entry_distance(origin, direction, &wire_box(part)), 1, Target::Wire(part));
         }
     }
     for &(index, _) in betweens {
-        consider(entry(origin, direction, &between_box(&BETWEENS[index])), 1, Target::Between(index));
+        consider(entry_distance(origin, direction, &between_box(&BETWEENS[index])), 1, Target::Between(index));
     }
-    consider(entry(origin, direction, &CENTER), 0, Target::Core);
+    consider(entry_distance(origin, direction, &CENTER), 0, Target::Core);
     for side in 0..6 {
         if parts.joined >> side & 1 != 0 {
-            consider(entry(origin, direction, &arm(side)), 0, Target::Core);
+            consider(entry_distance(origin, direction, &arm(side)), 0, Target::Arm(side));
         }
     }
     best.map_or(Target::Core, |(_, _, target)| target)
@@ -265,7 +292,7 @@ pub fn select(
 /// The boxes to outline for `target`.
 pub fn outline(parts: &Parts, plug_box: impl Fn(usize) -> Box16, target: Target) -> Vec<Box16> {
     match target {
-        Target::Core => {
+        Target::Core | Target::Arm(_) => {
             let mut all = vec![CENTER];
             all.extend((0..6).filter(|side| parts.joined >> side & 1 != 0).map(arm));
             all
@@ -289,11 +316,21 @@ impl Piece {
     /// owns, `parts[0]`); `Between` is never kept, as it is drawn from that corner.
     pub const fn of(target: Target) -> Self {
         match target {
-            Target::Core => Self::Core,
+            Target::Core | Target::Arm(_) => Self::Core,
             Target::Plug(side) => Self::Plug(side),
             Target::Wire(part) => Self::Wire(part),
             // A segment is its corner's: taking the corner off takes the segment with it.
             Target::Between(index) => Self::Wire(BETWEENS[index].parts[0]),
+        }
+    }
+
+    /// `BlockPipeHolder.getPartSideHit`: the face a pluggable held against the pipe goes on.
+    /// The pipe's core takes it on the face the click hit, an arm on the arm's own side, a wire
+    /// where the click hit (`face`, the host's), never where a pluggable already stands.
+    pub const fn side_of(target: Target, face: usize) -> usize {
+        match target {
+            Target::Arm(side) | Target::Plug(side) => side,
+            _ => face,
         }
     }
 }
@@ -396,7 +433,7 @@ mod tests {
         // Above the blocker and below the core there is only the host's envelope.
         assert_eq!(aim([10.5, 64.0 + 3.5 / 16.0, 9.0], [10.5, 64.0 + 3.5 / 16.0, 10.0 + 3.0 / 16.0]), Target::Core);
         // The arm's end is the pipe itself.
-        assert_eq!(aim([12.0, 64.5, 10.5], [11.0, 64.5, 10.5]), Target::Core);
+        assert_eq!(aim([12.0, 64.5, 10.5], [11.0, 64.5, 10.5]), Target::Arm(5));
         // A wire is a 1 px cube on a core edge.
         let top = [10.0 + 12.5 / 16.0, 65.0, 10.0 + 12.5 / 16.0];
         assert_eq!(aim([top[0], 66.0, top[2]], top), Target::Wire(7));
@@ -425,7 +462,22 @@ mod tests {
         assert_eq!(Piece::of(Target::Between(segment)), Piece::Wire(BETWEENS[segment].parts[0]));
         assert_eq!(Piece::of(Target::Plug(3)), Piece::Plug(3));
         assert_eq!(Piece::of(Target::Core), Piece::Core);
+        assert_eq!(Piece::of(Target::Arm(1)), Piece::Core, "an arm is the pipe");
+        assert_eq!(Piece::side_of(Target::Core, 2), 2, "the core takes on the face hit");
+        assert_eq!(Piece::side_of(Target::Arm(5), 2), 5, "an arm on its own side");
+        assert_eq!(Piece::side_of(Target::Plug(1), 2), 1);
+        assert_eq!(Piece::side_of(Target::Wire(3), 4), 4);
+        // The corner cube [12,13] on all three axes, entered from its top, then from its west side.
+        let cube = wire_box(corner(true, true, true));
+        let half = 12.5 / 16.0;
+        assert_eq!(entry_face([half, 2.0, half], [0.0, -1.0, 0.0], &cube), Some(1), "from above: its top");
+        assert_eq!(entry_face([-2.0, half, half], [1.0, 0.0, 0.0], &cube), Some(4), "from the west");
+        assert_eq!(entry_face([half, half, 2.0], [0.0, 0.0, -1.0], &cube), Some(3), "from the south");
+        assert_eq!(entry_face([9.0 / 16.0, 9.0 / 16.0, 0.5], [0.0, 0.0, 1.0], &cube), None, "a miss");
+        assert_eq!(entry_face([half, half, half], [1.0, 0.0, 0.0], &cube), None, "from inside");
         assert_eq!(outline(&parts, blocker, Target::Core).len(), 1, "no arm: the core alone");
+        parts.joined = 1 << 5;
+        assert_eq!(outline(&parts, blocker, Target::Arm(5)), vec![CENTER, arm(5)], "the core and the arm");
         assert_eq!(outline(&parts, blocker, Target::Plug(1)), vec![blocker(1)]);
     }
 }

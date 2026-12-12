@@ -8,6 +8,8 @@ block state, and the ways to do it are built and started here, each in its own c
   r0     R0's declaration: tables keyed by the six connection bits (64 entries each).
   bits1  one more boolean, `plug` (5120 states): tables keyed by the connection bits and it.
   bits2  `plug` and `wire` (10240 states), what the package ships: tables keyed by the eight.
+         (The first run of the measurement, kept in the logs, had arms 4..12 with `wire` rather
+         than 3..13: the same boxes a state, the same count, so the same cost.)
   bits6  six booleans, `att_<side>` (163840 states): tables keyed by the twelve. The engine
          refuses it: a block may have 65536 states (`BlockDefinition`), and this one crashes at
          load; the client's log lines are kept as the evidence.
@@ -59,16 +61,8 @@ def side_box(side, low, high, start, end):
 
 
 def boxes(joined, plug=False, wire=False):
-    """The core, an arm a joined side, and what the two booleans add: `wire` fattens the core by a
-    pixel (the wires lie on its edges), `plug` puts a facade's 2 px panel over every face that has
-    no arm (every pluggable of BCCE lies behind such a panel or inside the fat core)."""
-    out = [[0.1875] * 3 + [0.8125] * 3] if wire else [[0.25] * 3 + [0.75] * 3]
-    for side in range(6):
-        if joined >> side & 1:
-            out.append(side_box(side, 4, 12, 0, 4))
-        elif plug:
-            out.append(side_box(side, 0, 16, 0, 2))
-    return out
+    """The boxes of one state: `slice1_assets.pipe_part_boxes`, the rule the shipped table is made by."""
+    return slice1_assets.pipe_part_boxes(joined, plug, wire)
 
 
 def table(names, shape):
@@ -98,22 +92,27 @@ def envelope(joined, *occupied):
 
 
 def declaration(variant):
-    """The block's declaration for `variant`, around R0's (`slice1_assets.pipe_block`)."""
-    if variant == "r0":
-        return slice1_assets.pipe_block(), "r0"
+    """The block's declaration for `variant`, from the one the package ships
+    (`slice1_assets.pipe_block`, which is `bits2`)."""
     block = slice1_assets.pipe_block()
+    if variant == "bits2":
+        assert table(["plug", "wire"], boxes) == slice1_assets.pipe_part_shapes(), "the shipped table is not `boxes`"
+        return block, variant
     if variant == "bits6":
         names = [f"att_{name}" for name in DIRS]
+        for name in ("plug", "wire"):
+            del block["state_properties"][name]
+            del block["default_state"][name]
         for name in names:
             block["state_properties"][name] = {"type": "boolean"}
             block["default_state"][name] = "false"
         block["shapes"] = table(names, envelope)
         block["collision_shapes"] = table(names, envelope)
         return block, "bits6"
-    names = ["plug"] if variant == "bits1" else ["plug", "wire"]
-    for name in names:
-        block["state_properties"][name] = {"type": "boolean"}
-        block["default_state"][name] = "false"
+    names = ["plug"] if variant == "bits1" else []
+    for name in ("plug", "wire")[len(names):]:
+        del block["state_properties"][name]
+        del block["default_state"][name]
     block["shapes"] = table(names, boxes)
     block["collision_shapes"] = table(names, boxes)
     return block, variant
