@@ -81,9 +81,13 @@ pub struct Ledger {
     pub lines: Vec<Line>,
     /// The help ledger's: the colour of the control it explains, given to its first line.
     pub first_line_colour: Option<u32>,
-    /// `fitToScreen`'s other half: its text wraps to the width it has, and it is measured again
-    /// whenever what it explains changes.
+    /// Its text wraps to the width it has, and it is measured again whenever what it explains
+    /// changes (the help ledger's).
     pub remeasure: bool,
+    /// Whether it fits the window: no wider than the room the screen has on its side, and moved up
+    /// from the screen's bottom edge (`Ledger_Neptune.fitToScreen`). The help ledger's alone: every
+    /// machine's ledger keeps its layout, whatever the window (`fitToScreen` is false for them).
+    pub fit: bool,
 }
 
 impl Ledger {
@@ -101,6 +105,7 @@ impl Ledger {
             lines: Vec::new(),
             first_line_colour: None,
             remeasure: false,
+            fit: false,
         }
     }
 
@@ -223,8 +228,8 @@ impl Open {
     }
 
     /// `calculateMaxSize`: how far the ledger opens, from the widest and lowest of what it
-    /// shows, no wider than the screen has room for on the side it is drawn on.
-    fn measure(&mut self, ledger: &Ledger, draw: &dyn DrawContext, side: Side, room: f32) {
+    /// shows; one that fits the window no wider than `room`, the screen's room on its side.
+    fn measure(&mut self, ledger: &Ledger, draw: &dyn DrawContext, side: Side, room: Option<f32>) {
         let text = ledger.text();
         if self.max_width > 0.0 && (!ledger.remeasure || text == self.measured) {
             self.side = side;
@@ -239,7 +244,7 @@ impl Open {
         let end_y = first_y + ADVANCE * ledger.lines.len() as f32 + LINE_HEIGHT;
         let closed = (CLOSED_WIDTH, CLOSED_HEIGHT);
         let reached = ((text_x + widest).max(closed.0), end_y.max(closed.1));
-        self.max_width = (reached.0 + GAP * 2.0).min(room.max(CLOSED_WIDTH));
+        self.max_width = (reached.0 + GAP * 2.0).min(room.map_or(f32::MAX, |room| room.max(CLOSED_WIDTH)));
         self.max_height = reached.1 + GAP * 2.0;
         self.measured = text;
         self.side = side;
@@ -247,15 +252,17 @@ impl Open {
 
     /// Where the ledger is drawn: `[x, y, width, height]` from the screen's top left, for the
     /// ledger drawn `before` GUI pixels below the first of its side.
-    fn rect(&self, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2], before: f32, partial: f32) -> [f32; 4] {
+    fn rect(&self, fit: bool, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2], before: f32, partial: f32) -> [f32; 4] {
         let (width, height) = self.size(partial);
         // The right stack hangs from the panel's right edge, the left from its left. The anchor
         // is `rootElement.getPosition(1, -1)`: past the last column, on the top row.
         let anchor_x = self.side.anchor_x(origin, panel);
         let x = if self.side.rightward() { anchor_x } else { anchor_x - width };
         let anchor_y = origin[1] + GAP + 1.0 + before;
-        // `verticalShift`: one that would run off the screen's bottom is drawn higher.
-        [x, anchor_y - upward_shift(anchor_y, height, screen[1]), width, height]
+        // `verticalShift`: one that fits the window and would run off the screen's bottom is
+        // drawn higher (`updateScreenShift`).
+        let shift = if fit { upward_shift(anchor_y, height, screen[1]) } else { 0.0 };
+        [x, anchor_y - shift, width, height]
     }
 
     /// The tab's icon's top left, and where the lines start: `(icon, first line)`.
@@ -266,7 +273,7 @@ impl Open {
 
     /// `drawBackground`: the panel, then the icon and the lines, clipped to the panel.
     fn draw(&self, ledger: &Ledger, draw: &mut dyn DrawContext, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2], before: f32, partial: f32) {
-        let [x, y, width, height] = self.rect(origin, panel, screen, before, partial);
+        let [x, y, width, height] = self.rect(ledger.fit, origin, panel, screen, before, partial);
         nine_slice(draw, self.side.sprite(), [x, y, width, height], twice(ledger.colour));
         let icon_at = if self.side.rightward() { [x + 2.0, y + GAP] } else { [x + GAP, y + GAP] };
         let clipped = draw.push_clip([icon_at[0], icon_at[1], width - 2.0 * GAP, height - 2.0 * GAP]).is_ok();
@@ -294,14 +301,6 @@ impl Side {
             Self::Right => "buildcraftlib:gui/icons/ledger_right",
             Self::Left => "buildcraftlib:gui/icons/ledger_left",
         }
-    }
-
-    /// The side a ledger of this side is drawn on: its own, unless the screen has no room there
-    /// for even its tab and more on the other side. A panel the host centres leaves as much room
-    /// on one side as on the other, so this is for a panel pushed to one side.
-    fn drawn_on(self, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2]) -> Side {
-        let room = |side: Side| available_width(side.anchor_x(origin, panel), screen[0], side.rightward(), CLOSED_WIDTH);
-        if room(self) < CLOSED_WIDTH && room(self.flipped()) > room(self) { self.flipped() } else { self }
     }
 }
 
@@ -345,18 +344,13 @@ impl Ledgers {
         }
     }
 
-    /// The side each ledger is drawn on.
-    pub fn sides(&self, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2]) -> Vec<(&'static str, Side)> {
-        self.entries.iter().map(|(ledger, _)| (ledger.key, ledger.side.drawn_on(origin, panel, screen))).collect()
-    }
-
     /// `calculateMaxSize` for every ledger: measured when the menu opens, and again when what it
-    /// shows changes if the ledger asks. None opens wider than the screen has room for on its side.
+    /// shows changes if the ledger asks. One that fits the window opens no wider than the screen
+    /// has room for on its side.
     pub fn measure(&mut self, draw: &dyn DrawContext, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2]) {
-        let sides = self.sides(origin, panel, screen);
         for (ledger, open) in &mut self.entries {
-            let side = sides.iter().find(|(key, _)| *key == ledger.key).map_or(ledger.side, |(_, side)| *side);
-            let room = available_width(side.anchor_x(origin, panel), screen[0], side.rightward(), CLOSED_WIDTH);
+            let side = ledger.side;
+            let room = ledger.fit.then(|| available_width(side.anchor_x(origin, panel), screen[0], side.rightward(), CLOSED_WIDTH));
             open.measure(ledger, draw, side, room);
         }
     }
@@ -365,7 +359,7 @@ impl Ledgers {
     /// narrower of what its side has and how far it opens, less the icon and its margins.
     pub fn text_width(&self, key: &str, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2]) -> f32 {
         self.get(key).map_or(10.0, |(ledger, open)| {
-            let side = ledger.side.drawn_on(origin, panel, screen);
+            let side = ledger.side;
             let room = available_width(side.anchor_x(origin, panel), screen[0], side.rightward(), CLOSED_WIDTH);
             text_width(room.min(open.max_width.max(CLOSED_WIDTH)), 150.0)
         })
@@ -375,13 +369,12 @@ impl Ledgers {
     /// top of its stack, and its `[x, y, width, height]` from the screen's top left. Each stack
     /// starts at the top of its side with a gap of five between ledgers; the right stack first.
     fn placed(&self, origin: [f32; 2], panel: [f32; 2], screen: [f32; 2], partial: f32) -> Vec<(&Ledger, &Open, f32, [f32; 4])> {
-        let sides = self.sides(origin, panel, screen);
         let mut placed = Vec::new();
         for side in [Side::Right, Side::Left] {
             let mut before = 0.0;
             for (ledger, open) in &self.entries {
-                if sides.iter().any(|(key, on)| *key == ledger.key && *on == side) {
-                    placed.push((ledger, open, before, open.rect(origin, panel, screen, before, partial)));
+                if ledger.side == side {
+                    placed.push((ledger, open, before, open.rect(ledger.fit, origin, panel, screen, before, partial)));
                     // The next of the stack starts under this one's anchor (`positionAnchor`), not
                     // under where an upward shift moved it.
                     before += open.size(partial).1 + STACK;

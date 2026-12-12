@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Every test that needs no game: the engine simulation and the piston animation, the travelling
-# items and the diamond pipe's routing, the expression interpreter, the variable model evaluator and
-# the bake. They time nothing, so they run on any machine.
+# items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
+# bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|models|bake
+#   tests/host.sh engine|transport|models|gui|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,6 +19,10 @@ engine() {
 transport() {
     rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
     "$out/transport-tests"
+}
+gui() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
+    "$out/gui-tests"
 }
 models() {
     "$root/tests/models.sh"
@@ -37,7 +41,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|models|bake) "$suite" ;;
+            engine|transport|models|gui|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -45,5 +49,6 @@ else
     engine
     transport
     models
+    gui
     bake
 fi

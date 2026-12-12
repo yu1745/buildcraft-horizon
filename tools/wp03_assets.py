@@ -2,8 +2,8 @@
 """Generates the GUI framework's debug block (`buildcraftlib:gui_demo`, `src/gui/demo.rs`) and
 copies the two GUI sheets its buttons draw from:
 
- - the panel texture `buildcraftlib:gui/gui_demo` (240 by 236, drawn here: a plain panel, a gauge
-   bar and an arrow in the spare rows), its blockstate, block and item models, the block, item and
+ - the panel texture `buildcraftlib:gui/gui_demo` (268 by 236, drawn here: a plain panel, a gauge
+   bar and an arrow in the strip right of it), its blockstate, block and item models, the block, item and
   menu declarations and a loot table. No `mineable` tag: it is a file of the game's own namespace
   that the other work packages' imports fill too, and this tool writes its files unconditionally;
  - `buildcraftlib:gui/buttons` (BCCE's `StandardSpriteButtons`) and `buildcraftcore:gui/list_new`
@@ -27,7 +27,7 @@ from import_resources import json_bytes, load_json, sprite_path, write  # noqa: 
 GENERATED = ".bc-generated-wp03.json"
 BLOCK = "buildcraftlib:gui_demo"
 COPIED = ("buildcraftlib:gui/buttons", "buildcraftcore:gui/list_new")
-PANEL_SIZE = (240, 236)
+PANEL_SIZE = (268, 236)
 BODY = (198, 198, 198, 255)
 LIGHT = (255, 255, 255, 255)
 DARK = (85, 85, 85, 255)
@@ -36,20 +36,20 @@ GAUGE_TIP = (255, 170, 60, 255)
 
 
 def panel():
-    """`buildcraftlib:gui/gui_demo`, 256 by 256: the panel at the top left, the gauge bar (8 by 32)
-    in the strip right of it, the arrow (24 by 16) in the rows under it."""
-    image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    """`buildcraftlib:gui/gui_demo`, 320 by 280: the panel at the top left, the gauge bar (8 by 32)
+    and the arrow (24 by 16) in the strip right of it."""
+    image = Image.new("RGBA", (320, 280), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, PANEL_SIZE[0] - 1, PANEL_SIZE[1] - 1), fill=BODY)
     draw.line((0, 0, PANEL_SIZE[0] - 1, 0), fill=LIGHT)
     draw.line((0, 0, 0, PANEL_SIZE[1] - 1), fill=LIGHT)
     draw.line((0, PANEL_SIZE[1] - 1, PANEL_SIZE[0] - 1, PANEL_SIZE[1] - 1), fill=DARK)
     draw.line((PANEL_SIZE[0] - 1, 0, PANEL_SIZE[0] - 1, PANEL_SIZE[1] - 1), fill=DARK)
-    draw.rectangle((240, 0, 247, 31), fill=GAUGE)
-    draw.rectangle((240, 0, 247, 3), fill=GAUGE_TIP)
+    draw.rectangle((272, 0, 279, 31), fill=GAUGE)
+    draw.rectangle((272, 0, 279, 3), fill=GAUGE_TIP)
     # An arrow pointing right: a 10 by 8 shaft and a head.
-    draw.rectangle((0, 239, 13, 248), fill=DARK)
-    draw.polygon([(13, 236), (23, 244), (13, 251)], fill=DARK)
+    draw.rectangle((272, 45, 285, 54), fill=DARK)
+    draw.polygon([(285, 42), (295, 50), (285, 57)], fill=DARK)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
@@ -71,8 +71,9 @@ def generate(source):
         Path("data", namespace, "horizon/item/gui_demo.json"): json_bytes(
             {"template": "minecraft:iron_ingot", "block": BLOCK,
              "components": {"minecraft:item_name": {"text": "GUI control demo (debug)"}}}),
-        # Three container slots (a slot and two filter slots) and the data slots of `demo.rs`.
-        Path("data", namespace, "horizon/menu/gui_demo.json"): json_bytes({"slots": 3, "data_slots": 32}),
+        # Four container slots (a slot, an output slot, a fixed slot and a record slot) and the data
+        # slots of `demo.rs`.
+        Path("data", namespace, "horizon/menu/gui_demo.json"): json_bytes({"slots": 4, "data_slots": 32}),
         Path("data", namespace, "loot_table/blocks/gui_demo.json"): json_bytes(
             {"type": "minecraft:block", "pools": [{
                 "rolls": 1, "condition": {"type": "minecraft:survives_explosion"},

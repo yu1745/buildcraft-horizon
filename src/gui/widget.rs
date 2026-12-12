@@ -49,13 +49,15 @@ impl Click {
 }
 
 /// The number `screen_click` answers for a press on control `id`: the id above the press's
-/// flags. It is positive, and no two controls share one.
+/// flags. It is positive, and no two controls share one. A control numbered above [`Id::MAX`]
+/// answers a number the server takes for no control ([`decode`]): better a button that does
+/// nothing than one that presses another.
 pub fn encode(id: Id, click: Click) -> i32 {
-    (i32::from(id.0.min(Id::MAX)) << 4) | i32::from(click.flags())
+    (i32::from(id.0) << 4) | i32::from(click.flags())
 }
 
-/// What the server received: `None` for a number that is no control of ours (the flags only go
-/// up to 7, so the id of a real control is never 0).
+/// What the server received: `None` for a number that is no control of ours: no id (the flags
+/// only, of a control numbered 0), or one above [`Id::MAX`].
 pub fn decode(button: i32) -> Option<(Id, Click)> {
     let (id, flags) = (button >> 4, button & 0xf);
     (button > 0 && (1..=i32::from(Id::MAX)).contains(&id) && flags <= 7).then_some((Id(id as u16), Click::from_flags(flags as u8)))
@@ -273,13 +275,17 @@ mod tests {
         }
         // The highest id still carries its flags; a number past it, a negative one and the bare
         // flags are no control.
-        assert_eq!(decode(encode(Id::MAX, Click { shift: true, ..Click::LEFT })), Some((Id::MAX, Click { shift: true, ..Click::LEFT })));
+        let top = Id(Id::MAX);
+        assert_eq!(decode(encode(top, Click { shift: true, ..Click::LEFT })), Some((top, Click { shift: true, ..Click::LEFT })));
         assert_eq!(decode(0), None);
         assert_eq!(decode(7), None);
         assert_eq!(decode(-16), None);
+        // A control numbered past the maximum presses nothing on the server, not the last one.
         assert_eq!(decode((i32::from(Id::MAX) + 1) << 4), None);
+        assert_eq!(decode(encode(Id(Id::MAX + 1), Click::LEFT)), None);
+        assert_eq!(decode(encode(Id(u16::MAX), Click { shift: true, ..Click::LEFT })), None);
+        // The flags go up to 7.
         assert_eq!(decode(1 << 4 | 8), None);
-        assert_eq!(encode(Id(999_999), Click::LEFT) >> 4, i32::from(Id::MAX));
     }
 
     #[test]

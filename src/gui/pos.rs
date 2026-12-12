@@ -146,14 +146,6 @@ impl Side {
         matches!(self, Self::Right)
     }
 
-    /// The other side.
-    pub const fn flipped(self) -> Self {
-        match self {
-            Self::Right => Self::Left,
-            Self::Left => Self::Right,
-        }
-    }
-
     /// The screen coordinate a stack on this side hangs from, the panel being at `origin` and
     /// `panel` wide (`rootElement.getPosition(1, -1)` for the right one).
     pub const fn anchor_x(self, origin: [f32; 2], panel: [f32; 2]) -> f32 {
@@ -215,7 +207,8 @@ mod tests {
         let cells: Vec<_> = slots(7.0, 35.0, 3, 7).collect();
         assert_eq!(cells.len(), 7);
         assert_eq!(cells[3], Rect::at(7.0, 53.0));
-        assert_eq!(cells[6], Rect::at(43.0, 53.0));
+        // The seventh starts the third row.
+        assert_eq!(cells[6], Rect::at(7.0, 71.0));
         assert_eq!(inventory_y(166.0), 84.0);
     }
 

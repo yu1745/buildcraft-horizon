@@ -57,3 +57,22 @@ pub fn key(keys: &[ItemKey], index: i32) -> Option<ItemKey> {
 pub fn index(keys: &[ItemKey], item: ItemKey) -> Option<u16> {
     keys.iter().position(|known| *known == item).and_then(|index| u16::try_from(index).ok())
 }
+
+/// Writes `stack` into two data slots: its item's place in the server's list (0 for none) and
+/// its count. What a menu reads back with [`client_key`].
+pub fn publish(host: &dyn ServerHost, stack: Option<&ItemStack>, data: &mut Vec<i32>) {
+    match stack {
+        Some(stack) => {
+            data.push(i32::from(server_index(host, stack.item()).unwrap_or(0)));
+            data.push(stack.count().min(i32::MAX as u32) as i32);
+        }
+        None => data.extend([0, 0]),
+    }
+}
+
+/// The stack two data slots carry ([`publish`]): none for an empty pair.
+pub fn read(host: &dyn ClientHost, pair: Option<&[i32]>) -> Option<ItemStack> {
+    let pair = pair.filter(|pair| pair.len() == 2 && pair[0] > 0 && pair[1] > 0)?;
+    let (item, count) = (pair[0], pair[1]);
+    client_key(host, item).and_then(|key| ItemStack::new(key, u32::try_from(count).unwrap_or(1)))
+}

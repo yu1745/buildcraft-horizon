@@ -61,7 +61,9 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let mut handlers = r.payload_handlers();
     let mut payloads = handlers.registrar("1");
     text::register(&mut payloads);
-    demo::register(r)
+    demo::register(r)?;
+    menu::register(r);
+    Ok(())
 }
 
 // The hooks of `Hooks` every menu shares. Each is one line in `lib.rs`, and each answers for

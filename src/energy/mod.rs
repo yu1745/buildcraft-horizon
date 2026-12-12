@@ -760,7 +760,7 @@ pub fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let _ = ENGINE.set(block);
-    gui::menu::declare(BLOCK);
+    gui::menu::declare(BLOCK, MENU, gui::menu::Rules::default());
     let entity = r.block_entity_type("engine").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, EnginePart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, EngineBlock);

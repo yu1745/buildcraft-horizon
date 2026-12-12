@@ -6,12 +6,12 @@
 //!
 //! | where | what | server side |
 //! | --- | --- | --- |
-//! | row 1 | a container slot, three ghost slots, two filter slots (container slots with a coloured ground) | the ghost slots in NBT `Ghost` |
+//! | row 1 | a container slot; an output slot (takes nothing); a fixed slot (neither takes nor gives); three ghost slots whose count adjusts; a record slot (a container slot the host hides); a preview of the first ghost | NBT `Ghost`; container slot 3 |
 //! | row 2 | `Sheet::Large` | NBT `Press` |
-//! | row 3 | `Sheet::Small` | `Small` |
+//! | row 3 | `Sheet::Small`, and a list with a thumb that shows the share of the list that is visible | `Small` |
 //! | row 4 | `Sheet::Half`, a toggle (`Quarter`), a radio pair (`Eighth`) | `Half`, `Toggle`, `Radio` |
 //! | row 5 | `Left`/`Right` arrows (a page number), the `Lock` toggle, an image button (`GuiList`'s), `Tiny`, the game's own button | `Page`, `Lock`, `Image`, `Tiny`, `Vanilla` |
-//! | row 6 | a gauge, an arrow, a tank, a text field, two scrolling lists with a scrollbar each | `Name` (Enter in the field) |
+//! | row 6 | a gauge, an arrow, a tank, a text field, two scrolling lists with a fixed thumb each | `Name` (Enter in the field) |
 //!
 //! Three ledgers: the owner's, a power ledger fed by the LARGE button's count, and help (the LARGE
 //! button has a help entry). The gauge and the arrow move by the block entity's tick counter.
@@ -37,11 +37,12 @@ pub static SCREEN: Demo = Demo;
 pub struct Demo;
 
 const PANEL: &str = "buildcraftlib:gui/gui_demo";
-const SIZE: [f32; 2] = [240.0, 236.0];
+const SIZE: [f32; 2] = [268.0, 236.0];
 const INK: u32 = 0xff_40_40_40;
 const ROW: f32 = 118.0;
 const KEYS: [&str; 5] = ["gui.ledger.ownership", "gui.ledger.ownership.none", "gui.power", "gui.currentOutput", "gui.heat"];
 
+/// The controls' numbers: each one of a kind its own.
 const LARGE: Id = Id(1);
 const SMALL: Id = Id(2);
 const HALF: Id = Id(3);
@@ -54,24 +55,36 @@ const IMAGE: Id = Id(10);
 const TINY: Id = Id(11);
 const VANILLA: Id = Id(12);
 const NAME: Id = Id(13);
-const LIST_A: Id = Id(14);
-const LIST_B: Id = Id(15);
+const LISTS: [Id; 3] = [Id(14), Id(15), Id(16)];
+/// The ghost slots, numbered in a row: `ghost::press` takes them by their first number.
 const GHOSTS: [Id; 3] = [Id(20), Id(21), Id(22)];
+const RECORD: Id = Id(23);
+
+/// The menu's container slots, by number.
+const RECORD_SLOT: usize = 3;
 
 /// Where the controls are, from the panel's top left.
 const LARGE_RECT: Rect = Rect::new(8.0, 36.0, 200.0, 20.0);
-const TIP_RECT: Rect = Rect::new(152.0, 98.0, 80.0, 18.0);
-const GHOST_RECT: Rect = Rect::new(32.0, 15.0, 16.0, 16.0);
+const TIP_RECT: Rect = Rect::new(152.0, 98.0, 56.0, 18.0);
+const GHOST_RECT: Rect = Rect::new(68.0, 15.0, 16.0, 16.0);
+const RECORD_RECT: Rect = Rect::at(128.0, 14.0);
+const PREVIEW_RECT: Rect = Rect::at(152.0, 14.0);
 const GAUGE: Rect = Rect::new(8.0, ROW, 8.0, 32.0);
 const ARROW: Rect = Rect::new(20.0, 126.0, 24.0, 16.0);
 const TANK: Rect = Rect::new(48.0, ROW, 20.0, 32.0);
 const FIELD: Rect = Rect::new(72.0, ROW, 80.0, 16.0);
-const LISTS: [Rect; 2] = [Rect::new(156.0, ROW, 26.0, 32.0), Rect::new(190.0, ROW, 26.0, 32.0)];
-const TRACKS: [Rect; 2] = [Rect::new(184.0, ROW, 6.0, 32.0), Rect::new(218.0, ROW, 6.0, 32.0)];
-/// A scrollbar's thumb and travel for a list 32 high (`GuiRobotProcessor`: a 12 high thumb).
+const LISTS_AT: [Rect; 3] = [Rect::new(156.0, ROW, 26.0, 32.0), Rect::new(194.0, ROW, 26.0, 32.0), Rect::new(216.0, 60.0, 28.0, 58.0)];
+const TRACKS: [Rect; 3] = [Rect::new(184.0, ROW, 6.0, 32.0), Rect::new(222.0, ROW, 6.0, 32.0), Rect::new(248.0, 60.0, 6.0, 58.0)];
+/// A scrollbar with a thumb of a fixed height for a list 32 high (`GuiRobotProcessor`: 12 high).
 const LIST_SCROLL: Scroll = Scroll::new(12, 3, 20.0, 12.0);
 const LIST_ROWS: usize = 12;
 const VISIBLE_ROWS: usize = 3;
+/// One whose thumb is the share of the list that is shown (`GuiElectronicLibrary`): 40 rows of
+/// 10 in a window 58 high.
+const SHARE_ROWS: usize = 40;
+const SHARE_SHOWN: usize = 5;
+/// Each list's rows and how many of them a window shows.
+const WINDOWS: [(usize, usize); 3] = [(LIST_ROWS, VISIBLE_ROWS), (LIST_ROWS, VISIBLE_ROWS), (SHARE_ROWS, SHARE_SHOWN)];
 
 /// The menu's data slots: what each one carries.
 const D_PRESS: usize = 0;
@@ -89,6 +102,7 @@ const NAME_SLOTS: usize = 8;
 const D_GAUGE: usize = 24;
 const D_ARROW: usize = 25;
 const D_TANK: usize = 26;
+const D_RECORD: usize = 27;
 
 impl Menu for Demo {
     fn name(&self) -> &'static str {
@@ -99,18 +113,20 @@ impl Menu for Demo {
         SIZE
     }
 
-    /// The container slot and the two filter slots.
+    /// The container slot, the output slot and the fixed slot; the record slot is the menu's own.
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![Some([8.0, 14.0]), Some([88.0, 14.0]), Some([106.0, 14.0])]
+        vec![Some([8.0, 14.0]), Some([28.0, 14.0]), Some([48.0, 14.0]), None]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
         ui.background();
         ui.sprite(Rect::new(0.0, 0.0, SIZE[0], SIZE[1]), PANEL, [0.0, 0.0, SIZE[0], SIZE[1]]);
-        // A plain slot, and two filter slots: a container slot over a coloured ground.
-        ui.slot(Rect::at(8.0, 14.0), 0xff_8b_8b_8b);
-        ui.slot(Rect::at(88.0, 14.0), 0xff_aa_40_40);
-        ui.slot(Rect::at(106.0, 14.0), 0xff_40_40_aa);
+        // The panel's texture has no slot frames of its own: the host's three, the record slot's
+        // and the preview's, and the player's.
+        ui.host_slots();
+        ui.slot(RECORD_RECT, 0xff_8b_8b_8b);
+        ui.slot(PREVIEW_RECT, 0xff_8b_8b_8b);
+        ui.inventory();
     }
 
     fn controls(&self, ui: &mut Ui<'_>) {
@@ -118,14 +134,26 @@ impl Menu for Demo {
         let data = ui.data();
         let value = |at: usize| data.get(at).copied().unwrap_or(0);
         ui.text([8.0, 4.0], "wp03: every control of the GUI framework", INK, false);
+        // Row 1.
+        ui.tip(Rect::at(8.0, 14.0), "A container slot: the host draws it, the block entity stores it.");
+        ui.tip(Rect::at(28.0, 14.0), "An output slot: nothing goes in by hand.");
+        ui.tip(Rect::at(48.0, 14.0), "A fixed slot: nothing goes in and nothing comes out by hand.");
         for (index, id) in GHOSTS.iter().enumerate() {
             ui.ghost_at(*id, GHOST_RECT.offset(20.0 * index as f32, 0.0), D_GHOST + 2 * index);
         }
+        ui.tip(GHOST_RECT, "A ghost slot: a copy of what you hold. Left: all, right: one, again with the same item: more, Shift: clear.");
+        ui.ghost_at(RECORD, RECORD_RECT, D_RECORD);
+        ui.tip(RECORD_RECT, "A record slot: one of what you hold is kept in the machine's own slot 3.");
+        ui.preview_at(PREVIEW_RECT, D_GHOST);
+        ui.tip(PREVIEW_RECT, "A preview: the first ghost slot, only shown.");
+        ui.text([174.0, 19.0], "preview", INK, false);
         // Row 2 to 4.
         ui.button(LARGE, LARGE_RECT, Sheet::Large, button(format!("LARGE: {}", value(D_PRESS))));
         ui.tip(LARGE_RECT, "A LARGE sheet button. Left +1, right -1, Shift x10.");
         ui.help(Help::new(LARGE_RECT, 0xff_ff_ff_1f, "buildcraft.help.stone_engine.flame.title", "buildcraft.help.stone_engine.flame"));
         ui.button(SMALL, Rect::new(8.0, 60.0, 200.0, 15.0), Sheet::Small, button(format!("SMALL: {}", value(D_SMALL))));
+        let share = ui.scroll(LISTS[2], TRACKS[2], LISTS_AT[2], Scroll::proportional(SHARE_ROWS as i32, SHARE_SHOWN as i32, LISTS_AT[2].h, 12.0), Thumb::Plain);
+        draw_list(ui, 2, share);
         ui.button(HALF, Rect::new(8.0, 79.0, 100.0, 15.0), Sheet::Half, button(format!("HALF: {}", value(D_HALF))));
         ui.button(TOGGLE, Rect::new(112.0, 79.0, 50.0, 15.0), Sheet::Quarter, button("Toggle").active(value(D_TOGGLE) != 0));
         for (index, id) in RADIO.iter().enumerate() {
@@ -134,7 +162,7 @@ impl Menu for Demo {
         // Row 5.
         ui.button(LEFT, Rect::new(8.0, 98.0, 10.0, 16.0), Sheet::Left, button(""));
         ui.button(RIGHT, Rect::new(20.0, 98.0, 10.0, 16.0), Sheet::Right, button(""));
-        ui.text([34.0, 102.0], &format!("{}/9", value(D_PAGE).clamp(0, 9) + 1), INK, false);
+        ui.text([34.0, 102.0], &format!("{}/10", value(D_PAGE).clamp(0, 9) + 1), INK, false);
         ui.button(LOCK, Rect::new(58.0, 98.0, 16.0, 16.0), Sheet::Lock, button("").active(value(D_LOCK) != 0));
         ui.button(
             IMAGE,
@@ -147,23 +175,19 @@ impl Menu for Demo {
         ui.tip(TIP_RECT, "Only a tooltip lives here: rest the pointer on this text.");
         ui.text([TIP_RECT.x, TIP_RECT.y + 5.0], "tooltip", INK, false);
         // Row 6.
-        ui.gauge(GAUGE, PANEL, [240.0, 0.0, 8.0, 32.0], value(D_GAUGE) as f32 / 200.0, crate::gui::frame::Fill::Up);
-        ui.gauge(ARROW, PANEL, [0.0, 236.0, 24.0, 16.0], value(D_ARROW) as f32 / 1000.0, crate::gui::frame::Fill::Right);
+        ui.gauge(GAUGE, PANEL, [272.0, 0.0, 8.0, 32.0], value(D_GAUGE) as f32 / 200.0, crate::gui::frame::Fill::Up);
+        ui.gauge(ARROW, PANEL, [272.0, 42.0, 24.0, 16.0], value(D_ARROW) as f32 / 1000.0, crate::gui::frame::Fill::Right);
         ui.tank(TANK, Some("minecraft:water"), value(D_TANK) as f32 / 1000.0);
         ui.tip(TANK, "A tank: 620 mB of water.");
         let _ = ui.field(NAME, FIELD, NAME_SLOTS);
         ui.text([FIELD.x, FIELD.y + 18.0], &format!("> {}", crate::gui::frame::unpack_text(data, D_NAME, NAME_SLOTS)), INK, false);
         ui.tip(FIELD, "Type a name, press Enter: it is stored in the block entity.");
-        for (index, id) in [LIST_A, LIST_B].iter().enumerate() {
-            let scroll = ui.scroll(*id, TRACKS[index], LISTS[index], LIST_SCROLL, if index == 0 { Thumb::Plain } else { THUMB_SPRITE });
-            let top = ROW;
-            ui.clip(LISTS[index], |ui| {
-                for (row, line) in (0..VISIBLE_ROWS).map(|row| row + scroll as usize).filter(|row| *row < LIST_ROWS).zip(0..) {
-                    ui.text([LISTS[index].x + 2.0, top + 2.0 + 10.0 * line as f32], &format!("{}{:02}", ["a", "b"][index], row), INK, false);
-                }
-            });
+        for index in 0..2 {
+            let scroll = ui.scroll(LISTS[index], TRACKS[index], LISTS_AT[index], LIST_SCROLL, if index == 0 { Thumb::Plain } else { THUMB_SPRITE });
+            draw_list(ui, index, scroll);
         }
-        ui.tip(LISTS[0], "A list of 12 rows, 3 shown: turn the wheel over it or drag the thumb.");
+        ui.tip(LISTS_AT[0], "A list of 12 rows, 3 shown: turn the wheel over it or drag the thumb.");
+        ui.tip(LISTS_AT[2], "40 rows, 5 shown: the thumb is the share of the list that is shown.");
         // The ledgers.
         ui.ledger(Ledger::ownership("", &|key| t.get(key)));
         let rows = [
@@ -175,18 +199,16 @@ impl Menu for Demo {
     }
 
     fn press(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: Id, click: Click) -> bool {
+        // The ghost slots and the record slot are the framework's; the rest changes a number.
+        if let Some(changed) = ghost::press(host, event, id, click, GHOSTS[0], GHOSTS.len(), "Ghost", ghost::Count::Adjustable) {
+            return changed;
+        }
+        if id == RECORD {
+            return crate::gui::frame::record(event, RECORD_SLOT, click);
+        }
         // Left is one on, right one back; Shift makes it ten.
         let step = if click.shift { 10 } else { 1 } * if click.right { -1 } else { 1 };
         let count = |nbt: &Compound, key: &str| util::int(nbt, key) as i64;
-        // A ghost slot is the framework's: the others change a number of the entity's.
-        if (20..=22).contains(&id.0) {
-            let slot = usize::from(id.0 - 20);
-            let mut held = ghost::load(host, &event.entity.nbt, "Ghost", slot);
-            let creative = host.player(event.context.player).is_some_and(|player| player.is_creative(&*host) == Some(true));
-            let changed = ghost::click(&mut held, event.carried, click, creative, |item| host.max_stack_size(item).unwrap_or(64));
-            ghost::store(host, &mut event.entity.nbt, "Ghost", slot, held.as_ref());
-            return changed;
-        }
         let nbt = &mut event.entity.nbt;
         match id.0 {
             1..=3 => {
@@ -224,6 +246,18 @@ impl Menu for Demo {
     }
 }
 
+/// A list's window: the rows `scroll` has turned to, cut to the list's rectangle.
+fn draw_list(ui: &mut Ui<'_>, list: usize, scroll: i32) {
+    let (rows, shown) = WINDOWS[list];
+    let rect = LISTS_AT[list];
+    let line_height = rect.h / shown as f32;
+    ui.clip(rect, |ui| {
+        for (row, line) in (0..shown).map(|row| row + scroll as usize).filter(|row| *row < rows).zip(0..) {
+            ui.text([rect.x + 2.0, rect.y + 2.0 + line_height * line as f32], &format!("{}{:02}", ["a", "b", "c"][list], row), INK, false);
+        }
+    });
+}
+
 /// A sprite thumb: the TINY button's two states off the button sheet stand in for BCCE's own.
 const THUMB_SPRITE: Thumb = Thumb::Sprite { sheet: SHEET, enabled: [236.0, 48.0, 10.0, 10.0], disabled: [226.0, 48.0, 10.0, 10.0], size: 8.0 };
 
@@ -231,8 +265,8 @@ fn button(text: impl Into<String>) -> crate::gui::frame::Button {
     crate::gui::frame::Button::new(text)
 }
 
-/// What the menu shows, from the entity's compound.
-fn data(host: &dyn ServerHost, nbt: &Compound, ticks: i64, out: &mut Vec<i32>) {
+/// What the menu shows, from the entity's compound and its record slot.
+fn data(host: &dyn ServerHost, nbt: &Compound, record: Option<&ItemStack>, ticks: i64, out: &mut Vec<i32>) {
     let int = |key: &str| util::int(nbt, key);
     let byte = |key: &str| i32::from(util::byte(nbt, key));
     out.extend([int("Press"), int("Small"), int("Half"), byte("Toggle"), byte("Radio"), int("Page"), byte("Lock"), byte("Image"), int("Tiny"), int("Vanilla")]);
@@ -241,16 +275,18 @@ fn data(host: &dyn ServerHost, nbt: &Compound, ticks: i64, out: &mut Vec<i32>) {
     out.push((ticks.rem_euclid(200)) as i32);
     out.push((ticks.rem_euclid(40) * 25) as i32);
     out.push(620);
+    crate::gui::items::publish(host, record, out);
 }
 
-/// Registers the debug block, its block entity, its menu and the text payload. From `Hooks::register`.
+/// Registers the debug block, its block entity and its menu. From `Hooks::register`.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
-    crate::gui::menu::declare(BLOCK);
+    let rules = crate::gui::menu::Rules { outputs: &[1], fixed: &[2] };
+    crate::gui::menu::declare(BLOCK, MENU, rules);
     let entity = r.block_entity_type("gui_demo").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, DemoPart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, DemoBlock);
-    r.block_container(&block, ModContainer { slots: 3, menu: Some(MENU.to_owned()), ..Default::default() });
+    r.block_container(&block, rules.container(4, MENU));
     Ok(())
 }
 
@@ -282,7 +318,7 @@ impl BlockEntityPart for DemoPart {
         util::put(&mut event.entity.nbt, "Ticks", Tag::Long(ticks));
         crate::gui::text::drain(host, event, &SCREEN);
         let mut shown = Vec::with_capacity(32);
-        data(host, &event.entity.nbt, ticks, &mut shown);
+        data(host, &event.entity.nbt, event.entity.items.get(RECORD_SLOT).and_then(|stack| stack.as_ref()), ticks, &mut shown);
         if shown != event.entity.data {
             event.entity.data = shown;
             *event.reply = BlockEntityTickReply::Changed;

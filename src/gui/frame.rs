@@ -44,8 +44,10 @@ pub trait Menu: Sync {
     fn name(&self) -> &'static str;
     /// The panel's size, width then height.
     fn size(&self) -> [f32; 2];
-    /// Where the host draws the menu's container slots' top left corners, from the panel's; none
-    /// for a menu without slots. The host numbers them after the player's 36.
+    /// Where the host draws the menu's container slots' top left corners, from the panel's; an
+    /// empty list for a menu without slots. The host numbers them after the player's 36. `None`
+    /// for a slot the host must neither draw nor let be clicked: the menu draws and answers it
+    /// itself (a record slot, [`record`]).
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
         Vec::new()
     }
@@ -210,6 +212,8 @@ pub enum Kind {
     Scroll { scroll: Scroll, wheel: Rect },
     /// A text field.
     Field,
+    /// A stack shown in a slot frame, never pressed.
+    Preview { stack: Option<ItemStack> },
 }
 
 /// A control as it was last drawn.
@@ -239,8 +243,8 @@ pub struct State {
     held: Option<Id>,
     /// Scrollbars' offsets.
     offsets: BTreeMap<Id, i32>,
-    /// The scrollbar being dragged.
-    drag: Option<Id>,
+    /// The scrollbar being dragged, and where the pointer holds its thumb, below the thumb's top.
+    drag: Option<(Id, f32)>,
     /// The text fields, as the game edits them, by control.
     fields: Widgets,
     field_ids: BTreeMap<Id, WidgetId>,
@@ -392,8 +396,9 @@ impl<'a> Ui<'a> {
     }
 
     /// A slot's frame as the game's panels draw one: a dark edge above and to the left, a light
-    /// one below and to the right (`#373737` and `#FFFFFF`), round an inside of `fill`. A filter
-    /// slot is a container slot over a coloured inside.
+    /// one below and to the right (`#373737` and `#FFFFFF`), round an inside of `fill` (0xAARRGGBB;
+    /// `0xff_8b_8b_8b` is the game's own grey). `rect` is the 18 by 18 of the slot, its item at
+    /// its top left.
     pub fn slot(&mut self, rect: Rect, fill: u32) {
         self.fill(Rect::new(rect.x, rect.y, rect.w, 1.0), 0xff_37_37_37);
         self.fill(Rect::new(rect.x, rect.y, 1.0, rect.h), 0xff_37_37_37);
@@ -465,12 +470,48 @@ impl<'a> Ui<'a> {
     /// registry's order ([`crate::gui::items::index`], 0 for none) in slot `at`, its count in
     /// the one after.
     pub fn ghost_at(&mut self, id: Id, rect: Rect, at: usize) {
-        let pair = self.data.get(at..at + 2).filter(|pair| pair.len() == 2 && pair[0] > 0 && pair[1] > 0);
-        let stack = pair.and_then(|pair| {
-            let (item, count) = (pair[0], pair[1]);
-            crate::gui::items::client_key(self.host, item).and_then(|key| ItemStack::new(key, u32::try_from(count).unwrap_or(1)))
-        });
+        let stack = crate::gui::items::read(self.host, self.data.get(at..at + 2));
         self.ghost(id, rect, stack);
+    }
+
+    /// A stack in a slot frame, only shown: a recipe's result, what a machine is making. Under
+    /// the pointer it is lit and names the stack; nothing presses it. (A machine's own read-only
+    /// slot is a container slot the host draws: declare it `fixed` in `gui::menu::Rules`.)
+    pub fn preview(&mut self, rect: Rect, stack: Option<ItemStack>) {
+        if let Some(stack) = &stack {
+            let count = stack.count();
+            let text = (count > 1).then(|| count.to_string());
+            self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+        }
+        self.client.elements.push(Element { id: Id(0), rect, kind: Kind::Preview { stack } });
+    }
+
+    /// [`Self::preview`] of the stack two data slots carry at `at` ([`Self::ghost_at`]).
+    pub fn preview_at(&mut self, rect: Rect, at: usize) {
+        let stack = crate::gui::items::read(self.host, self.data.get(at..at + 2));
+        self.preview(rect, stack);
+    }
+
+    /// The frames of the menu's container slots that the host draws ([`Menu::slots`]'s `Some`
+    /// ones): with a background of its own (`own_background`) the host draws their items but no
+    /// frames, and a panel whose texture has none needs these.
+    pub fn host_slots(&mut self) {
+        let frames: Vec<[f32; 2]> = self.client.menu.slots().into_iter().flatten().collect();
+        for [x, y] in frames {
+            self.slot(Rect::at(x - 1.0, y - 1.0), 0xff_8b_8b_8b);
+        }
+    }
+
+    /// The frames of the player's 36 slots where the host puts them (`inventory_y`): three rows
+    /// of nine and the hotbar. For a panel whose texture does not draw them: the game's slot
+    /// frame ([`Self::slot`]) round a grey inside.
+    pub fn inventory(&mut self) {
+        let top = inventory_y(self.client.panel()[1]);
+        for row in 0..4 {
+            for column in 0..9 {
+                self.slot(Rect::new(8.0 + 18.0 * column as f32, top + if row == 3 { 54.0 } else { 18.0 * row as f32 }, 18.0, 18.0), 0xff_8b_8b_8b);
+            }
+        }
     }
 
     /// A scrollbar: a thumb `scroll.thumb` high that travels `scroll.travel` down `track`, for
@@ -600,6 +641,7 @@ impl<'a> Ui<'a> {
         let has_any = !self.client.helps.is_empty();
         let mut ledger = Ledger::new(HELP_KEY, Side::Left, HELP_COLOUR, &format!("{ICONS}{}", if has_any { "help" } else { "warning_minor" }), self.tr("gui.ledger.help"));
         ledger.remeasure = true;
+        ledger.fit = true;
         ledger.first_line_colour = Some(0);
         if let Some(selected) = self.client.selected {
             let side = Side::Left;
@@ -689,7 +731,7 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         }
     }
     for element in &client.elements {
-        if matches!(element.kind, Kind::Ghost { stack: Some(_) }) && element.rect.contains(at) {
+        if matches!(element.kind, Kind::Ghost { stack: Some(_) } | Kind::Preview { stack: Some(_) }) && element.rect.contains(at) {
             draw.fill(element.rect.on_screen(client.origin), 0x70_ff_ff_ff);
         }
     }
@@ -740,6 +782,7 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
                 client.state.offsets.insert(found.id, scroll.at(at[1] - found.rect.y));
                 Some(0)
             }
+            Kind::Preview { .. } => None,
             Kind::Scroll { .. } => None,
             Kind::Field => Some(0),
         }
@@ -756,7 +799,7 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
         let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
         client.shown.tooltip(screen_at, client.origin, client.panel(), client.screen, lines);
         if let Some(stack) = client.element_at(at).and_then(|element| match &element.kind {
-            Kind::Ghost { stack } => stack.as_ref(),
+            Kind::Ghost { stack } | Kind::Preview { stack } => stack.as_ref(),
             _ => None,
         }) {
             lines.push(host.hover_name(stack));
@@ -791,8 +834,13 @@ pub mod input {
             };
             match pressed {
                 Press::Drag(id, rect, scroll) => {
-                    client.state.drag = Some(id);
-                    client.state.offsets.insert(id, scroll.at(at[1] - rect.y));
+                    // A thumb that is a share of the track is held where the pointer took it.
+                    let within = at[1] - rect.y;
+                    let shown = client.state.offsets.get(&id).copied().unwrap_or(0).clamp(0, scroll.max_offset());
+                    let top = scroll.thumb_top(shown);
+                    let grab = if scroll.proportional && within >= top && within < top + scroll.thumb { within - top } else { scroll.thumb / 2.0 };
+                    client.state.drag = Some((id, grab));
+                    client.state.offsets.insert(id, scroll.at_offset(within, grab));
                     taken = true;
                 }
                 Press::Hold(id) => client.state.held = Some(id),
@@ -884,10 +932,10 @@ enum Press {
 impl Client {
     /// A scrollbar being dragged to `mouse`: whether one was.
     fn drag_to(&mut self, mouse: [f32; 2], button: i32) -> bool {
-        let Some(id) = self.state.drag.filter(|_| button == 0) else { return false };
+        let Some((id, grab)) = self.state.drag.filter(|_| button == 0) else { return false };
         let Some(element) = self.elements.iter().find(|element| element.id == id) else { return false };
         let Kind::Scroll { scroll, .. } = &element.kind else { return false };
-        let offset = scroll.at(mouse[1] - self.origin[1] - element.rect.y);
+        let offset = scroll.at_offset(mouse[1] - self.origin[1] - element.rect.y, grab);
         self.state.offsets.insert(id, offset);
         true
     }
@@ -898,4 +946,24 @@ pub fn press(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, menu: &
     if let Some((id, click)) = widget::decode(event.context.id) {
         menu.press(host, event, id, click);
     }
+}
+
+/// `Menu::press` for a record slot (`RecordSlot`, `BCMenuUtil.handleRecordSlotClick`): the menu's
+/// container slot `slot` ([`Menu::slots`] gives `None` for it, so the press comes to us) takes
+/// one of what the cursor holds, and nothing else changes: Shift or an empty cursor clears it,
+/// and the cursor keeps what it held. Whether the slot changed.
+pub fn record(event: &mut MenuButtonEvent<'_>, slot: usize, click: Click) -> bool {
+    if click.middle {
+        return false;
+    }
+    let next = event.carried.clone().map(|mut held| {
+        let _ = held.set_count(1);
+        held
+    }).filter(|_| !click.shift);
+    let Some(place) = event.entity.items.get_mut(slot) else {
+        return false;
+    };
+    let changed = *place != next;
+    *place = next;
+    changed
 }

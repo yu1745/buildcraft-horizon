@@ -37,23 +37,71 @@ use mod_api::*;
 
 use crate::util::Pos;
 
-/// The blocks whose menu is ours: answered by [`extra_data`], checked by [`open_for`].
-static MENUS: LazyLock<Mutex<Vec<&'static str>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// What a menu does with its own slots, by their number from 0 (`Menu::slots`'s order).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// Slots that take nothing from the cursor (`SlotOutput`): what a machine makes goes in
+    /// them, and stays until taken.
+    pub outputs: &'static [usize],
+    /// Slots that neither take a stack nor give up the one they show (`SlotDisplay`): what a
+    /// machine is making, a recipe's result.
+    pub fixed: &'static [usize],
+}
+
+impl Rules {
+    /// The container of a menu with `slots` slots on these rules (`Registrar::block_container`):
+    /// every side reaches every slot; hoppers and the `ITEMS` capability fill the slots that take
+    /// and drain the ones that give. A machine with sides of its own edits `faces` after.
+    pub fn container(&self, slots: usize, menu: &'static str) -> ModContainer {
+        ModContainer {
+            slots,
+            faces: [(); 6].map(|_| (0..slots).collect()),
+            inputs: (0..slots).filter(|slot| self.takes(*slot)).collect(),
+            outputs: (0..slots).filter(|slot| self.gives(*slot)).collect(),
+            menu: Some(menu.to_owned()),
+        }
+    }
+
+    fn takes(&self, slot: usize) -> bool {
+        !self.outputs.contains(&slot) && !self.fixed.contains(&slot)
+    }
+
+    fn gives(&self, slot: usize) -> bool {
+        !self.fixed.contains(&slot)
+    }
+
+    fn any(&self) -> bool {
+        !self.outputs.is_empty() || !self.fixed.is_empty()
+    }
+}
+
+/// A block whose menu is ours, and what that menu does with its slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Declared {
+    block: &'static str,
+    menu: &'static str,
+    rules: Rules,
+}
+
+/// Every menu declared: answered by [`extra_data`], checked by [`open_for`], their slot rules
+/// answered by [`SlotRules`].
+static MENUS: LazyLock<Mutex<Vec<Declared>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn declared(find: impl Fn(&Declared) -> bool) -> Option<Declared> {
+    MENUS.lock().unwrap().iter().copied().find(find)
+}
 
 /// How many openings are kept: one for each player who may still have a menu open.
 const KEEP_OPENINGS: usize = 64;
 
-/// Registers that `block` opens a menu of ours: its openings are named by [`extra_data`]. From
-/// `Hooks::register`.
-pub fn declare(block: &'static str) {
+/// Registers that `block` opens the menu type `menu` of ours: its openings are named by
+/// [`extra_data`], and [`SlotRules`] answers for the slots `rules` names. From `Hooks::register`.
+pub fn declare(block: &'static str, menu: &'static str, rules: Rules) {
     let mut menus = MENUS.lock().unwrap();
-    if !menus.contains(&block) {
-        menus.push(block);
+    match menus.iter_mut().find(|known| known.block == block && known.menu == menu) {
+        Some(known) => known.rules = rules,
+        None => menus.push(Declared { block, menu, rules }),
     }
-}
-
-fn ours(block: &str) -> bool {
-    MENUS.lock().unwrap().iter().any(|known| *known == block)
 }
 
 /// Containers whose item list may be short: by level and position, until their next tick.
@@ -71,6 +119,8 @@ pub struct Opening {
     pub pos: Pos,
     /// The block whose menu it is.
     pub block: &'static str,
+    /// The menu's type.
+    pub menu: &'static str,
 }
 
 /// The openings whose menus may still be open, oldest first: one for each player who opened one
@@ -104,7 +154,7 @@ pub fn open_for(host: &dyn ServerHost, player: PlayerRef, token: i32) -> Option<
         return None;
     }
     let level = player.level(host)?;
-    if level.block(host, opening.pos) != host.block_key(opening.block) {
+    if level.block(host, opening.pos) != host.block_key(opening.block) || !declared(|known| known.block == opening.block && known.menu == opening.menu).is_some() {
         return None;
     }
     let eye = player.entity().eye_position(host)?;
@@ -116,9 +166,7 @@ pub fn open_for(host: &dyn ServerHost, player: PlayerRef, token: i32) -> Option<
 
 /// `Hooks::menu_extra_data`: the name of this opening, for our blocks only.
 pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> Option<Vec<u8>> {
-    if !ours(event.block) {
-        return None;
-    }
+    let declared = declared(|known| known.block == event.block && known.menu == event.menu)?;
     let token = {
         let mut counter = TOKEN.lock().unwrap();
         *counter = counter.wrapping_add(1);
@@ -128,13 +176,13 @@ pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> 
     // Who opened which machine: a message naming this opening (a text field's text) is taken
     // for that player and that machine only, and only while they still have its menu open
     // ([`open_for`]). This opening replaces the player's last one.
-    let block = *MENUS.lock().unwrap().iter().find(|known| **known == event.block)?;
+    let block = declared.block;
     let mut openings = OPENINGS.lock().unwrap();
     openings.retain(|opening| opening.player != event.player);
     if openings.len() >= KEEP_OPENINGS {
         openings.remove(0);
     }
-    openings.push(Opening { token: token as i32, player: event.player, pos: event.pos, block });
+    openings.push(Opening { token: token as i32, player: event.player, pos: event.pos, block, menu: declared.menu });
     Some(token.to_le_bytes().to_vec())
 }
 
@@ -206,5 +254,41 @@ pub fn grown(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
     let marked = SHORT.lock().unwrap().remove(&(host.dimension().to_owned(), event.pos));
     if marked {
         *event.reply = BlockEntityTickReply::Changed;
+    }
+}
+
+/// The rules of the menus declared with any ([`declare`]): attached to each by [`super::register`].
+pub struct SlotRules;
+
+#[mod_api::horizon_part]
+impl MenuPart for SlotRules {
+    fn menu_slot_rules(&self, _: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if event.container == MenuContainer::Main
+            && let Some(rules) = rules(event.menu)
+            && !rules.takes(event.slot)
+        {
+            event.may_place = false;
+        }
+    }
+
+    fn menu_slot_pickup(&self, _: &dyn Host, event: &mut MenuSlotPickupEvent<'_>) {
+        if event.container == MenuContainer::Main
+            && let Some(rules) = rules(event.menu)
+            && !rules.gives(event.slot)
+        {
+            event.may_pickup = false;
+        }
+    }
+}
+
+fn rules(menu: &str) -> Option<Rules> {
+    declared(|known| known.menu == menu).map(|known| known.rules)
+}
+
+/// `Hooks::register`: every declared menu with slot rules gets [`SlotRules`].
+pub fn register(r: &mut dyn Registrar) {
+    let menus: Vec<&'static str> = MENUS.lock().unwrap().iter().filter(|known| known.rules.any()).map(|known| known.menu).collect();
+    for menu in menus {
+        r.menu_part(menu, SlotRules);
     }
 }

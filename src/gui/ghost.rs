@@ -10,7 +10,7 @@
 
 use mod_api::*;
 
-use crate::gui::widget::Click;
+use crate::gui::widget::{Click, Id};
 
 /// The stack of slot `slot`, or none.
 pub fn load(host: &dyn ServerHost, nbt: &Compound, key: &str, slot: usize) -> Option<ItemStack> {
@@ -37,9 +37,23 @@ pub fn store(host: &dyn ServerHost, nbt: &mut Compound, key: &str, slot: usize, 
     }
 }
 
-/// A press on a ghost slot. `slot` is what it holds, `carried` the player's cursor; `max` is the
-/// most a stack of its item can be. Whether the slot changed.
-pub fn click(slot: &mut Option<ItemStack>, carried: &mut Option<ItemStack>, click: Click, creative: bool, max: impl Fn(ItemKey) -> u32) -> bool {
+/// How many of the held stack a ghost slot takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// A copy of what the cursor holds: all of it by the left button, one by the right
+    /// (`WidgetPhantomSlot.tryMouseClick`).
+    Held,
+    /// One, never more: an `IPhantomSlot` whose `canAdjustCount` is false.
+    One,
+    /// As [`Count::Held`] at first; a press with the same item again adds to the slot, to the
+    /// item's stack limit (`BCMenuUtil.handlePhantomSlotClick`).
+    Adjustable,
+}
+
+/// A press on a ghost slot. `slot` is what it holds, `carried` the player's cursor, `max` the
+/// most a stack of its item can be. The middle button copies the slot to an empty cursor in
+/// creative, Shift clears the slot, and so does an empty cursor. Whether the slot changed.
+pub fn click(slot: &mut Option<ItemStack>, carried: &mut Option<ItemStack>, click: Click, creative: bool, count: Count, max: impl Fn(ItemKey) -> u32) -> bool {
     let before = slot.clone();
     if click.middle {
         // The pick-item button: a copy of the slot's stack to an empty cursor.
@@ -49,26 +63,42 @@ pub fn click(slot: &mut Option<ItemStack>, carried: &mut Option<ItemStack>, clic
     } else if click.shift {
         *slot = None;
     } else if let Some(held) = carried {
-        let mut copy = held.clone();
-        let count = if click.right { 1 } else { copy.count() };
-        let _ = copy.set_count(count.min(max(copy.item())));
-        *slot = Some(copy);
+        let taken = if click.right { 1 } else { held.count() };
+        if slot.as_ref().is_some_and(|shown| shown.is_stackable_with(held)) {
+            if count == Count::Adjustable
+                && let Some(shown) = slot.as_mut()
+            {
+                let _ = shown.set_count(shown.count().saturating_add(taken).min(max(shown.item())));
+            }
+        } else {
+            let mut copy = held.clone();
+            let wanted = if count == Count::One { 1 } else { taken };
+            let _ = copy.set_count(wanted.min(max(copy.item())).max(1));
+            *slot = Some(copy);
+        }
     } else {
         *slot = None;
     }
     *slot != before
 }
 
-/// Writes what the `count` slots hold into the menu's data slots: for each, the item's place in
-/// the item registry's order (0 for none) and its count.
+/// `Menu::press` for the ghost slots numbered `first` to `first + count - 1`, kept under `key`
+/// of the block entity ([`load`], [`store`]): whether the one pressed changed ([`click`]);
+/// `None` when `id` is none of them.
+#[allow(clippy::too_many_arguments)]
+pub fn press(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: Id, press: Click, first: Id, count: usize, key: &str, of: Count) -> Option<bool> {
+    let index = usize::from(id.0.checked_sub(first.0).filter(|index| *index < count as u16)?);
+    let mut held = load(host, &event.entity.nbt, key, index);
+    let creative = host.player(event.context.player).is_some_and(|player| player.is_creative(&*host) == Some(true));
+    let changed = click(&mut held, event.carried, press, creative, of, |item| host.max_stack_size(item).unwrap_or(64));
+    store(host, &mut event.entity.nbt, key, index, held.as_ref());
+    Some(changed)
+}
+
+/// Writes what the `count` slots under `key` hold into the menu's data slots
+/// ([`crate::gui::items::publish`]).
 pub fn publish(host: &dyn ServerHost, nbt: &Compound, key: &str, count: usize, data: &mut Vec<i32>) {
     for slot in 0..count {
-        match load(host, nbt, key, slot) {
-            Some(stack) => {
-                data.push(i32::from(crate::gui::items::server_index(host, stack.item()).unwrap_or(0)));
-                data.push(stack.count().min(i32::MAX as u32) as i32);
-            }
-            None => data.extend([0, 0]),
-        }
+        crate::gui::items::publish(host, load(host, nbt, key, slot).as_ref(), data);
     }
 }

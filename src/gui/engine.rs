@@ -69,7 +69,19 @@ impl Menu for Stone {
 
     /// `GuiBC8.standardLedgerInit` (the owner's tab, help) and the engine's own power ledger.
     fn controls(&self, ui: &mut Ui<'_>) {
-        let Some(menu) = crate::energy::Menu::read(ui.data()) else { return };
+        // The ledgers are listed from the first frame, whatever the data: a ledger is sized once,
+        // when the menu first lists it (`LedgerEngine` measures in its constructor), and the
+        // engine on the client is still empty then, so the power ledger is sized to "0 Minecraft
+        // Joules" and a longer value is cut, as in BCCE.
+        let menu = crate::energy::Menu::read(ui.data()).unwrap_or_else(|| crate::energy::Menu {
+            power: 0,
+            output: 0,
+            heat: 0.0,
+            stage: 0,
+            pumping: false,
+            fuel_left: 0,
+            owner_name: String::new(),
+        });
         let t = ui.translations(&KEYS);
         ui.help(Help::new(FLAME_HELP, FLAME_HELP_COLOUR, "buildcraft.help.stone_engine.flame.title", "buildcraft.help.stone_engine.flame"));
         ui.help(Help::new(FUEL_SLOT, FUEL_HELP_COLOUR, "buildcraft.help.stone_engine.fuel.title", "buildcraft.help.stone_engine.fuel"));

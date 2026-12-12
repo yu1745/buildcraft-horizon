@@ -15,11 +15,28 @@ pub struct Scroll {
     pub travel: f32,
     /// How high the thumb is.
     pub thumb: f32,
+    /// Whether the thumb is a share of the track (the electronic library's) or of a fixed height
+    /// (the robot processor's).
+    pub proportional: bool,
 }
 
 impl Scroll {
+    /// A thumb of a fixed height (`thumb`) that travels `travel` down its track: the robot
+    /// processor's (`GuiRobotProcessor`).
     pub const fn new(content: i32, visible: i32, travel: f32, thumb: f32) -> Self {
-        Self { content, visible, travel, thumb }
+        Self { content, visible, travel, thumb, proportional: false }
+    }
+
+    /// A thumb that stands for the share of the list that is shown: the whole `track` when all of
+    /// it fits, else `track * visible / content`, never less than `min` high
+    /// (`GuiElectronicLibrary.scrollbarThumbHeight`).
+    pub fn proportional(content: i32, visible: i32, track: f32, min: f32) -> Self {
+        let thumb = if content <= visible {
+            track
+        } else {
+            (track * visible as f32 / content as f32).round().max(min)
+        };
+        Self { content, visible, travel: (track - thumb).max(0.0), thumb, proportional: true }
     }
 
     /// The last offset that shows a full window: nothing to scroll gives 0.
@@ -46,11 +63,19 @@ impl Scroll {
     /// Where a press at `y` (from the track's top) scrolls to: the thumb's centre follows the
     /// pointer (`scrollTo`): half the thumb is taken off, the rest is how far along the track.
     pub fn at(&self, y: f32) -> i32 {
+        self.at_offset(y, self.thumb / 2.0)
+    }
+
+    /// Where the pointer at `y` (from the track's top) drags the thumb to when it holds the thumb
+    /// `grab` below its top (`GuiElectronicLibrary.scrollFromMouse`): a thumb of a fixed height
+    /// always follows by its centre.
+    pub fn at_offset(&self, y: f32, grab: f32) -> i32 {
         let max = self.max_offset();
         if max == 0 {
             return 0;
         }
-        let fraction = ((y - self.thumb / 2.0) / self.travel).clamp(0.0, 1.0);
+        let held = if self.proportional { grab } else { self.thumb / 2.0 };
+        let fraction = ((y - held) / self.travel).clamp(0.0, 1.0);
         (f64::from(fraction) * f64::from(max)).round() as i32
     }
 
@@ -61,7 +86,9 @@ impl Scroll {
         if max == 0 {
             return 0.0;
         }
-        (f64::from(self.clamp(offset)) / f64::from(max) * f64::from(self.travel)).round() as f32
+        let top = f64::from(self.clamp(offset)) / f64::from(max) * f64::from(self.travel);
+        // A thumb of a fixed height is drawn on whole pixels, as the robot processor places it.
+        if self.proportional { top as f32 } else { top.round() as f32 }
     }
 
     /// The thumb's rectangle on `track`.
@@ -116,5 +143,32 @@ mod tests {
         }
         assert_eq!(scroll.thumb_top(-1), 0.0);
         assert_eq!(scroll.thumb_top(99), 93.0);
+    }
+
+    #[test]
+    fn a_thumb_that_shows_the_share_shrinks_with_the_list_and_keeps_its_grab() {
+        // The electronic library: a track 100 high, 40 rows of which 5 are shown: the thumb is
+        // 100 * 5 / 40, rounded, and never under 12.
+        let scroll = Scroll::proportional(40, 5, 100.0, 12.0);
+        assert!(scroll.proportional);
+        assert_eq!(scroll.thumb, 13.0);
+        assert_eq!((scroll.travel, scroll.max_offset()), (87.0, 35));
+        // 58 * 5 / 40 is 7, under the least a thumb may be: the thumb of the debug menu's list.
+        assert_eq!(Scroll::proportional(40, 5, 58.0, 12.0).thumb, 12.0);
+        // It fills the track when everything fits, and then nothing scrolls.
+        assert_eq!(Scroll::proportional(5, 5, 100.0, 12.0).thumb, 100.0);
+        assert!(!Scroll::proportional(5, 5, 100.0, 12.0).scrollable());
+        assert_eq!(Scroll::proportional(400, 5, 100.0, 12.0).thumb, 12.0);
+        // Top = travel * offset / max, not rounded.
+        let top = scroll.thumb_top(35);
+        assert_eq!(top, 100.0 - scroll.thumb);
+        assert!((scroll.thumb_top(7) - (100.0 - scroll.thumb) / 5.0).abs() < 1e-4);
+        // Grabbed 3 below its top and dragged to the track's end: the last offset.
+        assert_eq!(scroll.at_offset(100.0, 3.0), 35);
+        assert_eq!(scroll.at_offset(0.0, 3.0), 0);
+        // A thumb of a fixed height follows by its centre whatever the grab.
+        let fixed = Scroll::new(12, 3, 20.0, 12.0);
+        assert_eq!(fixed.at_offset(20.0, 3.0), fixed.at(20.0));
+        assert_eq!(fixed.at_offset(0.0, 3.0), fixed.at(0.0));
     }
 }
