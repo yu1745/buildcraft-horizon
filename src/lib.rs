@@ -7,6 +7,7 @@
 pub mod commands;
 pub mod energy;
 pub mod gui;
+pub mod inventory;
 pub mod mj;
 pub mod transport;
 pub mod util;
@@ -21,6 +22,7 @@ impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| gui::register(r));
+        let ready = ready.and_then(|()| inventory::debug::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 

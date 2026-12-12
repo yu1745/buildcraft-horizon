@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Imports what the inventory work package (02) needs: the generated debug block its acceptance
+# test drives (`buildcraftlib:inv_test`).
+#   tools/import-wp02 [--output DIR]
+# Without --output the project root is the target. Nothing is added to the creative tabs or the
+# lang files, and no BCCE resource is read. The files are listed in .bc-generated-wp02.json, a
+# list of this package's own.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+python3 -B "$root/tools/wp02_assets.py" --output "$output"

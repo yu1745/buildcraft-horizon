@@ -436,6 +436,110 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 本地化：`zh_cn` 来自 BCCE-team/Localizations（提交钉在 `ui-baseline/bcce/localizations-commit.txt`），
   导入器只收两种语言都有的键。
 
+### 3.15 库存、事务与跨组 ItemStorage（工作包 02）
+
+**库存的状态在哪里。** 机器的物品就是方块实体自己的物品槽：`inventory::host::BeView` 每次读写都经宿主落到
+`entity.item_slot` / `entity.set_item_slot`（写用调用方的事务），没有内存表、没有「下一 tick 再写」，
+所以事务中止时写入随 BE NBT 回滚（3.12 第 7 条）。对外的 `ITEMS` 能力（`SidedItems`）按 `Layout` 给出各面能到的槽：
+每个 `HandlerSpec` 有 `access`（`Insert` / `Extract` / `Both` / `Phantom` / `None`）、`parts`、`limit`、`filter`；
+一面什么都到不了时**返回 0 个槽而不是 `None`**——返回 `None` 会让游戏的默认 provider 接手，把机器私有的槽全暴露出去。
+`Access::Phantom` 的槽对外不可见、也不掉落（BCCE `ItemHandlerManager` 里只有 `PHANTOM` 不进 `handlersToDrop`）。
+每槽上限是 `min(spec.limit, 栈自己的 minecraft:max_stack_size 或物品的默认上限)`。
+
+**跨组 `ItemStorage` 什么时候可用。**（实测 Horizon 1878df8；原始记录 `evidence/wp02/storage-matrix.log`、
+`evidence/wp02/double-chest-2.log`、`evidence/wp02/experiment-client.log`）
+
+1. 凡是有 `ITEMS` 的方块——游戏的容器、堆肥桶端口、模组用 `block_container` 或 `ITEMS` provider 的方块——
+   `STORAGE` 都由**游戏的默认适配器**回答：`cap.owner() == "the game"`，`amount` / `space_for` / `insert` /
+   `extract` / `page` 全部可用。默认适配器是在模组这一侧（`horizon-mod-vocab`）拿 `ITEMS` 能力搭出来的，不经过 wire，
+   所以哪怕 `ITEMS` 是我们自己的 handler（held proxy），`page` 也照常能列。
+2. **模组自己提供的 `STORAGE` handler**（`block_entity_capability(&STORAGE, …)`、`block_capability(…)`，
+   本模组或别的模组）到模组手里是一个 held proxy：只有 `amount` / `space_for` / `insert` / `extract` 过线，
+   `page` 两个方向都没有接线。模组调它的 `page` 会 panic `ItemStorage::page is not available to wasm mods yet`，
+   这次 trap **停掉整个模组组**（实测：之后所有 `bc inv` 命令都变成「Unknown or incomplete command」，连 `bc stats` 也一起消失）。
+   复现：`bc inv flaky <箱子> bulk` 之后 `bc inv storage <箱子> center minecraft:apple force`
+   （原始记录 `evidence/wp02/trap.log`、`evidence/wp02/trap-client.log`）。
+
+3. 所以规则只有一条：**只有 `cap.owner() == "the game"` 的 handler 才列举**（`host::storage_lists`）。
+   其余的一律当作「不能回答」：`Route::Auto` 在嵌套事务里试 `STORAGE`，不能回答就回滚，改走 `ITEMS` 槽枚举
+   （`Moved { route: Items, fell_back: true }`）；显式 `Route::Storage` 返回错误，由调用方结束事务不提交。
+   实测三条路径（箱子 20 个苹果 → 自有方块的 `down` 面）：
+   - 处理器答 `Unavailable`（停掉、忙或越界的模组）：`auto` → `moved=20 route=Items fell_back=true`；
+     `storage` → `the storage handler could not answer`，两边内容不变。
+   - 处理器能按种类回答但不能列举（别的模组的 bulk store）：**往里放**走 `STORAGE`
+     （`moved=5 route=Storage fell_back=false`）；**从里取**要列举 → `auto` 降级
+     `moved=5 route=Items fell_back=true`；`storage` 报错且内容不变。
+   - 交还给游戏适配器后 `page` 恢复，`auto` 回到 `route=Storage`。
+4. 列举要读到游标为 `None`：`page` 在页满时返回下一个游标，27 格的空箱子也答 `next=Some(8)`。
+   `StorageError::Unavailable { owner }` 是「不能回答」，`Overanswered { owner }` 是模组答多了（那次移动会被撤销）。
+5. 什么时候用哪个：SDK 自己的测量是 256 根管、每 tick 各 8 件时 `ITEMS` 2.8 ms/tick、`STORAGE` 3.7 ms/tick
+   （`horizon-mod-vocab/src/item/storage.rs` 的模块文档）；`STORAGE` 的好处是大批量与按种类一次调用。
+   少量物品的管道默认走 `ITEMS`。
+
+**分面规则（实测，`ITEMS` 与 `STORAGE` 一致）**
+
+| 方块 | center | up | down | 四个侧面 |
+| --- | --- | --- | --- | --- |
+| 箱子 / 木桶 / 发射器 | 全部槽 | 全部 | 全部 | 全部 |
+| 双联箱 | 54 槽，两半是同一份内容 | 同 | 同 | 同 |
+| 漏斗 | 5 槽全给 | 全给 | 全给 | 全给（与原版一致：漏斗不按面收窄） |
+| 熔炉 | 3 槽 | 只进料槽 0 | 出料槽 2 + 燃料槽 1 | 只燃料槽 1 |
+| 堆肥桶 | 1 槽（未满 7 级时） | 同 center | 只在 8 级时给 1 槽 | 没有能力（`None`） |
+| 自有方块 | 只 `fuel` | `in` + `out` + `filtered` | 同 | 同 |
+| 无容器的方块 | `None` | `None` | `None` | `None` |
+
+
+实测每个面「放一个苹果再取一个」：漏斗七个面都能放能取；熔炉只有 center 与 up 收下苹果，侧面与底面 `went=0`；
+堆肥桶 center / up 收下（低于 7 级时被消耗，取不出来），侧面没有能力；发射器七个面都能放能取。
+双联箱只有**玩家放置且朝向相同**才会合并：`setblock` 两个相邻的箱子、或一个 `setblock` 加一个朝向不同的玩家放置，
+都还是两个 27 槽的箱子（`evidence/wp02/double-chest.log`）；两个都由玩家从同一侧放置时，两半各答 54 槽、内容相同
+（`evidence/wp02/double-chest-2.log`）。
+
+### 3.16 合成工作台逻辑与配方查询（工作包 02）
+
+BCCE 的 `WorkbenchCrafting`（`lib/tile/craft`）拆成两半：不依赖宿主的部分在 `src/inventory/craft.rs`（纯模块，宿主单测覆盖），
+按网格查配方、取结果和剩余物的接口在 `src/inventory/craft_host.rs`。机器本体（方块、菜单、tick）归 16 包。
+
+纯模块提供：
+
+- `Grid::trim`：`CraftingInput` 的裁剪（去掉空行空列）并记住原点，`Grid::slot_of` 把裁剪后的槽映射回物理槽。
+- `required_stacks` / `has_exact_stacks`：蓝图每槽按「物品 + 组件、数量归 1」累计，材料里每种都要够数。
+- `Workbench`：蓝图脏或黑名单代数变了就重查（`tick`）；按持久化的 id 选配方（`read_selection` / `write_selection`）、
+  `select_recipe` 轮换、`can_craft`、`craft` 的四步（清空网格 → 按蓝图每槽取 1 个 → 配方匹配并组装 → 剩余物与网格余量放回材料）。
+- `Blacklist`：`RecipeBlacklist` 的 `generation` / `publish` / `merge_fail_closed`（deny-wins）。
+- `Recipes` 抽象：`matching` / `assemble` / `assumed` / `is_exact`，由宿主侧回答。
+
+宿主侧 `craft_host::for_grid` 就是 `LevelRef::recipe_for(host, minecraft:crafting, RecipeInput::Crafting)`，
+`EngineRecipes` 把它包成 `Recipes`，同一张网格只问引擎一次。
+
+实测（Horizon 1878df8，`evidence/wp02/craft.log`，命令 `bc inv craft <w> <h> <cells>`）：
+
+| 网格 | 引擎答 |
+|---| --- |
+| 1×1 橡木 | `minecraft:oak_planks` ×4，剩余物 1 项为空 |
+| 1×2 煤上木棍 | `minecraft:torch` ×4 |
+| 3×3 只有中心一格橡木 | 同样匹配木板；剩余物按**传入的 9 格**返回 9 项 |
+| 3×3 牛奶桶×3 / 糖 蛋 糖 / 小麦×3 | `minecraft:cake`，剩余物前 3 格各一个空桶 |
+| 2×1 潜影盒 + 红色染料 | `minecraft:red_shulker_box`（特殊配方，结果由引擎组装） |
+| 2×1 木棍 + 煤（横放） | 无匹配：引擎只做**同尺寸的水平镜像**，不做转置 |
+| 1×1 水桶、1×1 空 | 无匹配（`Ok(None)`） |
+
+结论与规则：
+
+1. 查配方只走 `craft_host::for_grid` / `EngineRecipes`，不要按 `Recipe.ingredients` 自己重写匹配：有序配方的 `ingredients`
+   去掉了空格位置（形状只在 `json` 的 `pattern` 里），引擎的镜像与特殊配方规则也没必要再实现一遍。
+2. 剩余物按传入网格的槽序返回，所以传**裁剪后**的 `Grid`，再用 `Grid::slot_of` 映射回物理槽。
+3. `can_craft` 与 `craft` 之间材料变了要调 `materials_changed()`，蓝图变了要调 `blueprint_changed()`（BCCE 的 `onInventoryChange`）。
+4. `clear_inventory` 放不回材料的剩余物交给调用方的 `spill`（BCCE 那里是直接丢弃）。
+
+降级与未验证：
+
+- 同一蓝图匹配多个配方时，`recipe_for` 只给引擎的第一个：`matching_count() <= 1`、`select_recipe` 恒为 false，
+  持久化的 `selectedCraftingRecipe` 只在等于引擎答案时生效。引擎没有「指定配方匹配网格」的接口，无法忠实移植轮换。
+- `is_exact` 一律答 false（`Ingredients`）：BCCE 两条分支做的事相同（都是 `hasExactStacks`），只影响机器自己的显示。
+- 没有做 `recipes_of_type` 全表缓存 + 模组内匹配；没有对单次查询计时（一次重建 = 一次宿主调用）。
+- `Workbench` 的瞬时网格只在内存里、不随存档保存（与 BCCE 的瞬时容器一致）。
+
 ## 4. 检查单
 
 提交前逐条核对。每条都来自 spike 或 R0 踩到的真实故障。
@@ -505,6 +609,16 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - MJ 只在自有 `i64` 能力里；`EnergyHandler`（u32）只出现在 FE 边界；零头不推送。
 - 需要 `block_energy` 的方块有方块实体。
 
+**库存、过滤器与跨组存储**
+
+- 库存状态只在 BE 物品槽或附件里；能力 handler 的写落在调用方的事务里（能回滚）。
+- 一面到不了任何槽时 `ITEMS` 返回 0 个槽，不返回 `None`。
+- 只对 `cap.owner() == "the game"` 的 `STORAGE` 调 `page`；对模组提供的 handler 绝不调（会 trap 并停掉整组，3.15）。
+- `STORAGE` 的列举读到游标 `None`；`StorageError::Unavailable` 走降级，显式 `Route::Storage` 报错且不提交。
+- 移动的两端共用一个 `Rc<RefCell<&mut dyn ServerHost>>`，任何方法都不跨「过滤器调用 / 另一端调用」持有借用。
+- 合成查配方只走 `craft_host::for_grid` / `EngineRecipes`；剩余物按传入网格槽序返回，所以传裁剪后的 `Grid` 再映射回物理槽（3.16）。
+- `can_craft` 与 `craft` 之间材料变了调 `materials_changed()`，蓝图变了调 `blueprint_changed()`。
+
 **区块与世界**
 
 - 没有调用任何区块加载票据 API。
@@ -572,5 +686,9 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 管道部件的降级与未验证 | 见 `docs/wp08.md`：占用位粗粒度、线的重走分片、`tick`/`activate`/`mj`/自定义绘制只有编译通过、扳手物品未实机验证 |
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |
-| 重负载下停组 | 实测到一次（见 3.13），是环境造成的；低负载下同一场景通过。没有缓解手段，只能分片缩小回调。08 又见到五次（成千条命令铺部件的阶段，load 13–25；三条不同的回溯，perf 那一段另四次通过）：单次回调均值不到 1 ms、
-     不随规模变；客户端用 `taskset` 启动、并行任务换核之后仍停过一次，所以不能只归到两个实例抢核上。用 `tools/wasm_chain.py` 解回溯，见 `docs/wp08.md` |
+| 重负载下停组 | 机器繁忙时（load 13 以上）回调会偶发超过 100 ms 墙钟预算而停组，单次回调均值不到 1 ms、不随规模变。08 铺部件时五次、02 搬物品时一次；**对照实验里没有 08 代码的 master 也停过一次**（`tests/slice1.py --only perf`，load 25–31），所以不是某个包的代码造成的。客户端用 `taskset` 换核不能根除。没有缓解手段，只能分片缩小回调；解回溯用 `tools/wasm_chain.py`，见 `docs/wp08.md` |
+| 模组提供的 `STORAGE` handler 的 `page` | 模组侧调用会 trap 并停掉整组，**已实测**（3.15）。宿主调 wasm handler 的 `page` 不会 trap、只答 `Err(call_refused())`，是读 `horizon-mod-api-gen/src/wire/host.rs` 的 `fallback` 得出的，没有实机验证 |
+| 原生（native）模组的 `STORAGE` handler | 未验证：按 wire 生成规则，native 模组的 handler 到 wasm 模组手里同样是 held proxy，`page` 同样不可用；手边没有 native 模组可测 |
+| 双联箱 | 只验证了「两个箱子都由玩家放置且朝向相同」的合并（54 槽、两半同一份内容）；`setblock` 不合并（3.15） |
+| 蓝图匹配多个配方时的轮换 | 降级：Horizon 1878df8 的 `level.recipe_for` 只返回引擎的第一个匹配，`select_recipe` 恒为 false、持久化的配方 id 只在等于引擎答案时生效（3.16） |
+| 有序配方的转置镜像 | 引擎只做同尺寸的水平镜像，1×2 的火把不接受 2×1 横放（实测，3.16）；BCCE / NeoForge 的转置镜像在 Horizon 上没有 |

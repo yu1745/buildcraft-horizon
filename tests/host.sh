@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,6 +30,10 @@ plug() {
     rustc "$rustc" --edition 2024 --test "$root/tests/plug.rs" -o "$out/plug-tests"
     "$out/plug-tests"
 }
+inventory() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/inventory.rs" -o "$out/inventory-tests"
+    "$out/inventory-tests"
+}
 models() {
     "$root/tests/models.sh"
 }
@@ -47,7 +51,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -57,5 +61,6 @@ else
     plug
     models
     gui
+    inventory
     bake
 fi

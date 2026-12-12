@@ -28,10 +28,11 @@ BCCE（BuildCraft Community Edition，1.21.1-neoforge 目标）在 Horizon `1878
 | `src/energy/` | 引擎：模拟、活塞动画、运动件绘制、方块实体与注册 |
 | `src/transport/` | 物品管道：推进、路由、载荷、世界读写与存档、客户端插值、管理器；`plug/` 是管道的部件（08）：插件框架、命中、绘制、管线 |
 | `src/gui/` | 所有菜单共用的 GUI 框架：位置系统、按钮、槽位规则、幽灵槽、记录槽、滚动条、文本框、悬停提示、帮助与账本；斯特林菜单；每种控件各一个的调试菜单。写菜单见 `docs/wp03.md` 第 2 节 |
+| `src/inventory/` | 库存、事务、过滤器与工作台合成的公用代码；调试方块与 `bc inv`。用法见 `docs/wp02.md` 第 1 节 |
 | `src/models/` | BC8 变量模型的表达式解释器与求值（只进宿主工具，不进 hmod） |
 | `scripts/` | `env.sh`、`build.sh`、`run.sh` |
 | `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`、`import-wp03`、`import-wp08`、`wasm_chain.py`（见 `tools/README.md`） |
-| `tests/` | `host.sh`（宿主测试）、`slice1.py`（切片的实机验收）、`wp03.py`（GUI 框架的实机验收）、`wp08.py`（管道部件的实机验收）、`wp08_states.py`（占用位测量） |
+| `tests/` | `host.sh`（宿主测试）、`slice1.py`（切片的实机验收）、`wp02.py`（库存与事务的实机验收）、`wp03.py`（GUI 框架的实机验收）、`wp08.py`（管道部件的实机验收）、`wp08_states.py`（占用位测量） |
 | `assets/`、`data/` | 模组的资源与声明：导入的记在 `.bc-import-manifest.json`，生成的记在 `.bc-generated.json` |
 | `evidence/slice1/` | 验收的截图、对比图、原始数字与日志 |
 | `evidence/wp03/`、`docs/wp03.md` | 工作包 03（GUI 控件库）的验收证据与交付文档 |
@@ -172,6 +173,7 @@ python3 -B tests/wp03.py --task wp03                      # GUI 框架与斯特�
 - `ARCHITECTURE.md`：工程布局、14 项架构决策（把 `spikes/*/NOTES.md` 的结论落成规则）、提交前的检查单。
 - `WORKPACKAGES.md`：32 个工作包的上游边界、依赖、验收方式与派包顺序。
 - `tools/README.md`：构建、运行、`hdb`、`ui-compare`、资源导入的用法与实机经验。
+- `docs/wp02.md`：工作包 02（库存、事务与过滤器）的交付文档：机器怎么声明库存、推送抽取、用过滤器。
 - `docs/wp03.md`：工作包 03（GUI 控件库）的交付文档：怎么用这套框架写一个新菜单、验收结果、差异与降级。
 - `docs/wp08.md`：管道多部件框架（08）的交付文档：结论、怎么加一个新插件、验收数字、差异与未验证。
 - 工程根 `AGENTS.md`、`docs/`（`SPIKE-COMMON.md`、`PLAN.md`、`WP-COMMON.md`）：Horizon 文档索引、通用约定与进度。

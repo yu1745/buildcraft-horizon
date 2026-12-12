@@ -201,6 +201,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         what @ ("plug" | "wire" | "emit" | "signal" | "input" | "aim" | "wrench") => {
             transport::plug::command(host, what, &argument)
         }
+        "inv" => return crate::inventory::debug::run(host, event),
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -233,6 +234,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc aim <pos:block_pos>",
         "bc wrench <pos:block_pos>",
     ] {
+        event.commands.push(Command::op(usage, 2));
+    }
+    for usage in crate::inventory::debug::usages() {
         event.commands.push(Command::op(usage, 2));
     }
 }
