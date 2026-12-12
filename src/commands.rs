@@ -197,6 +197,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             energy::set_frozen(pos, !energy::is_frozen(pos));
             format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
         }),
+        "inv" => return crate::inventory::debug::run(host, event),
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -221,6 +222,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",
     ] {
+        event.commands.push(Command::op(usage, 2));
+    }
+    for usage in crate::inventory::debug::usages() {
         event.commands.push(Command::op(usage, 2));
     }
 }

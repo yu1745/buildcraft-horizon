@@ -1,8 +1,14 @@
 //! Work package 02: inventories, transactions and filters.
 //!
-//! `stack` names no Horizon type, so `tests/host.sh inventory` runs it on the host against BCCE's
-//! behaviour; `nbt` and `host` put it on Horizon's item stacks and block entities.
+//! The pure modules (`stack`, `filter`, `handler`, `transactor`, `craft`) name no Horizon type,
+//! so `tests/host.sh inventory` runs them on the host against BCCE's behaviour. The host modules
+//! (`nbt`, `host`, `debug`) put them on Horizon's block entities, capabilities and transactions.
+//! `docs/wp02.md` has the "how to use" for the packages that build machines on this.
 
+pub mod debug;
+pub mod filter;
+pub mod handler;
 pub mod host;
 pub mod nbt;
 pub mod stack;
+pub mod transactor;
