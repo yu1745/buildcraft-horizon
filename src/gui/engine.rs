@@ -39,8 +39,9 @@ struct State {
     ledgers: Ledgers,
     /// The panel's top left on screen, as last drawn.
     origin: Option<[f32; 2]>,
-    /// The count of opens of the menu on screen: another count is a menu opened anew.
-    opens: Option<i32>,
+    /// Which opening of the menu is on screen (`gui::menu::session`): another one is a menu
+    /// opened anew.
+    session: Option<crate::gui::menu::Session>,
     /// Whether the ledgers were measured for the menu on screen. BCCE measures once, when the
     /// menu opens: a value that outgrows its line is clipped, it does not widen the panel.
     measured: bool,
@@ -49,12 +50,12 @@ struct State {
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
-    Mutex::new(State { ledgers: Ledgers::default(), origin: None, opens: None, measured: false, selected: None })
+    Mutex::new(State { ledgers: Ledgers::default(), origin: None, session: None, measured: false, selected: None })
 });
 
 /// A new level came up: no menu is open.
 pub fn reset() {
-    STATE.lock().unwrap().opens = None;
+    STATE.lock().unwrap().session = None;
 }
 
 /// A client tick: the ledgers slide (`Ledger_Neptune.tick`).
@@ -208,9 +209,10 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2],
         );
     }
     let mut state = STATE.lock().unwrap();
-    if state.opens != Some(menu.opens) {
+    let session = crate::gui::menu::session(host);
+    if state.session != session {
         open(&mut state, !menu.owner_name.is_empty());
-        state.opens = Some(menu.opens);
+        state.session = session;
     }
     state.origin = Some(origin);
     fill(&mut state, host, &*draw, &menu, host.cursor(), origin);
@@ -255,9 +257,9 @@ fn origin(state: &State) -> Option<[f32; 2]> {
 /// kept for the next menu of its kind. `at` is where the click was from the panel's top left, as
 /// Horizon 1878df8 hands it over (its `native_screen_at` takes the menu's origin off the cursor,
 /// whatever the hook's doc says of the screen's top left). Whether a ledger took the click.
-pub fn click(host: &dyn ClientHost, at: [f32; 2], data: &[i32]) -> bool {
+pub fn click(host: &dyn ClientHost, at: [f32; 2]) -> bool {
     let mut state = STATE.lock().unwrap();
-    if state.opens.is_none() || state.opens != Menu::read(data).map(|menu| menu.opens) {
+    if state.session.is_none() || state.session != crate::gui::menu::session(host) {
         return false;
     }
     let Some(origin) = origin(&state) else { return false };
@@ -273,9 +275,9 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], data: &[i32]) -> bool {
 }
 
 /// `addToolTips`: a ledger not yet where it is going names itself.
-pub fn tooltip(_host: &dyn ClientHost, at: [f32; 2], data: &[i32], lines: &mut Vec<String>) {
+pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>) {
     let state = STATE.lock().unwrap();
-    if state.opens.is_none() || state.opens != Menu::read(data).map(|menu| menu.opens) {
+    if state.session.is_none() || state.session != crate::gui::menu::session(host) {
         return;
     }
     if let Some([ox, oy]) = origin(&state) {

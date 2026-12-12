@@ -265,7 +265,7 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   未染色的面板用 `--mask` 的精确匹配率（R0：1.0000）。基线把**展开账本里的文字和图标画得比原色暗约 1%**
   （×252/255，九宫格与闭合标签不受影响；原因没有查到），所以展开账本用 `within_8`（每通道差 ≤ 8 的比例）判定，
   门槛同为 97%，精确匹配率照写进结果里。R0：面板 0.9948、动力账本 `within_8` 0.9869（精确 0.9136）。
-  展开态面板不匹配的 0.52%（604 个像素）里约 89% 是燃料槽中的煤：基线画了，Horizon 没画（第 6 节「燃料槽里的物品不显示」）；
+  R0 的展开态面板不匹配的 0.52%（604 个像素）里约 89% 是燃料槽中的煤：基线画了，Horizon 没画（第 6 节，工作包 03 已修）；
   其余 68 个像素在面板四角的圆角边上。
 
 ### 3.12 状态持久化与同步规则
@@ -286,6 +286,21 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 7. **事务**：能力 handler 在 `insert`/`extract` 里写 BE NBT 或附件，让事务能回滚；不要在 handler 里改内存表。
    事务没有提交回调；handler 写的 BE NBT 会随事务回滚。
 8. **回调顺序**：`block_changed` 先于 `pre_remove_side_effects`；后者世界只读，改世界的事入队到下一个可写回调。
+9. **带槽位的机器：菜单有几个容器槽，是宿主在打开菜单那一刻按方块实体物品表的长度定的**
+   （Horizon `lan/menu.rs` 的 `shown`，由 `open_block_menu_with_opener` 读出后交给 `open_container`）。
+   物品表一旦经 NBT 重载（`merge_data`、`replace_data`、`/data merge block`、区块加载），就被裁到最后一个非空槽
+   （`save.rs` 的 `decode_mod_block_entity`）：空的机器长度为 0，这时打开的菜单**没有容器槽**，
+   之后所有「槽 0」的包都被当成玩家快捷栏的第 0 格。R0 的燃料槽就是这样空着的：`open_menu` 在打开菜单前用
+   `merge_data` 写 `Opens`，服务端有煤，客户端的槽却被「快捷栏第 0 格是空的」覆盖（`evidence/wp03/fuel-slot-experiments.log`）。
+   物品表只会被一次回 `Changed` 的 tick 重新补齐（`modding/block_entity_tick_reply.rs` 的 `api_block_entity_tick`），
+   而模组在 tick 里看不到它短：宿主先把视图补齐再调模组。所以要守四件事，都由 `src/gui/menu.rs` 承担：
+   菜单用 `gui::menu::open` 打开，且打开它的那个回调里之前不能有 NBT 重载（宿主在钩子返回后才真正打开菜单，
+   所以「先打开再写」和「先写再打开」一样坏）；`block_entity_on_load` 调 `gui::menu::on_load`；
+   模组自己重载了带槽位的方块实体后调 `gui::menu::reloaded`（菜单关着时）；每个带槽位的 tick 结束时调
+   `gui::menu::grown`，被标记的那一次回 `Changed`。给机器写数据尽量在给出 `entity` 的钩子里改 `event.entity.nbt`。
+   实测：空闲时回 `Unchanged` 的机器，重进世界后物品表是空的，菜单打开后点进去的物品同样不显示（同一份日志的 V4）。
+10. **菜单是第几次打开**由 `gui::menu::session` 告诉客户端：服务端在 `menu_extra_data` 里发 4 个字节的令牌，
+    客户端用 `screen_extra_data` 读；服务器没有发时退回「客户端自己数屏幕出现的次数」。不再往 NBT 里写计数（见第 9 条）。
 9. **控制台命令**（`setblock`、`/setblock`、`/fill`、`/data merge`）改模组方块或 BE 后客户端副本不更新；
    模组自己的改动要 `block_entity_sync`。验收脚本因此用下一 tick 的重连和 `getblock` 轮询。
 
@@ -351,6 +366,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 实现了 `block_entity_update_tag`；要让客户端重画时标签内容真的变了，并调了 `block_entity_sync`。
 - 没有指望客户端取消 `keep()`；动画由服务端数据驱动。
 - 一个方块只属于一个方块实体类型。
+- 带槽位的方块实体：`block_entity_on_load` 里调了 `gui::menu::on_load`，tick 末尾调了 `gui::menu::grown`（3.12 第 9 条）。
+- 对带槽位的方块实体用过 `merge_data` / `replace_data` 之后调了 `gui::menu::reloaded`，且当时菜单是关着的。
 - 没有让空闲机器周期性 `block_entity_sync`（每次都是整包，观看者都要重画）。
 - 大数据放附件（少量 `ByteArray`），没有对大 BE 调 `entity.data()`。
 - BE 在 tick 期间被取出世界；tick 中该位置被移除时本次写回会丢弃。
@@ -369,8 +386,11 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 物品贴图在 GUI 图集能找到的目录里，或已加进 `assets/minecraft/atlases/blocks.json`。
 - 不请求不存在的方块键或物品键（会直接崩溃）。
 - `screen_click` / `screen_tooltip` 的 `at` 加了面板原点。
-- 带槽位的菜单：用界面点击（控制台的 `click-at`）放一件物品进去后截图，确认槽里画了出来；
-  控制台 `container` 写入的不算数（R0 的斯特林燃料槽没做到，见第 6 节）。
+- 菜单用 `gui::menu::open` 打开；打开菜单的那个回调里，它之前没有 `merge_data` / `replace_data` / `data merge`
+  （3.12 第 9 条：空容器的菜单会没有容器槽）。
+- 带槽位的菜单：用界面点击（控制台的 `click-at`）放一件物品进去、取出来，截图并用 `ui` 读 `slot-300` 起的容器槽，
+  确认画了出来且数量对；再关闭重开、重进世界各试一次。控制台 `container` 写入的只证明服务端有它。
+  新机器要在「空闲时回 `Unchanged`」的状态下也试重进世界（R0 的燃料槽缺陷就是这一类，见第 6 节）。
 
 **同步与载荷**
 
@@ -424,7 +444,7 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 配方 | 未导入：BCCE 的配方依赖 BCCE 自己的齿轮等中间物品，随材料工作包一起导入 |
 | 引擎链式供电与朝向 | 按 BCCE 重写了放置和旋转逻辑，只做过构建；没有专门的实测 |
 | 展开账本里的文字与图标 | 基线比原色暗约 1%（×252/255），原因未查明；对照用 `within_8` 判定 |
-| 燃料槽里的物品不显示 | **实测缺陷**：玩家用界面点击把物品放进斯特林引擎的燃料槽后，服务端的槽里有它（`/bc engine` 的 `fuel=` 与控制台 `container` 都读得到），菜单里这个槽一直是空的（`evidence/slice1/fuel-slot-not-shown.png`、`fuel-slot-experiment.log`）；用控制台 `container` 加煤同样不显示（`engine-stone-active-compare.png` 里基线的槽中有煤、Horizon 是空的）。复现：`give` 物品 → `interact` 开菜单 → `click-at 248 247` 拿起 → `click-at 320 145` 放入。原因没有查清：客户端画的是它自己那份方块实体的槽内容（`BlockEntity::Mod` 的 `items`），引擎的方块实体每 tick 都回 `Changed`，而 `block_entity_update_tag` 只带引擎数据、不带物品。归 03 与 07：先试把物品按原版格式（`Slot`、`id`、`count`）写进更新标签，并在槽变化时 `block_entity_sync`；再查点击后的菜单同步为什么没有落到客户端副本上 |
+| 燃料槽里的物品不显示 | **已修（工作包 03）**。根因不是 `block_entity_update_tag`（它只合并进 `nbt`，与物品无关）：R0 的 `open_menu` 在打开菜单前用 `merge_data` 写 `Opens` 计数，Horizon 重载方块实体时把物品表裁到最后一个非空槽，空引擎的物品表长度成了 0，服务端就按 **0 个容器槽**打开菜单，之后所有「槽 0」的同步包都被当成玩家快捷栏第 0 格，客户端燃料槽被清空。与 `block_entity_update_tag`、每 tick 回 `Changed` 都无关（`evidence/wp03/fuel-slot-experiments.log`：去掉这次写入即好，先写后开与先开后写一样坏）。规则与做法见 3.12 第 9、10 条；实机结果 `evidence/wp03/fuel-slot-*`、`tests/wp03.py`。`evidence/slice1/` 里 R0 的对照图与 `fuel-slot-*.log` 是修复前的记录 |
 | 冷路径预热 | 未做 |
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |

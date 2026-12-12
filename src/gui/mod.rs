@@ -7,6 +7,7 @@
 
 pub mod engine;
 pub mod ledger;
+pub mod menu;
 
 use std::sync::{LazyLock, Mutex};
 
@@ -27,13 +28,15 @@ pub fn translated(host: &dyn ClientHost, key: &str) -> String {
     host.translate(key).unwrap_or_else(|| key.to_owned())
 }
 
-/// A client tick: every menu's ledgers slide.
-pub fn tick() {
+/// A client tick: every menu's ledgers slide, and a menu that appeared is another opening.
+pub fn tick(host: &dyn ClientHost) {
+    menu::tick(host);
     engine::tick();
 }
 
 /// A new level came up: no menu is open and no ledger remembers a click.
 pub fn reset() {
+    menu::reset();
     engine::reset();
 }
 

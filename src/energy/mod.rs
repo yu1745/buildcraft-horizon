@@ -322,11 +322,11 @@ fn save_engine(nbt: &mut Compound, engine: &Engine, facing: usize) {
 /// | 10 | the buffer's size, MJ |
 /// | 11 | the heat level, thousandths |
 /// | 12 | free |
-/// | 13 | how many times the menu was opened |
+/// | 13 | free: it was the count of openings, which the client now hears from `gui::menu::session` |
 /// | 14 | whether the engine knows its owner |
 /// | 15 | free |
 /// | 16–23 | the owner's name: two characters a slot, a name being at most sixteen long |
-fn menu_data(engine: &Engine, opens: i32, owner: &str, out: &mut Vec<i32>) {
+fn menu_data(engine: &Engine, owner: &str, out: &mut Vec<i32>) {
     out.clear();
     util::words(engine.power, out);
     util::words(engine.output, out);
@@ -337,7 +337,7 @@ fn menu_data(engine: &Engine, opens: i32, owner: &str, out: &mut Vec<i32>) {
     out.push((engine.max_power() / MICRO) as i32);
     out.push((engine.heat_level() * 1000.0) as i32);
     out.push(0);
-    out.push(opens);
+    out.push(0);
     out.push(i32::from(!owner.is_empty()));
     out.push(0);
     pack_name(owner, out);
@@ -380,8 +380,6 @@ pub struct Menu {
     pub pumping: bool,
     /// How much of the fuel is left, percent: 0 when nothing burns.
     pub fuel_left: i32,
-    /// How many times this engine's menu was opened: a new count is a screen opened anew.
-    pub opens: i32,
     /// Who placed the engine, if anyone: empty for none.
     pub owner_name: String,
 }
@@ -398,7 +396,6 @@ impl Menu {
             stage: data[7].clamp(0, 4) as usize,
             pumping: data[8] != 0,
             fuel_left: data[9].clamp(0, 100),
-            opens: data[13],
             owner_name: unpack_name(&data[16..24]),
         })
     }
@@ -451,20 +448,11 @@ fn stage_of(nbt: &Compound) -> usize {
     util::int(nbt, "Stage").clamp(0, 4) as usize
 }
 
-/// Opens a mod block's menu. A block whose template is no container opens nothing on its own:
-/// `block_container` names the menu, and the engine asks for it in `use_without_item`.
-fn open_menu(host: &mut dyn ServerHost, click: &BlockClick<'_>, level: LevelRef) -> Option<InteractionResult> {
-    let player = host.player(click.player)?;
-    let entity = host.block_entity(level, click.pos)?;
-    let mut opens = Compound::new();
-    let count = entity.data(host).map_or(0, |nbt| util::int(&nbt, "Opens"));
-    opens.insert("Opens".into(), Tag::Int(count.wrapping_add(1)));
-    let _ = entity.merge_data(host, opens);
-    (player.open_menu(host, entity) == Ok(true)).then_some(InteractionResult::Success)
-}
-
-/// The engine's block entity: its tick, what clients are told, its piston and its screen.
+/// The engine's block entity: its tick, what clients are told, its piston and its screen. Its
+/// menus open through `gui::menu::open`, and it keeps to that module's rules for machines with
+/// slots (`ARCHITECTURE.md` 3.12).
 pub struct EnginePart;
+
 
 #[mod_api::horizon_part]
 impl BlockPart for EnginePart {}
@@ -473,6 +461,11 @@ impl BlockPart for EnginePart {}
 impl BlockEntityPart for EnginePart {
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
+    }
+
+    /// The engine's item list arrived trimmed to its last occupied slot (`gui::menu`).
+    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
+        gui::menu::on_load(side, event);
     }
 
     /// Nothing goes into an engine's slot but a Stirling engine's fuel.
@@ -502,13 +495,17 @@ impl BlockEntityPart for EnginePart {
             *event.reply = BlockEntityTickReply::Changed;
             host.block_entity_sync(pos);
         }
-        let Some(simulation) = simulation(kind) else { return };
+        let Some(simulation) = simulation(kind) else {
+            // An engine type without a simulation yet: its slot list is still padded.
+            gui::menu::grown(host, event);
+            return;
+        };
         if is_frozen(pos) {
             // Held still, it still tells its menu what it holds.
             let held = load_engine(&event.entity.nbt, simulation);
             let nbt = &mut event.entity.nbt;
             let mut data = Vec::with_capacity(24);
-            menu_data(&held, util::int(nbt, "Opens"), util::text(nbt, "Owner").as_deref().unwrap_or_default(), &mut data);
+            menu_data(&held, util::text(nbt, "Owner").as_deref().unwrap_or_default(), &mut data);
             event.entity.data = data;
             *event.reply = BlockEntityTickReply::Changed;
             return;
@@ -569,7 +566,7 @@ impl BlockEntityPart for EnginePart {
         let nbt = &mut event.entity.nbt;
         save_engine(nbt, &engine, facing);
         let mut data = Vec::with_capacity(24);
-        menu_data(&engine, util::int(nbt, "Opens"), util::text(nbt, "Owner").as_deref().unwrap_or_default(), &mut data);
+        menu_data(&engine, util::text(nbt, "Owner").as_deref().unwrap_or_default(), &mut data);
         if data != event.entity.data {
             event.entity.data = data;
         }
@@ -662,11 +659,11 @@ impl BlockEntityPart for EnginePart {
     }
 
     fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        gui::engine::click(host, event.at, event.data).then_some(0)
+        gui::engine::click(host, event.at).then_some(0)
     }
 
     fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
-        gui::engine::tooltip(host, event.at, event.data, event.lines);
+        gui::engine::tooltip(host, event.at, event.lines);
     }
 }
 
@@ -678,7 +675,7 @@ impl BlockPart for EngineBlock {
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let level = host.player(event.click.player)?.level(host)?;
         (placed(&*host, level, event.click.pos).is_some_and(|(kind, _)| kind == STIRLING))
-            .then(|| open_menu(host, event.click, level))
+            .then(|| gui::menu::open(host, event.click, level))
             .flatten()
     }
 
@@ -768,6 +765,7 @@ pub fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let _ = ENGINE.set(block);
+    gui::menu::declare(BLOCK, MENU);
     let entity = r.block_entity_type("engine").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, EnginePart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, EngineBlock);

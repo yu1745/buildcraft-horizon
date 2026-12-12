@@ -85,14 +85,19 @@ impl Hooks for BuildCraft {
         gui::reset();
     }
 
+    /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
+    fn menu_extra_data(&self, host: &mut dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> Option<Vec<u8>> {
+        gui::menu::extra_data(host, event)
+    }
+
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         energy::reset();
     }
 
-    fn client_tick_post(&self, _: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         transport::client::tick();
-        gui::tick();
+        gui::tick(host);
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
