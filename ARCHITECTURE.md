@@ -445,6 +445,51 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 都还是两个 27 槽的箱子（`evidence/wp02/double-chest.log`）；两个都由玩家从同一侧放置时，两半各答 54 槽、内容相同
 （`evidence/wp02/double-chest-2.log`）。
 
+### 3.16 合成工作台逻辑与配方查询（工作包 02）
+
+BCCE 的 `WorkbenchCrafting`（`lib/tile/craft`）拆成两半：不依赖宿主的部分在 `src/inventory/craft.rs`（纯模块，宿主单测覆盖），
+按网格查配方、取结果和剩余物的接口在 `src/inventory/craft_host.rs`。机器本体（方块、菜单、tick）归 16 包。
+
+纯模块提供：
+
+- `Grid::trim`：`CraftingInput` 的裁剪（去掉空行空列）并记住原点，`Grid::slot_of` 把裁剪后的槽映射回物理槽。
+- `required_stacks` / `has_exact_stacks`：蓝图每槽按「物品 + 组件、数量归 1」累计，材料里每种都要够数。
+- `Workbench`：蓝图脏或黑名单代数变了就重查（`tick`）；按持久化的 id 选配方（`read_selection` / `write_selection`）、
+  `select_recipe` 轮换、`can_craft`、`craft` 的四步（清空网格 → 按蓝图每槽取 1 个 → 配方匹配并组装 → 剩余物与网格余量放回材料）。
+- `Blacklist`：`RecipeBlacklist` 的 `generation` / `publish` / `merge_fail_closed`（deny-wins）。
+- `Recipes` 抽象：`matching` / `assemble` / `assumed` / `is_exact`，由宿主侧回答。
+
+宿主侧 `craft_host::for_grid` 就是 `LevelRef::recipe_for(host, minecraft:crafting, RecipeInput::Crafting)`，
+`EngineRecipes` 把它包成 `Recipes`，同一张网格只问引擎一次。
+
+实测（Horizon 1878df8，`evidence/wp02/craft.log`，命令 `bc inv craft <w> <h> <cells>`）：
+
+| 网格 | 引擎答 |
+|---| --- |
+| 1×1 橡木 | `minecraft:oak_planks` ×4，剩余物 1 项为空 |
+| 1×2 煤上木棍 | `minecraft:torch` ×4 |
+| 3×3 只有中心一格橡木 | 同样匹配木板；剩余物按**传入的 9 格**返回 9 项 |
+| 3×3 牛奶桶×3 / 糖 蛋 糖 / 小麦×3 | `minecraft:cake`，剩余物前 3 格各一个空桶 |
+| 2×1 潜影盒 + 红色染料 | `minecraft:red_shulker_box`（特殊配方，结果由引擎组装） |
+| 2×1 木棍 + 煤（横放） | 无匹配：引擎只做**同尺寸的水平镜像**，不做转置 |
+| 1×1 水桶、1×1 空 | 无匹配（`Ok(None)`） |
+
+结论与规则：
+
+1. 查配方只走 `craft_host::for_grid` / `EngineRecipes`，不要按 `Recipe.ingredients` 自己重写匹配：有序配方的 `ingredients`
+   去掉了空格位置（形状只在 `json` 的 `pattern` 里），引擎的镜像与特殊配方规则也没必要再实现一遍。
+2. 剩余物按传入网格的槽序返回，所以传**裁剪后**的 `Grid`，再用 `Grid::slot_of` 映射回物理槽。
+3. `can_craft` 与 `craft` 之间材料变了要调 `materials_changed()`，蓝图变了要调 `blueprint_changed()`（BCCE 的 `onInventoryChange`）。
+4. `clear_inventory` 放不回材料的剩余物交给调用方的 `spill`（BCCE 那里是直接丢弃）。
+
+降级与未验证：
+
+- 同一蓝图匹配多个配方时，`recipe_for` 只给引擎的第一个：`matching_count() <= 1`、`select_recipe` 恒为 false，
+  持久化的 `selectedCraftingRecipe` 只在等于引擎答案时生效。引擎没有「指定配方匹配网格」的接口，无法忠实移植轮换。
+- `is_exact` 一律答 false（`Ingredients`）：BCCE 两条分支做的事相同（都是 `hasExactStacks`），只影响机器自己的显示。
+- 没有做 `recipes_of_type` 全表缓存 + 模组内匹配；没有对单次查询计时（一次重建 = 一次宿主调用）。
+- `Workbench` 的瞬时网格只在内存里、不随存档保存（与 BCCE 的瞬时容器一致）。
+
 ## 4. 检查单
 
 提交前逐条核对。每条都来自 spike 或 R0 踩到的真实故障。
@@ -518,6 +563,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 只对 `cap.owner() == "the game"` 的 `STORAGE` 调 `page`；对模组提供的 handler 绝不调（会 trap 并停掉整组，3.15）。
 - `STORAGE` 的列举读到游标 `None`；`StorageError::Unavailable` 走降级，显式 `Route::Storage` 报错且不提交。
 - 移动的两端共用一个 `Rc<RefCell<&mut dyn ServerHost>>`，任何方法都不跨「过滤器调用 / 另一端调用」持有借用。
+- 合成查配方只走 `craft_host::for_grid` / `EngineRecipes`；剩余物按传入网格槽序返回，所以传裁剪后的 `Grid` 再映射回物理槽（3.16）。
+- `can_craft` 与 `craft` 之间材料变了调 `materials_changed()`，蓝图变了调 `blueprint_changed()`。
 
 **区块与世界**
 
@@ -576,3 +623,5 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 模组提供的 `STORAGE` handler 的 `page` | 模组侧调用会 trap 并停掉整组，**已实测**（3.15）。宿主调 wasm handler 的 `page` 不会 trap、只答 `Err(call_refused())`，是读 `horizon-mod-api-gen/src/wire/host.rs` 的 `fallback` 得出的，没有实机验证 |
 | 原生（native）模组的 `STORAGE` handler | 未验证：按 wire 生成规则，native 模组的 handler 到 wasm 模组手里同样是 held proxy，`page` 同样不可用；手边没有 native 模组可测 |
 | 双联箱 | 只验证了「两个箱子都由玩家放置且朝向相同」的合并（54 槽、两半同一份内容）；`setblock` 不合并（3.15） |
+| 蓝图匹配多个配方时的轮换 | 降级：Horizon 1878df8 的 `level.recipe_for` 只返回引擎的第一个匹配，`select_recipe` 恒为 false、持久化的配方 id 只在等于引擎答案时生效（3.16） |
+| 有序配方的转置镜像 | 引擎只做同尺寸的水平镜像，1×2 的火把不接受 2×1 横放（实测，3.16）；BCCE / NeoForge 的转置镜像在 Horizon 上没有 |

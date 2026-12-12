@@ -13,3 +13,5 @@ pub mod fluid;
 pub mod handler;
 #[path = "../../src/inventory/transactor.rs"]
 pub mod transactor;
+#[path = "../../src/inventory/craft.rs"]
+pub mod craft;

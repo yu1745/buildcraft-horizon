@@ -26,6 +26,7 @@
 //! | `bc inv storage <pos> <side> <item> [force]` | what `ITEMS` and `STORAGE` answer there; `force` lists a mod's own handler too, which traps the mod |
 //! | `bc inv flaky <pos> <off|unavailable|bulk>` | a mod's own `STORAGE` handler there instead of the game's |
 //! | `bc inv filters <pos>` | what the game says of every stack there: whether it burns, and its damage |
+//! | `bc inv craft <w> <h> <cells>` | what the engine makes of a crafting grid: its recipe, result and remainders |
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -36,6 +37,7 @@ use mod_api::*;
 use crate::inventory::filter::{SameItem, StackFilter};
 use crate::inventory::handler::{Access, Handler, Part, set_stack};
 use crate::inventory::stack::Stack;
+use crate::inventory::craft_host;
 use crate::inventory::host::{self, BeView, End, Filter, HandlerSpec, Layout, Route};
 use crate::util::{self, Pos};
 
@@ -409,6 +411,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "storage" => storage(host, event),
         "flaky" => flaky(host, event),
         "filters" => filters(host, event),
+        "craft" => craft(host, event),
         _ => return Flow::Continue,
     };
     let line = answer.unwrap_or_else(|error| format!("bc inv {what}: {error}"));
@@ -417,7 +420,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
 }
 
 /// Every usage of `bc inv`: operators only, they are a test's tools.
-pub fn usages() -> [&'static str; 9] {
+pub fn usages() -> [&'static str; 10] {
     [
         "bc inv put <pos:block_pos> <slot:integer> <item:item> <count:integer>",
         "bc inv fill <pos:block_pos> <side:word> <item:item> <count:integer>",
@@ -428,6 +431,7 @@ pub fn usages() -> [&'static str; 9] {
         "bc inv storage <pos:block_pos> <side:word> <item:item> [list:word]",
         "bc inv flaky <pos:block_pos> <state:word>",
         "bc inv filters <pos:block_pos>",
+        "bc inv craft <width:integer> <height:integer> <cells:text>",
     ]
 }
 
@@ -633,6 +637,44 @@ fn filters(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<
         );
     }
     Ok(format!("filters [{out} ]"))
+}
+
+
+/// `bc inv craft <w> <h> <cells>`: what the engine makes of a crafting grid: its cells in
+/// row-major order, as comma-separated item ids with `-` or nothing for an empty cell. The host
+/// half of the crafting lookup, which the host tests cannot reach.
+fn craft(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
+    let width = integer(event.command.argument("width"))?.clamp(1, 3) as u32;
+    let height = integer(event.command.argument("height"))?.clamp(1, 3) as u32;
+    let cells = word(event.command.argument("cells"))?;
+    let level = level_of(host, event)?;
+    let mut stacks = Vec::new();
+    for cell in cells.split(',') {
+        if cell.is_empty() || cell == "-" {
+            stacks.push(None);
+            continue;
+        }
+        let (namespace, path) = cell.split_once(':').unwrap_or(("minecraft", cell));
+        let id = Identifier::from_parts(namespace, path).map_err(|error| format!("{cell}: {error}"))?;
+        let key = host.item_key(&id).ok_or_else(|| format!("{cell}: unknown item"))?;
+        stacks.push(Some(ItemStack::of(key)));
+    }
+    if stacks.len() != (width * height) as usize {
+        return Err(format!("{} cells are wanted, {} were given", width * height, stacks.len()));
+    }
+    let found = craft_host::for_grid(&*host, level, width, height, stacks).map_err(|error| format!("{error:?}"))?;
+    let Some(assembled) = found else { return Ok("craft none".to_owned()) };
+    let remainders = assembled
+        .remainders
+        .iter()
+        .map(|stack| stack.as_ref().map_or_else(|| "-".to_owned(), |stack| stack_line(&*host, stack)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Ok(format!(
+        "craft recipe={} out={} remainders=[{remainders}]",
+        assembled.recipe,
+        stack_line(&*host, &assembled.result)
+    ))
 }
 
 /// What `ITEMS` and `STORAGE` answer for the block at `pos` through its face `side`, asked
