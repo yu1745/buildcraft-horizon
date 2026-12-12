@@ -1,0 +1,402 @@
+# BuildCraft Horizon 架构
+
+本文是 R0 的地基说明，也是后续工作包的规则来源：模块放哪、每个子系统怎么定下的、写代码前必须核对的检查单。
+行为、数值、资源和 GUI 以 BCCE（1.21.1-neoforge 目标）为准；设计依据是 `spikes/*/NOTES.md` 的实测，
+本文只引用结论，数字出处在各 spike 的 NOTES 里。
+
+## 1. 总览
+
+- 一个 crate、一个模组：id `buildcraft`，`api = "0.2"`，`side = "both"`，纯 WASM。
+  SDK 固定 Horizon `1878df8`（`Cargo.toml` 的 `[package.metadata.horizon]`）。
+- 一个模组拥有 BCCE 的全部命名空间（`horizon-mod.toml` 的 `namespaces`，共 9 个：
+  `buildcraftcore/transport/energy/factory/builders/silicon/robotics/lib/compat`）。
+  注册名、贴图路径、语言键、配方都沿用 BCCE，所以资源能原样导入。**注册名只增不改**：
+  存档按名字记方块、物品和方块状态，枚举属性的值表（引擎的 `type`、管道的 `kind`）已经一次定死。
+- 服务端是唯一真相：所有推进在服务端；客户端只做插值、动画和绘制。
+
+## 2. 工程布局
+
+| 路径 | 内容 |
+|---|---|
+| `src/lib.rs` | 入口：`impl Hooks`，每个钩子只转给对应子系统 |
+| `src/util.rs` | 位置、方向、NBT 读写、数字格式（`mj_number`、`heat_number`） |
+| `src/mj.rs` | MJ 单位常量（`MICRO`、`MICRO_PER_FE`） |
+| `src/energy/` | 引擎：`engine.rs` 模拟、`piston.rs` 活塞动画、`render.rs` 运动件绘制、`mod.rs` 方块实体与注册 |
+| `src/transport/` | 物品管道：`sim.rs` 推进、`route.rs` 钻石管路由、`wire.rs` 载荷、`world.rs` 世界读写与存档、`client.rs` 客户端插值、`mod.rs` 管理器与方块 |
+| `src/gui/` | GUI：`ledger.rs` 账本框架、`engine.rs` 斯特林菜单、`mod.rs` 公共绘制 |
+| `src/models/` | BC8 变量模型工具（表达式解释器、求值、烘焙），**只进宿主工具，不进 hmod** |
+| `src/commands.rs` | `bc ...` 调试命令 |
+| `tests/` | 宿主测试（`engine.rs`、`transport.rs`、`models.rs`、`host.sh`）与验收脚本 `slice1.py` |
+| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1` |
+| `assets/`、`data/` | 模组的资源与声明：导入的（`.bc-import-manifest.json`）和生成的（`.bc-generated.json`） |
+| `evidence/` | 验收截图、对比图、原始日志 |
+
+### 新代码放哪
+
+BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`energy`、`factory`、`builders`、`silicon`、
+`robotics`、`compat` 各一个目录。BCCE 的 `lib` 是公共代码，按主题拆开放：
+
+| BCCE `lib/…` | 放到 |
+|---|---|
+| `gui`、`client/gui` | `src/gui/`（账本、按钮、槽、语句控件、位置系统 `gui/pos`） |
+| `client/model`、`expression` | `src/models/`（离线烘焙；运行时解释器若需要，另开 `src/models/runtime/`） |
+| `internal/mj` | `src/mj.rs` 与 `src/energy/` 的能力部分 |
+| `inventory`、`inventory/filter`、`tile/item`、`tile/craft` | `src/inventory/` |
+| `fluid`、`client/render/fluid` | `src/fluid/` |
+| `statement`、`internal/statement` | `src/statement/` |
+| `misc`、`nbt`、`net`、`cache`、`delta`、`list`、`json`、`recipe`、`marker`、`chunkload` | 用到时按主题建文件，不整体搬运 |
+
+规则：
+
+1. **模拟与宿主分开**。规则、数值、状态机写成不引用任何 Horizon 类型的模块（如 `energy/engine.rs`、
+   `transport/sim.rs`），宿主只经 `trait`（`Receiver`、`Supply`、`Sink`、`Observer`）接进来。
+   这类模块用 `#[path]` 引成 crate 根做宿主测试，登记到 `tests/host.sh`。
+2. 每个子系统一个 `pub fn register(r: &mut dyn Registrar) -> Result<(), String>`，由 `lib.rs::register` 依次调用；
+   钩子实现放在各自模块的 `impl BlockPart` / `impl BlockEntityPart` / `impl ItemPart` 里。
+3. 客户端与服务端的跨线程状态一律 `static … : LazyLock<Mutex<…>>`；**持锁期间不调宿主**。
+
+## 3. 架构决策
+
+每条写明决定、理由和依据。标「spike」的数字来自 spike 的实机测量，R0 没有重测。
+
+### 3.1 管道方块与在途物品（spike-01、spikes-b/01）
+
+**决定**
+
+- 所有管型共用一个方块 `buildcrafttransport:pipe_holder`。方块状态 = `kind`（40 个值，BCCE 的全部管型）
+  + 6 个连接方向布尔属性，共 2560 态。轮廓和碰撞表只按 6 个连接位给（64 条）。
+- 管道本体是 **multipart 静态模型**：中心块 + 每个连接方向一个臂模型，按 `kind` 和连接位组合，`cutout` 渲染。
+  几何照 `PipeBaseModelGenStandard`（中心半径 0.25、臂到 0.375、四条边带 UV 和 `uvsRot`），由
+  `tools/slice1_assets.py` 用 BCCE 的四边形算法算出。普通管道因此**没有逐帧成本**。
+- 推进：**每个维度一个管理器**，在 `level_tick_post` 里推进全维度管道。不注册方块实体 ticker
+  （spike：每管一个 ticker 空转 11–23 µs/tick、干活 40–100 µs；500 段石管 MSPT 48 ms 对 12 ms）。
+- 同步：**每 tick 给每个玩家发一包自定义载荷** `buildcrafttransport:items`，内容是这一 tick 开始的每个「半程」
+  （位置、方向、速度、起止 tick、带 uid 的物品 NBT）；单包上限 1500 个半程、192 KiB。玩家被发送区块时另发一包该区块的快照。
+- 客户端：按载荷**到达时刻**起算，滞后 3 tick（`DEFAULT_LAG`），帧间用 partial tick 插值；已离开管道但没画完的半程留到画完。
+  有半程的管道每帧 `block_entity_submit` 画物品，40 tick 没有新半程就 `keep()`。
+- 存档：在途物品存**维度附件**（每 200 根管一页），有变动的情况下每 20 tick 写一次（`FLUSH_EVERY`），
+  `server_stopping` 再写一次。每件物品带唯一 uid，加载时同一 uid 只取开始 tick 最晚的一条（对账丢掉重复的半程）。
+- 拆管：`block_changed` 只登记「这根管的方块没了」；`pre_remove_side_effects` 取走物品交给掉落；
+  下一个维度 tick 仍登记在册的，由模组自己生成掉落（兜底）。
+- 木管的抽取由 MJ 驱动：引擎在行程中点对木管推一次 MJ，木管每 1 MJ 抽 1 件（`MJ_PER_ITEM`），`EXTRACT_SPEED = 0.08`。
+
+**与 spike 的差异及理由**：spike-02 建议「空状态模型 + BE 画本体」。R0 把 `kind` 放进方块状态并改用 multipart 静态模型，
+因为 (1) 战利品表可以用 `block_state_property` 按管型掉对应物品，不需要代码；(2) 静态模型进区块网格，没有 `keep()` 的失效问题；
+ (3) 2560 态的形状表很小。**代价**：状态数会随属性相乘，见 3.2。
+
+**未决**：金管（每 2 tick 一根）下客户端与服务端的同步是否平滑。R0 的数字见 `evidence/slice1/` 与 `README.md`。
+
+### 3.2 管道多部件：插件、伪装、管线（spike-02）
+
+- **占用位**：spike 验证过 6 连接位 + 6 占用位（`att_*`，4096 态）驱动轮廓和碰撞。R0 已有 `kind`（40），
+  再乘 64 个占用位是 163840 态；spike 实测单个带占用位的方块形状表 5.9 MB、启动多 1 s。
+  **负责插件的工作包先实测形状表内存和启动时间**，超了就把占用位移到方块实体里：
+  选中框用 `block_highlight` + `submit_custom_geometry`，命中由服务端自己射线（`LevelRef::clip`）判定。
+  无论哪种，**连接位必须留在方块状态里**（模板的连接属性和区块网格剔除靠它）。
+- 插件、伪装、管线全部存方块实体，`block_entity_submit` 里**必须 `keep()`**（spike：1000 根 9–10 ms/帧；不 keep 2–7 fps）。
+  数据用少量 Int 或 `Tag::ByteArray`，不要 `entity.data()` 读大 NBT。
+- **render 纪元**：`keep()` 只在自身方块状态、BE 数据、**自身格**光照变化时失效，邻块变化不算。
+  邻块变化钩子里把纪元 +1 并写进更新标签再 `block_entity_sync`，否则伪装的光照/AO 停在放置那一刻。
+- 伪装用 project 画法（`block_sprites` + `quad`），AO 按 `compute_ao` 规则做 4×4 近似；接受侧面比地形暗 7.5%（南北）/17%（东西）。
+  `FaceSprite::quad_on` 的角序跟着贴图旋转走，子面沿用整面角序。
+- 插件模型用 standalone model + `draw.terrain_model`（地形方向明暗）；`draw.model` 是实体 diffuse 表，侧面偏暗。
+- 按部件拆卸：`on_destroyed_by_player` 返回 `Some(false)` 只拆一件；`block_entity_view_distance` 按需调大（默认 64 格）。
+
+### 3.3 MJ 能量（spike-03）
+
+- MJ 是 BuildCraft 自己的能量：**`i64` 的微 MJ**，放在自有能力后面：
+  `pub const MJ: CapabilityKey<dyn MjHandler> = CapabilityKey::new("buildcraft:mj")`（`src/energy/mod.rs`）。
+  `MjHandler { amount, capacity, insert(host, tx, micro), extract(...), pulsed(), can_insert() }`。
+  不用宿主的 `EnergyHandler` 存 MJ：它是 `u32`，微 MJ 下上限 4294 MJ。
+- 推送模型与 BCCE 一致：引擎在行程中点把电推给朝向的方块，没有电缆网络。
+  接收方用 `level.capability(host, &MJ | &ENERGY, pos, Some(side))` 找：MJ 走自定义能力，FE 走宿主 `ENERGY`。
+  换算只在边界：1 MJ = 10 FE = 10 EU（`mj::MICRO_PER_FE` = 100000）。**不足 0.1 MJ 的零头不推送，留在源里**（不丢失）。
+- 与 IC2 互通要**转换方块**（两侧各实现一种能力）：引擎贴 BatBox/机器的输入面可用，贴线缆不行；IC2→BC 只能靠转换器。
+- 引擎是源不是容器：`EnginePort::can_insert()` 为 false、`insert` 回 0。
+- 事务里的写入要直接落到 BE NBT 或附件（能随事务回滚），不要用「收件箱等下一 tick 再写」：
+  后者读数有 1 tick 在途差额，对在事务里推送的外部调用方不安全。
+
+### 3.4 引擎（spike-03）
+
+- 模拟：`TileEngineBase_BC8` 原样搬成 `energy/engine.rs`（`Engine`、`Kind`、`Stage`、`Supply`、`Receiver`），单测覆盖数值。
+  R0 实装红石引擎与斯特林引擎；内燃、创造、FE 引擎的方块状态和物品已注册（id 不再移动），行为留给工作包。
+- 方块 `buildcraftcore:engine`：属性 `type`（wood/stone/iron/creative/fe）+ `facing`（6 向），30 态。
+  朝向在方块状态里（BCCE 存在 NBT）：**外壳是 6 向静态模型**（每种 `type` 一个模型，由 blockstate 旋转，
+  经 `tools/bake_bcmodels` 从 `engine_base.json` 烘焙）；运动件（活塞头、露出的腔壁、灯带）由方块实体每帧画。
+- 动画策略：**泵动时每帧重提交，静止时 `keep()`**；重启动画靠服务端 `block_entity_sync`
+  （行程开始、泵动变化、热量阶段变化时各一次）。客户端不能主动取消 `keep()`。
+  `block_entity_submit` 每台每帧固定开销 14–17 µs（spike），所以静止即 keep、`block_entity_view_distance` 按需限制。
+- NBT 键与 BCCE 同名：`Heat`、`Power`、`Output`、`Burn`、`Total`、`Progress`、`Part`、`Pumping`、`Speed`、`Esum`、`Stage`、
+  `Facing`（朝向的缓存）及统计 `Gen`/`Pushed`/`Strokes`/`Ticks`。
+- 朝向（`onPlacedBy` → `MultiBlockItem.place`，tick 内 `rotateIfInvalid`）：从被点击面的反方向起按枚举序找第一个接收者
+  （`MjHandler::can_insert()` 或 FE 的 `room > 0`；同类同向引擎链最多 2 台）；玩家放置优先被点击面的反方向，否则朝上。
+- 服务端成本：朴素的每 tick 写 NBT 最小 60 µs、平均 115 µs（spike）。R0 仍然每 tick 读写 NBT；
+  **量铺开前要优化**：只在行程开始和中点查接收方、降频 tick（红石引擎一个行程 50–200 tick）。
+
+### 3.5 BC8 变量模型（spike-03）
+
+- 1.21.1 实际只有 8 个变量模型 JSON、71 条表达式（门、门动态件、透镜、脉冲器、条纹、蒸馏器、引擎底座、两个 GUI）。
+  用到的只有算术、比较、三目、逻辑、字符串拼接、枚举、`Facing`，函数只有 `abs`、`array_prefix`、`convertColourToArgb`。
+- **离线烘焙为主**：`tools/bake_bcmodels OUT_DIR NAMESPACE [engine|gate|all]`（源码 `tools/bake_bcmodels.rs`，
+  与宿主测试共用 `tests/models.rs` 的 `bake_engine` / `bake_gate`）把每个离散状态求值成原版 JSON 模型
+  （门 4 材质 × 2 逻辑 × 5 修饰 × 6 面 = 240 个，960 KB）。运行时零成本、不依赖客户端求值。
+  新的变量模型按同样方式加一个 `bake_*` 函数，由该包的导入步骤调用。
+- **运行时解释器兜底**：连续动画（蒸馏器的 stateful 变量、脉冲器的 LED、引擎运动件）保留运行时求值，
+  输入由 BE NBT 提供。解释器子集约 2000 行（`src/models/{expr,json,varmodel}.rs`），不必移植 ANTLR 生成的函数节点。
+  两者共用同一个求值器，烘焙结果与运行时一致。
+- 烘焙时的坑：子模型 `values` 覆盖父模型同名变量；`convertColourToArgb` 用 `ColourUtil.getLightHex`；
+  `rotateTextureUp(1)` = 顶点 n 取原顶点 n+1 的 UV；face `rotation` 单位是度。
+- 着色：方块的 `tintindex` 在 Horizon 无效 → 离线预染色，每种颜色一张贴图（LED 的 `{ns}:block/led_<colour>`）。
+
+### 3.6 区块加载（spike-04）
+
+- **区块加载票据（`TicketController`）在 WASM 必停组**，SDK 缺陷、无绕法。全工程禁止调用票据相关 API，评审时逐个包核对。
+- 降级：`ChunkRef::set_forced(host, true/false)`（持久，随存档保存）。它**没有所有权**，所以做一个 `ChunkLoader` 服务
+  （对应 BCCE 的 `ChunkLoaderManager` / `IChunkLoadingTile`）：机器只在 NBT 里写「我要哪些区块」，
+  服务统一 `set_forced`，记录 `(cx, cz, held_before, owner)`；释放入队，由下一个可写回调执行；每 tick 固定数量（spike 16 个）。
+- 加载期对账：`level_load` 后对 `level.forced_chunks(host)` 对账，没有活着的机器认领的释放掉；
+  获取时用 `held_before` 避让管理员自己的 `/forceload`。
+- `PlayerRef::set_chunk_areas` 只做可选增强：每次调用**替换本模组对该玩家的全部区域**，必须由一个全局注册表代发；
+  不保存，玩家登录时补发。
+- 未加载区块：读返回空、写被丢弃、不触发加载、无报错。游标遇到未加载格要记下并停下本片，不要把方块「挖丢」。
+
+### 3.7 流体、储罐与泵（spike-05）
+
+- 流体管道与物品管道同一个管理器（`level_tick_post`）；管内流体存 **BE 附件**（`AttachmentType<Stored>`，`sync: false`），
+  每维度一张表只是运行时视图。
+- **流体处理器必须可回滚**：`move_resources` 先抽后注，目标只收一部分就中止嵌套事务重试。
+  对外的处理器只经附件读写，表在下一 tick 按净增量重读；直接改内存表会凭空造液或消失（spike 一次丢 18800 mB）。
+- 储罐：一列罐由一个列处理器对外（液体自下而上装、自上而下取，气体相反；两种流体不共用一列），
+  `balanceTankFluids` 自做；每次调用重读列成员，或一次事务只读一遍。
+- **同步节流**：游戏储罐每变一次同步一次 BE 一次 0.3–0.5 ms，10 个罐每 tick 都变就是 2–5 ms。
+  液面按列平滑、隔几 tick 才写进游戏储罐，或自己存内容只给自己发的同步用。
+- 流体属性：`WorldFluid` 只有 `tick_delay`、`drop_off`、`slope_find_distance`、`source_conversion`，
+  BCCE 的粘度/温度折算进去；`BCFluid.spread`（气体上浮、`spout_oil`）无法复现。
+  `declare_world_fluid` 一步得到流体方块 + 桶 + 贴图；燃烧用 `fire_odds`，数值按实测再调。
+- 半透明只有两条路真混合：带 alpha 的贴图走 `draw.quad`，或 `draw.fluid_box`（只有水/岩浆贴图）；`draw.model` 忽略 alpha。
+- 桶：`Hooks::right_click_block` 里**两侧都拦**（只写在 `use_item_on` 里客户端照样预测）；原版空桶不用包。
+- 剔除：模型不满一格的方块写 `properties.occludes = false`；泵管这类画到方块外的 BE 把 `block_entity_render_bounding_box` 放大或设无穷。
+- 泵：服务端只发一次长度 `Len`，缓动全在客户端（`current += (wanted - current) / 7`）；客户端表项在 BE 移除/区块卸载时要清。
+- 性能（spike）：200 根全在流 + 60 罐 `level_tick_post` 7–11 ms。连接查询要按管缓存（插入时、邻块变化时、每 64 tick 错峰重查）。
+
+### 3.8 快照、建造者、幽灵预览、填充器（spike-06）
+
+- 快照存**维度附件**，128 KiB 分页，物品只存 SHA-256 内容键；服务端按机器缓存解码后的快照，别每 tick 读附件。
+  扫描每 tick 固定格数（BCCE 300/tick 峰值 3.9 ms；4096/tick 峰值 13 ms），哈希按分片增量算。
+- 扫描实体用 `level_all_entities` 过滤（`level_entities_in` 漏展示框和画）。
+- 建造者：SDK 没有 `BlockState.rotate`，旋转自做（楼梯 `shape`、铁轨等原版特例查表）；BE 数据用 replace_data 写回；
+  区域跨到未加载区块时暂停；断电暂停、重进续建。游标和待做位图放 BE NBT，同步只在签名变化时发。
+- 发给客户端的不是整份快照，只发渲染需要的（调色板 + 下标，或可见面列表）。
+  `block_entity_sync` 每次发整包，客户端每次整份重建（16384 格时 20–89 ms）。
+- **幽灵预览分级**（数据到达时一次算好，别每帧算）：
+  - ≤ 512–1024 格：`draw.model` + 带 `tintindex` 的独立模型 + `keep()`。零每帧成本，但宿主烘焙 O(n²)
+    （4096 格 0.52 s，16384 格 24 s），再大就会卡死。
+  - 更大：`pipeline_quads` 只画可见面，每视图 4096 quad，超出时离玩家近的优先；建造过程中增量更新面列表。
+  - 不设上限的 `draw.block` / `quad` 实测停组。`block_entity_render_bounding_box` 报到整个幽灵，`block_entity_view_distance` 调大。
+- GUI 3D 预览 `draw_scene`：每场景 ≤ 4096 块，约 2 µs/块/帧，超出按步长降采样。
+- 填充器 11 种图案是纯逻辑，单测覆盖。`box` 图案是外壳，`frame` 只填 12 条棱。
+
+### 3.9 机器人（spike-07）
+
+- 机器人 = 内容声明的生物类型 + `entity_tick_pre` 里按 `kind` 过滤后取消原版 tick + `EntityRenderer` 自绘，宿主负责插值。
+  `entity_tick_pre` 对**所有实体**触发，入口必须便宜。
+- **状态三层**：**附件**（存盘的真相：电量、货舱、板、任务队列、阶段，带 codec）→ **表**（每 tick 的热状态：路径、搜索、计时，不存）→
+  **同步视图**（给客户端的几个字节）。写回时机：换阶段、每 N tick、`level_save`、离开世界。
+  每 tick 读写附件会把 20 台的开销从 4.82 ms 抬到 6.39 ms（峰值 7.15 → 14.39 ms）。
+  以附件为准时，tick 之外的修改要立刻写回附件。
+- 模组**读不到插值位置**：机器人身上的一切（眼睛、手持物、板、激光、液体显示）都画在渲染器内部的 pose 里，不要用世界绘制去补。
+  `quad` 的 tint 没有 alpha、双面可见；需要 alpha 的覆盖层只能压暗颜色通道。
+- AI：`AIRobot*` 写成纯 Rust 状态机 + `World` trait，单测；A* 每 tick 展开 32 格、上限 6000 格，不可达在有界时间内放弃。
+  挖掘耗时按 BCCE 公式（`break_block_mj_per_tick`、镐速、硬度）。
+- 停靠站：先做独立方块 + BE（电量），再做管道插件版（目标集合从 6 个邻格换成插件所在格）。
+- 机器人在未加载区块不 tick；加票据会停组，Horizon 上没有等价办法，记为已知差异。
+- 区域规划器：客户端报要的区块 → 服务端每 level tick 着色 2 个（高度图 + `map_color`）→ 客户端每 ≥2 tick 重建一张动态纹理；
+  区域按「每区块 4 个 64 位字」存 BE；只给已加载区块着色。
+
+### 3.10 油田与世界生成（spike-08）
+
+- 1878df8 **没有代码级 Feature**（`ChunkGenerator` / `BiomeSource` / `DensityFunctionType` 在 WASM 上 panic），
+  世界生成一律走 **`register_structure_type`**（`StructureType` 实机可用）。
+- **`find_generation_point` 必须是（种子、区块、定义 JSON）的纯函数**：已存盘的模组结构 piece **不会被读回**
+  （手册 `structure-types.md` 的说法与实现相反），引擎对已存档区块重新调用它，靠同种子重算续上。
+  改生成算法时换结构 ID 或给定义加版本键，否则旧档接缝错位。评审时把这一条当硬约束。
+- `OilGenerator` 移植成纯函数；群系分支搬进数据包（mod 读不到群系名，只有 `column_has_valid_biome`），
+  每个群系类一个结构定义，共用同一个类型，参数写在各自的 JSON 里由 `config()` 读回。
+  定义个数直接乘进回调次数，可以合并的尽量合并。
+- `chunk_box()` 的 Y 是 `min_y+1 … max_y`；包围盒整个落在可写范围之外的 piece 不会被调 `post_process`。
+- **WASM 静态量跨世界不重置**：按坐标记的状态（统计、缓存、「已预约」集合）在换世界时清掉，或用（种子、维度）做键，
+  或写成没有静态状态的形式。
+- 油泉用 **BE tick**：结构 piece 不能预约 tick，而在 BE `on_load` 预约方块 tick 会随区块存盘，
+  每次加载都多出一条永久 tick 链。BE 每 tick 读一次 `game_time`，是世界时间周期的倍数才判定（回 `Unchanged` 不弄脏区块）；
+  「上次判定的时间」存进 BE NBT 让各油泉各有相位。
+- 性能：约 0.26 ms/区块（+4.7%）；`/modprofile` 不收 worker 线程上的世界生成回调，只能 A/B 或宿主 event_trace。
+
+### 3.11 GUI 框架
+
+- 一个菜单 = `Registrar::block_container`（`ModContainer { slots, inputs, menu, .. }`）+ `data/<ns>/horizon/menu/<name>.json`
+  + `BlockEntityPart::{screen, screen_draw, screen_click, screen_tooltip}`。菜单自己画背景和标签
+  （`own_background`、`own_labels`），面板贴图用 BCCE 原图 `draw.sprite("<ns>:gui/…")`。
+- **控件是纯客户端状态**，在 `client_tick_post` 里步进（账本展开动画），`screen_draw` 只读状态；
+  菜单显示的数据经 data slot 到达，每次绘制重新取。
+- 账本（`src/gui/ledger.rs`，对应 `Ledger_Neptune`）：闭合是 22×24 的标签 + 图标，展开是标题 + 若干行的面板，
+  分 5 tick 滑出；一左一右两个栈，间距 4；九宫格贴图 `ledger_left/right`；染色要把颜色通道平方（BCCE `SpriteNineSliced` 染两遍）。
+- **1878df8 里 `screen_click` / `screen_tooltip` 的 `event.at` 是面板相对坐标**（与钩子文档「屏幕左上角」不符），
+  使用时加 `origin`。`screen_draw` 的坐标是屏幕 GUI 像素。
+- 文字：语言键用 BCCE 的键，`data/<ns>/items/*.json` 里用 `components: {"minecraft:item_name": {"translate": …}}`
+  给物品名；lang 只有 `assets/buildcraft/lang/{en_us,zh_cn}.json`（BCCE 的全部键都在这一个命名空间下）。
+- GUI 图集（`HudAtlas`）只遍历各命名空间的 `textures/{gui,item,block,font,…}`。BCCE 把引擎贴图放在 `textures/blocks/`、
+  管道放在 `textures/pipes/`，物品模型引用它们时要靠 `assets/minecraft/atlases/blocks.json`（R0 已生成，
+  把 `blocks`、`pipes` 两个目录加进原版方块图集）。GUI 直接画的图标要放到 `textures/gui/` 下。
+- **对照基线的条件**：`ui-baseline/bcce` 是 1280×720、GUI scale 2。Horizon 的 `options.txt` 必须写 `guiScale:2`
+  （`0` = 自动时原生生模组菜单按缩放 3 布局，面板原点不是基线的 (232,97)）。用 `tools/ui-compare` 出并排图和匹配率。
+- 所有者账本的头像：1878df8 的 `draw.entity` 画不出玩家头，`player_skin` 只给图集区域 → R0 降级为锁图标。
+  后续 GUI 包若需要头像，先查 `sdk-doc` 有无新接口，没有就沿用降级并记录。
+
+### 3.12 状态持久化与同步规则
+
+1. **存盘的真相**在服务端：方块实体 NBT 或附件。大数据放附件并编码成少量 `Tag::ByteArray`，
+   不要对大 BE 调 `entity.data(host)`。没有「存盘前」钩子（`level_save` 是存盘之后），所以周期写 + `server_stopping` 收尾。
+2. **方块实体 tick 改了数据必须回 `Changed`**，哪怕只是移除了一个物品；回 `Unchanged` 会把这次写回整体丢弃且无日志。
+   反过来，没变化就回 `Unchanged`，别每 tick 读大 NBT。
+3. **客户端副本只经 `block_entity_update_tag`**，必须实现；标签内容不变客户端不会重画。
+   要重画（含重新开始被 `keep()` 的动画）：改标签内容（纪元/版本号）+ `block_entity_sync`。
+4. **高频变化不走 BE 同步**：每 tick 都变的状态用自定义载荷，每 tick 每玩家一包；BE NBT 只定期写。
+   载荷类型用 `#[derive(PayloadCodec)]`，字段用 `i32/i16/u8/u16/Vec`（不支持 `u32`），`ItemStack` 不能进 derive
+   （手写 `PayloadCodec`，物品以 `Tag::to_network_bytes` 编码）。
+5. **区块装卸**：用 `Hooks::chunk_unload`（带维度名和区块坐标）让每维度的表摘掉该区块；
+   BE 的 `on_chunk_unloaded` 在服务端拿不到维度。回来时 `block_entity_on_load` 入表。
+6. **清理静态量**：WASM 的 `static` 跨世界不重置。每个子系统提供 `reset()`，在 `server_stopped`、
+   `client_level_load`、`client_level_unload`、`level_unload` 里调用；按坐标记的表以（种子、维度）为键或在换世界时清空。
+7. **事务**：能力 handler 在 `insert`/`extract` 里写 BE NBT 或附件，让事务能回滚；不要在 handler 里改内存表。
+   事务没有提交回调；handler 写的 BE NBT 会随事务回滚。
+8. **回调顺序**：`block_changed` 先于 `pre_remove_side_effects`；后者世界只读，改世界的事入队到下一个可写回调。
+9. **控制台命令**（`setblock`、`/setblock`、`/fill`、`/data merge`）改模组方块或 BE 后客户端副本不更新；
+   模组自己的改动要 `block_entity_sync`。验收脚本因此用下一 tick 的重连和 `getblock` 轮询。
+
+### 3.13 回调预算防护
+
+普通 WASM 回调约有 **100 ms 墙钟预算**，超时停用整个依赖组（重启恢复）；机器繁忙也会误触发。
+
+- **不做回调内计时或预算机制**（WASM 内没有时钟，`Instant::now()` 会 panic）。只用宿主的 event_trace、`tick_times()` 定位。
+- 防护三件事：
+  1. **冷路径预热**：首次调用的钩子在重负载下会超时（spike-03 的 `use_item_on`）。
+     新子系统在 `client_level_load` / `server_started` 里初始化全部静态量并把交互钩子的代码路径走一遍。
+     **R0 还没有做预热**（见第 6 节），第一个 GUI/交互工作包补上。
+  2. **固定数量游标分片**：随世界大小增长的循环（扫描、挖掘、建造、区块强制、同步刷新、A*）
+     按每 tick 固定数量推进，余下留到下一 tick。数字以 spike 为起点：扫描 1024–2048 格、区块强制 16 个、
+     载荷 1500 个半程、A* 32 格、着色 2 区块。
+  3. **根因修复**：回调慢先找算法和宿主调用次数（例如每 tick `entity.data()` 拷贝、每 tick 查能力），不要靠缩短超时路径。
+- 客户端回调同样 100 ms，且**钩子返回后宿主做的事不计预算但卡帧**（`keep()` 后的烘焙、整包重建）；
+  同组的调用串行，客户端的重画会顶住服务端 tick。
+- 任何钩子 panic 都停整组：数组索引、`unwrap`、除法都要有界。
+
+### 3.14 资源、构建与导入
+
+- 构建：`scripts/build.sh [任务名]`。共享 vendor 只读；本工程在 `.build-sdk/` 用硬链接铺一份私有 SDK 树，
+  再把工程拷进它的暂存目录（`cargo horizon-mod` 要求模组钉住一份游戏检出）。
+  `CARGO_TARGET_DIR` 默认 `target/<任务名>`（工作包按 WP-COMMON 设到自己的 `wp<编号>/target`），
+  `CARGO_BUILD_JOBS` 默认 6，工具链 `RUSTUP_TOOLCHAIN` 默认 1.99.1。首次约 5–6 分钟（编 SDK），增量 5–12 秒。
+- 产物：`~/Desktop/mc/horizon/bc-dev-<任务名>/horizon-mods/buildcraft.hmod` 与 `runtime/horizon-wasm-std.wasm`；
+  客户端副本 `runtime/horizon-client-bc-<任务名>`，控制套接字 `control/bc-<任务名>.sock`（**都带任务名**，并发任务互不干扰，
+  只按自己记录的 PID 结束进程）。
+- hmod 变化时构建脚本删除游戏目录的 `.horizon-cache`（客户端的导出缓存）：它曾在新包装上后继续提供旧内容。
+- 导入：`tools/import-bcce`（通用：模型、贴图、blockstate、lang、配方、标签、战利品表，生成 `import-report.json`）
+  → `tools/import-slice1`（切片的选择表 + `tools/slice1_assets.py` 生成没有 BCCE 文件可对应的声明）。
+  每个工作包加自己的 `tools/import-wp<编号>`，只追加自己用到的键。
+- 资源事实：模型 `elements` 用 0..16 的模型单位（`shapes` 才是 0..1）；物品外观必须有 `assets/<ns>/items/<name>.json`
+  （只写 `models/item/` 显示品红棋盘格）；物品必须在 `data/<ns>/horizon/item/<name>.json` 声明；
+  模型 face 的 `texture` 一律是 `textures` 里的槽位名。
+- 本地化：`zh_cn` 来自 BCCE-team/Localizations（提交钉在 `ui-baseline/bcce/localizations-commit.txt`），
+  导入器只收两种语言都有的键。
+
+## 4. 检查单
+
+提交前逐条核对。每条都来自 spike 或 R0 踩到的真实故障。
+
+**回调**
+
+- 没有 `Instant::now()`、线程、原子指令；没有回调内计时。
+- 随世界大小增长的循环按固定数量分片；首次调用的钩子已预热。
+- 数组索引、`unwrap`、除法有界；任何 panic 停整组。
+- 持有本模组 `Mutex` 期间不调宿主；持锁的闭包里不再触发会回到本模组的宿主调用
+  （持有服务端表的锁时再 `set_block` 会重入 `block_changed`，递归加锁 panic，R0 实测）。
+
+**方块实体**
+
+- tick 里改了数据（包括移除物品）一定回 `Changed`。
+- 实现了 `block_entity_update_tag`；要让客户端重画时标签内容真的变了，并调了 `block_entity_sync`。
+- 没有指望客户端取消 `keep()`；动画由服务端数据驱动。
+- 一个方块只属于一个方块实体类型。
+- 没有让空闲机器周期性 `block_entity_sync`（每次都是整包，观看者都要重画）。
+- 大数据放附件（少量 `ByteArray`），没有对大 BE 调 `entity.data()`。
+- BE 在 tick 期间被取出世界；tick 中该位置被移除时本次写回会丢弃。
+
+**方块、菜单与资源**
+
+- 非容器模板的方块开菜单：`block_container` + `use_item_on` 回 `TryWithEmptyHand` + `use_without_item` 里 `open_menu`。
+- data slot 是 i16：long 拆成 3 个 16 位字；`merge_data` 会清菜单数据槽，位置等走载荷。
+- 服务端读方块状态属性用宿主的 `block_state_string` / `state_property`，不缓存状态 id，不手拆状态串。
+- 模型 `elements` 是 0..16；`shapes` / `collision_shapes` 是 0..1，每态最多 16 盒。
+- 每个物品有 `assets/<ns>/items/<name>.json` 和 `data/<ns>/horizon/item/<name>.json`；物品名用 `item_name` 组件的翻译键。
+- 每个内容方块有战利品表（SDK 的模板形状，池级 `condition` 对象）和 `mineable` 标签，否则不掉落、没有镐速。
+- 模型不满一格的方块 `occludes: false`；BE 画到方块外的放大了 `block_entity_render_bounding_box`。
+- 模型 face 的 `texture` 是 `textures` 槽位名；独立模型登记成 `minecraft:block/<name>`。
+- 没有依赖 `tintindex` 的着色（已离线预染色）。
+- 物品贴图在 GUI 图集能找到的目录里，或已加进 `assets/minecraft/atlases/blocks.json`。
+- 不请求不存在的方块键或物品键（会直接崩溃）。
+- `screen_click` / `screen_tooltip` 的 `at` 加了面板原点。
+
+**同步与载荷**
+
+- `#[derive(PayloadCodec)]` 的类型里没有 `u32`、没有 `ItemStack`。
+- 客户端状态在 `LazyLock<Mutex>` 里，不在 `thread_local!`。
+- 换世界、退世界时清掉了本子系统的静态量。
+- 拆方块的顺序：`block_changed` 只登记，`pre_remove_side_effects` 取物品，下一 tick 兜底掉落；
+  每管物品数和每 tick 掉落数有上限。
+
+**流体、能量、事务**
+
+- 流体处理器只经附件读写，能随事务回滚。
+- 桶的交互在 `right_click_block` 里两侧都处理。
+- MJ 只在自有 `i64` 能力里；`EnergyHandler`（u32）只出现在 FE 边界；零头不推送。
+- 需要 `block_energy` 的方块有方块实体。
+
+**区块与世界**
+
+- 没有调用任何区块加载票据 API。
+- 强制区块经 `ChunkLoader` 服务登记；`set_chunk_areas` 经全局注册表代发。
+- 游标遇到未加载区块时停下并记下，不丢方块。
+- 世界生成走 `StructureType`，`find_generation_point` 是纯函数；没有在 BE `on_load` 里预约方块 tick。
+- `entity_tick_pre` 入口先按类型过滤。
+
+**验收脚本**
+
+- 新世界先关刷怪（`gamerule doMobSpawning false` 或 `difficulty peaceful`）并固定正午。
+- 遇到 “Missing mods” 对话框不要点 “Open Without a Backup”（会永久删掉那些方块），换新世界。
+- `setblock` / `fill` 后轮询 `getblock`；截图在下一帧才写，等文件出现；`wait N` 的单位是 tick。
+- `tp` 的路径碰碰撞箱会被弹回；玩家要看着方块才能 `interact`（yaw 0 朝南、180 朝北）。
+- 只按自己记录的 PID 结束客户端；套接字、二进制、临时目录都带任务名。
+
+## 5. 调试与验收工具
+
+- `tools/hdb`：控制客户端（`raw <命令>`、`command`、`setblock`、`interact`、`screenshot`、`merge-nbt`…），详见 `tools/README.md`。
+- `/bc stats`：各维度的管道数、在途物品、每 tick 的半程数与载荷字节、最近/最大耗时。
+  `/bc perf <ticks>` 开始采样，`/bc perf` 读报告（均值、p95、最大 MSPT）。
+  `/bc inject <pos> <side> <count> <item> [speed‰]`、`/bc probe <pos>`、`/bc trace`、`/bc engine <pos>`、`/bc freeze <pos>`。
+- `/bc lag <ticks>`（玩家输入，客户端截获）：调客户端插值的滞后 tick 数，用来试金管的同步。
+- `tests/host.sh`：不需要游戏的全部测试。`tests/slice1.py`：切片的实机验收，证据写 `evidence/slice1/`。
+- 客户端侧没有日志（`messages()` 只在服务端）：客户端的行为只能靠截图和像素来判断。
+
+## 6. R0 的已知差异、降级与未验证
+
+| 项 | 状态 |
+|---|---|
+| 所有者账本的头像 | 降级为锁图标（无所有者时是「?」，与 BCCE 一致）；基线是人脸 |
+| 木管「填充」贴图、lapis / daizuli 管的物品 | 未做（没有物品和模型；`kind` 值已占位） |
+| 配方 | 未导入：BCCE 的配方依赖 BCCE 自己的齿轮等中间物品，随材料工作包一起导入 |
+| 引擎链式供电与朝向 | 按 BCCE 重写了放置和旋转逻辑，只做过构建；没有专门的实测 |
+| 在途物品保存重进 | 实现在 `transport/world.rs`，实机结果见 `tests/slice1.py` 的证据 |
+| 冷路径预热 | 未做 |
+| 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
+| `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |
+| 金管速度下的同步 | 见 `evidence/slice1/` 的数字和 `README.md` 的结论 |
