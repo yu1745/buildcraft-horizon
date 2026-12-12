@@ -1,0 +1,21 @@
+id = "buildcraft"
+name = "BuildCraft"
+version = "0.1.0"
+description = "BuildCraft Community Edition for Horizon"
+authors = ["BuildCraft Horizon port"]
+license = "MPL-2.0"
+license_url = "https://www.buildcraftbuildcraft.com/"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+namespaces = [
+    "buildcraftcore",
+    "buildcrafttransport",
+    "buildcraftenergy",
+    "buildcraftfactory",
+    "buildcraftbuilders",
+    "buildcraftsilicon",
+    "buildcraftrobotics",
+    "buildcraftlib",
+    "buildcraftcompat",
+]

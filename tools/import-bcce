@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Imports BCCE resources with import_resources.py from the effective 1.21.1-neoforge tree.
+#   tools/import-bcce [--output DIR] [--language LOCALE]... [import_resources.py 的选择参数]
+# Without --output the project root is the target, so what is imported becomes part of the mod.
+# The tree is materialized into .build-bcce-src/ (see bcce_source.py). Languages other than
+# en_us come from the BCCE Localizations repository, fetched once into .build-localizations/.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+overlay=$root/.build-localizations-overlay
+rm -rf "$overlay"
+for locale in "$localizations"/buildcraft/lang/*.json; do
+    install -D -m 644 "$locale" "$overlay/assets/buildcraft/lang/$(basename "$locale")"
+done
+python3 -B "$root/tools/import_resources.py" \
+    --source "$source/src/main/resources" --source "$overlay" --output "$output" "${args[@]}"

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Imports what the first slice needs from BCCE, then generates the rest.
+#   tools/import-slice1 [--output DIR] [--force] [--language LOCALE]...
+# The redstone and Stirling engines and the item pipes: their item models, block textures, the
+# Stirling engine's GUI texture and ledger icons, the engine's loot table, the pipe sprites, and the
+# en_us and zh_cn names. What no BCCE file maps onto (the engine block, the pipe block and its
+# models, the items, menu, tabs and tags) comes from slice1_assets.py. Without --output the
+# project root is the target.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+
+# The sprites, models and lang keys the slice imports. A lang key is asked for only when both
+# languages have it: the importer refuses a key it cannot translate.
+selection=()
+while IFS= read -r line; do selection+=($line); done < <(python3 -B - "$source" "$root" <<'EOF'
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(sys.argv[2]) / "tools"))
+import slice1_assets
+from import_resources import load_json, sprite_path
+
+source = Path(sys.argv[1]) / "src/main/resources"
+for model in ("buildcraftlib:item/engine_base", "buildcraftcore:item/engine_redstone",
+              "buildcraftcore:item/engine_creative", "buildcraftenergy:item/engine_stone",
+              "buildcraftenergy:item/engine_iron", "buildcraftenergy:item/engine_fe"):
+    print("--model", model)
+textures = ["buildcraftcore:blocks/engine/trunk", "buildcraftcore:blocks/engine/trunk_light",
+            "buildcraftlib:blocks/engine/chamber_base", "buildcraftlib:blocks/engine/trunk_blue",
+            "buildcraftenergy:gui/steam_engine_gui"]
+for back, side, _ in slice1_assets.ENGINE_TEXTURES.values():
+    textures += [back, side]
+textures += list(slice1_assets.GUI_SPRITES)
+for kind in slice1_assets.PIPE_KINDS:
+    for suffix in slice1_assets.PIPE_TEXTURE_SUFFIX:
+        sprite = f"buildcrafttransport:pipes/{kind}{suffix}"
+        if (source / sprite_path(sprite)).is_file():
+            textures.append(sprite)
+            break
+for texture in textures:
+    print("--texture", texture)
+keys = """gui.power gui.currentOutput gui.stored gui.heat gui.ledger.help gui.ledger.ownership
+gui.ledger.ownership.none gui.ledger.ownership.unknown gui.ledger.help.selected gui.ledger.help.hint
+gui.buildcraftlib.ledger.unknown buildcraft.mj.flow.long buildcraft.mj.flow.short
+buildcraft.mj.static.long buildcraft.mj.static.short buildcraft.help.stone_engine.flame
+buildcraft.help.stone_engine.flame.title buildcraft.help.stone_engine.fuel buildcraft.help.stone_engine.fuel.title
+itemGroup.buildcraft.main itemGroup.buildcraft.pipes block.buildcraftcore.engine block.buildcraftcore.engine_wood
+block.buildcraftcore.engine_stone block.buildcraftcore.engine_iron block.buildcraftcore.engine_creative
+block.buildcraftcore.engine_fe item.buildcraftcore.engine_redstone_wood item.buildcraftcore.engine_creative_creative
+item.buildcraftenergy.engine_stone_stone item.buildcraftenergy.engine_iron_iron item.buildcraftenergy.engine_fe_fe""".split()
+keys += [f"pipe.buildcrafttransport.{kind}" for kind in slice1_assets.PIPE_KINDS if kind not in slice1_assets.WITHOUT_BODY]
+languages = [Path(sys.argv[1]) / "src/main/resources/assets/buildcraft/lang/en_us.json",
+             Path(sys.argv[2]) / ".build-localizations/buildcraft/lang/zh_cn.json"]
+names = [load_json(path.read_bytes()) for path in languages]
+for key in keys:
+    if all(key in table for table in names):
+        print("--lang-key", key)
+EOF
+)
+selection+=(--include data/buildcraftcore/loot_table/blocks/engine.json)
+"$root/tools/import-bcce" --output "$output" --report "$output/import-report.json" \
+    "${selection[@]}" "${args[@]}"
+python3 -B "$root/tools/slice1_assets.py" --source "$source/src/main/resources" \
+    --output "$output" --report "$output/import-report.json"

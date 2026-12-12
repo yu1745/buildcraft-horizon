@@ -1,0 +1,678 @@
+//! Item pipes (`buildcrafttransport:pipe_holder`): the server's pipe manager for each level, the
+//! block and its block entity, and what clients are told.
+//!
+//! One manager advances every pipe of a level in the level's tick (`level_tick_post`), never a
+//! ticker a pipe: an idle ticker costs 11 to 23 µs a tick and a busy one 40 to 100 µs, where the
+//! whole level in one callback is 1 ms for 500 stone pipes (spike-01). What clients see goes in
+//! one payload a tick per player, and for a chunk a player is sent, one payload with the pipes in
+//! it. The travelling items are saved as a level attachment, every few ticks when something moved
+//! and when the server stops: one write for the whole level, not one a pipe.
+
+pub mod client;
+pub mod sim;
+mod wire;
+pub mod world;
+
+use std::collections::BTreeSet;
+use std::sync::{LazyLock, Mutex, OnceLock};
+
+use mod_api::*;
+
+use sim::{Item, Net, Sink};
+use wire::{Message, Start};
+
+use crate::energy::MjHandler;
+use crate::mj::MICRO;
+use crate::util::Pos;
+
+/// Blocks a pipe joins as it would an inventory: `update_shape` and `state_for_placement` cannot
+/// ask for a capability, so this tag stands in for one. Other mods' containers join it by adding
+/// themselves.
+pub const INVENTORIES: &str = "buildcrafttransport:pipe_connects/items";
+pub const BLOCK: &str = "buildcrafttransport:pipe_holder";
+/// The kinds a pipe can be, as its `kind` property spells them (BCCE's pipe identifiers).
+pub const KINDS: [&str; 40] = [
+    "structure",
+    "wood_item", "wood_fluid", "wood_power",
+    "stone_item", "stone_fluid", "stone_power",
+    "cobblestone_item", "cobblestone_fluid", "cobblestone_power",
+    "quartz_item", "quartz_fluid", "quartz_power",
+    "gold_item", "gold_fluid", "gold_power",
+    "sandstone_item", "sandstone_fluid", "sandstone_power",
+    "iron_item", "iron_fluid",
+    "diamond_item", "diamond_fluid",
+    "iron_power", "diamond_power", "iron_fe", "diamond_fe",
+    "diamond_wood_item", "diamond_wood_fluid", "diamond_wood_power", "diamond_wood_fe",
+    "clay_item", "clay_fluid",
+    "void_item", "void_fluid",
+    "obsidian_item", "lapis_item", "daizuli_item", "emzuli_item", "stripes_item",
+];
+/// The kinds BCCE has no item for (its pipe registry leaves their items unregistered): their
+/// values stay in the block's `kind` property, so no state id ever moves, but nothing places them.
+pub const WITHOUT_BODY: [&str; 2] = ["lapis_item", "daizuli_item"];
+/// Ticks between two saves of a level's travelling items when something moved.
+const FLUSH_EVERY: u32 = 20;
+/// Crossings at most in the payload a tick carries.
+const FRAME_STARTS: usize = 1500;
+
+/// One level's pipes and what the last ticks cost.
+struct Level {
+    name: String,
+    net: Net<ItemStack>,
+    /// Something moved since the last save.
+    dirty: bool,
+    /// Ticks since the last save.
+    idle: u32,
+    /// Wakes sent so far: each changes the pipe's block entity, so the client asks for it again.
+    wakes: i32,
+    /// Pipes placed or changed since the level's last tick, by a way that leaves their
+    /// connections to them (`/setblock`, `/fill`, a structure): checked against what their
+    /// neighbours hold at that tick, outside the block's own write.
+    reconnect: BTreeSet<Pos>,
+    /// What the last tick sent and what the most was: crossings, and bytes.
+    starts_last: usize,
+    starts_max: usize,
+    bytes_last: usize,
+    bytes_max: usize,
+    /// Bytes of payload sent so far.
+    bytes_total: usize,
+}
+
+impl Level {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            net: Net::default(),
+            dirty: false,
+            idle: 0,
+            wakes: 0,
+            reconnect: BTreeSet::new(),
+            starts_last: 0,
+            starts_max: 0,
+            bytes_last: 0,
+            bytes_max: 0,
+            bytes_total: 0,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Server {
+    levels: Vec<Level>,
+    /// Pipes whose block went away (`block_changed` comes before `pre_remove_side_effects`), by
+    /// level. Those still there at the level's next tick lost their removal's side effects (a write
+    /// under flag 256): their items are dropped where the pipe stood, as a removal that has them would.
+    gone: BTreeSet<(String, Pos)>,
+    /// Pipes changed before their level had a table (the block is written before its entity
+    /// loads): their connections are checked once the level is seen.
+    early: BTreeSet<(String, Pos)>,
+}
+
+static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::default()));
+/// Each pipe item and the kind it places.
+static PIPE_ITEMS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static PIPE: OnceLock<BlockKey> = OnceLock::new();
+static NEWS: OnceLock<ToClient<Message>> = OnceLock::new();
+/// The last few shape and placement answers, for a test to read (`bc trace`).
+static TRACE: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn traced(line: String) {
+    let mut trace = TRACE.lock().unwrap();
+    if trace.len() == 16 {
+        trace.remove(0);
+    }
+    trace.push(line);
+}
+
+/// The last shape and placement answers, oldest first.
+pub fn trace() -> Vec<String> {
+    TRACE.lock().unwrap().clone()
+}
+
+/// The level `name`, out of the server's table while `f` runs, so the host calls `f` makes cannot
+/// lock it again. A level not seen yet is read from its saved attachment first.
+fn with_level<T>(
+    host: &mut dyn ServerHost,
+    name: &str,
+    f: impl FnOnce(&mut dyn ServerHost, &mut Server, &mut Level) -> T,
+) -> Option<T> {
+    let mut server = SERVER.lock().unwrap();
+    let index = server.levels.iter().position(|level| level.name == name).unwrap_or_else(|| {
+        let mut level = Level::new(name);
+        level.reconnect = std::mem::take(&mut server.early).into_iter().filter(|(found, _)| found == name).map(|(_, pos)| pos).collect();
+        if let Some((next, saved)) = world::load(host) {
+            level.net.next_uid = next.max(1);
+            level.wakes = next.max(1).try_into().unwrap_or(i32::MAX);
+            for (pos, dir, items) in saved {
+                let pipe = level.net.pipes.entry(pos).or_default();
+                pipe.dir = dir;
+                pipe.items = items;
+            }
+        }
+        server.levels.push(level);
+        server.levels.len() - 1
+    });
+    let mut level = server.levels.remove(index);
+    let answer = f(host, &mut server, &mut level);
+    server.levels.insert(index, level);
+    Some(answer)
+}
+
+/// A level already in the table; hooks that are told no host can only work on one that is.
+fn with_known<T>(name: &str, f: impl FnOnce(&mut Server, &mut Level) -> T) -> Option<T> {
+    let mut server = SERVER.lock().unwrap();
+    let index = server.levels.iter().position(|level| level.name == name)?;
+    let mut level = server.levels.remove(index);
+    let answer = f(&mut server, &mut level);
+    server.levels.insert(index, level);
+    Some(answer)
+}
+
+fn level_name(host: &dyn ServerHost, level: LevelRef) -> Option<String> {
+    level.dimension().id(host)
+}
+
+/// The pipe block's key.
+pub fn block_key() -> BlockKey {
+    *PIPE.get().expect("the pipe block is registered before any hook is asked")
+}
+
+/// The kind of the pipe `state`: one of `KINDS`, from the state's `kind` property.
+pub fn kind_of_state(host: &dyn Host, state: BlockState) -> &'static str {
+    let states = host.block_states();
+    let kind = state.property(&states, "kind").ok().flatten().unwrap_or_default();
+    KINDS.iter().find(|known| **known == kind).unwrap_or(&"structure")
+}
+
+/// The pipe `state`'s kind as the simulation numbers its materials.
+pub fn kind_index(level: &dyn LevelHost, state: BlockState) -> u8 {
+    let kind = level.state_property(state, "kind").unwrap_or_default();
+    sim::material(KINDS.iter().find(|known| **known == kind).unwrap_or(&"structure"))
+}
+
+/// What the server holds for the pipe at `pos` of the level `name`: each item with its count.
+pub fn pipe_items(name: &str, pos: Pos) -> Option<Vec<(u32, Item<ItemStack>)>> {
+    with_known(name, |_, level| {
+        level.net.pipe(pos).map_or_else(Vec::new, |pipe| pipe.items.iter().map(|item| (item.stack.count(), item.clone())).collect())
+    })
+}
+
+/// Whether a wooden item pipe (`IMjRedstoneReceiver`) is at `pos`: an engine's first choice to
+/// face, as the redstone engine has to push into one.
+pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+    level.block_state(host, pos).is_some_and(|state| state.block() == block_key() && kind_of_state(host, state) == "wood_item")
+}
+
+/// The kind named by the `kind` value `kind`, unknown ones being the structure pipe's.
+pub fn kind_named(kind: &str) -> &'static str {
+    KINDS.iter().find(|known| **known == kind).unwrap_or(&"structure")
+}
+
+/// The item's pipe kind, if it is one.
+pub fn kind_of(item: ItemKey) -> Option<&'static str> {
+    PIPE_ITEMS.lock().unwrap().iter().find(|(known, _)| *known == item).map(|(_, kind)| *kind)
+}
+
+/// The connected sides of a pipe's state from what `property` answers for the six side names.
+pub fn mask_of(property: impl Fn(&str) -> Option<String>) -> u8 {
+    (0..6u8).fold(0, |mask, side| mask | u8::from(property(sim::SIDES[side as usize]).as_deref() == Some("true")) << side)
+}
+
+/// Whether the pipe of kind `me` joins the block in `neighbour` (`Pipe.canBehavioursConnect`):
+/// another pipe by both behaviours' rules, or anything that holds items.
+pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
+    if neighbour.block() == block_key() {
+        let other = kind_named(level.state_property(neighbour, "kind").unwrap_or_default());
+        return sim::connects(sim::material(me), sim::material(other));
+    }
+    level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
+}
+
+/// Tells the clients of the pipe at `pos` that its block entity changed: they ask for it again,
+/// and so draw the items whose news is on its way. A pipe whose block entity is not there cannot
+/// be woken; its clients get its items with the next chunk they are sent.
+fn wake(host: &mut dyn ServerHost, level: LevelRef, state: &mut Level, pos: Pos) {
+    state.wakes = state.wakes.wrapping_add(1) | 1;
+    let mut data = Compound::new();
+    data.insert("w".into(), Tag::Int(state.wakes));
+    if let Some(entity) = host.block_entity(level, pos)
+        && entity.merge_data(host, data).unwrap_or(false)
+    {
+        host.block_entity_sync(pos);
+    }
+}
+
+/// The connections a pipe should have: what `update_shape` and `state_for_placement` cannot
+/// ask for. Another pipe joins by both behaviours' rules, anything else by whether the game
+/// answers an item handler on the face that touches the pipe, whatever block it is.
+fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> u8 {
+    (0..6u8).fold(0, |mask, side| {
+        let around = sim::offset(pos, side);
+        let Some(neighbour) = level.block_state(host, around) else { return mask };
+        let pipe = neighbour.block() == block_key();
+        let other = pipe
+            .then(|| neighbour.property(&host.block_states(), "kind").ok().flatten().map(str::to_owned))
+            .flatten()
+            .unwrap_or_default();
+        let joined = if pipe {
+            sim::connects(kind, sim::material(kind_named(&other)))
+        } else {
+            level.capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize])).is_some()
+        };
+        mask | u8::from(joined) << side
+    })
+}
+
+/// The pipe's block takes the connections its neighbours give it. Nothing of the server's table
+/// is held while the game is asked or written: a write calls `block_changed` back, which locks it.
+fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
+    let Some(kind) = with_known(name, |_, state| state.net.pipe(pos).map(|pipe| pipe.kind)).flatten() else {
+        return;
+    };
+    let Some(me) = level.block_state(host, pos) else { return };
+    let states = host.block_states();
+    let mask = mask_of(|key| me.property(&states, key).ok().flatten().map(str::to_owned));
+    let wanted = wanted_mask(host, level, pos, kind);
+    for side in 0..6 {
+        if wanted >> side & 1 != mask >> side & 1 {
+            host.set_block_property(pos, sim::SIDES[side], if wanted >> side & 1 != 0 { "true" } else { "false" });
+        }
+    }
+    let _ = with_known(name, |_, state| state.net.set_pipe(pos, kind, wanted));
+}
+
+/// The items of the pipes in `chunk` as crossings: what a player just sent the chunk is told.
+fn snapshot(state: &Level, chunk: [i32; 2]) -> Vec<Start> {
+    state
+        .net
+        .pipes
+        .iter()
+        .filter(|(pos, _)| pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1])
+        .flat_map(|(pos, pipe)| pipe.items.iter().map(move |item| Start { pos: *pos, item: item.clone() }))
+        .collect()
+}
+
+fn send(host: &mut dyn ServerHost, players: &[PlayerRef], messages: &[Message]) {
+    let Some(token) = NEWS.get() else { return };
+    for message in messages {
+        for player in players {
+            let _ = token.send(host, *player, message);
+        }
+    }
+}
+
+/// What a wooden pipe did with a push of power.
+struct Spent {
+    /// What it took.
+    micro: i64,
+    /// Its first items: its clients are to be woken.
+    woke: bool,
+}
+
+/// One level's tick: the pipes gone without their side effects spill, every pipe advances, the
+/// new crossings are sent, and what moved is saved every few ticks.
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    let now = level.game_time(host).unwrap_or(0);
+    let mut starts: Vec<Start> = Vec::new();
+    let mut wake_these: Vec<Pos> = Vec::new();
+    let mut spill: Vec<(Pos, Vec<ItemStack>)> = Vec::new();
+    // Pipes placed or changed since the last tick, before anything moves in them.
+    let rechecks: Vec<Pos> =
+        with_known(name, |_, state| std::mem::take(&mut state.reconnect).into_iter().collect()).unwrap_or_default();
+    for pos in rechecks {
+        reconnect(host, level, name, pos);
+    }
+    let messages = with_level(host, name, |host, server, state| {
+        let (mine, rest): (Vec<(String, Pos)>, Vec<(String, Pos)>) =
+            std::mem::take(&mut server.gone).into_iter().partition(|(found, _)| found == name);
+        server.gone = rest.into_iter().collect();
+        for (_, pos) in mine {
+            let items = state.net.take_pipe(pos, true);
+            if !items.is_empty() {
+                spill.push((pos, items));
+            }
+        }
+        let before: BTreeSet<Pos> =
+            state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
+        let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
+        state.net.tick(now, &mut world::World { host, level }, &mut starts);
+        state.dirty |= !starts.is_empty()
+            || stats != (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
+        state.starts_last = starts.len();
+        state.starts_max = state.starts_max.max(starts.len());
+        for start in &starts {
+            if !before.contains(&start.pos) && !wake_these.contains(&start.pos) {
+                wake_these.push(start.pos);
+            }
+        }
+        state.idle += 1;
+        if state.dirty && state.idle >= FLUSH_EVERY && world::save(host, &state.net) {
+            state.dirty = false;
+            state.idle = 0;
+        }
+        Message::pack(host, &starts, FRAME_STARTS, false)
+    })
+    .unwrap_or_default();
+    // Dropped items are entities: spawned once the table is free to be locked again.
+    for (pos, items) in spill {
+        for stack in items {
+            Sink::drop(&mut world::World { host, level }, pos, 1, stack);
+        }
+    }
+    for pos in &wake_these {
+        let _ = with_known(name, |_, state| wake(host, level, state, *pos));
+    }
+    if !messages.is_empty() {
+        let bytes: usize = messages.iter().map(|message| message.bytes.len()).sum();
+        let players = level.online_players(host).unwrap_or_default();
+        send(host, &players, &messages);
+        let _ = with_known(name, |_, state| {
+            state.bytes_last = bytes;
+            state.bytes_max = state.bytes_max.max(bytes);
+            state.bytes_total += bytes * players.len().max(1);
+        });
+    }
+}
+
+/// The power an engine pushed into the wooden pipe at `pos` of `level`, spent at once on items
+/// out of the inventory it faces (`PipeBehaviourWood.receivePower`).
+pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64, execute: bool) -> i64 {
+    let Some(name) = level_name(host, level) else { return micro };
+    let mut starts: Vec<Start> = Vec::new();
+    let spent = with_level(host, &name, |host, _, state| {
+        let now = level.game_time(host).unwrap_or(0);
+        let empty = state.net.pipe(pos).is_none_or(|pipe| pipe.items.is_empty());
+        let left = state.net.powered(pos, now, micro, execute, &mut world::World { host, level }, &mut starts);
+        state.dirty |= execute;
+        Spent { micro: micro.saturating_sub(left).max(0), woke: execute && empty && !starts.is_empty() }
+    });
+    match spent {
+        Some(spent) if !spent.woke => spent.micro,
+        Some(spent) => {
+            let _ = with_known(&name, |_, state| wake(host, level, state, pos));
+            spent.micro
+        }
+        None => micro,
+    }
+}
+
+/// A pipe's block entity came into the world: its kind and connections are noted, and the items
+/// saved with the level are its own again.
+pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
+    let Some(name) = level_name(host, level) else { return };
+    let Some(state) = level.block_state(host, pos) else { return };
+    let kind = sim::material(kind_of_state(host, state));
+    let mask = {
+        let states = host.block_states();
+        mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned))
+    };
+    let _ = with_level(host, &name, |_, _, pipe| pipe.net.set_pipe(pos, kind, mask));
+}
+
+/// The block at `pos` of the level became a pipe of `kind` and connections `mask`, or stopped
+/// being a pipe (`None`).
+pub fn block_changed(name: &str, pos: Pos, pipe: Option<(u8, u8)>) {
+    let _ = with_known(name, |server, level| match pipe {
+        Some((kind, mask)) => {
+            level.net.set_pipe(pos, kind, mask);
+            level.reconnect.insert(pos);
+        }
+        None => {
+            // The removal's side effects (`pre_remove_side_effects`) come after this, and take the
+            // items. Marked here: should they not, the level's next tick drops them where it stood.
+            server.gone.insert((name.to_owned(), pos));
+        }
+    });
+    // No table yet: the entity's load makes one, and this is what it is to do first.
+    if pipe.is_some() {
+        let mut server = SERVER.lock().unwrap();
+        if !server.levels.iter().any(|level| level.name == name) {
+            server.early.insert((name.to_owned(), pos));
+        }
+    }
+}
+
+/// The pipe's items, for a player breaking it to get: before its block goes.
+pub fn take_items(name: &str, pos: Pos) -> Option<Vec<ItemStack>> {
+    with_known(name, |server, level| {
+        server.gone.remove(&(name.to_owned(), pos));
+        level.dirty = true;
+        level.net.take_pipe(pos, false)
+    })
+}
+
+/// A chunk left the level: its pipes are out of the world until their entities load again.
+pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
+    let _ = with_known(name, |_, level| {
+        let mine: Vec<Pos> = level.net.pipes.keys().filter(|pos| pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]).copied().collect();
+        for pos in mine {
+            level.net.forget(pos);
+        }
+    });
+}
+
+/// A player is sent `chunk` of `level`: the crossings in it go with it.
+pub fn chunk_sent(host: &mut dyn ServerHost, level: LevelRef, chunk: [i32; 2], player: PlayerRef) {
+    let Some(name) = level_name(host, level) else { return };
+    let starts = with_level(host, &name, |_, _, state| snapshot(state, chunk)).unwrap_or_default();
+    if !starts.is_empty() {
+        let messages = Message::pack(host, &starts, usize::MAX, true);
+        send(host, &[player], &messages);
+    }
+}
+
+/// The level closes: what its pipes hold is saved first, when the host is in it.
+pub fn level_unload(host: &mut dyn ServerHost, name: &str) {
+    if host.dimension() == name {
+        let _ = with_level(host, name, |host, _, state| world::save(host, &state.net));
+    }
+    SERVER.lock().unwrap().levels.retain(|level| level.name != name);
+}
+
+/// The server stops before its last save: the level the host is in is saved whole.
+pub fn stopping(host: &mut dyn ServerHost) {
+    let name = host.dimension();
+    let _ = with_level(host, &name, |host, _, state| world::save(host, &state.net));
+}
+
+pub fn stopped() {
+    let mut server = SERVER.lock().unwrap();
+    server.levels.clear();
+    server.gone.clear();
+}
+
+/// Puts `stack` straight into the pipe at `pos`, entering from `side` at `speed`: a test's way to
+/// load a network without inventories.
+pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, stack: ItemStack, speed: f32) -> Result<u32, String> {
+    let name = level_name(host, level).ok_or("no such level")?;
+    with_level(host, &name, |host, _, state| {
+        let now = level.game_time(host).unwrap_or(0);
+        let count = stack.count();
+        let uid = state.net.next_uid;
+        match state.net.pipes.get_mut(&pos) {
+            Some(pipe) => {
+                pipe.items.push(Item::enter(stack, side, speed, now, uid));
+                state.net.next_uid = uid + 1;
+                state.dirty = true;
+                Ok(count)
+            }
+            None => Err("no pipe there".to_owned()),
+        }
+    })
+    .unwrap_or_else(|| Err("no such level".to_owned()))
+}
+
+/// Every level's pipes and items, and what the last tick sent: the `bc stats` line.
+pub fn stats() -> String {
+    let server = SERVER.lock().unwrap();
+    let (mut items, mut pipes, mut starts) = (0, 0, 0);
+    let (mut extracted, mut delivered, mut dropped) = (0, 0, 0);
+    let mut lines = Vec::new();
+    for level in &server.levels {
+        items += level.net.items();
+        pipes += level.net.pipes.len();
+        let stats = &level.net.stats;
+        extracted += stats.extracted;
+        delivered += stats.delivered;
+        dropped += stats.dropped;
+        starts += stats.starts;
+        lines.push(format!(
+            " {}[starts={} peak={} total={} bytes={} peak={} total={} dirty={} saves_in={}]",
+            level.name,
+            level.starts_last,
+            level.starts_max,
+            starts,
+            level.bytes_last,
+            level.bytes_max,
+            level.bytes_total,
+            u8::from(level.dirty),
+            FLUSH_EVERY.saturating_sub(level.idle.min(FLUSH_EVERY))
+        ));
+    }
+    format!(
+        "pipes={pipes} items={items} extracted={extracted} delivered={delivered} dropped={dropped} pending={}{}",
+        server.gone.len(),
+        lines.join("")
+    )
+}
+
+/// The pipe's block: placed with its kind and connections, keeping them as neighbours change.
+pub struct PipeBlock;
+
+#[mod_api::horizon_part]
+impl BlockPart for PipeBlock {
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        let kind = event.context.item.and_then(kind_of)?;
+        let at = event.context.pos;
+        let mut state = level.state_with_property(event.state, "kind", kind)?;
+        for side in 0..6 {
+            let around = std::array::from_fn::<i32, 3, _>(|axis| [at.x, at.y, at.z][axis] + sim::NORMAL[side][axis]);
+            let joined = level.block_state(around).is_some_and(|neighbour| accepts(level, kind, neighbour));
+            let tag = level.block_state(around).and_then(|neighbour| level.block_in_tag(neighbour.block(), INVENTORIES));
+            traced(format!("{at:?} place {} tag={tag:?}", sim::SIDES[side]));
+            state = level.state_with_property(state, sim::SIDES[side], if joined { "true" } else { "false" })?;
+        }
+        Some(Some(state))
+    }
+
+    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
+        let kind = kind_named(level.state_property(event.state, "kind")?);
+        let joined = accepts(level, kind, event.neighbour);
+        let tag = level.block_in_tag(event.neighbour.block(), INVENTORIES);
+        traced(format!(
+            "{:?} {} pipe={} tag={tag:?} state={:?} → {joined}",
+            [event.pos.x, event.pos.y, event.pos.z],
+            sim::SIDES[event.direction as usize],
+            event.neighbour.block() == block_key(),
+            level.state_property(event.state, "east")
+        ));
+        let next = level.state_with_property(event.state, sim::SIDES[event.direction as usize], if joined { "true" } else { "false" })?;
+        (next != event.state).then_some(next)
+    }
+}
+
+/// A wooden pipe's MJ handler (`IMjRedstoneReceiver`): one push a stroke, at the piston's midpoint,
+/// spent at once on items. It holds nothing: what it cannot spend comes back.
+struct WoodPipe {
+    at: BlockSide,
+}
+
+impl MjHandler for WoodPipe {
+    fn amount(&self, _: &mut dyn ServerHost) -> i64 {
+        0
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
+        // `getPowerRequested`: of a push of 512 MJ, what a take would leave.
+        512 * MICRO - powered(host, self.at.level, self.at.pos, 512 * MICRO, false)
+    }
+
+    fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
+        powered(host, self.at.level, self.at.pos, micro, true)
+    }
+
+    fn pulsed(&self) -> bool {
+        true
+    }
+}
+
+/// The pipe's block entity: what brings an inventory's items to it and takes them when it goes.
+pub struct PipeEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for PipeEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for PipeEntity {
+    fn block_entity_on_load(&self, host: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
+        let HostSide::Server(host) = host else { return };
+        let (Some(level), Some(pos)) = (event.entity.level(&*host), event.entity.position(&*host)) else { return };
+        loaded(&mut *host, level, pos);
+    }
+
+    fn on_chunk_unloaded(&self, host: HostSide<'_>, event: &mut OnChunkUnloadedEvent<'_>) {
+        let HostSide::Server(host) = host else { return };
+        let Some(level) = event.block_entity.level(&*host) else { return };
+        let Some(name) = level.dimension().id(&*host) else { return };
+        let _ = with_known(&name, |_, state| state.net.forget(event.pos));
+    }
+
+    fn pre_remove_side_effects(&self, _level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
+        // Told no level: items are looked for at this position in every level's table.
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let mut server = SERVER.lock().unwrap();
+        server.gone.retain(|(_, at)| *at != pos);
+        for level in server.levels.iter_mut() {
+            event.drops.extend(level.net.take_pipe(pos, false));
+            level.dirty = true;
+        }
+    }
+
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        // Only what clients draw by: the wake counter. The items travel in the payload.
+        let mut tag = Compound::new();
+        if let Some(wake) = event.entity.nbt.get(&"w".into()) {
+            tag.insert("w".into(), wake.clone());
+        }
+        Some(tag)
+    }
+
+    fn block_entity_data_received(&self, host: &dyn ClientHost, event: &mut BlockEntityDataReceivedEvent<'_>) {
+        if let Some(pos) = event.entity.position(host) {
+            client::wake(pos);
+        }
+    }
+
+    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        client::submit(event.draw, event.pos);
+    }
+}
+
+fn receive(message: Message, context: &mut dyn IPayloadContext) -> Result<(), String> {
+    let host = context.client_host().map_err(|error| format!("{error:?}"))?;
+    if let Some(starts) = message.unpack(&*host) {
+        client::received(&*host, &starts, message.snapshot);
+    }
+    Ok(())
+}
+
+/// Registers the pipe block, its entity, its items and the payload: from `Hooks::register`.
+pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    let pipe = r.block_key(BLOCK);
+    let _ = PIPE.set(pipe);
+    let entity = r.block_entity_type("pipe").blocks(&[BLOCK]).build();
+    r.block_entity_part(&entity, PipeEntity).map_err(|error| format!("{error:?}"))?;
+    r.block_part(pipe, PipeBlock);
+    r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
+        (kind_of_state(host, state) == "wood_item").then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
+    });
+    *PIPE_ITEMS.lock().unwrap() = KINDS
+        .iter()
+        .filter(|kind| !WITHOUT_BODY.contains(kind))
+        .map(|kind| (r.item_key(&format!("buildcrafttransport:{kind}")), *kind))
+        .collect();
+    let mut handlers = r.payload_handlers();
+    let mut registrar = handlers.registrar("1");
+    let _ = NEWS.set(registrar.play_to_client_typed(PayloadId(wire::ID.to_owned()), receive));
+    Ok(())
+}

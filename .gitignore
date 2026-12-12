@@ -1,0 +1,6 @@
+/target/
+/.build-*/
+/.horizon/
+__pycache__/
+/*.hmod
+/.bc-import.lock
