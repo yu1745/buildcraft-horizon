@@ -223,7 +223,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc plug <pos:block_pos>",
-        "bc plug <pos:block_pos> <side:word> <id:word>",
+        "bc plug <pos:block_pos> <side:word> <id:text>",
         "bc wire <pos:block_pos> <corner:integer> <colour:word>",
         "bc emit <pos:block_pos> <side:word> <colour:word> <on:word>",
         "bc signal <pos:block_pos> <side:word> <level:integer>",

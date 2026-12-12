@@ -16,8 +16,6 @@ use crate::util::Pos;
 static MODELS: Mutex<Option<HashMap<String, Option<ModelRef>>>> = Mutex::new(None);
 /// What the server last sent of each pipe's parts.
 static CLIENT: LazyLock<Mutex<HashMap<Pos, Fittings>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-/// The part the crosshair was on when the highlight was last asked for.
-static SELECTION: Mutex<Option<(Pos, geom::Target, Vec<geom::Box16>)>> = Mutex::new(None);
 
 /// The id a model written for the west face is registered under once turned to `side`:
 /// `buildcrafttransport:plug_form/<namespace>/<path>/<face>`.
@@ -79,7 +77,6 @@ pub fn draw_models<P: plug::Pluggable + ?Sized>(definition: &P, draw: &mut dyn B
 /// A new level came up: nothing of the old one is drawn.
 pub fn reset() {
     let _ = CLIENT.try_lock().map(|mut client| client.clear());
-    let _ = SELECTION.try_lock().map(|mut selection| *selection = None);
 }
 
 /// Pipes of a chunk the client no longer has: forgotten.
@@ -183,8 +180,9 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
 /// segment shows the strip of its length along the main axis, in that row, on four faces.
 fn draw_wire(draw: &mut dyn BlockEntityDrawContext, sprite: &str, bounds: &geom::Box16, lit: bool, corner: Option<usize>) {
     let row = if lit { 15.0 } else { 0.0 };
-    let low: [f32; 3] = bounds[0].map(|value| f32::from(value) / 16.0);
-    let high: [f32; 3] = bounds[1].map(|value| f32::from(value) / 16.0);
+    // `cube` takes its box in texels, as a model's element does.
+    let low: [f32; 3] = bounds[0].map(f32::from);
+    let high: [f32; 3] = bounds[1].map(f32::from);
     if let Some(part) = corner {
         let column = f32::from(u8::from(geom::positive(part, 0)) * 4 + u8::from(geom::positive(part, 1)) * 2 + u8::from(geom::positive(part, 2)));
         let face = CubeFace::new(sprite).with_uv([column, row, column + 1.0, row + 1.0]);
@@ -208,42 +206,43 @@ fn draw_wire(draw: &mut dyn BlockEntityDrawContext, sprite: &str, bounds: &geom:
     let _ = draw.cube(low, high, faces, 0xffffff);
 }
 
-/// The part the crosshair is on in the pipe at `pos`, and the boxes to outline: what
-/// `block_highlight` is asked of a pipe.
-pub fn selection(host: &dyn ClientHost, pos: Pos, state: BlockState) -> Option<(geom::Target, Vec<geom::Box16>)> {
-    if !host.playing() {
-        return None;
-    }
-    let CrosshairTarget::Block { pos: aimed, hit, .. } = host.crosshair_target()? else { return None };
-    if [aimed.x, aimed.y, aimed.z] != pos {
-        return None;
-    }
-    let player = host.local_player()?;
-    let level = player.level(host)?;
-    let eye = player.entity().eye_position(host)?;
+/// The part the crosshair is on in the pipe at `pos`, which the host's outline was hit at
+/// `point`, and the boxes to outline.
+fn selection(host: &dyn ClientHost, level: LevelRef, pos: Pos, point: [f64; 3]) -> Option<(geom::Target, Vec<geom::Box16>)> {
     let here = sent(host, level, pos)?.0;
-    let _ = state;
     let snapshot = client_snapshot(host, level, pos, here);
-    let target = snapshot.select(eye, hit.point);
+    let target = snapshot.select(eye(host)?, point);
     let boxes = geom::outline(&snapshot.here.parts(), |side| snapshot.plug_box(side), target);
     Some((target, boxes))
 }
 
-/// Remembers what is to be outlined this frame.
-pub fn remember(pos: Pos, target: geom::Target, boxes: Vec<geom::Box16>) {
-    let _ = SELECTION.try_lock().map(|mut selection| *selection = Some((pos, target, boxes)));
+/// The local player's eye.
+fn eye(host: &dyn ClientHost) -> Option<[f64; 3]> {
+    host.local_player()?.entity().eye_position(host)
 }
 
-/// Forgets it, when the crosshair left the pipe.
-pub fn forget() {
-    let _ = SELECTION.try_lock().map(|mut selection| *selection = None);
+/// The part of a pipe the crosshair is on, and the boxes to outline. Asked of every frame by
+/// [`outline`], since the host asks `block_highlight` only while the crosshair is on a block: one
+/// remembered would stay drawn once the crosshair leaves for the sky.
+pub fn aimed(host: &dyn ClientHost) -> Option<(Pos, geom::Target, Vec<geom::Box16>)> {
+    if !host.playing() {
+        return None;
+    }
+    let CrosshairTarget::Block { pos: aimed, hit, .. } = host.crosshair_target()? else { return None };
+    let pos = [aimed.x, aimed.y, aimed.z];
+    let level = host.local_player()?.level(host)?;
+    if level.block_state(host, pos)?.block() != transport::block_key() {
+        return None;
+    }
+    let (target, boxes) = selection(host, level, pos, hit.point)?;
+    Some((pos, target, boxes))
 }
 
 /// Draws the outline of the part the crosshair is on, in place of the block's: for
 /// `Hooks::submit_custom_geometry`. Only lines, a little outside the part so a wire's 1 px box
 /// still shows around it.
-pub fn outline(event: &mut SubmitCustomGeometryEvent<'_>) {
-    let Some((pos, _, boxes)) = SELECTION.try_lock().ok().and_then(|selection| selection.clone()) else { return };
+pub fn outline(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+    let Some((pos, _, boxes)) = aimed(host) else { return };
     let mut lines = Vec::with_capacity(boxes.len() * 12);
     for [low, high] in boxes {
         let point = |vertex: usize| {

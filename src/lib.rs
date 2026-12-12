@@ -118,23 +118,13 @@ impl Hooks for BuildCraft {
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
     fn block_highlight(&self, host: &dyn ClientHost, event: &mut BlockHighlightEvent) -> Flow {
-        let part = (event.state.block() == transport::block_key())
-            .then(|| transport::plug::render::selection(host, event.pos, event.state))
-            .flatten();
-        match part {
-            Some((target, boxes)) => {
-                transport::plug::render::remember(event.pos, target, boxes);
-                Flow::Cancel
-            }
-            None => {
-                transport::plug::render::forget();
-                Flow::Continue
-            }
-        }
+        let mine = (event.state.block() == transport::block_key())
+            && transport::plug::render::aimed(host).is_some_and(|(pos, _, _)| pos == event.pos);
+        if mine { Flow::Cancel } else { Flow::Continue }
     }
 
-    fn submit_custom_geometry(&self, _: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
-        transport::plug::render::outline(event);
+    fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        transport::plug::render::outline(host, event);
     }
 
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server

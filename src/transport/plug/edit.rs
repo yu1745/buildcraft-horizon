@@ -478,6 +478,7 @@ fn word<'a>(argument: Argument<'a>, name: &str) -> Result<&'a str, String> {
 fn describe(name: &str, pos: Pos) -> Result<String, String> {
     let fittings = plug::fittings(name, pos).ok_or("no pipe there")?;
     let joined = (0..6).filter(|side| fittings.joined >> side & 1 != 0).map(|side| plug::SIDES[side]).collect::<Vec<_>>();
+    let dye = |colour: u8| if colour == 0 { "-" } else { plug::DYES[usize::from(colour - 1)] };
     let mut plugs = String::new();
     for side in 0..6 {
         match (&fittings.plugs[side], fittings.unknown[side]) {
@@ -486,13 +487,12 @@ fn describe(name: &str, pos: Pos) -> Result<String, String> {
             (None, false) => {}
         }
     }
-    let colours: Vec<&str> =
-        fittings.wires.iter().map(|colour| plug::DYES[usize::from(colour.saturating_sub(1))]).collect();
+    let colours: Vec<&str> = fittings.wires.iter().map(|colour| dye(*colour)).collect();
     let mut outputs = String::new();
     for side in 0..6 {
         for colour in 1..=16 {
             if fittings.wire_output(side, colour) {
-                outputs.push_str(&format!("{}:{} ", plug::SIDES[side], plug::DYES[usize::from(colour - 1)]));
+                outputs.push_str(&format!("{}:{} ", plug::SIDES[side], dye(colour)));
             }
         }
     }
@@ -533,7 +533,7 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             let side = side_of(argument)?;
             let mut next = pipe()?;
             let mut left = None;
-            match word(argument, "id")? {
+            match word(argument, "id")?.trim() {
                 "none" | "-" => left = next.plugs[side].take(),
                 id => {
                     let definition = plug::lookup(id).ok_or_else(|| format!("no pluggable {id}"))?;
