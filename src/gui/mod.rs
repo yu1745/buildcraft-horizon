@@ -1,9 +1,10 @@
 //! BuildCraft's menus: a framework every menu is written on (`frame.rs`, `ledger.rs`,
-//! `help.rs`, `scroll.rs`, `widget.rs`, `ghost.rs`, `text.rs`), the menus themselves
+//! `help.rs`, `scroll.rs`, `widget.rs`, `ghost.rs`, `text.rs`, `items.rs`, `data.rs`, `guide.rs`), the menus themselves
 //! (`engine.rs`, and `demo.rs`, a debug menu with one of every control), and the server's side
 //! of opening them (`menu.rs`). `docs/wp03.md` has "how to write a new menu";
 //! `ARCHITECTURE.md` 3.11 the rules.
 
+pub mod data;
 pub mod demo;
 pub mod engine;
 pub mod frame;
@@ -24,14 +25,20 @@ use mod_api::*;
 
 pub use frame::{click, press, screen, tooltip};
 
-/// Vanilla's `Screen.renderBackground` before a menu's own drawing: the world behind blurred, and
-/// the dark translucent menu background over it.
-pub fn menu_background(draw: &mut dyn DrawContext) {
-    let [width, height] = draw.size();
-    draw.blur_behind();
-    draw.draw_menu_background([0.0, 0.0, width, height], true);
-    // `GuiBC8.drawMenuOverlay`: BuildCraft's menus dim the world once more.
-    draw.fill_gradient([0.0, 0.0, width, height], 0xc0_10_10_10, 0xd0_10_10_10);
+/// `screen_transparent_background`: behind a menu of ours, what vanilla 1.21.1 draws behind a
+/// container (`Screen.renderBackground`): the world and the HUD blurred, and one dark gradient,
+/// `0xC0101010` to `0xD0101010`, over them, in place of the game's own fill. BuildCraft adds
+/// nothing to it: `GuiBC8.drawMenuOverlay` runs only under a menu that overrides the screen (the
+/// statement popups), so a menu of ours does not dim the world a second time. The game's fill
+/// stays behind any other screen, and on the first frame of a menu, before it has drawn.
+pub fn background(host: &dyn ClientHost, event: &mut ScreenTransparentBackgroundEvent<'_>) -> bool {
+    if !frame::shown(host) {
+        return false;
+    }
+    let [width, height] = event.batch.size();
+    event.batch.blur_behind();
+    event.batch.fill_gradient([0.0, 0.0, width, height], 0xc0_10_10_10, 0xd0_10_10_10);
+    true
 }
 
 /// A client tick: the ledgers slide, a menu that appeared is another opening, and what a menu
@@ -49,6 +56,7 @@ pub fn reset() {
     frame::reset();
     text::reset();
     items::reset();
+    demo::reset();
 }
 
 /// The server stopped: no menu is remembered open.

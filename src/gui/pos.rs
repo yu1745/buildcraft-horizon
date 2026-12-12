@@ -162,23 +162,6 @@ pub fn text_width(panel_width: f32, preferred: f32) -> f32 {
     10.0_f32.max(preferred.min(panel_width.floor() - 32.0))
 }
 
-/// `Font.split`: `text` broken into lines no wider than `width`, at its spaces.
-pub fn wrap(text: &str, width: f32, text_width: impl Fn(&str) -> f32) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    for word in text.split(' ') {
-        let joined = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
-        if !line.is_empty() && text_width(&joined) > width {
-            lines.push(std::mem::take(&mut line));
-        }
-        line = if line.is_empty() { word.to_owned() } else { joined };
-    }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,16 +217,5 @@ mod tests {
         assert_eq!(text_width(230.0, 150.0), 150.0);
         assert_eq!(text_width(100.0, 150.0), 68.0);
         assert_eq!(text_width(20.0, 150.0), 10.0);
-    }
-
-    #[test]
-    fn text_wraps_at_spaces() {
-        // Every character 4 wide less one: "aaa bbb" is 27 and "ccc dddd" 31, both fit, and
-        // "aaa bbb ccc" (43) does not.
-        let lines = wrap("aaa bbb ccc dddd", 31.0, |text| text.chars().count() as f32 * 4.0 - 1.0);
-        assert_eq!(lines, ["aaa bbb", "ccc dddd"]);
-        let lines = wrap("one", 3.0, |text| text.len() as f32);
-        assert_eq!(lines, ["one"]);
-        assert!(wrap("", 10.0, |_| 0.0).is_empty());
     }
 }

@@ -50,9 +50,9 @@ impl Menu for Stone {
         vec![Some([80.0, 41.0])]
     }
 
-    /// `renderBg`: vanilla's background, the panel and the flame (`drawBackgroundLayer`).
+    /// `renderBg`: the panel and the flame (`drawBackgroundLayer`). The world behind it is dimmed
+    /// once the menu opens (`gui::background`), not here.
     fn background(&self, ui: &mut Ui<'_>) {
-        ui.background();
         ui.sprite(Rect::new(0.0, 0.0, PANEL_SIZE[0], PANEL_SIZE[1]), PANEL, [0.0, 0.0, PANEL_SIZE[0], PANEL_SIZE[1]]);
         // `deltaFuelLeft`, 0 to 100, is the flame's height; its bottom two rows lie over the slot's
         // rim. Nothing burning shows the smoke the panel texture paints there.

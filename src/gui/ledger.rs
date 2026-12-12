@@ -23,8 +23,14 @@ pub const GAP: f32 = 4.0;
 pub const STACK: f32 = 5.0;
 /// `LEDGER_CHANGE_DIFF`: how far a ledger moves in a tick at least and at most.
 const STEP: (f32, f32) = (1.0, 15.0);
+/// The title this far below the icon's top (`positionAppending`).
+const TITLE_TOP: f32 = 3.0;
 /// What one `append` leaves between two lines: 3 above the line, 9 for the line.
-const ADVANCE: f32 = 12.0;
+const APPEND: f32 = 12.0;
+/// The help ledger's text is a container of its own (`GuiElementContainerHelp`): its first line
+/// this far below the icon's top, and 9 for a line and 5 after it from one to the next.
+const HELP_TOP: f32 = 20.0;
+const HELP_STEP: f32 = 14.0;
 /// A line's own height: `GuiElementText.getHeight` is the font's line height.
 const LINE_HEIGHT: f32 = 9.0;
 /// Where BCCE's ledger sprites are (`BCLibSprites`), as the GUI atlas names them.
@@ -74,15 +80,15 @@ pub struct Ledger {
     pub colour: u32,
     /// The tab's icon, a 16 by 16 sprite.
     pub icon: String,
-    /// The tab's icon when the ledger is open (the help ledger's is another then).
-    pub icon_open: Option<String>,
     pub title: String,
     pub title_colour: u32,
     pub lines: Vec<Line>,
-    /// The help ledger's: the colour of the control it explains, given to its first line.
-    pub first_line_colour: Option<u32>,
-    /// Its text wraps to the width it has, and it is measured again whenever what it explains
-    /// changes (the help ledger's).
+    /// Where each of `lines` is drawn: this far below the icon's top, and so much from one to the
+    /// next. The lines a ledger appends lie as [`Ledger::new`]'s do; the help ledger's in another
+    /// container ([`Ledger::help`]).
+    pub text_start: f32,
+    pub text_step: f32,
+    /// Measured again whenever what it shows changes: the help ledger's alone.
     pub remeasure: bool,
     /// Whether it fits the window: no wider than the room the screen has on its side, and moved up
     /// from the screen's bottom edge (`Ledger_Neptune.fitToScreen`). The help ledger's alone: every
@@ -99,14 +105,27 @@ impl Ledger {
             side,
             colour,
             icon: icon.to_owned(),
-            icon_open: None,
             title: title.into(),
             title_colour: TITLE_COLOUR,
             lines: Vec::new(),
-            first_line_colour: None,
+            text_start: TITLE_TOP + APPEND,
+            text_step: APPEND,
             remeasure: false,
             fit: false,
         }
+    }
+
+    /// `LedgerHelp`: a ledger at the panel's left whose text lies in a container of its own, 20
+    /// under the icon's top and 14 from one line to the next, measured again whenever what it
+    /// explains changes, and kept to the window. `ui.help_ledger` makes the menu's
+    /// (`crate::gui::frame::Ui::help_ledger`).
+    pub fn help(key: &'static str, icon: &str, title: impl Into<String>) -> Self {
+        let mut ledger = Self::new(key, Side::Left, HELP_COLOUR, icon, title);
+        ledger.text_start = HELP_TOP;
+        ledger.text_step = HELP_STEP;
+        ledger.remeasure = true;
+        ledger.fit = true;
+        ledger
     }
 
     /// `LedgerOwnership`: whose machine it is, `owner` empty for nobody. The icon is the lock
@@ -175,6 +194,9 @@ pub struct Open {
     measured: String,
     /// The side it was last measured for.
     side: Side,
+    /// One the player left open starts open at once (`setOpenProperty`), at its first measure;
+    /// the others slide there.
+    snap: bool,
 }
 
 impl Open {
@@ -190,6 +212,7 @@ impl Open {
             max_height: CLOSED_HEIGHT,
             measured: String::new(),
             side: Side::Right,
+            snap: wanted,
         }
     }
 
@@ -235,19 +258,28 @@ impl Open {
             self.side = side;
             return;
         }
-        let (_, text_x, first_y) = self.text_origin(0.0, 0.0);
+        let (_, text_x, icon_y) = self.text_origin(0.0, 0.0);
         let widest = std::iter::once(&ledger.title).chain(ledger.lines.iter().map(|line| &line.text))
             .map(|text| draw.text_width(text))
             .fold(0.0, f32::max);
-        // The last line's bottom, not where a further one would start (`calculateMaxSize` takes
-        // the end of each element).
-        let end_y = first_y + ADVANCE * ledger.lines.len() as f32 + LINE_HEIGHT;
+        // The title's bottom, or the last line's: not where a further one would start
+        // (`calculateMaxSize` takes the end of each element).
+        let end_y = icon_y + TITLE_TOP + LINE_HEIGHT;
+        let end_y = ledger.lines.last().map_or(end_y, |_| icon_y + ledger.text_start + ledger.text_step * (ledger.lines.len() - 1) as f32 + LINE_HEIGHT);
         let closed = (CLOSED_WIDTH, CLOSED_HEIGHT);
         let reached = ((text_x + widest).max(closed.0), end_y.max(closed.1));
         self.max_width = (reached.0 + GAP * 2.0).min(room.map_or(f32::MAX, |room| room.max(CLOSED_WIDTH)));
         self.max_height = reached.1 + GAP * 2.0;
         self.measured = text;
         self.side = side;
+        if self.snap {
+            let (width, height) = (self.max_width, self.max_height);
+            self.width = width;
+            self.height = height;
+            self.last_width = width;
+            self.last_height = height;
+            self.snap = false;
+        }
     }
 
     /// Where the ledger is drawn: `[x, y, width, height]` from the screen's top left, for the
@@ -265,10 +297,11 @@ impl Open {
         [x, anchor_y - shift, width, height]
     }
 
-    /// The tab's icon's top left, and where the lines start: `(icon, first line)`.
+    /// Where the tab's icon and the text start: `(icon x, text x, icon y)`. The title is drawn at
+    /// `(text x, icon y + 3)` and the lines as `Ledger::text_start` and `Ledger::text_step` say.
     fn text_origin(&self, x: f32, y: f32) -> (f32, f32, f32) {
         let icon = if self.side.rightward() { [x + 2.0, y + GAP] } else { [x + GAP, y + GAP] };
-        (icon[0], icon[0] + 16.0 + GAP, icon[1] + 3.0)
+        (icon[0], icon[0] + 16.0 + GAP, icon[1])
     }
 
     /// `drawBackground`: the panel, then the icon and the lines, clipped to the panel.
@@ -277,15 +310,15 @@ impl Open {
         nine_slice(draw, self.side.sprite(), [x, y, width, height], twice(ledger.colour));
         let icon_at = if self.side.rightward() { [x + 2.0, y + GAP] } else { [x + GAP, y + GAP] };
         let clipped = draw.push_clip([icon_at[0], icon_at[1], width - 2.0 * GAP, height - 2.0 * GAP]).is_ok();
-        let shown = if self.draws_open() { ledger.icon_open.as_ref().unwrap_or(&ledger.icon) } else { &ledger.icon };
-        draw.sprite(shown, [0.0, 0.0, 16.0, 16.0], [icon_at[0], icon_at[1], 16.0, 16.0], None);
+        draw.sprite(&ledger.icon, [0.0, 0.0, 16.0, 16.0], [icon_at[0], icon_at[1], 16.0, 16.0], None);
         if self.draws_open() {
-            let (_, text_x, first_y) = self.text_origin(x, y);
-            draw.text(&ledger.title, [text_x, first_y], opaque(ledger.title_colour), true);
+            let (_, text_x, icon_y) = self.text_origin(x, y);
+            draw.text(&ledger.title, [text_x, icon_y + TITLE_TOP], opaque(ledger.title_colour), true);
             for (index, line) in ledger.lines.iter().enumerate() {
-                // A help entry's first line takes the colour of the control it explains.
-                let colour = (index == 0).then_some(line.colour).filter(|_| ledger.first_line_colour.is_some()).unwrap_or(line.colour);
-                draw.text(&line.text, [text_x, first_y + ADVANCE * (index + 1) as f32], opaque(colour), line.shadow);
+                // An empty line is a gap of one row.
+                if !line.text.is_empty() {
+                    draw.text(&line.text, [text_x, icon_y + ledger.text_start + ledger.text_step * index as f32], opaque(line.colour), line.shadow);
+                }
             }
         }
         if clipped {

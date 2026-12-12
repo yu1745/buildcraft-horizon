@@ -17,7 +17,8 @@ static OPENERS: LazyLock<Mutex<Vec<Opener>>> = LazyLock::new(|| Mutex::new(Vec::
 /// Pages asked for and not yet shown.
 static WANTED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-/// Registers how the guide opens a page. From `Hooks::register`.
+/// Registers how the guide opens a page: `opener` answers whether it took `page` (one that is
+/// not the guide's is left to the next opener). From `Hooks::register`.
 pub fn register(opener: Opener) {
     OPENERS.lock().unwrap().push(opener);
 }
@@ -33,9 +34,11 @@ pub fn show(page: &str) -> bool {
 
 /// `client_tick_post`: the pages asked for are opened.
 pub fn flush(host: &mut dyn ClientHost) {
-    let pages = std::mem::take(&mut *WANTED.lock().unwrap());
-    for page in pages {
-        if OPENERS.lock().unwrap().iter().any(|opener| opener(host, &page)) {
+    // An opener may ask for another page, so the list is read again for each: no opener is
+    // called with it held.
+    while let Some(page) = WANTED.lock().unwrap().pop() {
+        let openers = OPENERS.lock().unwrap().clone();
+        if openers.iter().any(|opener| opener(host, &page)) {
             break;
         }
     }

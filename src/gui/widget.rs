@@ -255,12 +255,6 @@ pub fn label_at(rect: Rect, text_width: f32) -> [f32; 2] {
     centered(rect, text_width, 9.0)
 }
 
-/// Whether the pointer at `at` rests on a control at `rect`, a drawn rectangle being where its
-/// top left is and how big it is.
-pub fn hovers(rect: Rect, at: [f32; 2]) -> bool {
-    rect.contains(at)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

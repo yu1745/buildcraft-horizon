@@ -1,12 +1,13 @@
 //! Host tests of the GUI framework's arithmetic: where things are on a menu, how a press becomes
 //! the number the server gets, where BCCE's button sprites have their states, a scrollbar's
-//! offsets and thumb, and which control the help ledger explains. No Horizon type is involved;
-//! the tests are in the four modules themselves.
+//! offsets and thumb, which control the help ledger explains and how its text is wrapped, and
+//! how a name travels over data slots. No Horizon type is involved; the tests are in the five
+//! modules themselves.
 
 // Only what the tests reach is used here; in the mod every one of these is.
 #![allow(dead_code)]
 
-// The four sources name each other `crate::gui::…`, so they are included from this module,
+// The five sources name each other `crate::gui::…`, so they are included from this module,
 // which the crate root (`tests/gui.rs`) calls `gui`.
 #[path = "../../src/gui/pos.rs"]
 pub mod pos;
@@ -16,6 +17,8 @@ pub mod widget;
 pub mod scroll;
 #[path = "../../src/gui/help.rs"]
 pub mod help;
+#[path = "../../src/gui/data.rs"]
+pub mod data;
 
 use widget::{Click, Id, decode, encode};
 
@@ -45,8 +48,9 @@ fn the_debug_menus_lists_scroll_as_written() {
     let list = Scroll::new(12, 3, 20.0, 12.0);
     assert_eq!((list.max_offset(), list.travel, list.thumb), (9, 20.0, 12.0));
     assert_eq!((0..=9).map(|offset| list.thumb_top(offset)).collect::<Vec<_>>(), [0.0, 2.0, 4.0, 7.0, 9.0, 11.0, 13.0, 16.0, 18.0, 20.0]);
-    // Forty rows of ten in a window 58 high: five shown, the thumb a quarter of the track.
-    let share = Scroll::proportional(40, 5, 58.0, 12.0);
-    assert_eq!((share.thumb, share.travel, share.max_offset()), (12.0, 46.0, 35));
-    assert_eq!((share.thumb_top(0), share.thumb_top(35)), (0.0, 46.0));
+    // Forty rows in a window 36 high: three shown. Three fortieths of the track is under the
+    // twelve a thumb is at least, so the thumb is twelve and travels 24.
+    let share = Scroll::proportional(40, 3, 36.0, 12.0);
+    assert_eq!((share.thumb, share.travel, share.max_offset()), (12.0, 24.0, 37));
+    assert_eq!((share.thumb_top(0), share.thumb_top(37)), (0.0, 24.0));
 }

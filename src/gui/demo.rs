@@ -10,11 +10,13 @@
 //! | row 2 | `Sheet::Large` | NBT `Press` |
 //! | row 3 | `Sheet::Small`, and a list with a thumb that shows the share of the list that is visible | `Small` |
 //! | row 4 | `Sheet::Half`, a toggle (`Quarter`), a radio pair (`Eighth`) | `Half`, `Toggle`, `Radio` |
-//! | row 5 | `Left`/`Right` arrows (a page number), the `Lock` toggle, an image button (`GuiList`'s), `Tiny`, the game's own button | `Page`, `Lock`, `Image`, `Tiny`, `Vanilla` |
+//! | row 5 | `Left`/`Right` arrows (a page number), the `Lock` toggle, an image button (`GuiList`'s), `Tiny`, the game's own button, a button the client answers itself (it asks the guide for a page) | `Page`, `Lock`, `Image`, `Tiny`, `Vanilla` |
 //! | row 6 | a gauge, an arrow, a tank, a text field, two scrolling lists with a fixed thumb each | `Name` (Enter in the field) |
 //!
 //! Three ledgers: the owner's, a power ledger fed by the LARGE button's count, and help (the LARGE
 //! button has a help entry). The gauge and the arrow move by the block entity's tick counter.
+
+use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -59,6 +61,13 @@ const LISTS: [Id; 3] = [Id(14), Id(15), Id(16)];
 /// The ghost slots, numbered in a row: `ghost::press` takes them by their first number.
 const GHOSTS: [Id; 3] = [Id(20), Id(21), Id(22)];
 const RECORD: Id = Id(23);
+/// A button the client answers itself: it asks the guide for this menu's own page.
+const GUIDE: Id = Id(24);
+/// The page the demo asks the guide for. The demo answers it itself, to show the hand-over; the
+/// guide itself (work package 29) registers the real opener.
+const GUIDE_PAGE: &str = "buildcraftlib:gui_demo";
+const GUIDE_RECT: Rect = Rect::new(216.0, 98.0, 50.0, 15.0);
+static GUIDE_ANSWERED: LazyLock<Mutex<bool>> = LazyLock::new(|| Mutex::new(false));
 
 /// The menu's container slots, by number.
 const RECORD_SLOT: usize = 3;
@@ -73,16 +82,16 @@ const GAUGE: Rect = Rect::new(8.0, ROW, 8.0, 32.0);
 const ARROW: Rect = Rect::new(20.0, 126.0, 24.0, 16.0);
 const TANK: Rect = Rect::new(48.0, ROW, 20.0, 32.0);
 const FIELD: Rect = Rect::new(72.0, ROW, 80.0, 16.0);
-const LISTS_AT: [Rect; 3] = [Rect::new(156.0, ROW, 26.0, 32.0), Rect::new(194.0, ROW, 26.0, 32.0), Rect::new(216.0, 60.0, 28.0, 58.0)];
-const TRACKS: [Rect; 3] = [Rect::new(184.0, ROW, 6.0, 32.0), Rect::new(222.0, ROW, 6.0, 32.0), Rect::new(248.0, 60.0, 6.0, 58.0)];
+const LISTS_AT: [Rect; 3] = [Rect::new(156.0, ROW, 26.0, 32.0), Rect::new(194.0, ROW, 26.0, 32.0), Rect::new(216.0, 60.0, 28.0, 36.0)];
+const TRACKS: [Rect; 3] = [Rect::new(184.0, ROW, 6.0, 32.0), Rect::new(222.0, ROW, 6.0, 32.0), Rect::new(248.0, 60.0, 6.0, 36.0)];
 /// A scrollbar with a thumb of a fixed height for a list 32 high (`GuiRobotProcessor`: 12 high).
 const LIST_SCROLL: Scroll = Scroll::new(12, 3, 20.0, 12.0);
 const LIST_ROWS: usize = 12;
 const VISIBLE_ROWS: usize = 3;
-/// One whose thumb is the share of the list that is shown (`GuiElectronicLibrary`): 40 rows of
-/// 10 in a window 58 high.
+/// One whose thumb is the share of the list that is shown (`GuiElectronicLibrary`): 40 rows, 3
+/// of them in a window 36 high.
 const SHARE_ROWS: usize = 40;
-const SHARE_SHOWN: usize = 5;
+const SHARE_SHOWN: usize = 3;
 /// Each list's rows and how many of them a window shows.
 const WINDOWS: [(usize, usize); 3] = [(LIST_ROWS, VISIBLE_ROWS), (LIST_ROWS, VISIBLE_ROWS), (SHARE_ROWS, SHARE_SHOWN)];
 
@@ -119,7 +128,6 @@ impl Menu for Demo {
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
-        ui.background();
         ui.sprite(Rect::new(0.0, 0.0, SIZE[0], SIZE[1]), PANEL, [0.0, 0.0, SIZE[0], SIZE[1]]);
         // The panel's texture has no slot frames of its own: the host's three, the record slot's
         // and the preview's, and the player's.
@@ -172,6 +180,9 @@ impl Menu for Demo {
         );
         ui.button(TINY, Rect::new(99.0, 101.0, 10.0, 10.0), Sheet::Tiny, button(""));
         ui.button(VANILLA, Rect::new(116.0, 98.0, 32.0, 20.0), Look::Vanilla, button(format!("{}", value(D_VANILLA))));
+        let answered = *GUIDE_ANSWERED.lock().unwrap();
+        ui.button(GUIDE, GUIDE_RECT, Sheet::Quarter, button(if answered { "Guide ok" } else { "Guide" }));
+        ui.tip(GUIDE_RECT, "A button the client answers itself: it asks the guide for a page, and the guide answers on the next tick.");
         ui.tip(TIP_RECT, "Only a tooltip lives here: rest the pointer on this text.");
         ui.text([TIP_RECT.x, TIP_RECT.y + 5.0], "tooltip", INK, false);
         // Row 6.
@@ -180,14 +191,14 @@ impl Menu for Demo {
         ui.tank(TANK, Some("minecraft:water"), value(D_TANK) as f32 / 1000.0);
         ui.tip(TANK, "A tank: 620 mB of water.");
         let _ = ui.field(NAME, FIELD, NAME_SLOTS);
-        ui.text([FIELD.x, FIELD.y + 18.0], &format!("> {}", crate::gui::frame::unpack_text(data, D_NAME, NAME_SLOTS)), INK, false);
+        ui.text([FIELD.x, FIELD.y + 18.0], &format!("> {}", crate::gui::data::unpack_text(data, D_NAME, NAME_SLOTS)), INK, false);
         ui.tip(FIELD, "Type a name, press Enter: it is stored in the block entity.");
         for index in 0..2 {
             let scroll = ui.scroll(LISTS[index], TRACKS[index], LISTS_AT[index], LIST_SCROLL, if index == 0 { Thumb::Plain } else { THUMB_SPRITE });
             draw_list(ui, index, scroll);
         }
         ui.tip(LISTS_AT[0], "A list of 12 rows, 3 shown: turn the wheel over it or drag the thumb.");
-        ui.tip(LISTS_AT[2], "40 rows, 5 shown: the thumb is the share of the list that is shown.");
+        ui.tip(LISTS_AT[2], "40 rows, 3 shown: the thumb is the share of the list that is shown.");
         // The ledgers.
         ui.ledger(Ledger::ownership("", &|key| t.get(key)));
         let rows = [
@@ -198,6 +209,15 @@ impl Menu for Demo {
         ui.help_ledger();
     }
 
+    /// The guide button never reaches the server.
+    fn press_client(&self, id: Id) -> bool {
+        if id != GUIDE {
+            return false;
+        }
+        // Asks for the page; whether any guide would answer is the guide's to say.
+        let _ = crate::gui::guide::show(GUIDE_PAGE);
+        true
+    }
     fn press(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: Id, click: Click) -> bool {
         // The ghost slots and the record slot are the framework's; the rest changes a number.
         if let Some(changed) = ghost::press(host, event, id, click, GHOSTS[0], GHOSTS.len(), "Ghost", ghost::Count::Adjustable) {
@@ -232,6 +252,7 @@ impl Menu for Demo {
             }
             11 => util::put(nbt, "Tiny", Tag::Int(count(nbt, "Tiny") as i32 + 1)),
             12 => util::put(nbt, "Vanilla", Tag::Int(count(nbt, "Vanilla") as i32 + 1)),
+            // Nothing else is a button of the server's: the guide button is answered on the client.
             _ => return false,
         }
         true
@@ -271,7 +292,7 @@ fn data(host: &dyn ServerHost, nbt: &Compound, record: Option<&ItemStack>, ticks
     let byte = |key: &str| i32::from(util::byte(nbt, key));
     out.extend([int("Press"), int("Small"), int("Half"), byte("Toggle"), byte("Radio"), int("Page"), byte("Lock"), byte("Image"), int("Tiny"), int("Vanilla")]);
     ghost::publish(host, nbt, "Ghost", GHOSTS.len(), out);
-    crate::gui::frame::pack_text(&util::text(nbt, "Name").unwrap_or_default(), NAME_SLOTS, out);
+    crate::gui::data::pack_text(&util::text(nbt, "Name").unwrap_or_default(), NAME_SLOTS, out);
     out.push((ticks.rem_euclid(200)) as i32);
     out.push((ticks.rem_euclid(40) * 25) as i32);
     out.push(620);
@@ -287,7 +308,19 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&entity, DemoPart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, DemoBlock);
     r.block_container(&block, rules.container(4, MENU));
+    crate::gui::guide::register(|_, page| {
+        let mine = page == GUIDE_PAGE;
+        if mine {
+            *GUIDE_ANSWERED.lock().unwrap() = true;
+        }
+        mine
+    });
     Ok(())
+}
+
+/// A new level came up on the client: the guide has answered nothing yet.
+pub fn reset() {
+    *GUIDE_ANSWERED.lock().unwrap() = false;
 }
 
 /// The demo's block entity: its tick feeds the menu, and the menu's hooks.

@@ -95,6 +95,7 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         energy::reset();
+        gui::reset();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -125,6 +126,11 @@ impl Hooks for BuildCraft {
 
     fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
         gui::closing();
+    }
+
+    /// Behind a menu of ours, vanilla's own dark background in place of the game's fill.
+    fn screen_transparent_background(&self, host: &dyn ClientHost, event: &mut ScreenTransparentBackgroundEvent<'_>) -> Flow {
+        if gui::background(host, event) { Flow::Cancel } else { Flow::Continue }
     }
 
     /// Help outlines and ghost slots' highlight, over the host's slot items.

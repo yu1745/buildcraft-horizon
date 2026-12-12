@@ -21,14 +21,18 @@ use mod_api::*;
 
 use crate::gui::help::{self, Help};
 use crate::gui::remember;
-use crate::gui::ledger::{HELP_COLOUR, ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH};
-use crate::gui::pos::{Rect, Side, available_width, inventory_y, wrap};
+use crate::gui::ledger::{ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH, Line};
+use crate::gui::pos::{Rect, Side, available_width, inventory_y, text_width};
 use crate::gui::scroll::{Scroll, Thumb};
 use crate::gui::widget::{self, SHEET, Click, Id, Look};
 
 /// The player's choice of the help ledger (`GuiConfigManager.getOrAddBoolean("buildcraftlib:base",
 /// "ledger.help.is_open")`).
 pub const HELP_KEY: &str = "buildcraftlib:base/ledger.help.is_open";
+/// `LedgerHelp`'s title while it explains a control, with the control's own title in place of `%s`.
+const HELP_SELECTED: &str = "gui.ledger.help.selected";
+/// What the help ledger says while it explains nothing (`showHint`).
+const HELP_HINT: &str = "gui.ledger.help.hint";
 /// The player's choice of the owner's ledger.
 pub const OWNER_KEY: &str = "buildcraftlib:base/ledger.owner.is_open";
 /// `LedgerEngine`'s and `LedgerDynamoMJ`'s choice of the power ledger.
@@ -59,6 +63,14 @@ pub trait Menu: Sync {
     fn controls(&self, ui: &mut Ui<'_>) {
         let _ = ui;
     }
+    /// The client: the player pressed control `id`. A button that does something on the client
+    /// alone (turns a page of the menu's own, asks the guide for a page) answers true: the press
+    /// goes no further. Called from the press hook, where the host is shared: what needs it
+    /// mutable is asked for here and done on the next client tick.
+    fn press_client(&self, id: Id) -> bool {
+        let _ = id;
+        false
+    }
     /// The server: the player pressed control `id` with `click`. The block entity is out of the
     /// world for the call and may be changed (its `nbt` is what lasts, its `data` what the menu
     /// shows on the next tick); `event.carried` is what the player holds on the cursor.
@@ -85,21 +97,6 @@ impl Translations {
     pub fn get(&self, key: &str) -> String {
         self.keys.iter().position(|known| *known == key).and_then(|index| self.texts.get(index)).cloned().unwrap_or_else(|| key.to_owned())
     }
-}
-
-/// Text over the menu's data slots: one character a slot, so Latin names and Chinese ones both
-/// fit (a character past the basic plane is a question mark). Up to `slots` characters; the rest
-/// is cut off. The slots are padded with 0, which ends the text.
-pub fn pack_text(text: &str, slots: usize, out: &mut Vec<i32>) {
-    for character in text.chars().take(slots) {
-        out.push(u16::try_from(character as u32).map_or(i32::from(b'?'), i32::from));
-    }
-    out.extend(std::iter::repeat_n(0, slots.saturating_sub(text.chars().count().min(slots))));
-}
-
-/// The text [`pack_text`] wrote at `at`.
-pub fn unpack_text(data: &[i32], at: usize, slots: usize) -> String {
-    data.get(at..at + slots).unwrap_or_default().iter().copied().take_while(|value| *value != 0).filter_map(|value| u16::try_from(value).ok()).map(|value| char::from_u32(u32::from(value)).unwrap_or('?')).collect()
 }
 
 /// `BlockEntityPart::screen` for `menu`: the panel the host lays its slots out on. The menu draws
@@ -266,6 +263,9 @@ pub struct Client {
     /// What the menu listed this frame.
     ledgers: Vec<Ledger>,
     shown: Ledgers,
+    /// The help ledger's lines, wrapped for what they say and the room they have: (what is
+    /// explained, the width, the lines).
+    help_lines: Option<(String, f32, Vec<String>)>,
     state: State,
 }
 
@@ -282,6 +282,7 @@ impl Client {
             selected: None,
             ledgers: Vec::new(),
             shown: Ledgers::default(),
+            help_lines: None,
             state: State::default(),
         }
     }
@@ -316,6 +317,14 @@ fn give(client: Client) {
 /// No menu is open, or a level went away: nothing is remembered.
 pub fn reset() {
     *CLIENT.lock().unwrap() = None;
+}
+
+/// Whether the menu on screen is one of ours: one that drew this opening of it. False with no mod
+/// screen up, behind another mod's, and until a menu of ours has drawn once.
+pub fn shown(host: &dyn ClientHost) -> bool {
+    let session = crate::gui::menu::session(host);
+    let Some(session) = session else { return false };
+    CLIENT.lock().unwrap().as_ref().is_some_and(|client| client.session == Some(session))
 }
 
 /// A client tick: the ledgers slide.
@@ -364,11 +373,6 @@ impl<'a> Ui<'a> {
     /// The screen's size.
     pub fn screen(&self) -> [f32; 2] {
         self.client.screen
-    }
-
-    /// Vanilla's background before a menu's own drawing, dimmed as BuildCraft's menus are.
-    pub fn background(&mut self) {
-        crate::gui::menu_background(self.draw);
     }
 
     /// Part `src` of sprite `name`, stretched over `rect`.
@@ -636,38 +640,62 @@ impl<'a> Ui<'a> {
     }
 
     /// The help ledger, at the left of the panel (`LedgerHelp`): call it after the last `help`.
+    /// While it is open it explains the control the pointer rests on (the smallest of those
+    /// stacked there): the ledger's title takes the control's and its text follows in black,
+    /// wrapped to the room the ledger has. With nothing under the pointer it shows the hint
+    /// (`gui.ledger.help.hint`). The control's own colour is its outline's alone.
     pub fn help_ledger(&mut self) {
         self.sync_help();
         let has_any = !self.client.helps.is_empty();
-        let mut ledger = Ledger::new(HELP_KEY, Side::Left, HELP_COLOUR, &format!("{ICONS}{}", if has_any { "help" } else { "warning_minor" }), self.tr("gui.ledger.help"));
-        ledger.remeasure = true;
-        ledger.fit = true;
-        ledger.first_line_colour = Some(0);
-        if let Some(selected) = self.client.selected {
-            let side = Side::Left;
-            let room = available_width(side.anchor_x(self.client.origin, self.client.panel()), self.client.screen[0], false, CLOSED_WIDTH);
-            let width = crate::gui::pos::text_width(room, 150.0);
-            ledger.title = crate::util::filled(self.host.translate("gui.ledger.help.selected"), "gui.ledger.help.selected", &self.tr(selected.title));
-            ledger.lines = wrap(&self.tr(selected.text), width, |text| self.draw.text_width(text)).into_iter().map(|line| crate::gui::ledger::Line::new(line, selected.colour | 0xff_00_00_00, false)).collect();
+        let Ui { draw, host, client, data: _ } = self;
+        let selected = client.selected.clone();
+        // `availableHelpTextWidth()`: to the narrower of 150 and what the screen has on this side.
+        let room = available_width(Side::Left.anchor_x(client.origin, client.panel()), client.screen[0], false, CLOSED_WIDTH);
+        let width = text_width(room, 150.0);
+        let translate = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
+        let mut measure = |text: &str| draw.text_width(text);
+        // Wrapped once for what it says and the room it has: a help made anew every frame is not
+        // wrapped again, and wrapping asks the font the width of every start of every line.
+        let mut wrapped = |text: &[String], pre_translated: bool| -> Vec<String> {
+            let signature = format!("{pre_translated}\0{}", text.join("\0"));
+            if let Some((known, known_width, lines)) = &client.help_lines
+                && *known_width == width
+                && *known == signature
+            {
+                return lines.clone();
+            }
+            let lines = help::lines(text, pre_translated, width, &translate, &mut measure);
+            client.help_lines = Some((signature, width, lines.clone()));
+            lines
+        };
+        let shown = |line: String| Line::new(line, 0, false);
+        let mut ledger = Ledger::help(HELP_KEY, &format!("{ICONS}{}", if has_any { "help" } else { "warning_minor" }), translate("gui.ledger.help"));
+        match &selected {
+            Some(selected) => {
+                ledger.title = crate::util::filled(host.translate(HELP_SELECTED), HELP_SELECTED, &help::resolve(&selected.title, selected.pre_translated, &translate));
+                ledger.lines = wrapped(&selected.text, selected.pre_translated).into_iter().map(shown).collect();
+            }
+            // `showHint`: how the ledger is used, until the pointer finds a control with help.
+            None => ledger.lines = wrapped(&[HELP_HINT.to_owned()], false).into_iter().map(shown).collect(),
         }
         self.ledger(ledger);
     }
 
     /// `LedgerHelp.tick` and its `drawForeground`: which control is explained follows the
-    /// pointer while the ledger is open, and is forgotten when it closes.
+    /// pointer while the ledger is open, is read again each frame (a help made anew each frame),
+    /// and is forgotten when the ledger closes.
     fn sync_help(&mut self) {
         let closed = self.client.shown.get(HELP_KEY).is_none_or(|(_, open)| open.size(0.0) == (CLOSED_WIDTH, CLOSED_HEIGHT));
         if closed {
             self.client.selected = None;
             return;
         }
-        if let Some(selected) = self.client.selected
-            && !self.client.helps.iter().any(|help| help::same_target(help, &selected))
-        {
-            self.client.selected = None;
-        }
         if let Some(index) = help::at(&self.client.helps, self.mouse()) {
-            self.client.selected = Some(self.client.helps[index]);
+            self.client.selected = Some(self.client.helps[index].clone());
+        } else if let Some(selected) = self.client.selected.take()
+            && let Some(fresh) = self.client.helps.iter().find(|help| help::same_target(help, &selected))
+        {
+            self.client.selected = Some(fresh.clone());
         }
     }
 
@@ -702,16 +730,23 @@ fn look_image_sheet(look: Look) -> &'static str {
 /// `screen_draw` of a menu of ours: the panel and the controls, under the host's slot items.
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2], data: &[i32], menu: &'static dyn Menu) {
     let session = crate::gui::menu::session(host);
-    let mut client = take()
-        .filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8) && client.session == session)
-        .unwrap_or_else(|| Client::new(menu, session));
+    let known = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8) && client.session == session);
+    let first = known.is_none();
+    let mut client = known.unwrap_or_else(|| Client::new(menu, session));
     client.origin = origin;
     client.screen = draw.size();
     client.elements.clear();
     client.tips.clear();
     client.helps.clear();
     client.ledgers.clear();
-    let mut ui = Ui { draw, host, client: &mut client, data };
+    // A ledger is sized once, when the menu first lists it, and then keeps its size. BCCE's are
+    // sized in the screen's constructor, where the menu's data slots are still 0: the packets
+    // that fill them follow the one that opens the screen. So an engine's power ledger is sized
+    // to "0 Minecraft Joules" and a longer value is cut, as the baseline shows. Whether
+    // Horizon's first draw comes before or after the data is a matter of timing, so the first
+    // frame of an opening is drawn without them, and lists its ledgers as for an empty machine.
+    let empty: [i32; 0] = [];
+    let mut ui = Ui { draw, host, client: &mut client, data: if first { &empty } else { data } };
     menu.background(&mut ui);
     menu.controls(&mut ui);
     ui.finish();
@@ -726,7 +761,7 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     if client.shown.draws_open(HELP_KEY) {
         // Every control with help is outlined; the one explained more so (`help_split`'s quadrants).
         for help in &client.helps {
-            let selected = client.selected.is_some_and(|selected| help::same_target(help, &selected));
+            let selected = client.selected.as_ref().is_some_and(|selected| help::same_target(help, selected));
             highlight(draw, selected, help.rect.contains(at), help.rect.on_screen(client.origin), help.colour);
         }
     }
@@ -762,8 +797,9 @@ fn highlight(draw: &mut dyn DrawContext, selected: bool, hovered: bool, [x, y, w
 }
 
 /// `screen_click`: the press at `at` (from the panel's top left) is on a ledger or a control of
-/// ours. A ledger takes it and answers 0, a button or a ghost slot answers its number; a scrollbar
-/// or a text field takes it the same way.
+/// ours. A ledger takes it and answers 0; a button answers its number, or 0 when the menu dealt
+/// with it on the client ([`Menu::press_client`]); a ghost slot answers its number; a scrollbar
+/// or a text field takes it and answers 0.
 pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dyn Menu) -> Option<i32> {
     let mut client = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8))?;
     let session = crate::gui::menu::session(host);
@@ -776,7 +812,13 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
         let found = client.element_at(at)?.clone();
         let click = client.state.click.take().unwrap_or_else(|| Click::from_right(right));
         match &found.kind {
-            Kind::Button { button, .. } => button.enabled.then(|| widget::encode(found.id, click)),
+            Kind::Button { button, .. } => {
+                if button.enabled && client.menu.press_client(found.id) {
+                    Some(0)
+                } else {
+                    button.enabled.then(|| widget::encode(found.id, click))
+                }
+            }
             Kind::Ghost { .. } => Some(widget::encode(found.id, click)),
             Kind::Scroll { scroll, .. } if scroll.scrollable() => {
                 client.state.offsets.insert(found.id, scroll.at(at[1] - found.rect.y));

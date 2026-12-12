@@ -63,13 +63,15 @@ DEMO_AT = {
     "toggle": (112, 79, 50, 15), "on": (166, 79, 25, 15), "off": (194, 79, 25, 15),
     "left": (8, 98, 10, 16), "right": (20, 98, 10, 16), "lock": (58, 98, 16, 16),
     "image": (80, 100, 11, 11), "tiny": (99, 101, 10, 10), "vanilla": (116, 98, 32, 20),
-    "tip": (152, 98, 56, 18), "gauge": (8, 118, 8, 32), "arrow": (20, 126, 24, 16),
+    "tip": (152, 98, 56, 18), "guide": (216, 98, 50, 15), "gauge": (8, 118, 8, 32), "arrow": (20, 126, 24, 16),
     "tank": (48, 118, 20, 32), "field": (72, 118, 80, 16),
-    "lista": (156, 118, 26, 32), "listb": (194, 118, 26, 32), "listc": (216, 60, 28, 58),
-    "tracka": (184, 118, 6, 32), "trackb": (222, 118, 6, 32), "trackc": (248, 60, 6, 58),
+    "lista": (156, 118, 26, 32), "listb": (194, 118, 26, 32), "listc": (216, 60, 28, 36),
+    "tracka": (184, 118, 6, 32), "trackb": (222, 118, 6, 32), "trackc": (248, 60, 6, 36),
     "hotbar0": (8, 208, 18, 18),
 }
 PARTS = ("fuel", "regress", "help", "scale", "edge", "demo", "persist")
+# Where this run's part of evidence/wp03/client.log begins: set in `main`.
+LOG_FROM = 0
 
 
 class Game:
@@ -213,10 +215,19 @@ class Game:
         raise SystemExit(f"could not stand the player at {x} {y} {z}: {position}")
 
     def place(self, pos, item):
-        """The control's `place`: the item goes at `pos` as a right click puts it."""
+        """The control's `place`: the item goes at `pos` as a right click puts it. It is tried a
+        few times: on a loaded machine the client does not always look where it was told to by
+        the time the placement is made."""
         self.stand(pos[0] + 1, pos[1], pos[2])
-        self.raw("look", 90, 45, timeout=30)
-        self.raw("place", *pos, "--item", item, timeout=30)
+        for attempt in range(5):
+            self.raw("look", 90, 45, timeout=30)
+            try:
+                self.raw("place", *pos, "--item", item, timeout=30)
+                return
+            except ControlError:
+                if attempt == 4:
+                    raise
+                self.wait(10)
 
     def wait(self, ticks):
         self.raw("wait", ticks, timeout=ticks / 20 + 60)
@@ -419,9 +430,33 @@ def screen_box(origin, box, scale):
             int((origin[0] + box[0] + box[2]) * scale), int((origin[1] + box[1] + box[3]) * scale))
 
 
+def light(path, boxes):
+    """The mean luminance (0 to 255) of the window's pixels in `boxes` (screen pixels): how
+    brightly the world behind a menu is lit."""
+    image = picture(path)
+    total = count = 0
+    for box in boxes:
+        pixels = list(image.crop(box).getdata())
+        total += sum(0.2126 * red + 0.7152 * green + 0.0722 * blue for red, green, blue in pixels)
+        count += len(pixels)
+    return total / count
+
+
+def text_room(box):
+    """Where a help ledger's text lies: its purple interior `box` less its border, the icon, the
+    title and the margins (`ElementHelpInfo.addGuiElements`: the first line 20 under the icon's
+    top, 14 from one line to the next)."""
+    return (box[0] + 23, box[1] + 23, box[2] - 26, box[3] - 26)
+
+
 def purple(rgb):
     """The help ledger's panel: 0xCC99FF tinted twice over its sprite (127, 71, 198)."""
     return rgb[0] > 105 and rgb[2] > 170 and rgb[2] > rgb[1] + 40 and rgb[0] > rgb[1] + 5
+
+
+def ink(rgb):
+    """The help ledger's text, drawn as `GuiElementText` draws colour 0: black."""
+    return max(rgb) < 60
 
 
 def orange(rgb):
@@ -635,8 +670,10 @@ def regress(game, checks):
         return
     checks.that("gui: the client's slot holds the 7 coal", game.slot300() == {"count": 7, "item": "minecraft:coal"}, game.slot300())
     game.click(game.power_tab())
-    game.wait(10)
+    # The ledger has finished sliding: while it moves its text is drawn between pixels.
+    settled(game, (176, 0, 140, 120), orange)
     game.away()
+    game.wait(2)
     active = game.shot("engine-stone-active.png")
     rects = ui_compare("engine-stone-active", BASELINE / "active-ledger-window.png", active, (22, 5, 126, 0),
                        rects=[(0, 0, 175, 166), (176, 34, 124, 97)])
@@ -646,8 +683,30 @@ def regress(game, checks):
                 panel >= 0.99 and panel >= R0["panel"] - 0.0001, rects[0])
     checks.that(f"gui: the open power ledger matches within 8 levels ({power:.4f}; exactly {rects[1]['pixel_match']:.4f}; "
                 f"R0 {R0['ledger']:.4f})", power >= 0.97 and power >= R0["ledger"] - 0.0001, rects[1])
+    # The world behind the menu: vanilla 1.21.1's one dark gradient over the blurred world, as
+    # BCCE shows it (`gui::background`). The two scenes differ (the baseline's is a superflat
+    # world with a structure in it), so this is a loose bound: a second layer of dark, as R0 drew,
+    # takes the mean to less than half of the baseline's.
+    sky = [(0, 0, 400, 180), (830, 520, 1280, 720), (480, 0, 800, 180), (0, 560, 400, 720)]
+    lit, reference = light(active, sky), light(BASELINE / "active-ledger-window.png", sky)
+    checks.that(f"gui: the world behind the menu is lit as the baseline's (mean luminance {lit:.1f} against {reference:.1f}, "
+                 f"{lit / reference:.0%}; a second layer of dark would leave under half)",
+                lit >= 0.6 * reference, {"ours": lit, "baseline": reference})
     game.raw("close", timeout=30)
     freeze(game, engine, False)
+
+
+def settled(game, box, colour):
+    """The bounds of `colour` in `box` (from the panel's top left) once they stop moving from one
+    capture to the next: a ledger has finished sliding. None when none is there."""
+    last = None
+    for _ in range(12):
+        game.wait(5)
+        _, bounds = game.share(game.shot("state-settled.png"), box, colour)
+        if bounds is not None and bounds == last:
+            return bounds
+        last = bounds
+    return last
 
 
 def help_ledger(game, checks):
@@ -657,23 +716,28 @@ def help_ledger(game, checks):
     if not open_stirling(game, engine):
         checks.that("help: a right click opens the menu", False, game.screen())
         return
-    scale = 2
-    left = (-60, 0, 60, 180)
+    # The help ledger hangs from the panel's left edge: the whole side of the window is looked at.
+    left = (-240, 0, 240, 200)
     ledger(game, "power", False)
     ledger(game, "help", False)
     game.away()
     closed = game.shot("help-0-closed.png")
-    _, box = game.share(closed, left, purple)
+    _, box = game.share(closed, (-40, 0, 40, 60), purple)
     checks.that(f"help: the help ledger is a closed tab at the panel's left ({box and round(box[2])} by {box and round(box[3])} GUI pixels of its colour; 22 by 24 with its border)",
                 box is not None and 18 <= box[2] <= 23 and 20 <= box[3] <= 25 and abs(box[0] + box[2]) <= 1, box)
     game.click(HELP_TAB)
-    game.wait(12)
+    wide = settled(game, left, purple)
     game.away()
     game.wait(2)
     opened = game.shot("help-1-open.png")
-    _, wide = game.share(opened, left, purple)
-    checks.that(f"help: a click on the tab opens the ledger ({wide and round(wide[2])} GUI pixels wide, its left edge at x = {wide and round(game._origin[0] + wide[0])})",
+    checks.that(f"help: a click on the tab opens the ledger ({wide and round(wide[2]) + 2} GUI pixels wide, {wide and round(wide[3]) + 2} high, "
+                f"its left edge at x = {wide and round(game._origin[0] + wide[0])})",
                 wide is not None and wide[2] > 22 and game._origin[0] + wide[0] >= 0, wide)
+    # `showHint`: until the pointer finds a control with help, the ledger says how it is used: in
+    # black, 20 under the icon's top, 14 from one line to the next.
+    hint, hint_box = game.share(opened, text_room(wide), ink) if wide else (0.0, None)
+    checks.that(f"help: with nothing under the pointer the ledger shows its hint as black text ({hint:.1%} of its text room)",
+                hint > 0.03, {"share": hint, "room": hint_box})
     # Every control with help is outlined while the ledger is open; the one under the pointer more.
     around = (60, 20, 60, 50)
     # 0xAA3333 as the help outline is tinted (each channel with itself).
@@ -684,7 +748,7 @@ def help_ledger(game, checks):
     outline, outline_box = game.share(on_fuel, around, fuel_colour)
     checks.that(f"help: with the ledger open the fuel slot is outlined in its help's colour ({outline:.1%} of the area round it)",
                 outline > 0.02, {"share": outline, "bounds": outline_box})
-    top = (-60, 4, 60, 44)
+    top = (-wide[2] if wide else 0, 4, (wide[2] if wide else 0) + 2, 20)
     checks.that(f"help: the ledger shows the fuel's help: its top changed ({game.changed(opened, on_fuel, top):.1%})",
                 game.changed(opened, on_fuel, top) > 0.02, game.changed(opened, on_fuel, top))
     game.hover((88, 32))
@@ -692,8 +756,20 @@ def help_ledger(game, checks):
     on_flame = game.shot("help-3-flame.png")
     checks.that(f"help: resting on the flame shows the other entry instead ({game.changed(on_fuel, on_flame, top):.1%} of the ledger's top changed)",
                 game.changed(on_fuel, on_flame, top) > 0.02, game.changed(on_fuel, on_flame, top))
-    strip([closed, opened, on_fuel, on_flame], "help-strip.png",
-          lambda path: screen_box(game._origin, (-60, -2, 240, 110), 2))
+    # The ledger grows to what it explains and then stands still (`Ledger_Neptune.tick`): two
+    # lines of text make it 27 + 14 x 2 = 55 high, each line one more 14; its inside is 2 less.
+    room = settled(game, left, purple)
+    settled_shot = game.shot("help-4-settled.png")
+    lines = room and round((room[3] - 53) / 14)
+    checks.that(f"help: once it has grown the ledger is {room and round(room[3]) + 2} GUI pixels high "
+                f"({lines} line(s) of text after the first: 27 + 14 per line), its right edge on the panel's",
+                room is not None and lines >= 0 and abs(room[3] - (53 + 14 * lines)) <= 1.5
+                and abs(room[0] + room[2] + 1) <= 1.5, room)
+    written, written_box = game.share(settled_shot, text_room(room), ink) if room else (0.0, None)
+    checks.that(f"help: the text is drawn in black under the title ({written:.1%} of the text room)",
+                written > 0.03, {"share": written, "room": written_box})
+    strip([closed, opened, on_fuel, on_flame, settled_shot], "help-strip.png",
+          lambda path: screen_box(game._origin, (-190, -2, 370, 110), 2))
     ledger(game, "help", False)
     game.raw("close", timeout=30)
 
@@ -813,6 +889,9 @@ def edge(game, checks, window):
     ledger(game, "power", True)
     ledger(game, "help", True)
     game.away()
+    # Both ledgers have finished sliding.
+    settled(game, left_of_panel, purple)
+    game.away()
     shot = game.shot("edge-1-ledgers.png")
     # The help ledger, left of the panel: its bounds are given from the window's left edge.
     _, help_box = game.share(shot, left_of_panel, purple)
@@ -829,16 +908,20 @@ def edge(game, checks, window):
                 f"drawn from the panel to the window's edge ({power_box and round(power_box[2])} of {room} GUI pixels)",
                 power_box is not None and 92 <= power_box[3] <= 100 and power_box[2] >= room - 1,
                 {"ledger": power_box, "room": room})
-    # The help ledger's text wraps to what room it has: resting on the fuel slot shows a long text.
+    # The help ledger's text wraps to what room it has (`HelpLedgerLayout.textWidth`: the room
+    # less 32): resting on the fuel slot shows its help instead of the hint, and the ledger still
+    # keeps to the room.
     _, plain = game.share(shot, left_of_panel, purple)
+    top = (-room, 4, room, 30)
     game.hover(FUEL_SLOT)
-    game.wait(4)
+    tall = settled(game, left_of_panel, purple)
     wrapped = game.shot("edge-2-wrapped.png")
-    _, tall = game.share(wrapped, left_of_panel, purple)
-    checks.that(f"edge: with a long help text the ledger keeps to the room ({tall and round(tall[2])} GUI pixels wide) and grows "
-                f"instead ({plain and round(plain[3])} -> {tall and round(tall[3])} high)",
-                tall is not None and 22 < tall[2] <= room and tall[3] > plain[3],
-                {"with text": tall, "title only": plain, "room": room})
+    written, _ = game.share(wrapped, text_room(tall), ink) if tall else (0.0, None)
+    checks.that(f"edge: with the fuel's help the ledger keeps to the room ({tall and round(tall[2])} GUI pixels wide of {room}) "
+                f"and wraps its text there ({written:.1%} of its text room is black; the hint's ledger was {plain and round(plain[3])} "
+                f"high, this is {tall and round(tall[3])})",
+                tall is not None and 22 < tall[2] <= room and written > 0.03 and game.changed(shot, wrapped, top) > 0.02,
+                {"with text": tall, "hint": plain, "room": room, "text": written})
     game.raw("close", timeout=30)
     game.wait(3)
 
@@ -858,6 +941,11 @@ def demo(game, checks, keep=False):
         return None
     game._origin, game.width = game.origin((8, 14)), 268
     scale = 2
+    # In no creative tab and in no recipe: Horizon fills its tabs from these declarations alone, so
+    # a player never comes across the demo but by `/give` or `setblock`.
+    listed = sorted(str(path.relative_to(ROOT)) for name in ("creative_tab", "recipe")
+                    for path in (ROOT / "data").glob(f"*/horizon/{name}/**/*.json") if "gui_demo" in path.read_text())
+    checks.that("demo: the debug block is in no creative tab and in no recipe", not listed, listed)
     widgets = game.ui()
     ids = sorted(key for key in widgets if re.fullmatch(r"slot-3\d\d", key))
     checks.that(f"demo: the host draws three container slots ({', '.join(ids)}) where the menu says, and hides the record slot (303)",
@@ -1044,6 +1132,19 @@ def demo(game, checks, keep=False):
     game.raw("key", "enter", "tap", timeout=20)
     game.wait(8)
     checks.that("demo: the field takes a second text (Name = robot_7x)", 'Name: "robot_7x"' in raw(), raw())
+    # --- A button the client answers itself: it asks the guide for a page, and the hand-over is
+    # answered on the next client tick (the demo answers its own page; the guide is package 29's).
+    game.away()
+    before_guide = game.shot("demo-17a-guide-before.png")
+    game.click(at["guide"])
+    game.wait(6)
+    game.away()
+    game.wait(2)
+    after_guide = game.shot("demo-17b-guide-after.png")
+    asked = game.changed(before_guide, after_guide, at["guide"])
+    checks.that(f"demo: a button the client answers itself asks the guide for a page and is answered on the next tick "
+                f"({asked:.1%} of the button changed; nothing reaches the server)", asked > 0.02 and number("Press") == 10,
+                {"changed": asked, "press": number("Press")})
     # --- A ghost slot under the pointer.
     game.hover(at["small"], 0.5, 2.0)
     off = game.shot("demo-17-ghost-off.png")
@@ -1151,9 +1252,12 @@ def persist(game, checks, worlds):
         checks.that("persist: and the Stirling menu shows them after the world was saved, left and entered again",
                     same(game.slot300(), "minecraft:coal", 2), game.slot300())
         game.raw("close", timeout=30)
-    text = (EVIDENCE / "client.log").read_text(errors="replace")
+    # Only what this run's clients wrote: the log is appended to from run to run.
+    with open(EVIDENCE / "client.log", "rb") as log:
+        log.seek(LOG_FROM)
+        text = log.read().decode(errors="replace")
     bad = [line[:220] for line in text.splitlines() if re.search(r"Failed to save chunk|NBT at byte|stopped its group|stopped with an error", line)]
-    checks.that("persist: neither session failed to save the world or lost the mod's group", not bad, bad)
+    checks.that("persist: neither session failed to save the world or lost the mod's group (this run's log only)", not bad, bad)
 
 
 def main():
@@ -1169,6 +1273,12 @@ def main():
         parser.error("persist needs fuel and demo: they leave the worlds it enters again")
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     whole = len(parts) == len(PARTS)
+    # The client's log is appended to; a whole run starts it anew, a part is read from where it
+    # starts (`persist` looks for a lost group in this run's part alone).
+    global LOG_FROM
+    if whole:
+        (EVIDENCE / "client.log").write_text("")
+    LOG_FROM = (EVIDENCE / "client.log").stat().st_size if (EVIDENCE / "client.log").exists() else 0
     trace = "run.log" if whole else f"run-{','.join(parts)}.log"
     summary_file = EVIDENCE / "summary.json"
     previous = json.loads(summary_file.read_text()) if summary_file.exists() and not whole else {}
