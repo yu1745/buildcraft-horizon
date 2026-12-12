@@ -4,3 +4,4 @@
 __pycache__/
 /*.hmod
 /.bc-import.lock
+evidence/*/client.pid

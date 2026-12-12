@@ -33,14 +33,18 @@ def load(path):
         return image.convert("RGB")
 
 
-def measure(baseline, current, scale, rects, mask):
-    """The numbers for each rect: [x, y, w, h] in GUI units from the panel's corner."""
-    difference = ImageChops.difference(baseline, current)
+def measure(difference, corner, scale, rects, mask):
+    """The numbers for each rect: [x, y, w, h] in GUI units from the panel's corner, over the capture
+    `difference` was made of (the panel and its extents, so a rect may reach past the panel)."""
     channels = difference.split()
     worst = ImageChops.lighter(ImageChops.lighter(channels[0], channels[1]), channels[2])
     metrics = []
     for x, y, width, height in rects:
-        box = tuple(value * scale for value in (x, y, x + width, y + height))
+        box = (corner[0] + x * scale, corner[1] + y * scale,
+               corner[0] + (x + width) * scale, corner[1] + (y + height) * scale)
+        if box[0] < 0 or box[1] < 0 or box[2] > difference.width or box[3] > difference.height:
+            raise ValueError(f"rect {[x, y, width, height]} lies outside the panel and its extents")
+        box = tuple(int(round(value)) for value in box)
         region, region_mask = worst.crop(box), None
         if mask is not None:
             region_mask = mask.crop(box)
@@ -51,7 +55,7 @@ def measure(baseline, current, scale, rects, mask):
                  "within_8": sum(histogram[:9]) / count if count else None}
         if mask is not None:
             whole = region.histogram()
-            entry.update(pixels=width * scale * height * scale,
+            entry.update(pixels=region.width * region.height,
                          panel_pixel_match=whole[0] / entry["pixels"],
                          panel_within_8=sum(whole[:9]) / entry["pixels"])
         metrics.append(entry)
@@ -118,30 +122,35 @@ def main():
     picture.save(args.output)
 
     if args.metrics or args.diff:
-        old_panel = baseline.crop(tuple(value * scale for value in (x, y, x + width, y + height)))
-        new_panel = current.crop(tuple(value * scale for value in
-                                       (current_x, current_y, current_x + width, current_y + height)))
+        # Measured over the panel and its extents, so that a --rect may reach past the panel.
+        old_panel, new_panel = baseline.crop(boxes[0]), current.crop(boxes[1])
+        corner = (x * scale - boxes[0][0], y * scale - boxes[0][1])
         mask = None
         if args.mask:
             texture, _, crop = args.mask.partition("@")
             texels = [int(value) for value in crop.split()] if crop else (0, 0, width, height)
             with Image.open(texture) as image:
-                mask = image.convert("RGBA").getchannel("A").crop(
+                opaque = image.convert("RGBA").getchannel("A").crop(
                     (texels[0], texels[1], texels[0] + width, texels[1] + height))
-            if mask.size != (width, height):
+            if opaque.size != (width, height):
                 parser.error("--mask does not name a W x H region of the texture")
-            mask = mask.resize((width * scale, height * scale), Image.Resampling.NEAREST)
+            opaque = opaque.resize((width * scale, height * scale), Image.Resampling.NEAREST)
+            mask = Image.new("L", old_panel.size, 0)
+            mask.paste(opaque, tuple(int(round(value)) for value in corner))
             mask = mask.point(lambda opacity: 255 if opacity == 255 else 0)
         if args.diff:
-            difference = ImageChops.difference(old_panel, new_panel)
             args.diff.parent.mkdir(parents=True, exist_ok=True)
-            difference.point(lambda value: min(255, value * 8)).save(args.diff)
+            ImageChops.difference(old_panel, new_panel).point(lambda value: min(255, value * 8)).save(args.diff)
         if args.metrics:
             rects = args.rect or [(0, 0, width, height)]
+            try:
+                measured = measure(ImageChops.difference(old_panel, new_panel), corner, scale, rects, mask)
+            except ValueError as error:
+                parser.error(str(error))
             metrics = {"baseline": args.baseline.name, "horizon": args.horizon.name, "scale": scale,
                        "baseline_panel": [x, y, width, height],
                        "horizon_panel": [current_x, current_y, width, height],
-                       "rects": measure(old_panel, new_panel, scale, rects, mask)}
+                       "extents": list(args.extents), "rects": measured}
             args.metrics.parent.mkdir(parents=True, exist_ok=True)
             args.metrics.write_text(json.dumps(metrics, indent=2) + "\n")
             for entry in metrics["rects"]:

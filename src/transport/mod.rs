@@ -54,6 +54,10 @@ pub const WITHOUT_BODY: [&str; 2] = ["lapis_item", "daizuli_item"];
 const FLUSH_EVERY: u32 = 20;
 /// Crossings at most in the payload a tick carries.
 const FRAME_STARTS: usize = 1500;
+/// Pipes at most a tick looks at again after they were placed or changed by a command, and
+/// pipes at most a tick tells the clients of: a `/fill` of any size costs a bounded callback.
+const RECONNECTS_A_TICK: usize = 64;
+const WAKES_A_TICK: usize = 64;
 
 /// One level's pipes and what the last ticks cost.
 struct Level {
@@ -65,6 +69,8 @@ struct Level {
     idle: u32,
     /// Wakes sent so far: each changes the pipe's block entity, so the client asks for it again.
     wakes: i32,
+    /// Pipes still to tell the clients of (`WAKES_A_TICK` a tick).
+    wake_pending: Vec<Pos>,
     /// Pipes placed or changed since the level's last tick, by a way that leaves their
     /// connections to them (`/setblock`, `/fill`, a structure): checked against what their
     /// neighbours hold at that tick, outside the block's own write.
@@ -86,6 +92,7 @@ impl Level {
             dirty: false,
             idle: 0,
             wakes: 0,
+            wake_pending: Vec::new(),
             reconnect: BTreeSet::new(),
             starts_last: 0,
             starts_max: 0,
@@ -316,9 +323,16 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let mut starts: Vec<Start> = Vec::new();
     let mut wake_these: Vec<Pos> = Vec::new();
     let mut spill: Vec<(Pos, Vec<ItemStack>)> = Vec::new();
-    // Pipes placed or changed since the last tick, before anything moves in them.
-    let rechecks: Vec<Pos> =
-        with_known(name, |_, state| std::mem::take(&mut state.reconnect).into_iter().collect()).unwrap_or_default();
+    // Pipes placed or changed since the level's last tick, before anything moves in them: a
+    // fixed number a tick, the rest at the next tick.
+    let rechecks: Vec<Pos> = with_known(name, |_, state| {
+        let taken: Vec<Pos> = state.reconnect.iter().copied().take(RECONNECTS_A_TICK).collect();
+        for pos in &taken {
+            state.reconnect.remove(pos);
+        }
+        taken
+    })
+    .unwrap_or_default();
     for pos in rechecks {
         reconnect(host, level, name, pos);
     }
@@ -345,6 +359,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 wake_these.push(start.pos);
             }
         }
+        // What was left from the last tick goes first, then this tick's, as many as a tick sends.
+        let mut queue = std::mem::take(&mut state.wake_pending);
+        queue.append(&mut wake_these);
+        state.wake_pending = queue.split_off(WAKES_A_TICK.min(queue.len()));
+        wake_these = queue;
         state.idle += 1;
         if state.dirty && state.idle >= FLUSH_EVERY && world::save(host, &state.net) {
             state.dirty = false;

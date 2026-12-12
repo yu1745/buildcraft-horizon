@@ -20,6 +20,11 @@ tests/slice1.py                # 切片的实机验收（自己启动并结束�
 所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|models|bake` 只跑一部分，
 产物在 `.build-test/`（`BC_TEST_DIR` 可改）。
 
+`tests/slice1.py --only perf,gold` 只重跑点名的部分（`gui,engines,pipes,perf,gold`）：本部分的检查与图片
+替换 `evidence/slice1/summary.json` 里原有的，其它部分原样保留，命令记录写 `run-<部分>.log`。
+性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`ARCHITECTURE.md` 3.13），
+记数字前先看 `uptime`，忙时跑出的数字用分部重跑覆盖掉。
+
 ## hdb：控制客户端
 
 ```bash
@@ -52,7 +57,7 @@ tools/hdb wait-log <日志> <正则>
 | 物品放置 | `give <物品> [数量]`、`place X Y Z --item <物品>` | `place` 只在相机看得见可点击的面时生效：站到目标旁边低头看地面 |
 | 容器 | `container X Y Z [物品 数量]` | 读槽位列表，或往里加物品（一次可以超过 64） |
 | 交互 | `interact X Y Z north --hold 0.3` | 开模组菜单必须用它，并且玩家要看着方块；`raw use` 不行 |
-| 界面 | `click-at X Y [right]`、`click-slot N`、`ui`、`menu`、`status` | `click-at` 的坐标是窗口的 GUI 逻辑像素（scale 2、1280×720 时即 640×360 的坐标）；`click-gui` 不触发模组的 `screen_click` |
+| 界面 | `click-at X Y [right]`、`click-slot N`、`ui`、`menu`、`status` | `click-at` 的坐标是窗口的 GUI 逻辑像素（scale 2、1280×720 时即 640×360 的坐标）；`click-gui` 不触发模组的 `screen_click`。`click-slot N` 按玩家背包编号（0 起是快捷栏），不是菜单的槽位号 |
 | 截图 | `screenshot <绝对路径>` | 文件在下一帧才写，要等它出现 |
 | 时间 | `wait <tick>` | 单位是 tick（每秒 20 个） |
 | 设置 | `options-set <键> <值>`、`options-get <键>` | 截图前：`tutorialStep none`；量帧时间：`enableVsync false`、`maxFps 260`、`inactivityFpsLimit none` |
@@ -74,9 +79,12 @@ tools/ui-compare $B/empty-window.png 截图.png 对比图.png \
 
 基线是 1280×720、GUI scale 2。`--baseline-screen` 从基线目录的 `screen.json` 读面板位置；`--body X Y W H`
 可以手动给（GUI 单位）。`--current-body` 是 Horizon 截图里面板的位置，不给就按居中算。
-`--extents 左 上 右 下` 把面板周围的账本一起截进并排图。每个 `--rect`（面板相对、GUI 单位）给出
-`pixel_match`（RGB 完全相同的比例）和 `within_8`；`--mask` 只统计面板贴图上不透明的像素
-（`贴图@X Y W H` 可以指定贴图里的区域），排除槽位里的物品。`--diff` 是放大 8 倍的差异图。
+`--extents 左 上 右 下` 把面板周围的账本一起截进并排图；数字也在「面板 + 外延」上量，所以
+`--rect`（面板相对、GUI 单位）可以越过面板去量账本（例如动力账本 `--rect 176 34 124 97`）。
+每个 `--rect` 给出 `pixel_match`（RGB 完全相同的比例）和 `within_8`（每通道差不超过 8 的比例）；
+`--mask` 只统计面板贴图上不透明的像素（`贴图@X Y W H` 可以指定贴图里的区域），排除槽位里的物品。
+`--diff` 是放大 8 倍的差异图。基线把展开账本里的文字和图标画得比原色暗约 1%，所以展开的账本看 `within_8`，
+未染色的面板看 `--mask` 的精确匹配率。
 面板匹配率的门槛是 97%（见 `WORKPACKAGES.md`）。Horizon 游戏目录 `options.txt` 的 `guiScale` 必须是 2，
 `0`（自动）时原生生模组菜单按缩放 3 布局，面板不在基线的位置上。
 

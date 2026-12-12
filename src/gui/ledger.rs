@@ -17,6 +17,8 @@ pub const GAP: f32 = 4.0;
 const STEP: (f32, f32) = (1.0, 15.0);
 /// What one `append` leaves between two lines: 3 above the line, 9 for the line.
 const ADVANCE: f32 = 12.0;
+/// A line's own height: `GuiElementText.getHeight` is the font's line height.
+const LINE_HEIGHT: f32 = 9.0;
 
 /// Which side of the panel a ledger hangs from, and which way it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,7 +123,9 @@ impl Ledger {
         let texts = std::iter::once(&self.title).chain(self.lines.iter().map(|line| &line.text));
         let widest = texts.map(|text| draw.text_width(text)).fold(0.0, f32::max);
         let end_x = text_x + widest;
-        let end_y = first_y + ADVANCE * self.lines.len() as f32;
+        // The last line's bottom, not where a further one would start (`calculateMaxSize` takes
+        // the end of each element).
+        let end_y = first_y + ADVANCE * self.lines.len() as f32 + LINE_HEIGHT;
         let closed = (CLOSED_WIDTH, CLOSED_HEIGHT);
         let reached = (end_x.max(closed.0), end_y.max(closed.1));
         let mut width = reached.0 + GAP * 2.0;
@@ -200,10 +204,10 @@ impl Ledger {
     /// ledger drawn `before` GUI pixels below the first of its side.
     pub fn rect(&self, origin: [f32; 2], panel: [f32; 2], before: f32, partial: f32) -> [f32; 4] {
         let (width, height) = self.size(partial);
-        // The right stack hangs from the panel's right edge, the left from its left.
-        // The anchor is the panel's last column (`rootElement.getPosition(1, -1)`), not past it.
+        // The right stack hangs from the panel's right edge, the left from its left. The anchor
+        // is `rootElement.getPosition(1, -1)`: past the last column, on the top row.
         let anchor_x = match self.side {
-            Side::Right => origin[0] + panel[0] - 1.0,
+            Side::Right => origin[0] + panel[0],
             Side::Left => origin[0],
         };
         let x = match self.side {
@@ -252,10 +256,13 @@ impl Ledger {
 
 /// `SpriteNineSliced.draw` gives the tint both to its vertices and to the shader, so the
 /// panel is tinted twice (`SpriteNineSliced`: `setPositionTexColor` under `setShaderColor`):
-/// each channel with itself. The alpha is 1 throughout (`setGLColorFromIntPlusAlpha`).
+/// each channel with itself. The alpha is 1 throughout (`setGLColorFromIntPlusAlpha`). The
+/// byte is taken a quarter of a unit below the square: the baseline (an AMD GPU) renders the
+/// power ledger's fill one green unit below what rounding gives (137, 35, 3 for the tint
+/// D46C1F on the sprites' 198), and this lands on it for the three ledger colours.
 pub fn twice(colour: u32) -> u32 {
-    let channel = |shift: u32| ((colour >> shift & 0xff) as f32 / 255.0).powi(2) * 255.0;
-    0xff_00_00_00 | (channel(16).round() as u32) << 16 | (channel(8).round() as u32) << 8 | channel(0).round() as u32
+    let channel = |shift: u32| ((colour >> shift & 0xff) as f32 / 255.0).powi(2) * 255.0 + 0.25;
+    0xff_00_00_00 | (channel(16).floor() as u32) << 16 | (channel(8).floor() as u32) << 8 | channel(0).floor() as u32
 }
 
 fn slide(current: f32, target: f32, step: f32) -> f32 {

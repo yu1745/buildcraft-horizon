@@ -79,12 +79,18 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 拆管：`block_changed` 只登记「这根管的方块没了」；`pre_remove_side_effects` 取走物品交给掉落；
   下一个维度 tick 仍登记在册的，由模组自己生成掉落（兜底）。
 - 木管的抽取由 MJ 驱动：引擎在行程中点对木管推一次 MJ，木管每 1 MJ 抽 1 件（`MJ_PER_ITEM`），`EXTRACT_SPEED = 0.08`。
+- 两个随世界大小增长的循环每 tick 有上限：命令（`/setblock`、`/fill`、结构）放下或改动的管道在下一 tick 重连，
+  每 tick 最多 64 根（`RECONNECTS_A_TICK`），其余留到下一 tick；告诉客户端「这根管有物品了」的唤醒同步也是每 tick
+  最多 64 根（`WAKES_A_TICK`），排不下的进 `wake_pending`。这样一次任意大小的 `/fill` 只占一次有界的回调。
 
 **与 spike 的差异及理由**：spike-02 建议「空状态模型 + BE 画本体」。R0 把 `kind` 放进方块状态并改用 multipart 静态模型，
 因为 (1) 战利品表可以用 `block_state_property` 按管型掉对应物品，不需要代码；(2) 静态模型进区块网格，没有 `keep()` 的失效问题；
  (3) 2560 态的形状表很小。**代价**：状态数会随属性相乘，见 3.2。
 
-**未决**：金管（每 2 tick 一根）下客户端与服务端的同步是否平滑。R0 的数字见 `evidence/slice1/` 与 `README.md`。
+**金管速度下的同步（spike-01 的未决项）**：32 根金管组成的环里 200 件物品，每 tick 100 个半程、载荷约 8.3 KiB/tick，
+服务端 mspt 约 4 ms，客户端帧 p95 约 4.5 ms，物品不丢不落地（`evidence/slice1/gold-travel-strip.png`、`summary.json`）。
+每 tick 一包的载荷方案在金管速度下量得上、跟得上；客户端画面靠到达时刻起算的 3 tick 滞后插值，
+`/bc lag <ticks>` 可以改滞后量做对照。
 
 ### 3.2 管道多部件：插件、伪装、管线（spike-02）
 
@@ -240,7 +246,11 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   菜单显示的数据经 data slot 到达，每次绘制重新取。
 - 账本（`src/gui/ledger.rs`，对应 `Ledger_Neptune`）：闭合是 22×24 的标签 + 图标，展开是标题 + 若干行的面板，
   分 5 tick 滑出；一左一右两个栈，间距 4；九宫格贴图 `ledger_left/right`；染色要把颜色通道平方（BCCE `SpriteNineSliced` 染两遍）。
-- **1878df8 里 `screen_click` / `screen_tooltip` 的 `event.at` 是面板相对坐标**（与钩子文档「屏幕左上角」不符），
+  账本的尺寸在**菜单打开时量一次**（BCCE 的 `calculateMaxSize` 只在构造和 `calculateSizes` 时调用）：
+  高度 = 首行 y(7) + 12×行数 + 行高 9 + 2×4（R0 曾漏掉末行自身的 9，裁掉了最后一行）；
+  右侧栈的锚点是面板的右缘（`getPosition(1,-1)`，x = 面板 x + 宽），不是最后一列。
+  玩家对某个账本开/关的选择会记住，下一次打开同类菜单时沿用（`gui::was_open` / `remember`）。
+- **`screen_click` / `screen_tooltip` 的 `event.at` 是面板相对坐标**（与钩子文档「屏幕左上角」不符），
   使用时加 `origin`。`screen_draw` 的坐标是屏幕 GUI 像素。
 - 文字：语言键用 BCCE 的键，`data/<ns>/items/*.json` 里用 `components: {"minecraft:item_name": {"translate": …}}`
   给物品名；lang 只有 `assets/buildcraft/lang/{en_us,zh_cn}.json`（BCCE 的全部键都在这一个命名空间下）。
@@ -251,6 +261,12 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   （`0` = 自动时原生生模组菜单按缩放 3 布局，面板原点不是基线的 (232,97)）。用 `tools/ui-compare` 出并排图和匹配率。
 - 所有者账本的头像：1878df8 的 `draw.entity` 画不出玩家头，`player_skin` 只给图集区域 → R0 降级为锁图标。
   后续 GUI 包若需要头像，先查 `sdk-doc` 有无新接口，没有就沿用降级并记录。
+- 对照数字怎么读：`tools/ui-compare` 在「面板 + `--extents`」上测量，`--rect` 可以越过面板（账本在面板外）。
+  未染色的面板用 `--mask` 的精确匹配率（R0：1.0000）。基线把**展开账本里的文字和图标画得比原色暗约 1%**
+  （×252/255，九宫格与闭合标签不受影响；原因没有查到），所以展开账本用 `within_8`（每通道差 ≤ 8 的比例）判定，
+  门槛同为 97%，精确匹配率照写进结果里。R0：面板 0.9948、动力账本 `within_8` 0.9869（精确 0.9136）。
+  展开态面板不匹配的 0.52%（604 个像素）里约 89% 是燃料槽中的煤：基线画了，Horizon 没画（第 6 节「燃料槽里的物品不显示」）；
+  其余 68 个像素在面板四角的圆角边上。
 
 ### 3.12 状态持久化与同步规则
 
@@ -289,6 +305,14 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 客户端回调同样 100 ms，且**钩子返回后宿主做的事不计预算但卡帧**（`keep()` 后的烘焙、整包重建）；
   同组的调用串行，客户端的重画会顶住服务端 tick。
 - 任何钩子 panic 都停整组：数组索引、`unwrap`、除法都要有界。
+- **重负载下会误触发**（R0 实测）：别的任务把机器占到 load 34 时，只有 4 根管、8 件物品的世界里服务端 tick 也到了
+  p95 90 ms、最大 154 ms，一次回调超过预算，整个组被停用（`Horizon: ... stopped its group ... ran past its budget`）。
+  Horizon 把服务端线程钉在两个 CPU 上，容易被抢占拉长。超时后先看当时的负载，低负载下重跑确认；
+  `tests/slice1.py` 遇到命令没有回包会直接报错并指向 `evidence/slice1/client.log`。
+  性能检查的数字同样只在机器空闲时作数：同一个 500 管、1000 件物品的场景，别的任务把 load 推到约 48 时
+  服务端 mspt 23.8、帧 p95 58 ms（33 fps），机器空闲时 mspt 5.1、帧 p95 6.9 ms。负载的上限没有标定
+  （已知 load 27–48 都会出错），记数字前先看 `uptime`，忙时用 `tests/slice1.py --only perf,gold` 重测
+  （只替换这两部分的记录）。
 
 ### 3.14 资源、构建与导入
 
@@ -345,6 +369,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 物品贴图在 GUI 图集能找到的目录里，或已加进 `assets/minecraft/atlases/blocks.json`。
 - 不请求不存在的方块键或物品键（会直接崩溃）。
 - `screen_click` / `screen_tooltip` 的 `at` 加了面板原点。
+- 带槽位的菜单：用界面点击（控制台的 `click-at`）放一件物品进去后截图，确认槽里画了出来；
+  控制台 `container` 写入的不算数（R0 的斯特林燃料槽没做到，见第 6 节）。
 
 **同步与载荷**
 
@@ -385,6 +411,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   `/bc inject <pos> <side> <count> <item> [speed‰]`、`/bc probe <pos>`、`/bc trace`、`/bc engine <pos>`、`/bc freeze <pos>`。
 - `/bc lag <ticks>`（玩家输入，客户端截获）：调客户端插值的滞后 tick 数，用来试金管的同步。
 - `tests/host.sh`：不需要游戏的全部测试。`tests/slice1.py`：切片的实机验收，证据写 `evidence/slice1/`。
+  整套运行是一份新记录；`--only perf,gold` 这样的分部运行只替换本部分的检查与图片，命令记录写 `run-<部分>.log`，
+  `summary.json` 的 `runs` 记着每部分来自哪次运行。
 - 客户端侧没有日志（`messages()` 只在服务端）：客户端的行为只能靠截图和像素来判断。
 
 ## 6. R0 的已知差异、降级与未验证
@@ -395,8 +423,9 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 木管「填充」贴图、lapis / daizuli 管的物品 | 未做（没有物品和模型；`kind` 值已占位） |
 | 配方 | 未导入：BCCE 的配方依赖 BCCE 自己的齿轮等中间物品，随材料工作包一起导入 |
 | 引擎链式供电与朝向 | 按 BCCE 重写了放置和旋转逻辑，只做过构建；没有专门的实测 |
-| 在途物品保存重进 | 实现在 `transport/world.rs`，实机结果见 `tests/slice1.py` 的证据 |
+| 展开账本里的文字与图标 | 基线比原色暗约 1%（×252/255），原因未查明；对照用 `within_8` 判定 |
+| 燃料槽里的物品不显示 | **实测缺陷**：玩家用界面点击把物品放进斯特林引擎的燃料槽后，服务端的槽里有它（`/bc engine` 的 `fuel=` 与控制台 `container` 都读得到），菜单里这个槽一直是空的（`evidence/slice1/fuel-slot-not-shown.png`、`fuel-slot-experiment.log`）；用控制台 `container` 加煤同样不显示（`engine-stone-active-compare.png` 里基线的槽中有煤、Horizon 是空的）。复现：`give` 物品 → `interact` 开菜单 → `click-at 248 247` 拿起 → `click-at 320 145` 放入。原因没有查清：客户端画的是它自己那份方块实体的槽内容（`BlockEntity::Mod` 的 `items`），引擎的方块实体每 tick 都回 `Changed`，而 `block_entity_update_tag` 只带引擎数据、不带物品。归 03 与 07：先试把物品按原版格式（`Slot`、`id`、`count`）写进更新标签，并在槽变化时 `block_entity_sync`；再查点击后的菜单同步为什么没有落到客户端副本上 |
 | 冷路径预热 | 未做 |
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |
-| 金管速度下的同步 | 见 `evidence/slice1/` 的数字和 `README.md` 的结论 |
+| 重负载下停组 | 实测到一次（见 3.13），是环境造成的；低负载下同一场景通过。没有缓解手段，只能分片缩小回调 |
