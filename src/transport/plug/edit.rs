@@ -5,6 +5,8 @@
 
 use mod_api::*;
 
+use std::sync::{LazyLock, Mutex};
+
 use super::{self as plug, geom, Fittings, Pipe, Pluggable, Plug, Snapshot};
 use crate::transport;
 use crate::util::Pos;
@@ -60,23 +62,50 @@ fn at(pos: BlockPos) -> Pos {
 
 /// What a pipe broken whole drops besides itself: its pluggables and its wires, as BCCE's
 /// `getDrops` lists them. `Hooks::block_drops`.
+///
+/// Each event on a pipe is noted for [`drop_trace`]: what it was given and what it left.
 pub fn drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
     if event.state.block() != transport::block_key() {
         return Flow::Continue;
     }
+    let at = [f64::from(event.pos.x) + 0.5, f64::from(event.pos.y) + 0.5, f64::from(event.pos.z) + 0.5];
+    let mut note = format!("drops {:?} before={} entity={}", event.pos, event.drops.len(), event.block_entity.is_some());
     let Some(fittings) = event.block_entity.and_then(|entity| level.block_entity_data(entity)).map(|nbt| plug::read(&nbt)) else {
+        note.push_str(" read=none");
+        note_drops(note);
         return Flow::Continue;
     };
-    let at = [f64::from(event.pos.x) + 0.5, f64::from(event.pos.y) + 0.5, f64::from(event.pos.z) + 0.5];
     let mut drops = Vec::new();
     for plug in fittings.plugs.iter().flatten() {
         drops.extend(plug.def.drops(&plug.data));
     }
+    let plug_drops = drops.len();
     for colour in fittings.wires.into_iter().filter(|colour| *colour != 0) {
         drops.extend(plug::wire_item(colour).and_then(|item| ItemStack::new(item, 1)));
     }
+    let wire_drops = drops.len() - plug_drops;
     event.drops.extend(drops.into_iter().map(|stack| ItemDrop::new(stack, at, [0.0; 3], 10)));
+    note.push_str(&format!(" added={plug_drops}plugs+{wire_drops}wires after={}", event.drops.len()));
+    note_drops(note);
     Flow::Continue
+}
+
+/// The last `block_drops` events on a pipe, oldest first: for a test to read (`bc trace`).
+static DROP_TRACE: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+const DROPS_KEPT: usize = 8;
+
+fn note_drops(line: String) {
+    let mut trace = DROP_TRACE.lock().unwrap();
+    if trace.len() == DROPS_KEPT {
+        trace.remove(0);
+    }
+    trace.push(line);
+}
+
+/// The last `block_drops` events on a pipe, oldest first, each after " | ".
+pub fn drop_trace() -> String {
+    DROP_TRACE.lock().unwrap().iter().map(|line| format!(" | {line}")).collect()
 }
 
 /// The player's eye and where they look (`Entity.getLookAngle`).

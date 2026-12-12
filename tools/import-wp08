@@ -8,6 +8,10 @@
    `items/wire/` and names;
  - the `plugs` creative tab (`itemGroup.buildcraft.plugs`), and the item atlas's source for the
    wire items' textures (`assets/minecraft/atlases/items.json`).
+ - the pipe in vanilla's `mineable/pickaxe` tag, as BCCE lists it: without it a pipe drops
+   nothing when broken, not even through `block_drops`, so its parts could not drop either.
+   The file names this package's block only; the package that ports another of BCCE's blocks
+   appends it there.
 
 The block's own declaration, with the two booleans `plug` and `wire` and the `wires` folder in the
 block atlas, is `tools/slice1_assets.py`'s: run tools/import-slice1 first. That writes the two
@@ -85,6 +89,11 @@ def main():
     files[Path("data", NS, "horizon/creative_tab/plugs.json")] = json_bytes({
         "title": "itemGroup.buildcraft.plugs", "icon": f"{NS}:{PLUG}",
         "items": [f"{NS}:{PLUG}", *(f"{NS}:wire/{dye}" for dye in WIRES)]})
+    pickaxe = load_json((resources / "data/minecraft/tags/block/mineable/pickaxe.json").read_bytes())
+    if slice1_assets.PIPE_BLOCK not in pickaxe["values"]:
+        raise SystemExit(f"BCCE does not list {slice1_assets.PIPE_BLOCK} as pickaxe mineable")
+    files[Path("data/minecraft/tags/block/mineable/pickaxe.json")] = json_bytes({
+        "replace": False, "values": [slice1_assets.PIPE_BLOCK]})
     # The names, appended to the language files slice1 wrote.
     names = localizations(resources)
     missing = []

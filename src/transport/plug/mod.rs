@@ -1023,3 +1023,8 @@ fn told_power(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, 
 pub fn command(host: &mut dyn ServerHost, what: &str, argument: edit::Argument<'_>) -> Result<String, String> {
     edit::command(host, what, argument)
 }
+
+/// The last `block_drops` events on a pipe, for `bc trace`.
+pub fn drop_trace() -> String {
+    edit::drop_trace()
+}

@@ -191,7 +191,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 .map(|items| format!("injected {items} into {pos:?} from {}", util::SIDES[side as usize]))
         })(),
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
-        "trace" => Ok(transport::trace().join(" | ")),
+        "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
             energy::set_frozen(pos, !energy::is_frozen(pos));
