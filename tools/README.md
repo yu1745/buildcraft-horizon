@@ -2,8 +2,8 @@
 
 所有脚本都从工程根运行。**每个任务用自己的游戏目录** `~/Desktop/mc/horizon/bc-dev-<任务名>/`，
 里面的客户端副本叫 `runtime/horizon-client-bc-<任务名>`、控制套接字叫 `control/bc-<任务名>.sock`：
-并行的任务互不共用，结束进程只按自己记下的 PID（`tests/slice1.py` 把它写进 `evidence/slice1/client.pid`），
-不要用 `pkill -f` / `killall`。
+并行的任务互不共用，结束进程只按自己记下的 PID（`tests/slice1.py` 把它写进 `evidence/slice1/client.pid`，
+`tests/wp03.py` 写进 `evidence/wp03/client.pid`），不要用 `pkill -f` / `killall`。
 
 ## 构建、运行、测试
 
@@ -12,18 +12,23 @@
 ./scripts/run.sh R0            # 启动客户端（默认 960x540；BC_WIDTH/BC_HEIGHT 改窗口，BC_RENDER_DISTANCE 改视距）
 tests/host.sh                  # 不需要游戏的测试：引擎、管道、模型、烘焙工具
 tests/slice1.py                # 切片的实机验收（自己启动并结束客户端，1280x720）
+python3 -B tests/wp03.py       # GUI 框架与斯特林菜单的实机验收（任务名取 --task，默认 wp03；自己构建并启动客户端）
 ```
 
 `build.sh` 可设 `CARGO_TARGET_DIR`（默认 `target/<任务名>`）、`CARGO_BUILD_JOBS`（默认 6）、
 `RUSTUP_TOOLCHAIN`（默认 1.99.1）、`BC_HORIZON_HOME`（默认 `~/Desktop/mc/horizon`，读客户端与资源）、
 `BC_SDK_DIR`（默认工程旁的 `vendor/horizon-1878df8`）。hmod 变化时脚本会删掉游戏目录的 `.horizon-cache`，
-所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|models|bake` 只跑一部分，
+所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|models|bake|gui` 只跑一部分，
 产物在 `.build-test/`（`BC_TEST_DIR` 可改）。
 
 `tests/slice1.py --only perf,gold` 只重跑点名的部分（`gui,engines,pipes,perf,gold`）：本部分的检查与图片
 替换 `evidence/slice1/summary.json` 里原有的，其它部分原样保留，命令记录写 `run-<部分>.log`。
 性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`ARCHITECTURE.md` 3.13），
 记数字前先看 `uptime`，忙时跑出的数字用分部重跑覆盖掉。
+`tests/wp03.py --task wp<编号> [--only fuel,regress,help,scale,edge,demo,persist]` 的用法一样，证据写
+`evidence/wp03/`，共 92 项、约 4 分钟。它先跑 `./scripts/build.sh <任务名>`，所以**跑之前先结束这个任务的客户端**。
+后面各包的 GUI 验收照它写（`docs/wp03.md` 2.9）。机器负载很高时宿主会停用模组组（`ARCHITECTURE.md` 3.13；
+工作包 03 遇到的是 load 37–38，`client.log` 里有 `stopped its group`），这时检查会莫名其妙地失败，等负载降下来再跑。
 
 ## hdb：控制客户端
 
@@ -57,7 +62,9 @@ tools/hdb wait-log <日志> <正则>
 | 物品放置 | `give <物品> [数量]`、`place X Y Z --item <物品>` | `place` 只在相机看得见可点击的面时生效：站到目标旁边低头看地面 |
 | 容器 | `container X Y Z [物品 数量]` | 读槽位列表，或往里加物品（一次可以超过 64） |
 | 交互 | `interact X Y Z north --hold 0.3` | 开模组菜单必须用它，并且玩家要看着方块；`raw use` 不行 |
-| 界面 | `click-at X Y [right]`、`click-slot N`、`ui`、`menu`、`status` | `click-at` 的坐标是窗口的 GUI 逻辑像素（scale 2、1280×720 时即 640×360 的坐标）；`click-gui` 不触发模组的 `screen_click`。`click-slot N` 按玩家背包编号（0 起是快捷栏），不是菜单的槽位号 |
+| 界面 | `click-at X Y [right]`、`scroll-at X Y 格数`、`drag-at X1 Y1 X2 Y2`、`click-slot N`、`ui`、`menu`、`status` | `click-at` 的坐标是窗口的 GUI 逻辑像素（scale 2、1280×720 时即 640×360 的坐标）；`click-gui` 不触发模组的 `screen_click`。`click-slot N` 按玩家背包编号（0 起是快捷栏），不是菜单的槽位号。`scroll-at` 的格数是 0 时只把指针放到那里（悬停）；`drag-at` 从一点按住拖到另一点（拖滚动条） |
+| 模组菜单里的槽 | `ui` | 回的控件里 `slot-300` 起是模组菜单的容器槽，各带 `stack`：这是读「客户端到底画了什么」的办法，服务端的 `container` 只说明服务端有它 |
+| 键盘 | `key <键> down`、`key <键> up`、`key <键> tap`、`type <文字>` | Shift 按住再 `click-at` 就是 Shift 点击；点进文本框后 `type`，`key enter tap` 提交。中键发不出 |
 | 截图 | `screenshot <绝对路径>` | 文件在下一帧才写，要等它出现 |
 | 时间 | `wait <tick>` | 单位是 tick（每秒 20 个） |
 | 设置 | `options-set <键> <值>`、`options-get <键>` | 截图前：`tutorialStep none`；量帧时间：`enableVsync false`、`maxFps 260`、`inactivityFpsLimit none` |
@@ -87,6 +94,7 @@ tools/ui-compare $B/empty-window.png 截图.png 对比图.png \
 未染色的面板看 `--mask` 的精确匹配率。
 面板匹配率的门槛是 97%（见 `WORKPACKAGES.md`）。Horizon 游戏目录 `options.txt` 的 `guiScale` 必须是 2，
 `0`（自动）时原生生模组菜单按缩放 3 布局，面板不在基线的位置上。
+GUI scale 3 下没有基线可比，只验了「同一组面板坐标点中同一个控件」（`tests/wp03.py` 的 `scale` 部分）。
 
 ## bake_bcmodels：离线烘焙 BC8 变量模型
 
@@ -105,6 +113,7 @@ tools/bake_bcmodels 输出目录 buildcraftcore engine     # 或 gate、all
 ```bash
 tools/import-bcce [--output 目录] [--force] [--language LOCALE]... <选择参数>...
 tools/import-slice1 [--output 目录] [--force]
+tools/import-wp03 [--output 目录] [--force]
 python3 tools/import_resources.py --source … --output … <选择参数>...
 python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打印它的路径
 ```
@@ -126,5 +135,9 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
   四边形算法算出的中心与臂，含镜像贴图副本）、管道物品、战利品表、斯特林菜单、创造栏、标签，
   以及把 `textures/blocks`、`textures/pipes` 加进原版方块图集的 `assets/minecraft/atlases/blocks.json`。
   生成的文件记在 `.bc-generated.json`，下次导入会删掉不再生成的文件。
+- `tools/import-wp03` 是工作包 03 的导入步骤，先物化源码树再跑 `tools/wp03_assets.py`：拷贝 BCCE 的两张图
+  `buildcraftlib:gui/buttons`（按钮图集）和 `buildcraftcore:gui/list_new`（列表的图像按钮），并生成调试方块
+  `buildcraftlib:gui_demo`（面板贴图、blockstate、模型、方块/物品/菜单声明、战利品表；不在任何创造栏、没有配方）。
+  它不加语言键、不写创造栏。生成的文件记在 `.bc-generated-wp03.json`。
 
 工作包为自己的资源加 `tools/import-wp<编号>`：写好自己的选择参数，**语言键只追加**。

@@ -239,19 +239,55 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 
 ### 3.11 GUI 框架
 
-- 一个菜单 = `Registrar::block_container`（`ModContainer { slots, inputs, menu, .. }`）+ `data/<ns>/horizon/menu/<name>.json`
-  + `BlockEntityPart::{screen, screen_draw, screen_click, screen_tooltip}`。菜单自己画背景和标签
-  （`own_background`、`own_labels`），面板贴图用 BCCE 原图 `draw.sprite("<ns>:gui/…")`。
-- **控件是纯客户端状态**，在 `client_tick_post` 里步进（账本展开动画），`screen_draw` 只读状态；
-  菜单显示的数据经 data slot 到达，每次绘制重新取。
-- 账本（`src/gui/ledger.rs`，对应 `Ledger_Neptune`）：闭合是 22×24 的标签 + 图标，展开是标题 + 若干行的面板，
-  分 5 tick 滑出；一左一右两个栈，间距 4；九宫格贴图 `ledger_left/right`；染色要把颜色通道平方（BCCE `SpriteNineSliced` 染两遍）。
-  账本的尺寸在**菜单打开时量一次**（BCCE 的 `calculateMaxSize` 只在构造和 `calculateSizes` 时调用）：
-  高度 = 首行 y(7) + 12×行数 + 行高 9 + 2×4（R0 曾漏掉末行自身的 9，裁掉了最后一行）；
-  右侧栈的锚点是面板的右缘（`getPosition(1,-1)`，x = 面板 x + 宽），不是最后一列。
-  玩家对某个账本开/关的选择会记住，下一次打开同类菜单时沿用（`gui::was_open` / `remember`）。
-- **`screen_click` / `screen_tooltip` 的 `event.at` 是面板相对坐标**（与钩子文档「屏幕左上角」不符），
-  使用时加 `origin`。`screen_draw` 的坐标是屏幕 GUI 像素。
+- **所有菜单都写在 `src/gui/` 的框架上**。`frame.rs` 是核心：一个菜单是 `&'static dyn Menu`（面板尺寸、容器槽的位置、
+  `background` 画面板、`controls` 每帧登记控件、`press` 与 `typed` 是服务端在按下和回车后做的事），`Ui` 是菜单
+  每帧绘制用的句柄。其余一个文件一件事：`pos`（`Rect`，位置系统）、`widget`（控件编号、点击、BCCE 的按钮图集）、
+  `ghost`（幽灵槽）、`items` / `data`（数据槽上的物品与文字）、`text`（文本框的提交）、`scroll`（滚动条的算术）、
+  `help`、`ledger`、`menu`（服务端：打开、令牌、槽位规则）、`guide`（给 29 包的接口）。
+  菜单在 `engine.rs`（斯特林，最小的完整菜单）和 `demo.rs`（每种控件各一个的调试菜单）。
+  **怎么写一个新菜单、每个控件的接口、提交前的检查单都在 `docs/wp03.md` 第 2 节**，这里只写规则。
+- 一个菜单由五样东西组成：`gui::menu::declare(BLOCK, MENU, Rules)` 与 `r.block_container(&block, rules.container(N, MENU))`、
+  `data/<ns>/horizon/menu/<name>.json`（`slots` 必须等于容器的槽数和 `Menu::slots()` 的长度，写成别的数时宿主不开菜单、
+  也不报错）、`impl gui::frame::Menu`、`BlockEntityPart` 里固定的几行转发、用 `gui::menu::open` 打开。
+  `src/lib.rs` 已把屏幕钩子转给框架，新菜单不用改它。菜单自己画背景和标签（BCCE 的菜单没有标题），面板贴图用原图。
+- **坐标**：菜单里的一切都是从面板左上角算起的 GUI 像素，BCCE 源码里 `rootElement` 相对的数字照抄。
+  **`screen_click` / `screen_tooltip` 的 `event.at` 是面板相对坐标**（与钩子文档「屏幕左上角」不符）；
+  `screen_draw` 是屏幕坐标，框架内部换算。GUI scale 2 与 3 下同一组面板坐标点中同一个控件（实机验证过，`evidence/wp03/scale-*`）。
+- **控件每帧重新登记**：`frame` 记下这一帧画了什么，随后的按下和提示钩子据此找到控件，所以控件必须每帧都列。
+  跨帧要记的（账本展开到哪、滚动条的偏移、文本框里的字）是每个打开的菜单一份的客户端状态，在 `client_tick_post`
+  里步进（`gui::tick`）；钩子期间把它从静态量里取出来用，不持锁调宿主。菜单显示的数据经 data slot 到达，每次绘制重新取。
+- **控件的状态是服务端的**：按下变成 `screen_click` 回给宿主的一个数，宿主当菜单按钮发给服务端，`menu_button` 解码后调
+  `Menu::press`，拿到的是正在 tick 的方块实体（`nbt`、`data`、`items`、光标上的物品）。按钮的开关状态由服务端的数决定，
+  下一帧经数据槽回来。只属于客户端的（滚动、哪个账本开着、打字中的字）不出客户端；文本框回车才发
+  （自定义载荷，带这次打开的令牌，服务端逐条校验后放进收件箱，由机器 tick 里的 `gui::text::drain` 交给 `Menu::typed`）。
+- **data slot 一槽 16 位**：long 拆成 3 个字（`util::words`）；物品是「注册表序号 + 数量」（`gui::items`，序号取
+  `host.item_keys()` 的顺序，两侧一致），不带组件；一段文字一槽一个字符（`gui::data`，中文也行）。
+- 账本（`ledger.rs`，对应 `Ledger_Neptune`）：闭合是 22×24 的标签 + 图标，展开是标题 + 若干行的面板，分 5 tick 滑出；
+  一左一右两个栈，间距 4；九宫格贴图 `ledger_left/right`；染色要把颜色通道平方（BCCE `SpriteNineSliced` 染两遍）。
+  显示什么（`Ledger`）每帧给，展开到哪（`Open`）跨帧记。**尺寸只在第一次被列出时量一次**，之后文字变了也不改
+  （BCCE 的 `calculateMaxSize` 只在构造和 `calculateSizes` 时调用）：宽 = 文字起点 + 最宽的一行 + 2×4，
+  高 = 末行的底（首行 y + 行距 × (行数 − 1) + 行高 9，不少于标题的底）+ 2×4；R0 曾漏掉末行自身的 9，裁掉了最后一行。
+  所以**账本每帧都要列，数据没到时按 0 画**（BCCE 在屏幕构造时量，那时数据槽还是 0：动力账本按 "0 Minecraft Joules" 定宽，
+  "35 Minecraft Joules" 被裁掉一个字符，基线可见）；框架保证一次打开的第一帧不给数据（`ui.data()` 为空）。
+  内容会换的账本（所有者换了人）设 `remeasure`。右侧栈的锚点是面板的右缘（`getPosition(1,-1)`，x = 面板 x + 宽），不是最后一列。
+  玩家对某个账本开/关的选择按 `key` 记住，下一次打开同类菜单时沿用（`gui::was_open` / `remember`）。
+- **窗口边缘**：只有帮助账本迁就窗口（`LedgerHelp.fitToScreen`）：不比这一侧的剩余空间宽，正文在那里换行，
+  碰到窗口底边上移。机器的账本（所有者、动力）保持原样，出了窗口就被裁（`Ledger_Neptune.fitToScreen` 默认 false）。
+- **帮助账本**（`help.rs`，`LedgerHelp` / `ElementHelpInfo` / `GuiElementContainerHelp`）：开着时每个带帮助的控件被描一圈它的颜色，
+  指针下最小的那个被解释，账本标题变成「Help: <标题>」；正文是独立的容器：首行在图标顶线下方 20，行距 14，黑色、无阴影；
+  没有选中控件时显示提示（`gui.ledger.help.hint`）。换行按 `ElementHelpInfo.wrap`（`plainSubstrByWidth` 后在最后一个空格切，
+  超宽的词在行尾硬切，没有空格的文字按字切）；缺翻译的键显示成词。换行要逐个前缀问字体宽度，结果按（内容、可用宽度）缓存。
+  **`ui-baseline/bcce` 没有展开态的截图**，这套排版是照源码推的，没有和原版实机对照过（第 6 节）。
+- **菜单背景**（`gui::background`，`Hooks::screen_transparent_background`）：宿主在调 `screen_draw` 之前已经给模组屏幕
+  铺了一层填充，R0 自己又铺了几层，面板外的世界比基线暗一半以上（平均亮度 19.9，基线 45.4）。现在取消宿主的填充，
+  只画 1.21.1 原版在容器后面画的那一层渐变（`0xC0101010` → `0xD0101010`）和模糊（BCCE 在原版上就是这一层）；亮度 37.3。
+- 文字：语言键用 BCCE 的键，`data/<ns>/items/*.json` 里用 `components: {"minecraft:item_name": {"translate": …}}`
+  给物品名；lang 只有 `assets/buildcraft/lang/{en_us,zh_cn}.json`（BCCE 的全部键都在这一个命名空间下）。
+- GUI 图集（`HudAtlas`）只遍历各命名空间的 `textures/{gui,item,block,font,…}`。BCCE 把引擎贴图放在 `textures/blocks/`、
+  管道放在 `textures/pipes/`，物品模型引用它们时要靠 `assets/minecraft/atlases/blocks.json`（R0 已生成，
+  把 `blocks`、`pipes` 两个目录加进原版方块图集）。GUI 直接画的图标要放到 `textures/gui/` 下。
+- 调试菜单 `buildcraftlib:gui_demo`（`demo.rs`）只在调试用：不在任何创造栏、没有配方，`/give` 或 `setblock` 才拿得到。
+  给框架加新控件时在这里加一个，并在 `tests/wp03.py` 的 `demo` 部分加检查。
 - 文字：语言键用 BCCE 的键，`data/<ns>/items/*.json` 里用 `components: {"minecraft:item_name": {"translate": …}}`
   给物品名；lang 只有 `assets/buildcraft/lang/{en_us,zh_cn}.json`（BCCE 的全部键都在这一个命名空间下）。
 - GUI 图集（`HudAtlas`）只遍历各命名空间的 `textures/{gui,item,block,font,…}`。BCCE 把引擎贴图放在 `textures/blocks/`、
@@ -264,9 +300,9 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 对照数字怎么读：`tools/ui-compare` 在「面板 + `--extents`」上测量，`--rect` 可以越过面板（账本在面板外）。
   未染色的面板用 `--mask` 的精确匹配率（R0：1.0000）。基线把**展开账本里的文字和图标画得比原色暗约 1%**
   （×252/255，九宫格与闭合标签不受影响；原因没有查到），所以展开账本用 `within_8`（每通道差 ≤ 8 的比例）判定，
-  门槛同为 97%，精确匹配率照写进结果里。R0：面板 0.9948、动力账本 `within_8` 0.9869（精确 0.9136）。
-  R0 的展开态面板不匹配的 0.52%（604 个像素）里约 89% 是燃料槽中的煤：基线画了，Horizon 没画（第 6 节，工作包 03 已修）；
-  其余 68 个像素在面板四角的圆角边上。
+  门槛同为 97%，精确匹配率照写进结果里。工作包 03：空态面板精确 1.0000；燃料槽有煤、动力账本展开时面板 `within_8`
+  0.9997（精确 0.9977），动力账本 `within_8` 0.9928（精确 0.9137）。R0 是 0.9948 与 0.9869（精确 0.9136），
+  面板不匹配的 0.52% 里约 89% 是燃料槽中的煤（基线画了、Horizon 没画，已修，3.12 第 9 条），其余在面板四角的圆角边上。
 
 ### 3.12 状态持久化与同步规则
 
@@ -291,7 +327,9 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
    物品表一旦经 NBT 重载（`merge_data`、`replace_data`、`/data merge block`、区块加载），就被裁到最后一个非空槽
    （`save.rs` 的 `decode_mod_block_entity`）：空的机器长度为 0，这时打开的菜单**没有容器槽**，
    之后所有「槽 0」的包都被当成玩家快捷栏的第 0 格。R0 的燃料槽就是这样空着的：`open_menu` 在打开菜单前用
-   `merge_data` 写 `Opens`，服务端有煤，客户端的槽却被「快捷栏第 0 格是空的」覆盖（`evidence/wp03/fuel-slot-experiments.log`）。
+   `merge_data` 写 `Opens`，服务端有煤，客户端的槽却被「快捷栏第 0 格是空的」覆盖
+   （实验记录 `evidence/wp03/fuel-slot-experiments.log`，它是由还在的原始记录事后整理的，来历写在 `docs/wp03.md` 第 1 节；
+   这个缺陷的正式验收是 `tests/wp03.py` 的 `fuel` 部分）。
    物品表只会被一次回 `Changed` 的 tick 重新补齐（`modding/block_entity_tick_reply.rs` 的 `api_block_entity_tick`），
    而模组在 tick 里看不到它短：宿主先把视图补齐再调模组。所以要守四件事，都由 `src/gui/menu.rs` 承担：
    菜单用 `gui::menu::open` 打开，且打开它的那个回调里之前不能有 NBT 重载（宿主在钩子返回后才真正打开菜单，
@@ -301,7 +339,7 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
    实测：空闲时回 `Unchanged` 的机器，重进世界后物品表是空的，菜单打开后点进去的物品同样不显示（同一份日志的 V4）。
 10. **菜单是第几次打开**由 `gui::menu::session` 告诉客户端：服务端在 `menu_extra_data` 里发 4 个字节的令牌，
     客户端用 `screen_extra_data` 读；服务器没有发时退回「客户端自己数屏幕出现的次数」。不再往 NBT 里写计数（见第 9 条）。
-9. **控制台命令**（`setblock`、`/setblock`、`/fill`、`/data merge`）改模组方块或 BE 后客户端副本不更新；
+11. **控制台命令**（`setblock`、`/setblock`、`/fill`、`/data merge`）改模组方块或 BE 后客户端副本不更新；
    模组自己的改动要 `block_entity_sync`。验收脚本因此用下一 tick 的重连和 `getblock` 轮询。
 
 ### 3.13 回调预算防护
@@ -374,7 +412,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 
 **方块、菜单与资源**
 
-- 非容器模板的方块开菜单：`block_container` + `use_item_on` 回 `TryWithEmptyHand` + `use_without_item` 里 `open_menu`。
+- 非容器模板的方块开菜单：`block_container`（`Rules::container`）+ `use_item_on` 回 `TryWithEmptyHand`
+  + `use_without_item` 里 `gui::menu::open`。
 - data slot 是 i16：long 拆成 3 个 16 位字；`merge_data` 会清菜单数据槽，位置等走载荷。
 - 服务端读方块状态属性用宿主的 `block_state_string` / `state_property`，不缓存状态 id，不手拆状态串。
 - 模型 `elements` 是 0..16；`shapes` / `collision_shapes` 是 0..1，每态最多 16 盒。
@@ -385,12 +424,18 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 没有依赖 `tintindex` 的着色（已离线预染色）。
 - 物品贴图在 GUI 图集能找到的目录里，或已加进 `assets/minecraft/atlases/blocks.json`。
 - 不请求不存在的方块键或物品键（会直接崩溃）。
-- `screen_click` / `screen_tooltip` 的 `at` 加了面板原点。
+- 屏幕钩子都转给框架（`gui::frame::{draw, click, tooltip, overlay}`，`gui::background`），`Menu` 里拿到的是面板相对坐标；
+  自己处理 `event.at` 时记得它是面板相对的（3.11）。
 - 菜单用 `gui::menu::open` 打开；打开菜单的那个回调里，它之前没有 `merge_data` / `replace_data` / `data merge`
   （3.12 第 9 条：空容器的菜单会没有容器槽）。
 - 带槽位的菜单：用界面点击（控制台的 `click-at`）放一件物品进去、取出来，截图并用 `ui` 读 `slot-300` 起的容器槽，
   确认画了出来且数量对；再关闭重开、重进世界各试一次。控制台 `container` 写入的只证明服务端有它。
   新机器要在「空闲时回 `Unchanged`」的状态下也试重进世界（R0 的燃料槽缺陷就是这一类，见第 6 节）。
+- 新菜单（完整版在 `docs/wp03.md` 2.8）：菜单声明的 `slots`、`rules.container` 的槽数、`Menu::slots()` 的长度三者相等；
+  控件编号互不重复（1..=2047），文本框的编号不超过 255；每帧列出全部控件，账本每帧都列、数据没到时按默认值画；
+  数据槽里没有超过 16 位的数；有文本框的机器在 tick 里调了 `gui::text::drain`。
+- 给框架加了新控件：调试菜单 `src/gui/demo.rs` 里有它一个，`tests/wp03.py` 的 `demo` 部分有它的检查。
+  实机验收照 `docs/wp03.md` 2.9 写自己的 `tests/wp<编号>.py`。
 
 **同步与载荷**
 
@@ -430,21 +475,33 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   `/bc perf <ticks>` 开始采样，`/bc perf` 读报告（均值、p95、最大 MSPT）。
   `/bc inject <pos> <side> <count> <item> [speed‰]`、`/bc probe <pos>`、`/bc trace`、`/bc engine <pos>`、`/bc freeze <pos>`。
 - `/bc lag <ticks>`（玩家输入，客户端截获）：调客户端插值的滞后 tick 数，用来试金管的同步。
-- `tests/host.sh`：不需要游戏的全部测试。`tests/slice1.py`：切片的实机验收，证据写 `evidence/slice1/`。
+- `tests/host.sh`：不需要游戏的全部测试（引擎、管道、模型、烘焙工具、GUI 框架；`host.sh gui` 只跑后者）。
+  `tests/slice1.py`：切片的实机验收，证据写 `evidence/slice1/`。
   整套运行是一份新记录；`--only perf,gold` 这样的分部运行只替换本部分的检查与图片，命令记录写 `run-<部分>.log`，
   `summary.json` 的 `runs` 记着每部分来自哪次运行。
-- 客户端侧没有日志（`messages()` 只在服务端）：客户端的行为只能靠截图和像素来判断。
+- `tests/wp03.py`：GUI 框架和斯特林菜单的实机验收，7 个部分（`fuel,regress,help,scale,edge,demo,persist`），
+  证据写 `evidence/wp03/`；`--only` 的用法同上。后面各包的 GUI 验收照它写（`docs/wp03.md` 2.9）。
+- 客户端侧没有日志（`messages()` 只在服务端）：客户端的行为靠截图和像素来判断；控制台的 `ui` 能列出模组屏幕上的
+  控件和槽位（`slot-300` 起是容器槽，带物品和数量），这是读「客户端到底画了什么」的办法。
 
-## 6. R0 的已知差异、降级与未验证
+## 6. 已知差异、降级与未验证
 
 | 项 | 状态 |
 |---|---|
 | 所有者账本的头像 | 降级为锁图标（无所有者时是「?」，与 BCCE 一致）；基线是人脸 |
+| 帮助账本的展开状态 | **没有基线**（`ui-baseline/bcce` 只有闭合的「?」标签）。标题、行距、黑字、指针下没有控件时的提示、换行，都是照 1.21.1 源码推的（3.11），没有和原版实机对照过 |
+| 账本在窗口边缘 | 只有帮助账本限宽、换行、碰到底边上移；机器的账本（所有者、动力）保持尺寸，出了窗口就被裁。`Ledger_Neptune.fitToScreen` 默认 false，上游没有「自动换边」（`docs/wp03.md` 第 4 节） |
+| 帮助账本打开指南 | BCCE 没有任何菜单打开指南（只有指南书物品，`ItemGuide.use`）。工作包 03 只留了 `gui::guide::{register, show}`，指南书归 29 包 |
+| 菜单背后的世界 | R0 把世界压暗了两三层（面板外平均亮度 19.9，基线 45.4），工作包 03 改成原版 1.21.1 的那一层渐变（37.3）。原版菜单下面还画着物品栏和手，Horizon 的模组屏幕下面不画 |
+| 文本框提交的校验 | 1878df8 不告诉模组方块菜单什么时候关（`menu_closed`、`player_container_close` 只对模组用 `open_mod_menu` 开的菜单触发）。改为每条消息到达时校验：令牌是该玩家最新的一次打开、方块仍是本模组的菜单方块、玩家在交互距离 +4 格内、宿主的 `block_entity_viewers` 里有这个玩家 |
+| 调试方块 `buildcraftlib:gui_demo` | 只在调试用：不在任何创造栏、没有配方，`/give` 或 `setblock` 才拿得到（`tests/wp03.py` 每次运行都扫一遍声明文件） |
+| 活塞停下时的画面 | `tests/slice1.py` 的 `piston: it rests when the power goes` 会偶发不过：撤电后客户端的活塞回到终点有时比检查等的 30 tick 慢（`src/energy/piston.rs` 是 BCCE `ClientPistonAnimation` 的原逻辑，工作包 03 没有改）。工作包 03 收尾时的整套运行 28/29、同一构建重跑该部分 8/8，明细在 `docs/wp03.md` 3.3。检查或动画的修法不在 03 的范围 |
+| 没有实机验证的 | `zh_cn` 下的界面（换行和中文经数据槽传只有宿主单测）；鼠标中键（控制套接字发不出）；多人联机（文本提交的校验、打开令牌、账本的选择只在单机跑过）；GUI scale 2 和 3 以外的缩放 |
 | 木管「填充」贴图、lapis / daizuli 管的物品 | 未做（没有物品和模型；`kind` 值已占位） |
 | 配方 | 未导入：BCCE 的配方依赖 BCCE 自己的齿轮等中间物品，随材料工作包一起导入 |
 | 引擎链式供电与朝向 | 按 BCCE 重写了放置和旋转逻辑，只做过构建；没有专门的实测 |
 | 展开账本里的文字与图标 | 基线比原色暗约 1%（×252/255），原因未查明；对照用 `within_8` 判定 |
-| 燃料槽里的物品不显示 | **已修（工作包 03）**。根因不是 `block_entity_update_tag`（它只合并进 `nbt`，与物品无关）：R0 的 `open_menu` 在打开菜单前用 `merge_data` 写 `Opens` 计数，Horizon 重载方块实体时把物品表裁到最后一个非空槽，空引擎的物品表长度成了 0，服务端就按 **0 个容器槽**打开菜单，之后所有「槽 0」的同步包都被当成玩家快捷栏第 0 格，客户端燃料槽被清空。与 `block_entity_update_tag`、每 tick 回 `Changed` 都无关（`evidence/wp03/fuel-slot-experiments.log`：去掉这次写入即好，先写后开与先开后写一样坏）。规则与做法见 3.12 第 9、10 条；实机结果 `evidence/wp03/fuel-slot-*`、`tests/wp03.py`。`evidence/slice1/` 里 R0 的对照图与 `fuel-slot-*.log` 是修复前的记录 |
+| 燃料槽里的物品不显示 | **已修（工作包 03）**。根因不是 `block_entity_update_tag`（它只合并进 `nbt`，与物品无关）：R0 的 `open_menu` 在打开菜单前用 `merge_data` 写 `Opens` 计数，Horizon 重载方块实体时把物品表裁到最后一个非空槽，空引擎的物品表长度成了 0，服务端就按 **0 个容器槽**打开菜单，之后所有「槽 0」的同步包都被当成玩家快捷栏第 0 格，客户端燃料槽被清空。与 `block_entity_update_tag`、每 tick 回 `Changed` 都无关（实验记录 `evidence/wp03/fuel-slot-experiments.log`：去掉这次写入即好，先写后开与先开后写一样坏；这份记录是由还在的原始记录事后整理的，来历见 `docs/wp03.md` 第 1 节）。规则与做法见 3.12 第 9、10 条；正式验收是 `tests/wp03.py` 的 `fuel` 部分（13 项），结果 `evidence/wp03/fuel-*.png`。`evidence/slice1/` 里 R0 的对照图与 `fuel-slot-*.log` 是修复前的记录 |
 | 冷路径预热 | 未做 |
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |

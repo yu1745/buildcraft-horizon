@@ -13,7 +13,7 @@ BCCE（BuildCraft Community Edition，1.21.1-neoforge 目标）在 Horizon `1878
 |---|---|
 | 方块 | `buildcraftcore:engine`（`type` 五种 × `facing` 六向，30 态；红石与斯特林有行为，内燃、创造、FE 三种只有方块和物品）、`buildcrafttransport:pipe_holder`（`kind` 40 种 × 6 个连接位，2560 态；38 种有模型，木管「填充」与 lapis、daizuli 两种还没有物品和模型） |
 | 物品 | 5 种引擎、38 种管道，中英名称（各 70 个语言键） |
-| 界面 | 斯特林引擎菜单：面板、燃料槽、动力与所有者两个账本、帮助账本 |
+| 界面 | 斯特林引擎菜单：面板、燃料槽、动力与所有者两个账本、帮助账本；工作包 03 起写在所有菜单共用的 GUI 框架上 |
 | 能力 | MJ：自有 `i64` 微 MJ 能力 `buildcraft:mj`（1 MJ = 10 FE = 10 EU，只在边界换算） |
 | 行为 | 引擎模拟（活塞、热量五个阶段、朝向）；每维度一个管理器推进管道里的物品，每 tick 给每个玩家一包载荷，客户端按到达时刻插值绘制；在途物品存维度附件 |
 | 调试 | `/bc stats`、`/bc perf [ticks]`、`/bc inject <pos> <side> <count> <item> [speed‰]`、`/bc probe <pos>`、`/bc trace`、`/bc engine <pos>`、`/bc freeze <pos>`；客户端 `/bc lag <ticks>` |
@@ -27,13 +27,14 @@ BCCE（BuildCraft Community Edition，1.21.1-neoforge 目标）在 Horizon `1878
 | `src/lib.rs`、`src/commands.rs`、`src/util.rs`、`src/mj.rs` | 入口、`/bc` 命令、工具、MJ 单位 |
 | `src/energy/` | 引擎：模拟、活塞动画、运动件绘制、方块实体与注册 |
 | `src/transport/` | 物品管道：推进、路由、载荷、世界读写与存档、客户端插值、管理器 |
-| `src/gui/` | 账本框架与斯特林菜单 |
+| `src/gui/` | 所有菜单共用的 GUI 框架：位置系统、按钮、槽位规则、幽灵槽、记录槽、滚动条、文本框、悬停提示、帮助与账本；斯特林菜单；每种控件各一个的调试菜单。写菜单见 `docs/wp03.md` 第 2 节 |
 | `src/models/` | BC8 变量模型的表达式解释器与求值（只进宿主工具，不进 hmod） |
 | `scripts/` | `env.sh`、`build.sh`、`run.sh` |
-| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`（见 `tools/README.md`） |
-| `tests/` | `host.sh`（宿主测试）、`slice1.py`（实机验收） |
+| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`、`import-wp03`（见 `tools/README.md`） |
+| `tests/` | `host.sh`（宿主测试）、`slice1.py`（切片的实机验收）、`wp03.py`（GUI 框架的实机验收） |
 | `assets/`、`data/` | 模组的资源与声明：导入的记在 `.bc-import-manifest.json`，生成的记在 `.bc-generated.json` |
 | `evidence/slice1/` | 验收的截图、对比图、原始数字与日志 |
+| `evidence/wp03/`、`docs/wp03.md` | 工作包 03（GUI 控件库）的验收证据与交付文档 |
 
 新代码放哪、每个子系统怎么定，见 `ARCHITECTURE.md`；剩余内容的 32 个工作包见 `WORKPACKAGES.md`。
 
@@ -71,14 +72,17 @@ tools/hdb ready              # 控制套接字 control/bc-R0.sock；子命令见
 ## 测试
 
 ```bash
-tests/host.sh                # 不需要游戏：引擎、管道、模型、烘焙工具
+tests/host.sh                # 不需要游戏：引擎、管道、模型、烘焙工具、GUI 框架
+tests/host.sh gui            # 只跑 GUI 框架的 21 项
 ./scripts/build.sh R0 && python3 -B tests/slice1.py        # 切片的实机验收（1280x720、GUI scale 2）
 python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的部分，其余证据不动
+python3 -B tests/wp03.py --task wp03                      # GUI 框架与斯特林菜单的实机验收（自己构建；92 项，约 4 分钟）
 ```
 
 `slice1.py` 自己启动并结束客户端，每个部分用一个新世界，结束后删掉；截图、对比图、原始数字和每条控制命令
 写进 `evidence/slice1/`，有检查不过时退出码为 1。整套约 4–5 分钟（机器空闲时）。
 **性能数字只在机器空闲时作数**：别的任务把负载推高时 mspt 和帧时间成倍变长，记数字前先看 `uptime`。
+`wp03.py` 的用法相同（任务名换成自己的，`--only` 的部分见它开头的说明），证据写 `evidence/wp03/`。
 
 ## R0 的验收结果
 
@@ -111,6 +115,24 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
 
 宿主测试：`tests/host.sh` 的引擎 14 项、管道 18 项、模型 11 项通过；烘焙工具写出 5 个引擎外壳模型和门的 240 个状态。
 
+## 工作包 03：GUI 控件库
+
+`src/gui/` 现在是所有菜单共用的框架。**怎么写一个新菜单、每个控件的接口、提交前的检查单都在 `docs/wp03.md` 第 2 节**；
+结果、与 BCCE 的差异、没有验证的也在那里。`tests/wp03.py` 的 92 项检查全过，证据在 `evidence/wp03/`：
+
+| 项 | 结果 |
+|---|---|
+| 燃料槽里的物品不显示（R0 的缺陷） | 已修。根因是打开菜单前的 NBT 重载把空容器的物品表裁成长度 0，服务端因此按 0 个容器槽开菜单。界面点击放 1 个、2 个、3 个，取出、放回，槽里的数量每次都对；烧掉一个后变 2；关闭重开逐像素相同；存盘重进后仍在（13 项） |
+| 斯特林界面回归 | 空态面板精确匹配 **1.0000**。燃料槽有煤、动力账本展开：面板 `within_8` **0.9997**（R0 0.9948），动力账本 **0.9928**（R0 0.9869） |
+| 控件 | 按钮九种图集样式、图像按钮、原版样式按钮、开关与单选；宿主槽位的规则（输出、固定）；幽灵槽；记录槽；滚动条两种；文本框；悬停提示；帮助；账本三类；量条、储罐。调试菜单 `buildcraftlib:gui_demo` 逐个验证了绘制、点击、悬停、滚动、输入（42 项），它不在创造栏里 |
+| GUI scale 2 与 3 | 同一组面板坐标在两种缩放下点中同一个控件（15 项） |
+| 账本在窗口边缘 | **只有帮助账本**限宽、换行、碰到底边上移；机器的账本保持尺寸（BCCE 就是这样，没有「自动换边」） |
+| 帮助账本 | 闭合与展开的尺寸、指针下控件的描边与说明、黑字与换行（8 项）。展开态没有基线截图，是照源码推的 |
+| 打开指南书 | 只留了接口（`gui::guide`），指南书归工作包 29 |
+| R0 切片回归 `tests/slice1.py` | 收尾时整套 28 项通过、1 项不过，同一构建重跑那一部分 8 项全过。不过的是 `piston: it rests when the power goes`，R0 的源码上也是同一种行为，留作已知事项（`docs/wp03.md` 3.3） |
+
+宿主测试加了 GUI 框架的 21 项（`tests/host.sh gui`）。
+
 ## 已知差异、降级与未验证
 
 与 BCCE 相比，R0 交付时留着这些（详见 `ARCHITECTURE.md` 第 6 节）：
@@ -120,14 +142,20 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
   仍是修复前的（基线的槽中有煤、Horizon 是空的）；工作包 03 的数字见 `docs/wp03.md`。
 - 所有者账本的头像画成锁图标（基线是人脸）：1878df8 的 `draw.entity` 画不出玩家头。
 - 基线把展开账本里的文字和图标画得比原色暗约 1%，原因没有查到；账本用 `within_8` 判定。
+- 账本在窗口边缘不换边：BCCE 只有帮助账本迁就窗口，机器的账本出了窗口就被裁。
+- 帮助账本的展开状态没有基线截图，排版照源码推，没有和原版实机对照过。
+- 活塞停下时的画面：撤掉红石块后客户端的活塞偶尔要比 `tests/slice1.py` 等的 30 tick 更久才静止，那条检查会偶发不过
+  （R0 的源码上也一样，`docs/wp03.md` 3.3）。
 - 木管「填充」贴图、lapis 与 daizuli 管的物品没有做；插件、门、管线、伪装、透镜与流体、动力管道都还没有行为。
 - 内燃、创造、FE 引擎只有方块和物品；引擎链式供电与朝向逻辑只做了构建，没有专门实测；引擎每 tick 读写 NBT 没有优化。
 - 冷路径预热没有做。普通回调约有 100 ms 预算，机器被别的任务占满时会误触发，整个组被停用，重启客户端恢复。
-- 没有验证的：多人联机下的载荷同步（只在单机实机跑过）、`zh_cn` 下的界面、GUI scale 3、生存模式的合成。
+- 没有验证的：多人联机下的载荷同步和菜单文本提交（只在单机实机跑过）、`zh_cn` 下的界面、鼠标中键、生存模式的合成。
+  GUI scale 3 下的模组菜单已由工作包 03 验证。
 
 ## 文档
 
 - `ARCHITECTURE.md`：工程布局、14 项架构决策（把 `spikes/*/NOTES.md` 的结论落成规则）、提交前的检查单。
 - `WORKPACKAGES.md`：32 个工作包的上游边界、依赖、验收方式与派包顺序。
 - `tools/README.md`：构建、运行、`hdb`、`ui-compare`、资源导入的用法与实机经验。
+- `docs/wp03.md`：工作包 03（GUI 控件库）的交付文档：怎么用这套框架写一个新菜单、验收结果、差异与降级。
 - 工程根 `AGENTS.md`、`docs/`（`SPIKE-COMMON.md`、`PLAN.md`、`WP-COMMON.md`）：Horizon 文档索引、通用约定与进度。

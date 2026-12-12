@@ -10,7 +10,7 @@
   help     the help ledger: it opens, a control with help is outlined under the pointer and its
            title and text are shown in the ledger
   scale    GUI scale 3 beside 2: the same panel coordinates hit the same controls
-  edge     a 640 by 360 window: the help ledger keeps to the room on its side and wraps its text;
+  edge     a 640 by 480 window: the help ledger keeps to the room on its side and wraps its text;
            the machine's ledgers keep their layout, as in BCCE (only the help ledger fits the screen)
   demo     the debug menu `buildcraftlib:gui_demo`, one of every control of `src/gui`: each is
            drawn, pressed, hovered, scrolled and typed into, and what the server keeps is read back
