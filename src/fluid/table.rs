@@ -109,15 +109,43 @@ impl Fluid {
         format!("{NS}:{}", self.path())
     }
 
+    /// `texture`: where BCCE keeps the fluid's sprites, `buildcraftenergy:blocks/fluids/oil/cool`.
+    pub fn texture(&self) -> String {
+        format!("{NS}:blocks/fluids/{}/{}", self.name(), self.heat_name())
+    }
+
+    /// `getStillTextureLocation`: `buildcraftenergy:blocks/fluids/oil/cool_still`. The spout's
+    /// oil is crude oil (`OIL_TYPE.get(0)`).
+    pub fn still_sprite(&self) -> String {
+        if self.spout {
+            return format!("{NS}:blocks/fluids/oil/cool_still");
+        }
+        format!("{}_still", self.texture())
+    }
+
+    /// `getFlowingTextureLocation`: `buildcraftenergy:blocks/fluids/oil/cool_flow`.
+    pub fn flowing_sprite(&self) -> String {
+        if self.spout {
+            return format!("{NS}:blocks/fluids/oil/cool_flow");
+        }
+        format!("{}_flow", self.texture())
+    }
+
+    /// The bucket item's registered id as BCCE has it, `buildcraftenergy:oil/cool_bucket`
+    /// (`BCEnergy.ITEMS.register(name + "/" + HEAT_NAMES[heat] + "_bucket")`). The spout's oil
+    /// has none: it shares the crude oil's (`OIL_BUCKET.get(0)`).
+    pub fn bucket_id(&self) -> Option<String> {
+        (!self.spout).then(|| format!("{NS}:{}/{}_bucket", self.name(), self.heat_name()))
+    }
+
+    /// The bucket's item model, where BCCE keeps it: `assets/buildcraftenergy/models/item/oil/cool_bucket.json`.
+    pub fn bucket_model(&self) -> Option<String> {
+        (!self.spout).then(|| format!("item/{}/{}_bucket", self.name(), self.heat_name()))
+    }
+
     /// The id of its flowing form.
     pub fn flowing_id(&self) -> String {
         format!("{NS}:flowing_{}", self.path())
-    }
-
-    /// The bucket's registered id as `declare_world_fluid` makes it; the spout's oil has none
-    /// (it shares the crude oil's bucket).
-    pub fn bucket_id(&self) -> Option<String> {
-        (!self.spout).then(|| format!("{}_bucket", self.id()))
     }
 
     /// BCCE's translation key for the bucket (`item.buildcraftenergy.oil.cool_bucket`).
@@ -188,6 +216,34 @@ impl Fluid {
     pub fn source_spread_limit(&self) -> Option<i32> {
         self.spout.then_some(SPOUT_OIL_SPREAD_LIMIT)
     }
+}
+
+/// One group of `FluidCompatRegistry` as `registerFluidCompatibility` registers it: the tag,
+/// the fluid that is canonical in it (an index into `FLUIDS`) and the ids that are members
+/// whatever the tag says.
+pub struct CompatGroup {
+    pub tag: String,
+    pub canonical: usize,
+    pub aliases: &'static [&'static str],
+}
+
+/// `registerFluidCompatibility`, in its order: `c:<name>` for a cool fluid, `c:<heat>_<name>`
+/// otherwise, each with its own fluid canonical; then `c:oil` again with the crude oil
+/// canonical and the spout's oil as aliases.
+pub fn compat_groups() -> Vec<CompatGroup> {
+    let mut groups: Vec<CompatGroup> = NAMES
+        .iter()
+        .enumerate()
+        .flat_map(|(product, name)| {
+            HEATS.iter().enumerate().map(move |(heat, heat_name)| CompatGroup {
+                tag: if heat == 0 { format!("c:{name}") } else { format!("c:{heat_name}_{name}") },
+                canonical: product * 3 + heat,
+                aliases: &[],
+            })
+        })
+        .collect();
+    groups.push(CompatGroup { tag: "c:oil".to_owned(), canonical: 0, aliases: &["spout_oil", "spout_oil_flowing"] });
+    groups
 }
 
 /// The fluid registered under `id`, if it is one of ours. `spout_oil` is its own entry.

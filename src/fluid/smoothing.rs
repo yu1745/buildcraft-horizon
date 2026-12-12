@@ -50,7 +50,7 @@ impl<K: Clone + PartialEq> ServerSmoother<K> {
 }
 
 /// The client's half (`_Client`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ClientSmoother<K> {
     target: u32,
     fluid: Option<K>,
@@ -59,6 +59,12 @@ pub struct ClientSmoother<K> {
     last_message: i64,
     last_message_minus_1: i64,
     seen: bool,
+}
+
+impl<K> Default for ClientSmoother<K> {
+    fn default() -> Self {
+        Self { target: 0, fluid: None, amount: 0, amount_last: 0, last_message: 0, last_message_minus_1: 0, seen: false }
+    }
 }
 
 impl<K: Clone> ClientSmoother<K> {
