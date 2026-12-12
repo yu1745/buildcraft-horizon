@@ -927,10 +927,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     });
     // The wires: a fixed number of elements, then the pipes whose power moved.
     let moved: Vec<(Pos, u8, u8)> = with_known(name, |table| {
-        if table.wires.starting() {
-            let seeds: Vec<Pos> = table.seeds.iter().copied().collect();
-            table.wires.step(&Table { pipes: &table.pipes }, &seeds, WIRE_ELEMENTS_A_TICK);
-        }
+        // Every tick moves the job in hand; the seeds are read by the one tick that starts it.
+        let seeds: Vec<Pos> = if table.wires.starting() { table.seeds.iter().copied().collect() } else { Vec::new() };
+        table.wires.step(&Table { pipes: &table.pipes }, &seeds, WIRE_ELEMENTS_A_TICK);
         let mut moved = Vec::new();
         for pos in table.wires.take_changed() {
             let mask = table.wires.mask(pos);
