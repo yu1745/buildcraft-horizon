@@ -148,12 +148,15 @@ fn aimed(host: &dyn Host, player: PlayerRef, level: LevelRef, pos: Pos, reported
         _ => reported?,
     };
     let target = snapshot.select(eye, outline);
-    // The point on the part itself: where the ray enters its box, else the outline's point.
+    // The point on the part itself: where the ray enters its box, else the outline's point. The
+    // core and the arms are boxes too: BCCE's hit lands on the pipe's own shape, not on the
+    // host's coarser outline, and a wire goes on the corner of that point (`activatePipe`).
     let bounds = match target {
         geom::Target::Plug(side) => Some(snapshot.plug_box(side)),
         geom::Target::Wire(part) => Some(geom::wire_box(part)),
         geom::Target::Between(index) => Some(geom::between_box(&geom::BETWEENS[index])),
-        geom::Target::Core | geom::Target::Arm(_) => None,
+        geom::Target::Core => Some(geom::CENTER),
+        geom::Target::Arm(side) => Some(geom::arm(side)),
     };
     let origin: [f64; 3] = std::array::from_fn(|axis| eye[axis] - f64::from(pos[axis]));
     let point = bounds
