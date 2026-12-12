@@ -7,8 +7,12 @@
 //! one payload a tick per player, and for a chunk a player is sent, one payload with the pipes in
 //! it. The travelling items are saved as a level attachment, every few ticks when something moved
 //! and when the server stops: one write for the whole level, not one a pipe.
+//!
+//! The parts a pipe holds (its pluggables and wires) are `plug`'s: they are told of the pipes
+//! that come and go and of the level's tick from here.
 
 pub mod client;
+pub mod plug;
 pub mod sim;
 mod wire;
 pub mod world;
@@ -235,6 +239,19 @@ pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
     level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
 }
 
+/// Whether the pipe at `mine` joins its neighbour at `around` on `side`: no blocking pluggable
+/// on either face (`Pipe.updateConnections`), and `accepts`. `blocked` answers a position's
+/// blocking faces; an empty pipe answers none, so R0's pipes join as they did.
+fn clear(blocked: impl Fn(Pos) -> u8, mine: Pos, side: usize, around: Pos) -> bool {
+    blocked(mine) >> side & 1 == 0 && blocked(around) >> (side ^ 1) & 1 == 0
+}
+
+/// Asks for the pipe's connections to be checked against its neighbours at the level's next tick
+/// (`RECONNECTS_A_TICK` a tick): for a part that blocks or unblocks a face.
+pub fn recheck(name: &str, pos: Pos) {
+    let _ = with_known(name, |_, level| level.reconnect.insert(pos));
+}
+
 /// Tells the clients of the pipe at `pos` that its block entity changed: they ask for it again,
 /// and so draw the items whose news is on its way. A pipe whose block entity is not there cannot
 /// be woken; its clients get its items with the next chunk they are sent.
@@ -252,10 +269,13 @@ fn wake(host: &mut dyn ServerHost, level: LevelRef, state: &mut Level, pos: Pos)
 /// The connections a pipe should have: what `update_shape` and `state_for_placement` cannot
 /// ask for. Another pipe joins by both behaviours' rules, anything else by whether the game
 /// answers an item handler on the face that touches the pipe, whatever block it is.
-fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> u8 {
+fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, kind: u8) -> u8 {
     (0..6u8).fold(0, |mask, side| {
         let around = sim::offset(pos, side);
         let Some(neighbour) = level.block_state(host, around) else { return mask };
+        if !clear(|at| plug::blocking(name, at), pos, side as usize, around) {
+            return mask;
+        }
         let pipe = neighbour.block() == block_key();
         let other = pipe
             .then(|| neighbour.property(&host.block_states(), "kind").ok().flatten().map(str::to_owned))
@@ -279,7 +299,7 @@ fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let Some(me) = level.block_state(host, pos) else { return };
     let states = host.block_states();
     let mask = mask_of(|key| me.property(&states, key).ok().flatten().map(str::to_owned));
-    let wanted = wanted_mask(host, level, pos, kind);
+    let wanted = wanted_mask(host, level, name, pos, kind);
     for side in 0..6 {
         if wanted >> side & 1 != mask >> side & 1 {
             host.set_block_property(pos, sim::SIDES[side], if wanted >> side & 1 != 0 { "true" } else { "false" });
@@ -319,6 +339,7 @@ struct Spent {
 /// One level's tick: the pipes gone without their side effects spill, every pipe advances, the
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    plug::tick(host, level, name);
     let now = level.game_time(host).unwrap_or(0);
     let mut starts: Vec<Start> = Vec::new();
     let mut wake_these: Vec<Pos> = Vec::new();
@@ -431,6 +452,7 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
 /// The block at `pos` of the level became a pipe of `kind` and connections `mask`, or stopped
 /// being a pipe (`None`).
 pub fn block_changed(name: &str, pos: Pos, pipe: Option<(u8, u8)>) {
+    plug::block_changed(name, pos, pipe.map(|(_, mask)| mask));
     let _ = with_known(name, |server, level| match pipe {
         Some((kind, mask)) => {
             level.net.set_pipe(pos, kind, mask);
@@ -462,6 +484,7 @@ pub fn take_items(name: &str, pos: Pos) -> Option<Vec<ItemStack>> {
 
 /// A chunk left the level: its pipes are out of the world until their entities load again.
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
+    plug::chunk_unloaded(name, chunk);
     let _ = with_known(name, |_, level| {
         let mine: Vec<Pos> = level.net.pipes.keys().filter(|pos| pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]).copied().collect();
         for pos in mine {
@@ -482,6 +505,7 @@ pub fn chunk_sent(host: &mut dyn ServerHost, level: LevelRef, chunk: [i32; 2], p
 
 /// The level closes: what its pipes hold is saved first, when the host is in it.
 pub fn level_unload(host: &mut dyn ServerHost, name: &str) {
+    plug::level_unload(name);
     if host.dimension() == name {
         let _ = with_level(host, name, |host, _, state| world::save(host, &state.net));
     }
@@ -495,6 +519,7 @@ pub fn stopping(host: &mut dyn ServerHost) {
 }
 
 pub fn stopped() {
+    plug::stopped();
     let mut server = SERVER.lock().unwrap();
     server.levels.clear();
     server.gone.clear();
@@ -566,7 +591,12 @@ impl BlockPart for PipeBlock {
         let mut state = level.state_with_property(event.state, "kind", kind)?;
         for side in 0..6 {
             let around = std::array::from_fn::<i32, 3, _>(|axis| [at.x, at.y, at.z][axis] + sim::NORMAL[side][axis]);
-            let joined = level.block_state(around).is_some_and(|neighbour| accepts(level, kind, neighbour));
+            let mine = [at.x, at.y, at.z];
+            let joined = level.block_state(around).is_some_and(|neighbour| {
+                // Told no level: a blocking face in whichever level has a pipe there, made right
+                // at the level's next tick.
+                clear(plug::blocking_anywhere, mine, side, around) && accepts(level, kind, neighbour)
+            });
             let tag = level.block_state(around).and_then(|neighbour| level.block_in_tag(neighbour.block(), INVENTORIES));
             traced(format!("{at:?} place {} tag={tag:?}", sim::SIDES[side]));
             state = level.state_with_property(state, sim::SIDES[side], if joined { "true" } else { "false" })?;
@@ -576,16 +606,20 @@ impl BlockPart for PipeBlock {
 
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
         let kind = kind_named(level.state_property(event.state, "kind")?);
-        let joined = accepts(level, kind, event.neighbour);
+        let side = event.direction as usize;
+        let name = event.dimension.key().id();
+        let mine = [event.pos.x, event.pos.y, event.pos.z];
+        let around = [event.neighbour_pos.x, event.neighbour_pos.y, event.neighbour_pos.z];
+        let joined = clear(|at| plug::blocking(name, at), mine, side, around) && accepts(level, kind, event.neighbour);
         let tag = level.block_in_tag(event.neighbour.block(), INVENTORIES);
         traced(format!(
             "{:?} {} pipe={} tag={tag:?} state={:?} → {joined}",
-            [event.pos.x, event.pos.y, event.pos.z],
-            sim::SIDES[event.direction as usize],
+            mine,
+            sim::SIDES[side],
             event.neighbour.block() == block_key(),
             level.state_property(event.state, "east")
         ));
-        let next = level.state_with_property(event.state, sim::SIDES[event.direction as usize], if joined { "true" } else { "false" })?;
+        let next = level.state_with_property(event.state, sim::SIDES[side], if joined { "true" } else { "false" })?;
         (next != event.state).then_some(next)
     }
 }
@@ -627,6 +661,7 @@ impl BlockEntityPart for PipeEntity {
         let HostSide::Server(host) = host else { return };
         let (Some(level), Some(pos)) = (event.entity.level(&*host), event.entity.position(&*host)) else { return };
         loaded(&mut *host, level, pos);
+        plug::loaded(&mut *host, level, pos);
     }
 
     fn on_chunk_unloaded(&self, host: HostSide<'_>, event: &mut OnChunkUnloadedEvent<'_>) {
@@ -634,6 +669,7 @@ impl BlockEntityPart for PipeEntity {
         let Some(level) = event.block_entity.level(&*host) else { return };
         let Some(name) = level.dimension().id(&*host) else { return };
         let _ = with_known(&name, |_, state| state.net.forget(event.pos));
+        plug::unloaded(&name, event.pos);
     }
 
     fn pre_remove_side_effects(&self, _level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
@@ -648,21 +684,25 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        // Only what clients draw by: the wake counter. The items travel in the payload.
+        // Only what clients draw by: the wake counter and the pipe's parts. The items travel in
+        // the payload.
         let mut tag = Compound::new();
         if let Some(wake) = event.entity.nbt.get(&"w".into()) {
             tag.insert("w".into(), wake.clone());
         }
+        plug::write(&plug::read(&event.entity.nbt), &mut tag);
         Some(tag)
     }
 
     fn block_entity_data_received(&self, host: &dyn ClientHost, event: &mut BlockEntityDataReceivedEvent<'_>) {
+        plug::render::received(host, event.entity, &event.tag);
         if let Some(pos) = event.entity.position(host) {
             client::wake(pos);
         }
     }
 
-    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         client::submit(event.draw, event.pos);
     }
 }
@@ -682,8 +722,10 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let entity = r.block_entity_type("pipe").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, PipeEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(pipe, PipeBlock);
+    plug::register(r);
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
-        (kind_of_state(host, state) == "wood_item").then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
+        plug::mj_handler(at)
+            .or_else(|| (kind_of_state(host, state) == "wood_item").then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>))
     });
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()

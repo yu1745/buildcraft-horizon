@@ -103,9 +103,10 @@ PIPE_BLOCK = "buildcrafttransport:pipe_holder"
 GUI_SPRITES = tuple(f"buildcraftlib:icons/{name}" for name in (
     "ledger_left", "ledger_right", "help", "help_split", "lock", "engine_active", "engine_inactive",
     "engine_warm", "engine_overheat", "warning_minor"))
-# Texture folders whose sprites item models draw (in vanilla's block atlas definition, which a
-# mod's copy of `assets/minecraft/atlases/blocks.json` extends).
-ATLAS_FOLDERS = ("blocks", "pipes")
+# Texture folders whose sprites block models and block entities draw (in vanilla's block atlas
+# definition, which a mod's copy of `assets/minecraft/atlases/blocks.json` extends): the engines'
+# and the pipes', a pluggable's (`pipes/plug`) and the pipe wires' (`wires/<colour>`).
+ATLAS_FOLDERS = ("blocks", "pipes", "wires")
 GENERATED = ".bc-generated.json"
 
 
@@ -293,15 +294,65 @@ def pipe_shapes():
     return {"properties": list(DIRS), "values": shapes}
 
 
+def pipe_part_boxes(joined, plug, wire):
+    """The boxes of one pipe state: the core, an arm a joined side, and what the two booleans add."""
+    fat = plug or wire
+    reach = 0.1875 if wire else 0.25
+    boxes = [[reach, reach, reach, 1 - reach, 1 - reach, 1 - reach]]
+    for side in range(6):
+        step, axis = STEP[side], AXIS[side]
+        if joined & (1 << side):
+            if fat:
+                box = [0.1875] * 3 + [0.8125] * 3
+                box[axis], box[axis + 3] = (0.8125, 1.0) if step[axis] > 0 else (0.0, 0.1875)
+            else:
+                # R0's arm box, to the number: its lower part lies inside the core.
+                box = [0.25] * 3 + [0.75] * 3
+                box[axis + 3 if step[axis] > 0 else axis] = 1.0 if step[axis] > 0 else 0.0
+            boxes.append(box)
+        elif plug:
+            # The 2 px slab against the face itself, not the rest of the cell.
+            box = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+            box[axis if step[axis] > 0 else axis + 3] = 0.875 if step[axis] > 0 else 0.125
+            boxes.append(box)
+    return boxes
+
+
+def pipe_part_shapes():
+    """Outline and collision for each set of connected sides with the two booleans a pipe's parts
+    need (`ARCHITECTURE.md` 3.2). Which face holds a pluggable and which corner a wire is the
+    block entity's, which the host's tables cannot be told; the state says only whether there are
+    any. Without either the boxes are R0's to the number. With `wire` the core and the arms are a
+    pixel fatter (3..13), so every wire lies inside the outline: the 1 px cubes on the core's
+    edges, the segments inside the block, and the ones that run along an arm's edge out to the
+    face. With `plug` every face without an arm gets a panel 2 px deep over the whole face, and
+    an arm a pixel more across: a facade is that panel, and every other pluggable of BCCE lies in
+    what they cover, so it can be hit from the side. The panels are what a player collides with
+    too: one only on a face that has no arm, where the core made the cell impassable already, so
+    a player stands on a facade at the block's top and not a pixel lower. At most seven boxes a
+    state."""
+    shapes = {}
+    for number in range(256):
+        joined, plug, wire = number & 63, bool(number & 64), bool(number & 128)
+        shapes[",".join("true" if number & (1 << bit) else "false" for bit in range(8))] = pipe_part_boxes(joined, plug, wire)
+    return {"properties": list(DIRS) + ["plug", "wire"], "values": shapes}
+
+
 def pipe_block():
-    shapes = pipe_shapes()
+    shapes = pipe_part_shapes()
     return {
         # The template is a metal block: BCCE's `SoundType.METAL` is its own sound.
         "template": "minecraft:iron_block", "item": False,
-        "properties": {"occludes": False, "hardness": 0.25, "explosion_resistance": 3.0},
+        # `strength(0.25f).explosionResistance(3.0f)` and no tool asked for: a pipe broken by
+        # hand drops, with every part on it (the template alone would want a pickaxe).
+        "properties": {"occludes": False, "hardness": 0.25, "explosion_resistance": 3.0, "requires_tool": False},
+        # `kind`'s values and the six joins never move: state ids depend on their order. The two
+        # booleans say whether the pipe holds any pluggable, any wire (10240 states; the engine
+        # allows a block 65536, and six per-face bits would be 163840).
         "state_properties": {**{name: {"type": "boolean"} for name in DIRS},
-                             "kind": {"type": "enum", "values": list(PIPE_KINDS)}},
-        "default_state": {"kind": PIPE_KINDS[1]},
+                             "kind": {"type": "enum", "values": list(PIPE_KINDS)},
+                             "plug": {"type": "boolean"}, "wire": {"type": "boolean"}},
+        "default_state": {"kind": PIPE_KINDS[1], "plug": "false", "wire": "false"},
         "shapes": shapes, "collision_shapes": shapes,
     }
 

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Imports what a pipe's parts need from BCCE (wp08: the pipe blocker and the pipe wires).
+
+ - the pipe blocker: its model (`plugs/blocker.json`, written for the west face and turned to the
+   other faces at baking), its item model and texture (`pipes/plug`), its item and its name;
+ - the pipe wires: the sixteen 16 px sprites under `wires/` that a pipe's block entity draws the
+   wires with, and the sixteen wire items (`wire/<colour>`) with their models, textures under
+   `items/wire/` and names;
+ - the `plugs` creative tab (`itemGroup.buildcraft.plugs`), and the item atlas's source for the
+   wire items' textures (`assets/minecraft/atlases/items.json`).
+ - the pipe in vanilla's `mineable/pickaxe` tag, as BCCE lists it: without it a pipe drops
+   nothing when broken, not even through `block_drops`, so its parts could not drop either.
+   The file names this package's block only; the package that ports another of BCCE's blocks
+   appends it there.
+
+The block's own declaration, with the two booleans `plug` and `wire` and the `wires` folder in the
+block atlas, is `tools/slice1_assets.py`'s: run tools/import-slice1 first. That writes the two
+language files with its own keys, and this appends its keys to them, so the order matters: slice1,
+then every package's importer.
+
+  tools/import-wp08            the project root is the target
+
+The names come from BCCE's en_us and from BCCE-team/Localizations for zh_cn (fetched once into
+.build-localizations/, as tools/import-bcce does); a key only one language has is left out. What
+this wrote is listed in .bc-generated-wp08.json: a file no longer made is removed.
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from import_resources import json_bytes, load_json, write  # noqa: E402
+import slice1_assets  # noqa: E402
+
+NS = "buildcrafttransport"
+PLUG = "plug_blocker"
+# BCCE's wire items, `ItemWire`: one for each dye, named `wire/<dye>`; a wire's colour is the dye's.
+WIRES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
+         "purple", "blue", "brown", "green", "red", "black")
+GENERATED = ".bc-generated-wp08.json"
+
+
+def localizations(source):
+    """zh_cn as tools/import-bcce fetches it: the pinned commit of BCCE-team/Localizations."""
+    folder = ROOT / ".build-localizations"
+    commit = (ROOT.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+    if not (folder / "buildcraft/lang/zh_cn.json").is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / ".git").is_dir():
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        subprocess.run(["git", "-C", str(folder), "fetch", "-q", "--depth=1",
+                        "https://github.com/BCCE-team/Localizations.git", commit], check=True)
+        subprocess.run(["git", "-C", str(folder), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+    return {"en_us": load_json((source / "assets/buildcraft/lang/en_us.json").read_bytes()),
+            "zh_cn": load_json((folder / "buildcraft/lang/zh_cn.json").read_bytes())}
+
+
+def item(name, key):
+    """An item as R0 declares its pipe items: a plain item, named by a translation key."""
+    return {Path("assets", NS, "items", f"{name}.json"): json_bytes(
+                {"model": {"type": "minecraft:model", "model": f"{NS}:item/{name}"}}),
+            Path("data", NS, "horizon", "item", f"{name}.json"): json_bytes(
+                {"template": slice1_assets.ITEM_TEMPLATE, "components": slice1_assets.named(key)})}
+
+
+def main():
+    source = Path(subprocess.check_output([sys.executable, "-B", str(ROOT / "tools/bcce_source.py")], text=True).strip())
+    resources = source / "src/main/resources"
+    transport = resources / "assets" / NS
+    files = {}
+    # The blocker: BCCE's model files as they are (the item's look comes from the plug model's
+    # own display transforms), its texture, its item.
+    for model in ("plugs/blocker", "item/plug_blocker"):
+        files[Path("assets", NS, "models", f"{model}.json")] = (transport / "models" / f"{model}.json").read_bytes()
+    files[Path("assets", NS, "textures/pipes/plug.png")] = (transport / "textures/pipes/plug.png").read_bytes()
+    files.update(item(PLUG, f"item.{NS}.{PLUG}"))
+    # The wires.
+    keys = [f"item.{NS}.{PLUG}", "itemGroup.buildcraft.plugs"]
+    for dye in WIRES:
+        files[Path("assets", NS, "models/item/wire", f"{dye}.json")] = (transport / "models/item/wire" / f"{dye}.json").read_bytes()
+        files[Path("assets", NS, "textures/items/wire", f"{dye}.png")] = (transport / "textures/items/wire" / f"{dye}.png").read_bytes()
+        files[Path("assets", NS, "textures/wires", f"{dye}.png")] = (transport / "textures/wires" / f"{dye}.png").read_bytes()
+        files.update(item(f"wire/{dye}", f"item.pipewire.{dye}"))
+        keys.append(f"item.pipewire.{dye}")
+    files[Path("assets/minecraft/atlases/items.json")] = json_bytes({"sources": [
+        {"type": "minecraft:directory", "source": "items/wire", "prefix": "items/wire/"}]})
+    files[Path("data", NS, "horizon/creative_tab/plugs.json")] = json_bytes({
+        "title": "itemGroup.buildcraft.plugs", "icon": f"{NS}:{PLUG}",
+        "items": [f"{NS}:{PLUG}", *(f"{NS}:wire/{dye}" for dye in WIRES)]})
+    pickaxe = load_json((resources / "data/minecraft/tags/block/mineable/pickaxe.json").read_bytes())
+    if slice1_assets.PIPE_BLOCK not in pickaxe["values"]:
+        raise SystemExit(f"BCCE does not list {slice1_assets.PIPE_BLOCK} as pickaxe mineable")
+    files[Path("data/minecraft/tags/block/mineable/pickaxe.json")] = json_bytes({
+        "replace": False, "values": [slice1_assets.PIPE_BLOCK]})
+    # The names, appended to the language files slice1 wrote.
+    names = localizations(resources)
+    missing = []
+    for language, table in names.items():
+        path = Path("assets/buildcraft/lang", f"{language}.json")
+        merged = dict(load_json((ROOT / path).read_bytes())) if (ROOT / path).is_file() else {}
+        added = 0
+        for key in keys:
+            if key in table:
+                merged.setdefault(key, table[key])
+                added += 1
+            elif language == "en_us":
+                missing.append(key)
+        if added:
+            files[path] = json_bytes(merged)
+    if missing:
+        raise SystemExit("BCCE has no name for: " + ", ".join(missing))
+    manifest = ROOT / GENERATED
+    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    for path in previous - {path.as_posix() for path in files}:
+        (ROOT / path).unlink(missing_ok=True)
+    for path, content in sorted(files.items()):
+        write(ROOT / path, content)
+    write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
+    print(json.dumps({"files": len(files), "wire_items": len(WIRES),
+                      "lang_keys": {language: sum(key in load_json((ROOT / "assets/buildcraft/lang" / f"{language}.json").read_bytes()) for key in keys)
+                                    for language in names}}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

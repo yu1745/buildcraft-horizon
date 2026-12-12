@@ -5,25 +5,10 @@ use std::sync::Arc;
 
 use mod_api::*;
 
-use crate::transport::sim::{self, Item, Net, Sink, Stack};
+use crate::inventory::nbt::{read_stack, stack_tag};
+use crate::transport::sim::{self, Item, Net, Sink};
 
 use crate::util::Pos;
-
-impl Stack for ItemStack {
-    fn count(&self) -> u32 {
-        ItemStack::count(self)
-    }
-
-    fn with_count(&self, count: u32) -> Option<Self> {
-        let mut stack = self.clone();
-        stack.set_count(count).ok()?;
-        (count > 0).then_some(stack)
-    }
-
-    fn same_item(&self, other: &Self) -> bool {
-        self.is_stackable_with(other)
-    }
-}
 
 /// The level a push of power or a tick runs in.
 pub struct World<'a> {
@@ -90,17 +75,6 @@ impl Sink for World<'_> {
         }
         None
     }
-}
-
-pub fn stack_tag(host: &dyn Host, stack: &ItemStack) -> Tag {
-    Tag::Compound(stack.to_nbt(host).unwrap_or_default())
-}
-
-fn read_stack(host: &dyn Host, tag: Option<&Tag>) -> Option<ItemStack> {
-    ItemStack::from_nbt(host, match tag? {
-        Tag::Compound(value) => value,
-        _ => return None,
-    })
 }
 
 /// One travelling item as it is saved: its `uid`, its 24 bytes and its stack.
