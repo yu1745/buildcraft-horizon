@@ -94,12 +94,62 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 
 ### 3.2 管道多部件：插件、伪装、管线（spike-02）
 
-- **占用位**：spike 验证过 6 连接位 + 6 占用位（`att_*`，4096 态）驱动轮廓和碰撞。R0 已有 `kind`（40），
-  再乘 64 个占用位是 163840 态；spike 实测单个带占用位的方块形状表 5.9 MB、启动多 1 s。
-  **负责插件的工作包先实测形状表内存和启动时间**，超了就把占用位移到方块实体里：
-  选中框用 `block_highlight` + `submit_custom_geometry`，命中由服务端自己射线（`LevelRef::clip`）判定。
-  无论哪种，**连接位必须留在方块状态里**（模板的连接属性和区块网格剔除靠它）。
+- **占用位放方块实体（08 实测定案）**。spike 用 6 连接位 + 6 占用位（`att_*`，4096 态）驱动轮廓和碰撞。
+  R0 的方块已有 `kind`（40），再乘 64 个占用位是 163840 态。`tests/wp08_states.py` 把四种声明分别构建、
+  各自启动客户端实测（任务名 `wp08states`，机器 load 22–27；证据 `evidence/wp08/occupancy-states.log`、
+  `occupancy-states.json` 和同目录的 `states-client-*.log`）：
+
+  | 声明 | 本方块状态 | 全游戏状态 | 形状表（轮廓 = 碰撞各一张） | 方块 JSON | 资源加载 冷 / 热 | 标题屏常驻 |
+  |---|---|---|---|---|---|---|
+  | R0：`kind` × 6 连接位 | 2560 | 38313 | 64 条，10.2 KiB | 66 KiB | 6.7 s / 2.3–2.6 s（4 次） | 483–484 MiB |
+  | 再加 `plug` | 5120 | 40873 | 128 条，26.3 KiB | 174 KiB | 7.6 s / 2.3–2.6 s（4 次） | 486–489 MiB |
+  | 再加 `plug` + `wire`（**采用**） | 10240 | 45993 | 256 条，55.3 KiB | 351 KiB | 10.2 s / 2.7 s（只测到 2 次启动） | 497–500 MiB |
+  | 再加 6 个 `att_<面>` | 163840 | — | 4096 条，1.33 MiB | 8.35 MiB | 88 s / 9.8 s 后**被拒绝** | — |
+
+  - 163840 态做不到：引擎给方块状态编号用的是 `u16`，一个方块最多 65536 态，超了在加载核心表时报
+    `block buildcrafttransport:pipe_holder: TooManyStates` 并崩溃
+    （`evidence/wp08/occupancy-att6-refused-client.log`、`occupancy-att6-crash-report.txt`）。
+    被拒之前 `load core tables` 已经花了 88 s（冷）/ 9.8 s（热），R0 是 1.8 s。
+  - 预算：2560 态最多再乘 16，也就是 **4 个布尔属性**。每多一个方块状态约多 2 KiB 常驻（7680 态多了 14–17 MiB）。
+  - 所以每个面上是哪个插件、8 个角上是什么颜色的线，全部存方块实体。方块状态只追加两个粗粒度布尔：
+    `plug`（某个面有插件）和 `wire`（管上有线），共 10240 态。`kind` 的值不改名、不重排；
+    **6 个连接位留在方块状态里**（模板的连接属性和区块网格剔除靠它）。
+  - 轮廓和碰撞是同一张 256 条的表，按 6 连接位 + 2 个布尔取，每态至多 7 个盒。没有线时与 R0 逐盒相同。
+    有 `wire` 时芯和臂各胖 1 px（3..13）：罩住 8 个角的线立方、块内的线段，以及贴着臂角伸到方块面的跨块线段。
+    有 `plug` 时在**没有臂的面**上各加一层**贴着面的** 2 px 面板（0.875..1，不是把整格挖掉 2 px）：罩住伪装，
+    也让插件从斜侧能被点到；有臂的面不加。
+    玩家碰撞靠这张表解决（08 实测，生存模式，管子在 y=200）：裸管能走进管格、贴到芯，站在管顶 y=200.75；
+    `plug=true` 时面板贴着方格面，整格进不去，站在面板上 y=201.0；`wire=true` 时贴到胖芯，y=200.8125。
+  - 命中分两步。宿主用上面的粗轮廓给出命中点，模组用 `geom::select` 沿这条射线在本格里找第一个真实部件
+    （插件、线角、线段优先于芯和臂，同 BCCE 的 pick）。破坏事件只给坐标，服务端用 `LevelRef::clip`
+    加玩家眼位和视线自己再算一遍，客户端与服务端算的是同一个 `geom::select`。
+  - **点击与拆除的射线不同**（08 实测）。点击带客户端上报的命中点：沿「服务端的眼 → 这个点」算，而不是沿服务端的视线，
+    因为转视角之后立刻点击时服务端的视角可能还是一 tick 前的（线会落到别的角）。上报的点要先校验：落在本管格内、离眼 6 格内。
+    破坏事件只给坐标，没有命中点，只能用服务端自己的裁剪（BCCE 也一样）。芯和臂按**自己的盒**取进入面：从上方点芯顶，
+    射线穿过的是南面的面板，命中的面却是芯的顶面。
+  - 选中线框：`block_highlight` 回 `Cancel`，`submit_custom_geometry` 画命中部件自己的盒。宿主只在准星指着方块时才问
+    `block_highlight`，所以每帧按 `crosshair_target` 重算；存成静态量会在准星移开后残留。
+  - **同一次点击有两次 `use_item_on`**：客户端看不到方块在服务端的回答，主手之后还会发副手的（`click.stack` 常常是空的）。
+    手里的东西会在管道上生效的模组都要防着：主手拿着扳手、插件或线时，随后的副手点击要忽略，否则副手也拿着线的玩家一次点击放两件。
+  - 形状表由 `tools/slice1_assets.py` 生成，与 `tests/wp08_states.py` 的 `boxes()` 是同一组盒。
 - 插件、伪装、管线全部存方块实体，`block_entity_submit` 里**必须 `keep()`**（spike：1000 根 9–10 ms/帧；不 keep 2–7 fps）。
+- **`keep()` 之后仍然按顶点花钱**（08 实测）：宿主把保留的绘制存成 CPU 顶点数组，每帧逐顶点处理，帧时间随四边形数走。
+  线立方贴着管芯的 3 个面、线段的两端和贴着芯臂的 4 个面本来看不见，去掉之后 1000 根各带 1 个管塞 + 5 根线（全在视野里）
+  的帧 p95 从 19.3 ms（62 fps）降到 8.3–12.2 ms（116–155 fps，三次通过的记录，机器 load 11–17）；同一批管子不带部件是
+  2.8–3.6 ms（`evidence/wp08/summary.json`）。本包的性能数字没有在空闲机器上量过。
+  再往上要靠按距离隐藏小件和合并线的四边形（spike-02 的建议），08 没有做。
+- **管线（wire）的重走按固定数量分片**：拓扑一变（铺或拆线、插件或连接变化、管道来去）整个维度的线系统重走一遍，
+  每 tick 只看 1024 个线单元，做完为止；通电掩码写回方块实体并同步每 tick 至多 64 根（排满时每个 tick 的模组回调合计
+  6–9 ms，平时 0.7 ms，`evidence/wp08/writes-cap.txt`）。BCCE 是在编辑的那次调用里一次算完。
+  连通只跨已加载的区块；同色才连；跨面要已连接且两面都没有阻挡的插件。
+- **08 踩到的宿主细节**：`draw.cube` 的 `from`/`to` 是 0..16 的纹素（与模型 element 相同），不是 0..1；方块实体绘制里
+  `CubeFace::new` 的贴图名只认 GUI 图集里的名字（`buildcrafttransport:wires/<颜色>` 这种带命名空间的目录源有效，
+  `wires/<颜色>`、`block/wires/…` 无效）；这个引擎版本的刷怪规则叫 `minecraft:spawn_mobs`（`doMobSpawning` 报参数错误）；
+  内容方块要徒手也掉落，声明里要有 `"requires_tool": false`，模板要求工具时也一样（R0 的 `iron_block` 模板要求镐）。
+- **一次装卸回调的成本在宿主**（08 实测）：编辑命令的回调均值 0.36–0.76 ms，只随机器负载变，不随管道数量变。
+  `set_block_property` 写成原值宿主照样做一轮形状更新和邻居通知，所以只在值变化时写；一次编辑只调一次 `merge_data`
+  （它把整个方块实体读写一遍并重设方块）。成千条命令铺部件的阶段停组五次（三条不同的回溯；客户端用 `taskset` 启动、
+  并行任务换核之后仍有一次），单次回调均值不到 1 ms，根因没有查清；见 `docs/wp08.md`「停组的五次」。
   数据用少量 Int 或 `Tag::ByteArray`，不要 `entity.data()` 读大 NBT。
 - **render 纪元**：`keep()` 只在自身方块状态、BE 数据、**自身格**光照变化时失效，邻块变化不算。
   邻块变化钩子里把纪元 +1 并写进更新标签再 `block_entity_sync`，否则伪装的光照/AO 停在放置那一刻。
@@ -407,6 +457,7 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 带槽位的方块实体：`block_entity_on_load` 里调了 `gui::menu::on_load`，tick 末尾调了 `gui::menu::grown`（3.12 第 9 条）。
 - 对带槽位的方块实体用过 `merge_data` / `replace_data` 之后调了 `gui::menu::reloaded`，且当时菜单是关着的。
 - 没有让空闲机器周期性 `block_entity_sync`（每次都是整包，观看者都要重画）。
+- 被 `keep()` 的方块实体绘制只画看得见的面（每帧逐顶点花钱）；上千个同屏的画法量过帧时间。
 - 大数据放附件（少量 `ByteArray`），没有对大 BE 调 `entity.data()`。
 - BE 在 tick 期间被取出世界；tick 中该位置被移除时本次写回会丢弃。
 
@@ -417,8 +468,10 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - data slot 是 i16：long 拆成 3 个 16 位字；`merge_data` 会清菜单数据槽，位置等走载荷。
 - 服务端读方块状态属性用宿主的 `block_state_string` / `state_property`，不缓存状态 id，不手拆状态串。
 - 模型 `elements` 是 0..16；`shapes` / `collision_shapes` 是 0..1，每态最多 16 盒。
+- `draw.cube` 的 `from`/`to` 是 0..16 的纹素。
 - 每个物品有 `assets/<ns>/items/<name>.json` 和 `data/<ns>/horizon/item/<name>.json`；物品名用 `item_name` 组件的翻译键。
 - 每个内容方块有战利品表（SDK 的模板形状，池级 `condition` 对象）和 `mineable` 标签，否则不掉落、没有镐速。
+  模板要求工具的方块（`iron_block`、`stone`）不写 `"requires_tool": false` 就只有用对工具才掉落。
 - 模型不满一格的方块 `occludes: false`；BE 画到方块外的放大了 `block_entity_render_bounding_box`。
 - 模型 face 的 `texture` 是 `textures` 槽位名；独立模型登记成 `minecraft:block/<name>`。
 - 没有依赖 `tintindex` 的着色（已离线预染色）。
@@ -462,10 +515,18 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 
 **验收脚本**
 
-- 新世界先关刷怪（`gamerule doMobSpawning false` 或 `difficulty peaceful`）并固定正午。
+- 新世界先关刷怪（`gamerule minecraft:spawn_mobs false` 或 `difficulty peaceful`）并固定正午。
 - 遇到 “Missing mods” 对话框不要点 “Open Without a Backup”（会永久删掉那些方块），换新世界。
 - `setblock` / `fill` 后轮询 `getblock`；截图在下一帧才写，等文件出现；`wait N` 的单位是 tick。
 - `tp` 的路径碰碰撞箱会被弹回；玩家要看着方块才能 `interact`（yaw 0 朝南、180 朝北）。
+- `interact X Y Z FACE` 和 `break X Y Z` 都会先把视角转到那个面的中心。要精确瞄准：按眼位算 yaw/pitch 后 `look`，
+  再 `mouse right click`，前后各等 2 tick（客户端的准星目标是上一帧的；点击在游戏里处理之前就 `tp` 会把它带走）。
+  生存模式拆除用 `mouse left down` → `wait` → `up`。玩家的眼位、位置、血量在 `state` 里（`status` 没有）。
+- 生存模式下落体不能用校验站位的封装（落体中位置一直在变）；`tp` 的落点被挡时静默不动。
+- 性能对照要先等区块加载和网格化结束（连量到两次相近再取数），否则刚开世界时量的"空管"比带部件还慢。
+- 模组的命中靠服务端的视角时（`bc aim`、`bc wrench`），转视角之后多等几 tick；负载 40 时 3 tick 不够。
+- 测试客户端用 `taskset -c 0-3,8-9 python3 -B tests/wpXX.py` 启动，并行的任务各用自己的核：宿主把服务端线程绑在允许集合里
+  最快的一个物理核上（本机 CPU 0、1），不带约束的每个实例都选同一个核，而回调预算按墙钟算。
 - 只按自己记录的 PID 结束客户端；套接字、二进制、临时目录都带任务名。
 
 ## 5. 调试与验收工具
@@ -475,7 +536,12 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
   `/bc perf <ticks>` 开始采样，`/bc perf` 读报告（均值、p95、最大 MSPT）。
   `/bc inject <pos> <side> <count> <item> [speed‰]`、`/bc probe <pos>`、`/bc trace`、`/bc engine <pos>`、`/bc freeze <pos>`。
 - `/bc lag <ticks>`（玩家输入，客户端截获）：调客户端插值的滞后 tick 数，用来试金管的同步。
-- `tests/host.sh`：不需要游戏的全部测试（引擎、管道、模型、烘焙工具、GUI 框架；`host.sh gui` 只跑后者）。
+- 管道的部件（08）：`/bc plug <pos> [<面> <id 或 none>]`、`/bc wire <pos> <角 0-7> <颜色 或 none>`、
+  `/bc emit <pos> <面> <颜色> <on 或 off>`、`/bc signal <pos> <面> <0-15>`、`/bc input <pos> <面>`、`/bc aim <pos>`、`/bc wrench <pos>`。
+  `bc aim` 说出视线落在哪个部件、最近 4 次点击做了什么（排查装卸和命中先看它）；`bc trace` 末尾有最近 8 次拆管的掉落。
+- `tests/wp08.py`：管道部件的实机验收（插件、碰撞、管线、红石、重进、1000 根的帧时间），证据写 `evidence/wp08/`；
+  `tests/wp08_states.py`：占用位的形状表与启动时间测量。
+- `tests/host.sh`：不需要游戏的全部测试（引擎、管道、模型、烘焙工具、管道部件、GUI 框架；可带套件名只跑一部分）。
   `tests/slice1.py`：切片的实机验收，证据写 `evidence/slice1/`。
   整套运行是一份新记录；`--only perf,gold` 这样的分部运行只替换本部分的检查与图片，命令记录写 `run-<部分>.log`，
   `summary.json` 的 `runs` 记着每部分来自哪次运行。
@@ -503,6 +569,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 展开账本里的文字与图标 | 基线比原色暗约 1%（×252/255），原因未查明；对照用 `within_8` 判定 |
 | 燃料槽里的物品不显示 | **已修（工作包 03）**。根因不是 `block_entity_update_tag`（它只合并进 `nbt`，与物品无关）：R0 的 `open_menu` 在打开菜单前用 `merge_data` 写 `Opens` 计数，Horizon 重载方块实体时把物品表裁到最后一个非空槽，空引擎的物品表长度成了 0，服务端就按 **0 个容器槽**打开菜单，之后所有「槽 0」的同步包都被当成玩家快捷栏第 0 格，客户端燃料槽被清空。与 `block_entity_update_tag`、每 tick 回 `Changed` 都无关（实验记录 `evidence/wp03/fuel-slot-experiments.log`：去掉这次写入即好，先写后开与先开后写一样坏；这份记录是由还在的原始记录事后整理的，来历见 `docs/wp03.md` 第 1 节）。规则与做法见 3.12 第 9、10 条；正式验收是 `tests/wp03.py` 的 `fuel` 部分（13 项），结果 `evidence/wp03/fuel-*.png`。`evidence/slice1/` 里 R0 的对照图与 `fuel-slot-*.log` 是修复前的记录 |
 | 冷路径预热 | 未做 |
+| 管道部件的降级与未验证 | 见 `docs/wp08.md`：占用位粗粒度、线的重走分片、`tick`/`activate`/`mj`/自定义绘制只有编译通过、扳手物品未实机验证 |
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |
-| 重负载下停组 | 实测到一次（见 3.13），是环境造成的；低负载下同一场景通过。没有缓解手段，只能分片缩小回调 |
+| 重负载下停组 | 实测到一次（见 3.13），是环境造成的；低负载下同一场景通过。没有缓解手段，只能分片缩小回调。08 又见到五次（成千条命令铺部件的阶段，load 13–25；三条不同的回溯，perf 那一段另四次通过）：单次回调均值不到 1 ms、
+     不随规模变；客户端用 `taskset` 启动、并行任务换核之后仍停过一次，所以不能只归到两个实例抢核上。用 `tools/wasm_chain.py` 解回溯，见 `docs/wp08.md` |

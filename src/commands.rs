@@ -191,12 +191,16 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 .map(|items| format!("injected {items} into {pos:?} from {}", util::SIDES[side as usize]))
         })(),
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
-        "trace" => Ok(transport::trace().join(" | ")),
+        "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
             energy::set_frozen(pos, !energy::is_frozen(pos));
             format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
         }),
+        // A pipe's parts: what it holds, and the tools that change it as a click would.
+        what @ ("plug" | "wire" | "emit" | "signal" | "input" | "aim" | "wrench") => {
+            transport::plug::command(host, what, &argument)
+        }
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -220,6 +224,14 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",
+        "bc plug <pos:block_pos>",
+        "bc plug <pos:block_pos> <side:word> <id:text>",
+        "bc wire <pos:block_pos> <corner:integer> <colour:word>",
+        "bc emit <pos:block_pos> <side:word> <colour:word> <on:word>",
+        "bc signal <pos:block_pos> <side:word> <level:integer>",
+        "bc input <pos:block_pos> <side:word>",
+        "bc aim <pos:block_pos>",
+        "bc wrench <pos:block_pos>",
     ] {
         event.commands.push(Command::op(usage, 2));
     }

@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|models|gui|bake
+#   tests/host.sh engine|transport|plug|models|gui|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,6 +24,12 @@ gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
     "$out/gui-tests"
 }
+# A pipe holder's parts (wp08): the geometry and which part a ray meets, the wires and their
+# systems. No Horizon type is involved.
+plug() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/plug.rs" -o "$out/plug-tests"
+    "$out/plug-tests"
+}
 models() {
     "$root/tests/models.sh"
 }
@@ -41,13 +47,14 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|models|gui|bake) "$suite" ;;
+            engine|transport|plug|models|gui|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
 else
     engine
     transport
+    plug
     models
     gui
     bake
