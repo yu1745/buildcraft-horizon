@@ -65,8 +65,10 @@ pub trait Pluggable: Send + Sync {
     fn blocking(&self) -> bool {
         false
     }
-    /// Its `onTick` is asked every level tick. Its pipe's redstone and wire outputs start from
-    /// nothing at each tick, as BCCE's do, and it sets them again.
+    /// Its `onTick` is asked every level tick. Its pipe's redstone output starts from nothing
+    /// at each tick, as BCCE's `TilePipeHolder` fills it before its pluggables tick, so a
+    /// pluggable sets it again each tick. The wire outputs (`Pipe::set_wire_output`) stand
+    /// until changed and are saved, as BCCE's `signalOutputs` are.
     fn ticking(&self) -> bool {
         false
     }
@@ -1027,4 +1029,9 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: edit::Argument<'
 /// The last `block_drops` events on a pipe, for `bc trace`.
 pub fn drop_trace() -> String {
     edit::drop_trace()
+}
+
+/// The last right clicks on a pipe as the server had them, for `bc aim`.
+pub fn click_trace() -> String {
+    edit::click_trace()
 }

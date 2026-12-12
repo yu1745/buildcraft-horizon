@@ -173,7 +173,10 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=60)
         self.hdb.loaded(300)
         self.worlds.append(name)
-        self.command("gamerule doMobSpawning false")
+        # This engine's name for `doMobSpawning`.
+        answer = self.command("gamerule minecraft:spawn_mobs false")
+        if any("Incorrect" in line for line in answer):
+            raise SystemExit(f"the mob spawning rule is not switched off: {answer}")
         self.raw("fill", -16, TOP - 1, -16, 80, TOP - 1, 48, "minecraft:stone", timeout=90)
         self.raw("fill", -16, TOP, -16, 80, TOP + 50, 48, "minecraft:air", timeout=90)
         self.raw("time", 6000)
@@ -221,8 +224,14 @@ class Game:
 
     def click(self):
         """A right click where the crosshair is. (The control's `interact x y z face` turns the view
-        to the middle of that face first, which is not where the player was made to look.)"""
-        return self.raw("mouse", "right", "click", timeout=30)
+        to the middle of that face first, which is not where the player was made to look.) The
+        client's target is the last frame's: two ticks are waited, so it is the new view's, and
+        two more, so the click has been made before whatever comes next (a teleport right after
+        it took the player away before the click was dealt with)."""
+        self.wait(2)
+        reply = self.raw("mouse", "right", "click", timeout=30)
+        self.wait(2)
+        return reply
 
     def block(self, *pos):
         return self.raw("getblock", *pos, timeout=30)["block"]
@@ -478,7 +487,10 @@ def plugs(game, checks):
     for face, (stand, side) in OBLIQUE.items():
         game.stand(*stand)
         game.look_at(blocker_side_point(lone, face, side))
-        game.wait(3)
+        # `bc wrench` follows the server's copy of the view, which a turn takes a tick or more to
+        # reach: on a machine under load 40 three ticks were not always enough. The wrench item
+        # itself goes by the click, which tells where the crosshair was.
+        game.wait(6)
         if face == "north":
             game.shot("wp08-plugs-outline-north.png")
         answer = game.bc("wrench", *lone)
@@ -593,7 +605,7 @@ def collide(game, checks):
     for pos, label, top, stop in ((bare, "a bare pipe", TOP + 0.75, -1.95),
                                   (plugged, "a pipe with a pluggable", TOP + 1.0, -1.70),
                                   (wired, "a pipe with a wire", TOP + 0.8125, -1.8875)):
-        game.stand(pos[0] + 0.5, TOP + 2.5, pos[2] + 0.5)
+        game.raw("tp", pos[0] + 0.5, TOP + 2.5, pos[2] + 0.5, timeout=30)
         game.wait(45)
         stood = game.player()["position"]
         game.stand(pos[0] + 0.5, TOP, -1.2)
@@ -651,7 +663,7 @@ def wires(game, checks):
     checks.that("wires: the red wire runs along the first pipe's top east edge, crosses to the next pipe and on along its top north edge and across again",
                 laid[0][CORNERS["++-"]] == laid[0][CORNERS["+++"]] == "red"
                 and laid[1][CORNERS["-++"]] == laid[1][CORNERS["+++"]] == "red" and laid[2][CORNERS["-++"]] == "red"
-                and laid[0][CORNERS["-++"]] == "blue", laid)
+                and laid[0][CORNERS["-++"]] == "blue", f"{laid} {game.bc('aim', *row[1])}")
 
     game.stand(15.5, TOP, 8.5)
     game.look_at((13.5, TOP + 0.6, 4.5))
@@ -662,7 +674,7 @@ def wires(game, checks):
     powered = [game.parts(pos)["powered"] for pos in row]
     lit = game.shot("wp08-wires-powered.png")
     checks.that("wires: one output powers every red wire it is joined to, over three pipes, and no blue one",
-                powered == [0b11000000, 0b10001000, 0b00001000] and "outputs=[up:red]" in on, f"{powered} {on}")
+                powered == [0b11000000, 0b10001000, 0b00001000] and "outputs=[up:red ]" in on, f"{powered} {on}")
     blue = game.bc("emit", *first, "up", "blue", "on")
     game.wait(30)
     checks.that("wires: an output of another colour powers that colour's wire only",
@@ -757,8 +769,8 @@ def save(game, checks, reenter):
     before = snapshot(game, line)
     checks.that("save: three pipes hold blockers, one of them blocking on a join, red and lime wires, and a "
                 "powered red system on the first two",
-                "powered=0b11000100" in before[str(line[0])] and "powered=0b11000100" in before[str(line[1])]
-                and "powered=0b00000000" in before[str(line[2])] and "east=false" in before[str(line[1])],
+                "powered=0b11000100" in before[str(line[0])][1] and "powered=0b11000100" in before[str(line[1])][1]
+                and "powered=0b00000000" in before[str(line[2])][1] and "east=false" in before[str(line[1])][0],
                 before)
     if not reenter:
         return
@@ -804,9 +816,9 @@ def perf(game, checks):
     seconds = time.monotonic() - started
     game.wait(120)
     corners = (lines[0][0], lines[0][-1], lines[-1][0], lines[-1][-1])
-    sample = [game.parts(pos)["line"] for pos in corners]
-    held = all("plug=true" in game.block(*pos) and line.count("red") == 4 and "blue" in line
-               for pos, line in zip(corners, sample))
+    sample = [game.parts(pos)["wires"] for pos in corners]
+    held = all("plug=true" in game.block(*pos) and wires.count("red") == 4 and "blue" in wires
+               for pos, wires in zip(corners, sample))
     checks.that(f"perf: 1000 pipes each hold a blocker and five wires (laid by command in {seconds:.0f} s)",
                 laid == 1000 and held, sample[0])
     clocks = game.clocks(6)

@@ -20,7 +20,13 @@ pub struct PlugBlock;
 #[mod_api::horizon_part]
 impl BlockPart for PlugBlock {
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
-        use_item_on(host, event)
+        let before = event.click.pos;
+        let eye = host.player(event.click.player).and_then(|player| look(&*host, player)).map(|(eye, _)| eye);
+        let reported = event.click.hit.point;
+        let face = plug::face_of(event.click.hit.face);
+        let (result, outcome) = use_item_on(host, event);
+        note_click(before, eye, reported, face, event.click.hand, &outcome);
+        result
     }
 
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
@@ -359,16 +365,59 @@ fn removal(snapshot: &Snapshot, target: geom::Target) -> Option<(Pos, Fittings, 
     Some((snapshot.pos, next, drops, left))
 }
 
-/// A player right-clicks the pipe with something in hand (`activatePipe`).
-fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+/// The last right clicks on a pipe holder as the server had them, for `bc aim`: which hand, the
+/// server's eye at the time, the point the client said it hit, and what came of the click. A
+/// click the client never sent is told apart from one the mod saw and left alone.
+static CLICKS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+const CLICKS_KEPT: usize = 4;
+
+/// `value` to a hundredth of a block, for the note.
+fn hundredths(values: [f64; 3]) -> [f64; 3] {
+    values.map(|value| (value * 100.0).round() / 100.0)
+}
+
+fn note_click(pos: Pos, eye: Option<[f64; 3]>, reported: [f64; 3], face: Option<usize>, hand: Hand, outcome: &str) {
+    let Ok(mut clicks) = CLICKS.lock() else { return };
+    if clicks.len() == CLICKS_KEPT {
+        clicks.remove(0);
+    }
+    clicks.push(format!(
+        "{hand:?} hand on {pos:?}, the server's eye {}, the hit it was told {:?} on face {:?}: {}",
+        eye.map_or("unknown".to_owned(), |eye| format!("{:?}", hundredths(eye))),
+        hundredths(reported),
+        face,
+        outcome
+    ));
+}
+
+/// The last clicks, oldest first, each after " | ".
+pub fn click_trace() -> String {
+    CLICKS.lock().unwrap().iter().map(|line| format!(" | {line}")).collect()
+}
+
+/// A player right-clicks the pipe with something in hand (`activatePipe`). What it led to, and
+/// for [`note_click`], why nothing when nothing did.
+fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Option<InteractionResult>, String) {
     let click = event.click;
-    let stack = click.stack?;
-    let player = host.player(click.player)?;
-    let level = player.level(&*host)?;
-    let name = level.dimension().id(&*host)?;
+    let Some(stack) = click.stack else { return (None, "left alone, nothing in hand".into()) };
+    let Some(player) = host.player(click.player) else { return (None, "left alone, no such player".into()) };
+    let Some(level) = player.level(&*host) else { return (None, "left alone, the player is in no level".into()) };
+    let Some(name) = level.dimension().id(&*host) else { return (None, "left alone, the level has no name".into()) };
     let item = stack.item();
+    // The client goes on to its off hand after every click whose main hand it could not see
+    // succeed: the block's answer is the server's. So one click of a player arrives as the main
+    // hand's use and then the off hand's; the second is the player's own only when the main hand
+    // holds nothing a pipe takes.
+    if click.hand == Hand::Off
+        && (ItemPlace::PlayerHand { player: click.player, hand: Hand::Main }).stack(host).is_some_and(|main| pipe_item(&*host, main.item()))
+    {
+        return (None, "left alone, the off hand after the main hand's click".into());
+    }
     let face = plug::face_of(click.hit.face).unwrap_or(0);
-    let aimed = aimed(&*host, player, level, click.pos, Some((click.hit.point, face)))?;
+    let Some(aimed) = aimed(&*host, player, level, click.pos, Some((click.hit.point, face))) else {
+        return (None, "left alone, the look meets no part of that pipe, or the click told a point off it".into());
+    };
     // A pluggable that is clicked uses the click first.
     if let geom::Target::Plug(side) = aimed.target {
         let mut fittings = aimed.snapshot.here.clone();
@@ -383,31 +432,35 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Opt
                 plug::store(&name, click.pos, &fittings);
                 plug::write_one(host, level, &name, click.pos);
             }
-            return Some(InteractionResult::Success);
+            return (Some(InteractionResult::Success), String::new());
         }
     }
     let side = geom::Piece::side_of(aimed.target, aimed.face);
     // The wrench takes the part aimed at off and gives it to the player.
     if item.id(&*host) == WRENCH {
-        return unwrench(host, player, level, &name, &aimed).then_some(InteractionResult::Success);
+        let taken = unwrench(host, player, level, &name, &aimed);
+        return (taken.then_some(InteractionResult::Success), if taken { format!("the wrench took {:?}", aimed.target) } else { "nothing there for the wrench".into() });
     }
     // A pluggable's item goes on the face aimed at, where none stands.
     if let Some(definition) = plug::pluggable_of(item) {
-        return place(host, player, level, &name, &aimed.snapshot, side, definition, Some(click.hand))
-            .then_some(InteractionResult::Success);
+        let placed = place(host, player, level, &name, &aimed.snapshot, side, definition, Some(click.hand));
+        return (placed.then_some(InteractionResult::Success), if placed { format!("a {} on the {} face of {:?}", definition.id(), plug::SIDES[side], aimed.snapshot.pos) } else { format!("its {} face takes no pluggable", plug::SIDES[side]) });
     }
     // A wire item lays a wire.
     if let Some(colour) = plug::wire_colour_of(item) {
         let (at, part) = wire_place(&aimed, aimed.outline_face);
-        let mut next = plug::fittings(&name, at)?;
+        let Some(mut next) = plug::fittings(&name, at) else {
+            return (None, format!("left alone, the wire would go on {at:?}, where the server holds no pipe"));
+        };
         if next.wires[part] != 0 {
-            return None;
+            return (None, format!("left alone, corner {part} of {at:?} holds a wire already"));
         }
         next.wires[part] = colour;
         let edit = Edit { pos: at, next, join: None, cost: Some((click.player, click.hand)) };
-        return commit(host, level, &name, &edit).then_some(InteractionResult::Success);
+        let held = commit(host, level, &name, &edit);
+        return (held.then_some(InteractionResult::Success), if held { format!("a wire on corner {part} of {at:?}: {:?} entered by side {}", aimed.target, aimed.face) } else { format!("the pipe at {at:?} could not be written") });
     }
-    None
+    (None, "left alone, nothing in hand for a pipe".into())
 }
 
 /// An empty hand on the pipe: a pluggable that is clicked may use it.
@@ -490,6 +543,11 @@ fn online_players(host: &dyn Host) -> Option<Vec<PlayerRef>> {
 /// The wrench, as the package that has it registers it (`buildcraftcore:wrench`): compared by
 /// name, since this package may be built before that one is in.
 const WRENCH: &str = "buildcraftcore:wrench";
+
+/// Whether `item` is one the pipe's parts answer to: the wrench, a pluggable's item, a wire.
+fn pipe_item(host: &dyn Host, item: ItemKey) -> bool {
+    item.id(host) == WRENCH || plug::pluggable_of(item).is_some() || plug::wire_colour_of(item).is_some()
+}
 
 /// The wrench takes the part aimed at off its pipe and gives it to the player. The pipe's core
 /// and arms are not the wrench's here.
@@ -658,8 +716,9 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
         "aim" => {
             // The part a click or a break here acts on, as the server works it out: for a test.
             let player = host.players().acting_player().ok_or("a player must run this")?;
+            let clicks = plug::click_trace();
             match aimed(&*host, player, level, pos, None) {
-                Some(aimed) => Ok(format!("{:?}, entered by side {} at {:?}", aimed.target, aimed.face, aimed.point)),
+                Some(aimed) => Ok(format!("{:?}, entered by side {} at {:?}", aimed.target, aimed.face, aimed.point) + &clicks),
                 // Not this pipe: the server's own view of the player is told, to tell a stale
                 // one from a shape the ray meets first.
                 None => Ok(format!(

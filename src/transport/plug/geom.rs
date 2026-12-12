@@ -127,6 +127,44 @@ pub fn between_box(segment: &Between) -> Box16 {
     [[x[0], y[0], z[0]], [x[1], y[1], z[1]]]
 }
 
+/// By axis (x, y, z): the face towards the block's centre and the one away from it.
+const INWARDS: [usize; 3] = [4, 0, 2];
+const OUTWARDS: [usize; 3] = [5, 1, 3];
+
+/// The faces (by `Direction`'s number) of the wire cube on the corner `part` that can be seen.
+/// Its three faces towards the core lie on the core's own; of the three towards the block's
+/// corner, each is left out that a segment runs on from (`bars`: the segments as their boxes,
+/// with the axis each runs along). What is left out is not drawn: the host keeps a block
+/// entity's draw as vertices it handles every frame.
+pub fn corner_faces(part: usize, bars: &[(usize, Box16)]) -> [bool; 6] {
+    let cube = wire_box(part);
+    let mut seen = [false; 6];
+    for axis in 0..3 {
+        let positive = positive(part, axis);
+        let (face, plane) = if positive { (OUTWARDS[axis], cube[1][axis]) } else { (INWARDS[axis], cube[0][axis]) };
+        let runs_on = bars.iter().any(|&(main, bar)| {
+            main == axis
+                && (0..3).filter(|other| *other != axis).all(|other| bar[0][other] == cube[0][other] && bar[1][other] == cube[1][other])
+                && if positive { bar[0][axis] == plane } else { bar[1][axis] == plane }
+        });
+        seen[face] = !runs_on;
+    }
+    seen
+}
+
+/// The faces of a segment (`between_box` of it, with the axis it runs along) that can be seen:
+/// the two on the outside. The other two lie on the core's or the arm's; its ends on a corner's
+/// cube or on the next block's segment.
+pub fn segment_faces(bounds: &Box16, main: usize) -> [bool; 6] {
+    let mut seen = [false; 6];
+    for axis in 0..3 {
+        if axis != main {
+            seen[if bounds[0][axis] == 12 { OUTWARDS[axis] } else { INWARDS[axis] }] = true;
+        }
+    }
+    seen
+}
+
 /// What one pipe holds, as geometry and wires see it.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Parts {
@@ -440,6 +478,31 @@ mod tests {
         // Aiming at where no wire is gives the core.
         let bare = [10.0 + 10.5 / 16.0, 65.0, 10.0 + 10.5 / 16.0];
         assert_eq!(aim([bare[0], 66.0, bare[2]], bare), Target::Core);
+    }
+
+    #[test]
+    fn a_wire_shows_the_faces_that_can_be_seen() {
+        const SEEN: [bool; 6] = [false, true, false, true, false, true];
+        // A corner alone: its three faces towards the block's corner (east, up, south for +++).
+        assert_eq!(corner_faces(corner(true, true, true), &[]), SEEN);
+        assert_eq!(corner_faces(corner(false, false, false), &[]), [true, false, true, false, true, false]);
+        assert_eq!(corner_faces(corner(false, true, true), &[]), [false, true, false, true, true, false]);
+        // The top east edge, from the +++ corner towards -z: it leaves by a face the core covers.
+        let edge = (2, between_box(&BETWEENS[8]));
+        assert_eq!(edge.1, [[12, 12, 4], [13, 13, 12]]);
+        assert_eq!(corner_faces(corner(true, true, true), &[edge]), SEEN);
+        // The segment that leaves by east from the +++ corner: the corner's east face goes.
+        let leaving = (0, between_box(&BETWEENS[12 + 5 * 4]));
+        assert_eq!(leaving.1, [[13, 12, 12], [16, 13, 13]]);
+        assert_eq!(corner_faces(corner(true, true, true), &[leaving]), [false, true, false, true, false, false]);
+        // The bottom north edge is no edge of this corner's.
+        let other = (0, between_box(&BETWEENS[3]));
+        assert_eq!(corner_faces(corner(true, true, true), &[other]), SEEN);
+        // A segment shows its two outer faces.
+        assert_eq!(segment_faces(&edge.1, 2), [false, true, false, false, false, true], "the top east edge: east and up");
+        let low = between_box(&BETWEENS[12 + 4 * 4 + 3]);
+        assert_eq!(low, [[0, 3, 3], [3, 4, 4]]);
+        assert_eq!(segment_faces(&low, 0), [true, false, true, false, false, false], "the bottom north edge leaving west: down and north");
     }
 
     #[test]

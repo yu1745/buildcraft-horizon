@@ -157,18 +157,24 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     let light = draw.light();
     let segments = snapshot.betweens();
     let here = &snapshot.here;
+    // Each segment as the box it is drawn in, with the axis it runs along.
+    let bars: Vec<(usize, geom::Box16)> =
+        segments.iter().map(|(index, _)| (geom::BETWEENS[*index].main, geom::between_box(&geom::BETWEENS[*index]))).collect();
     // The corners, then the segments: a segment is lit with its corner.
-    let corners = (0..8).filter(|part| here.wires[*part] != 0).map(|part| (geom::wire_box(part), here.wires[part], here.powered >> part & 1 != 0, Some(part)));
+    let corners = (0..8).filter(|part| here.wires[*part] != 0).map(|part| {
+        (geom::wire_box(part), here.wires[part], here.powered >> part & 1 != 0, Some(part), geom::corner_faces(part, &bars))
+    });
     let spans = segments.iter().map(|(index, colour)| {
         let segment = &geom::BETWEENS[*index];
-        (geom::between_box(segment), *colour, here.powered >> segment.parts[0] & 1 != 0, None)
+        let bounds = geom::between_box(segment);
+        (bounds, *colour, here.powered >> segment.parts[0] & 1 != 0, None, geom::segment_faces(&bounds, segment.main))
     });
-    for (bounds, colour, lit, corner) in corners.chain(spans) {
+    for (bounds, colour, lit, corner, seen) in corners.chain(spans) {
         let sprite = format!("buildcrafttransport:wires/{}", plug::DYES[usize::from(colour.min(16).saturating_sub(1))]);
         if lit {
             draw.set_light(light | 0xf000);
         }
-        draw_wire(draw, &sprite, &bounds, lit, corner);
+        draw_wire(draw, &sprite, &bounds, lit, corner, &seen);
         if lit {
             draw.set_light(light);
         }
@@ -177,8 +183,9 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
 
 /// One wire box as BCCE's `PipeWireRenderer` draws it: a corner is a cube whose six faces show the
 /// sprite's texel for its direction (column `x * 4 + y * 2 + z`) in the row of its power; a
-/// segment shows the strip of its length along the main axis, in that row, on four faces.
-fn draw_wire(draw: &mut dyn BlockEntityDrawContext, sprite: &str, bounds: &geom::Box16, lit: bool, corner: Option<usize>) {
+/// segment shows the strip of its length along the main axis, in that row. Only the faces in
+/// `seen` are drawn: the host keeps a block entity's draw as vertices it handles every frame.
+fn draw_wire(draw: &mut dyn BlockEntityDrawContext, sprite: &str, bounds: &geom::Box16, lit: bool, corner: Option<usize>, seen: &[bool; 6]) {
     let row = if lit { 15.0 } else { 0.0 };
     // `cube` takes its box in texels, as a model's element does.
     let low: [f32; 3] = bounds[0].map(f32::from);
@@ -186,14 +193,14 @@ fn draw_wire(draw: &mut dyn BlockEntityDrawContext, sprite: &str, bounds: &geom:
     if let Some(part) = corner {
         let column = f32::from(u8::from(geom::positive(part, 0)) * 4 + u8::from(geom::positive(part, 1)) * 2 + u8::from(geom::positive(part, 2)));
         let face = CubeFace::new(sprite).with_uv([column, row, column + 1.0, row + 1.0]);
-        let _ = draw.cube(low, high, [Some(face); 6], 0xffffff);
+        let _ = draw.cube(low, high, std::array::from_fn(|side| seen[side].then_some(face)), 0xffffff);
         return;
     }
     // The main axis is the one the box is longest along.
     let main = (0..3).max_by(|a, b| (high[*a] - low[*a]).total_cmp(&(high[*b] - low[*b]))).unwrap_or(0);
     let (along, across) = (f32::from(bounds[0][main]), f32::from(bounds[1][main]));
     let faces = std::array::from_fn(|face| {
-        (geom::AXES[face] != main).then(|| {
+        seen[face].then(|| {
             // On the top and bottom faces of a wire running north to south the length is the
             // texture's other way round, as a turned rectangle.
             if main == 2 && face < 2 {
