@@ -386,6 +386,65 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - 本地化：`zh_cn` 来自 BCCE-team/Localizations（提交钉在 `ui-baseline/bcce/localizations-commit.txt`），
   导入器只收两种语言都有的键。
 
+### 3.15 库存、事务与跨组 ItemStorage（工作包 02）
+
+**库存的状态在哪里。** 机器的物品就是方块实体自己的物品槽：`inventory::host::BeView` 每次读写都经宿主落到
+`entity.item_slot` / `entity.set_item_slot`（写用调用方的事务），没有内存表、没有「下一 tick 再写」，
+所以事务中止时写入随 BE NBT 回滚（3.12 第 7 条）。对外的 `ITEMS` 能力（`SidedItems`）按 `Layout` 给出各面能到的槽：
+每个 `HandlerSpec` 有 `access`（`Insert` / `Extract` / `Both` / `Phantom` / `None`）、`parts`、`limit`、`filter`；
+一面什么都到不了时**返回 0 个槽而不是 `None`**——返回 `None` 会让游戏的默认 provider 接手，把机器私有的槽全暴露出去。
+`Access::Phantom` 的槽对外不可见、也不掉落（BCCE `ItemHandlerManager` 里只有 `PHANTOM` 不进 `handlersToDrop`）。
+每槽上限是 `min(spec.limit, 栈自己的 minecraft:max_stack_size 或物品的默认上限)`。
+
+**跨组 `ItemStorage` 什么时候可用。**（实测 Horizon 1878df8；原始记录 `evidence/wp02/storage-matrix.log`、
+`evidence/wp02/double-chest-2.log`、`evidence/wp02/experiment-client.log`）
+
+1. 凡是有 `ITEMS` 的方块——游戏的容器、堆肥桶端口、模组用 `block_container` 或 `ITEMS` provider 的方块——
+   `STORAGE` 都由**游戏的默认适配器**回答：`cap.owner() == "the game"`，`amount` / `space_for` / `insert` /
+   `extract` / `page` 全部可用。默认适配器是在模组这一侧（`horizon-mod-vocab`）拿 `ITEMS` 能力搭出来的，不经过 wire，
+   所以哪怕 `ITEMS` 是我们自己的 handler（held proxy），`page` 也照常能列。
+2. **模组自己提供的 `STORAGE` handler**（`block_entity_capability(&STORAGE, …)`、`block_capability(…)`，
+   本模组或别的模组）到模组手里是一个 held proxy：只有 `amount` / `space_for` / `insert` / `extract` 过线，
+   `page` 两个方向都没有接线。模组调它的 `page` 会 panic `ItemStorage::page is not available to wasm mods yet`，
+   这次 trap **停掉整个模组组**（实测：之后所有 `bc inv` 命令都变成「Unknown or incomplete command」，连 `bc stats` 也一起消失）。
+   复现：`bc inv flaky <箱子> bulk` 之后 `bc inv storage <箱子> center minecraft:apple force`
+   （原始记录 `evidence/wp02/trap.log`、`evidence/wp02/trap-client.log`）。
+
+3. 所以规则只有一条：**只有 `cap.owner() == "the game"` 的 handler 才列举**（`host::storage_lists`）。
+   其余的一律当作「不能回答」：`Route::Auto` 在嵌套事务里试 `STORAGE`，不能回答就回滚，改走 `ITEMS` 槽枚举
+   （`Moved { route: Items, fell_back: true }`）；显式 `Route::Storage` 返回错误，由调用方结束事务不提交。
+   实测三条路径（箱子 20 个苹果 → 自有方块的 `down` 面）：
+   - 处理器答 `Unavailable`（停掉、忙或越界的模组）：`auto` → `moved=20 route=Items fell_back=true`；
+     `storage` → `the storage handler could not answer`，两边内容不变。
+   - 处理器能按种类回答但不能列举（别的模组的 bulk store）：**往里放**走 `STORAGE`
+     （`moved=5 route=Storage fell_back=false`）；**从里取**要列举 → `auto` 降级
+     `moved=5 route=Items fell_back=true`；`storage` 报错且内容不变。
+   - 交还给游戏适配器后 `page` 恢复，`auto` 回到 `route=Storage`。
+4. 列举要读到游标为 `None`：`page` 在页满时返回下一个游标，27 格的空箱子也答 `next=Some(8)`。
+   `StorageError::Unavailable { owner }` 是「不能回答」，`Overanswered { owner }` 是模组答多了（那次移动会被撤销）。
+5. 什么时候用哪个：SDK 自己的测量是 256 根管、每 tick 各 8 件时 `ITEMS` 2.8 ms/tick、`STORAGE` 3.7 ms/tick
+   （`horizon-mod-vocab/src/item/storage.rs` 的模块文档）；`STORAGE` 的好处是大批量与按种类一次调用。
+   少量物品的管道默认走 `ITEMS`。
+
+**分面规则（实测，`ITEMS` 与 `STORAGE` 一致）**
+
+| 方块 | center | up | down | 四个侧面 |
+| --- | --- | --- | --- | --- |
+| 箱子 / 木桶 / 发射器 | 全部槽 | 全部 | 全部 | 全部 |
+| 双联箱 | 54 槽，两半是同一份内容 | 同 | 同 | 同 |
+| 漏斗 | 5 槽全给 | 全给 | 全给 | 全给（与原版一致：漏斗不按面收窄） |
+| 熔炉 | 3 槽 | 只进料槽 0 | 出料槽 2 + 燃料槽 1 | 只燃料槽 1 |
+| 堆肥桶 | 1 槽（未满 7 级时） | 同 center | 只在 8 级时给 1 槽 | 没有能力（`None`） |
+| 自有方块 | 只 `fuel` | `in` + `out` + `filtered` | 同 | 同 |
+| 无容器的方块 | `None` | `None` | `None` | `None` |
+
+
+实测每个面「放一个苹果再取一个」：漏斗七个面都能放能取；熔炉只有 center 与 up 收下苹果，侧面与底面 `went=0`；
+堆肥桶 center / up 收下（低于 7 级时被消耗，取不出来），侧面没有能力；发射器七个面都能放能取。
+双联箱只有**玩家放置且朝向相同**才会合并：`setblock` 两个相邻的箱子、或一个 `setblock` 加一个朝向不同的玩家放置，
+都还是两个 27 槽的箱子（`evidence/wp02/double-chest.log`）；两个都由玩家从同一侧放置时，两半各答 54 槽、内容相同
+（`evidence/wp02/double-chest-2.log`）。
+
 ## 4. 检查单
 
 提交前逐条核对。每条都来自 spike 或 R0 踩到的真实故障。
@@ -452,6 +511,14 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 - MJ 只在自有 `i64` 能力里；`EnergyHandler`（u32）只出现在 FE 边界；零头不推送。
 - 需要 `block_energy` 的方块有方块实体。
 
+**库存、过滤器与跨组存储**
+
+- 库存状态只在 BE 物品槽或附件里；能力 handler 的写落在调用方的事务里（能回滚）。
+- 一面到不了任何槽时 `ITEMS` 返回 0 个槽，不返回 `None`。
+- 只对 `cap.owner() == "the game"` 的 `STORAGE` 调 `page`；对模组提供的 handler 绝不调（会 trap 并停掉整组，3.15）。
+- `STORAGE` 的列举读到游标 `None`；`StorageError::Unavailable` 走降级，显式 `Route::Storage` 报错且不提交。
+- 移动的两端共用一个 `Rc<RefCell<&mut dyn ServerHost>>`，任何方法都不跨「过滤器调用 / 另一端调用」持有借用。
+
 **区块与世界**
 
 - 没有调用任何区块加载票据 API。
@@ -506,3 +573,6 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 | 引擎每 tick 读写 NBT | 未优化（spike 数字 60–115 µs/台） |
 | `.horizon-cache` 提供旧内容 | 现象确认（同一 hmod 清缓存前后行为不同），机制未查明；已用「hmod 变则清缓存」规避 |
 | 重负载下停组 | 实测到一次（见 3.13），是环境造成的；低负载下同一场景通过。没有缓解手段，只能分片缩小回调 |
+| 模组提供的 `STORAGE` handler 的 `page` | 模组侧调用会 trap 并停掉整组，**已实测**（3.15）。宿主调 wasm handler 的 `page` 不会 trap、只答 `Err(call_refused())`，是读 `horizon-mod-api-gen/src/wire/host.rs` 的 `fallback` 得出的，没有实机验证 |
+| 原生（native）模组的 `STORAGE` handler | 未验证：按 wire 生成规则，native 模组的 handler 到 wasm 模组手里同样是 held proxy，`page` 同样不可用；手边没有 native 模组可测 |
+| 双联箱 | 只验证了「两个箱子都由玩家放置且朝向相同」的合并（54 槽、两半同一份内容）；`setblock` 不合并（3.15） |

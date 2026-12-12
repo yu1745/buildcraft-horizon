@@ -443,6 +443,16 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
     }
 }
 
+/// Whether `cap`'s handler can be listed with `ItemStorage::page`: only the game's own adapter
+/// over `ITEMS` can. A handler a mod provides — ours or another's — reached the mod as a held
+/// proxy, and `page` does not cross the wire: the wasm guest answers `unsupported`, which traps
+/// and stops the whole mod for the rest of the session (`ARCHITECTURE.md`, 「跨组 ItemStorage」).
+/// So a mod's handler is never listed; it counts as one that cannot answer, and the move is
+/// done again on `ITEMS`.
+pub fn storage_lists(cap: &Capability<dyn ItemStorage>) -> bool {
+    cap.owner() == "the game"
+}
+
 /// Any block's items through `STORAGE`, by kind and in 64-bit amounts: the game's own
 /// containers in one pass over their slots, a mod's `ITEMS` handler slot by slot, a bulk store
 /// in constant time. Where a handler cannot answer, `unavailable` is set: the caller undoes
@@ -461,8 +471,14 @@ impl StorageTransactor<'_> {
         self.unavailable
     }
 
-    /// Everything it holds, by kind, in the order the listing gives it.
+    /// Everything it holds, by kind, in the order the listing gives it. A handler that is not
+    /// the game's own adapter is never asked (`storage_lists`): it counts as one that cannot
+    /// answer.
     pub fn list(&mut self) -> Result<Vec<(ItemResource, u64)>, ()> {
+        if !storage_lists(&self.cap) {
+            self.unavailable = true;
+            return Err(());
+        }
         let mut out: Vec<(ItemResource, u64)> = Vec::new();
         let mut page = StoragePage::new(MAX_STORAGE_PAGE).map_err(|_| ())?;
         let mut cursor = Some(0u64);

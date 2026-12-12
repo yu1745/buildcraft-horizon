@@ -23,9 +23,12 @@
 //! | `bc inv empty <pos>` | takes everything out |
 //! | `bc inv move <from> <fromside> <to> <toside> <max> <mode> [filter]` | a move that is committed |
 //! | `bc inv abort <from> <fromside> <to> <toside> <max> <mode> [filter]` | the same move, undone |
-//! | `bc inv storage <pos> <side> <item>` | what `ITEMS` and `STORAGE` answer there |
+//! | `bc inv storage <pos> <side> <item> [force]` | what `ITEMS` and `STORAGE` answer there; `force` lists a mod's own handler too, which traps the mod |
+//! | `bc inv flaky <pos> <off|unavailable|bulk>` | a mod's own `STORAGE` handler there instead of the game's |
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -61,14 +64,155 @@ pub static LAYOUT: Layout = Layout {
     ],
 };
 
-/// Registers the debug block, its block entity and its `ITEMS` capability. From `Hooks::register`.
+/// What a mod's own `STORAGE` handler answers like at a position (`bc inv flaky`): the
+/// experiment behind the note in `ARCHITECTURE.md` on when a storage handler is there, when it
+/// is not, and when it is there but cannot be listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Flaky {
+    /// Nothing at all: a stopped, busy or out-of-scope mod's handler.
+    Unavailable,
+    /// By kind, over the block's `ITEMS`, but never a listing: another mod's bulk store, whose
+    /// `page` no wasm guest can call.
+    Bulk,
+}
+
+/// The positions where a mod's own `STORAGE` handler answers instead of the game's adapter.
+static FLAKY: LazyLock<Mutex<BTreeMap<Pos, Flaky>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// A `STORAGE` handler that answers nothing: what a stopped, busy or out-of-scope mod's handler
+/// answers like.
+struct Unavailable;
+
+impl ItemStorage for Unavailable {
+    fn amount(&self, _: &mut dyn ServerHost, _: &ItemResource) -> Result<u64, StorageError> {
+        Err(unavailable())
+    }
+
+    fn space_for(&self, _: &mut dyn ServerHost, _: &ItemResource) -> Result<u64, StorageError> {
+        Err(unavailable())
+    }
+
+    fn insert(&self, _: &mut dyn ServerHost, _: &Transaction, _: &ItemResource, _: u64) -> u64 {
+        0
+    }
+
+    fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: &ItemResource, _: u64) -> u64 {
+        0
+    }
+
+    fn page(&self, _: &mut dyn ServerHost, _: u64, page: &mut StoragePage) -> Result<Option<u64>, StorageError> {
+        page.clear();
+        Err(unavailable())
+    }
+}
+
+fn unavailable() -> StorageError {
+    StorageError::Unavailable { owner: "buildcraft".to_owned() }
+}
+
+/// A `STORAGE` handler of a mod's own that answers by kind over the block's `ITEMS` and cannot
+/// be listed: what another mod's bulk store answers like. Its `page` is never reached from a
+/// wasm guest, and the host answers a refused call itself.
+struct Bulk(Capability<dyn ResourceHandler<ItemResource>>);
+
+impl Bulk {
+    fn holds(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> bool {
+        self.0.resource(host, index).as_ref() == Some(resource)
+    }
+}
+
+impl ItemStorage for Bulk {
+    fn amount(&self, host: &mut dyn ServerHost, resource: &ItemResource) -> Result<u64, StorageError> {
+        let mut held = 0u64;
+        for index in 0..self.0.size(host) {
+            if self.holds(host, index, resource) {
+                held = held.checked_add(u64::from(self.0.amount(host, index))).ok_or(StorageError::Overflow)?;
+            }
+        }
+        Ok(held)
+    }
+
+    fn space_for(&self, host: &mut dyn ServerHost, resource: &ItemResource) -> Result<u64, StorageError> {
+        let mut room = 0u64;
+        for index in 0..self.0.size(host) {
+            let here = match self.0.resource(host, index) {
+                Some(held) if held == *resource => self.0.capacity(host, index, resource).saturating_sub(self.0.amount(host, index)),
+                Some(_) => 0,
+                None if self.0.is_valid(host, index, resource) => self.0.capacity(host, index, resource),
+                None => 0,
+            };
+            room = room.checked_add(u64::from(here)).ok_or(StorageError::Overflow)?;
+        }
+        Ok(room)
+    }
+
+    fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, resource: &ItemResource, amount: u64) -> u64 {
+        let mut left = amount;
+        // The slots that hold the kind first, then the empty ones, as the game's own adapter does.
+        for pass in 0..2 {
+            for index in 0..self.0.size(host) {
+                if left == 0 {
+                    return amount - left;
+                }
+                let pick = if pass == 0 { self.holds(host, index, resource) } else { self.0.resource(host, index).is_none() };
+                if pick {
+                    let ask = left.min(u64::from(u32::MAX)) as u32;
+                    left -= u64::from(self.0.insert(host, tx, index, resource, ask).min(ask));
+                }
+            }
+        }
+        amount - left
+    }
+
+    fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, resource: &ItemResource, amount: u64) -> u64 {
+        let mut left = amount;
+        for index in 0..self.0.size(host) {
+            if left == 0 {
+                break;
+            }
+            if self.holds(host, index, resource) {
+                let ask = left.min(u64::from(u32::MAX)) as u32;
+                left -= u64::from(self.0.extract(host, tx, index, resource, ask).min(ask));
+            }
+        }
+        amount - left
+    }
+
+    fn page(&self, _: &mut dyn ServerHost, _: u64, page: &mut StoragePage) -> Result<Option<u64>, StorageError> {
+        page.clear();
+        Err(unavailable())
+    }
+}
+
+/// Registers the debug block, its block entity, its `ITEMS` capability and the `STORAGE` handler
+/// that answers only where it was told to fail. From `Hooks::register`.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let kind = r.block_entity_type("inv_test").blocks(&[BLOCK]).build();
     r.block_entity_part(&kind, InvTest).map_err(|error| format!("{error:?}"))?;
     r.block_container(&block, LAYOUT.container());
     host::expose(r, &kind, &LAYOUT);
+    // Ahead of the game's own adapter, which answers for every block entity with items; where
+    // the position is not marked, this handler answers nothing and the game's does.
+    r.block_entity_capability_before_game(&STORAGE, &kind, |host, at| flaky_handler(host, at));
+    // The same on a block that is not ours, which is what a move meets: a chest at a marked
+    // position answers `STORAGE` with a handler of a mod's own.
+    let chest = r.block_key("minecraft:chest");
+    r.block_capability_before_game(&STORAGE, &chest, |host, at, _, _| flaky_handler(host, at));
     Ok(())
+}
+
+/// A mod's own `STORAGE` handler for the marked position `at`, where one is marked; none where
+/// the position is not marked, and the game's own adapter answers.
+fn flaky_handler(host: &mut dyn ServerHost, at: BlockSide) -> Option<Box<dyn ItemStorage>> {
+    let mode = FLAKY.lock().unwrap().get(&at.pos).copied()?;
+    match mode {
+        Flaky::Unavailable => Some(Box::new(Unavailable) as Box<dyn ItemStorage>),
+        Flaky::Bulk => {
+            let items = at.level.capability(host, &ITEMS, at.pos, at.side)?;
+            Some(Box::new(Bulk(items)) as Box<dyn ItemStorage>)
+        }
+    }
 }
 
 /// The test block's block entity: it ticks, so that a short item list is padded again after a
@@ -240,7 +384,8 @@ fn write_snbt(tag: &Tag, depth: usize, out: &mut String) {
                 if at > 0 {
                     out.push(',');
                 }
-                let _ = write!(out, "{}:", key.to_string_lossy());
+                // Always quoted: a component id has a colon in it, and the dump is read back by the test.
+                let _ = write!(out, "{:?}:", key.to_string_lossy());
                 write_snbt(value, depth + 1, out);
             }
             out.push('}');
@@ -261,6 +406,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "move" => transfer(host, event, false),
         "abort" => transfer(host, event, true),
         "storage" => storage(host, event),
+        "flaky" => flaky(host, event),
         _ => return Flow::Continue,
     };
     let line = answer.unwrap_or_else(|error| format!("bc inv {what}: {error}"));
@@ -269,7 +415,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
 }
 
 /// Every usage of `bc inv`: operators only, they are a test's tools.
-pub fn usages() -> [&'static str; 7] {
+pub fn usages() -> [&'static str; 8] {
     [
         "bc inv put <pos:block_pos> <slot:integer> <item:item> <count:integer>",
         "bc inv fill <pos:block_pos> <side:word> <item:item> <count:integer>",
@@ -277,7 +423,8 @@ pub fn usages() -> [&'static str; 7] {
         "bc inv empty <pos:block_pos>",
         "bc inv move <from:block_pos> <fromside:word> <to:block_pos> <toside:word> <max:integer> <mode:word> [filter:item]",
         "bc inv abort <from:block_pos> <fromside:word> <to:block_pos> <toside:word> <max:integer> <mode:word> [filter:item]",
-        "bc inv storage <pos:block_pos> <side:word> <item:item>",
+        "bc inv storage <pos:block_pos> <side:word> <item:item> [list:word]",
+        "bc inv flaky <pos:block_pos> <state:word>",
     ]
 }
 
@@ -438,12 +585,38 @@ fn transfer(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>, undo: boo
     answer
 }
 
+/// Makes the block at `pos` answer `STORAGE` with a handler of a mod's own: one that cannot
+/// answer at all (`unavailable`), or one that answers by kind but cannot be listed (`bulk`);
+/// `off` gives the block back to the game's own adapter.
+fn flaky(_host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
+    let pos = block_pos(event.command.argument("pos"))?;
+    let state = word(event.command.argument("state"))?;
+    let mut marked = FLAKY.lock().unwrap();
+    match state {
+        "off" => {
+            marked.remove(&pos);
+        }
+        "unavailable" | "on" => {
+            marked.insert(pos, Flaky::Unavailable);
+        }
+        "bulk" => {
+            marked.insert(pos, Flaky::Bulk);
+        }
+        _ => return Err("state must be off, unavailable or bulk".into()),
+    }
+    Ok(format!("flaky {pos:?} {state} marked={}", marked.len()))
+}
+
 /// What `ITEMS` and `STORAGE` answer for the block at `pos` through its face `side`, asked
 /// about `item`: the experiment behind `ARCHITECTURE.md`'s note on which one to reach for.
 fn storage(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
     let pos = block_pos(event.command.argument("pos"))?;
     let side = side_of(word(event.command.argument("side"))?)?;
     let probe = item(event.command.argument("item"))?;
+    let force = match event.command.argument("list") {
+        Some(value) => word(Some(value))? == "force",
+        None => false,
+    };
     let level = level_of(host, event)?;
     let side = side.map(|side| Direction::ALL[usize::from(side)]);
     let resource = ItemResource::of(&probe);
@@ -460,12 +633,19 @@ fn storage(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<
         Some(cap) => {
             let amount = cap.amount(host, &resource);
             let space = cap.space_for(host, &resource);
-            let listing = match StoragePage::new(8) {
-                Err(error) => format!("page={error:?}"),
-                Ok(mut page) => match cap.page(host, 0, &mut page) {
-                    Ok(next) => format!("page={} entries={} next={next:?}", page.limit(), page.entries().len()),
+            // Never list a handler a mod provides: `page` does not cross the wire, and calling it
+            // traps the mod (`host::storage_lists`). `force` is the experiment that shows it: the
+            // one command that does what no machine may do.
+            let listing = if force || host::storage_lists(&cap) {
+                match StoragePage::new(8) {
                     Err(error) => format!("page={error:?}"),
-                },
+                    Ok(mut page) => match cap.page(host, 0, &mut page) {
+                        Ok(next) => format!("page={} entries={} next={next:?}", page.limit(), page.entries().len()),
+                        Err(error) => format!("page={error:?}"),
+                    },
+                }
+            } else {
+                "page=not-listable".to_owned()
             };
             let _ = write!(out, "storage=some owner={} amount={amount:?} space={space:?} {listing}", cap.owner());
         }
