@@ -25,6 +25,7 @@
 //! | `bc inv abort <from> <fromside> <to> <toside> <max> <mode> [filter]` | the same move, undone |
 //! | `bc inv storage <pos> <side> <item> [force]` | what `ITEMS` and `STORAGE` answer there; `force` lists a mod's own handler too, which traps the mod |
 //! | `bc inv flaky <pos> <off|unavailable|bulk>` | a mod's own `STORAGE` handler there instead of the game's |
+//! | `bc inv filters <pos>` | what the game says of every stack there: whether it burns, and its damage |
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -407,6 +408,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "abort" => transfer(host, event, true),
         "storage" => storage(host, event),
         "flaky" => flaky(host, event),
+        "filters" => filters(host, event),
         _ => return Flow::Continue,
     };
     let line = answer.unwrap_or_else(|error| format!("bc inv {what}: {error}"));
@@ -415,7 +417,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
 }
 
 /// Every usage of `bc inv`: operators only, they are a test's tools.
-pub fn usages() -> [&'static str; 8] {
+pub fn usages() -> [&'static str; 9] {
     [
         "bc inv put <pos:block_pos> <slot:integer> <item:item> <count:integer>",
         "bc inv fill <pos:block_pos> <side:word> <item:item> <count:integer>",
@@ -425,6 +427,7 @@ pub fn usages() -> [&'static str; 8] {
         "bc inv abort <from:block_pos> <fromside:word> <to:block_pos> <toside:word> <max:integer> <mode:word> [filter:item]",
         "bc inv storage <pos:block_pos> <side:word> <item:item> [list:word]",
         "bc inv flaky <pos:block_pos> <state:word>",
+        "bc inv filters <pos:block_pos>",
     ]
 }
 
@@ -605,6 +608,31 @@ fn flaky(_host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<S
         _ => return Err("state must be off, unavailable or bulk".into()),
     }
     Ok(format!("flaky {pos:?} {state} marked={}", marked.len()))
+}
+
+/// What the game's own answers say about every stack of the test block at `pos`: whether it
+/// burns (`StackFilter.FUEL`, `host::is_fuel`) and how much damage it has taken
+/// (`StackUtil.isMatchingItem`, `host::damage_of`). The host half of the filters, which the
+/// host tests cannot reach.
+fn filters(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
+    let pos = block_pos(event.command.argument("pos"))?;
+    let level = level_of(host, event)?;
+    let stacks = {
+        let view = BeView::new(host, None, level, pos, &LAYOUT, LAYOUT.whole()).ok_or("no block entity there")?;
+        (0..view.slots()).map(|slot| view.get(slot)).collect::<Vec<_>>()
+    };
+    let mut out = String::new();
+    for (slot, stack) in stacks.iter().enumerate() {
+        let Some(stack) = stack else { continue };
+        let _ = write!(
+            out,
+            " {slot}:{} fuel={} damage={:?}",
+            stack_line(&*host, stack),
+            host::is_fuel(&*host, stack),
+            host::damage_of(&*host, stack)
+        );
+    }
+    Ok(format!("filters [{out} ]"))
 }
 
 /// What `ITEMS` and `STORAGE` answer for the block at `pos` through its face `side`, asked

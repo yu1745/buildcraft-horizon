@@ -19,6 +19,8 @@ pub trait Stack: Clone {
     fn with_count(&self, count: u32) -> Option<Self>;
     /// Whether both are one and the same item with the same components, count apart.
     fn same_item(&self, other: &Self) -> bool;
+    /// `ItemStack.isSameItem`: one and the same item, whatever its components and its count.
+    fn same_kind(&self, other: &Self) -> bool;
     /// A hash of the item and its components, the count apart: two stacks that are `same_item`
     /// hash alike, whatever their counts. `Key` mixes the count in itself.
     fn identity_hash(&self) -> u64;
@@ -93,12 +95,58 @@ pub fn merge_same_items<S: Stack>(items: Vec<S>) -> Vec<S> {
     stacks
 }
 
-/// `StackUtil.isMatchingItemOrList`, `matchesStackOrList` and `canStacksOrListsMerge` without
-/// BCCE's item lists (`BuildCraftApi.ITEM_LISTS`, which Horizon has no counterpart of): the same
-/// item with the same components, and never for an empty stack. The list variants of
-/// `ArrayStackFilter` therefore behave as this one does.
-pub fn matches_item<S: Stack>(base: &S, test: &S) -> bool {
-    can_merge(base, test)
+/// What `StackUtil.isMatchingItem` asks of the game about a stack: how much damage it has taken,
+/// or none for an item that cannot be damaged (`ItemStack.isDamageableItem` and
+/// `getDamageValue`). The host side answers it from the item's components (`host::damage_of`).
+pub trait Damage<S> {
+    fn damage(&self, stack: &S) -> Option<u32>;
+}
+
+impl<S, F: Fn(&S) -> Option<u32>> Damage<S> for F {
+    fn damage(&self, stack: &S) -> Option<u32> {
+        (self)(stack)
+    }
+}
+
+/// `StackUtil.isMatchingItem(base, comparison, matchDamage, matchNbt)`: the same item, and then
+/// the same damage where the item can be damaged and `match_damage`, and the same components
+/// where `match_nbt`. BCCE's registered `StackMatchingPredicate`s (BCCE itself registers none)
+/// and its item lists are not ported. An empty stack is `None` here, so it is the caller that
+/// refuses it.
+pub fn is_matching_item<S: Stack, D: Damage<S>>(
+    damage: &D,
+    base: &S,
+    comparison: &S,
+    match_damage: bool,
+    match_nbt: bool,
+) -> bool {
+    if !base.same_kind(comparison) {
+        return false;
+    }
+    if match_damage
+        && let Some(taken) = damage.damage(base)
+        && Some(taken) != damage.damage(comparison)
+    {
+        return false;
+    }
+    if match_nbt && !base.same_item(comparison) {
+        return false;
+    }
+    true
+}
+
+/// `StackUtil.isMatchingItemOrList(base, comparison)` without BCCE's item lists
+/// (`BuildCraftApi.ITEM_LISTS`, which Horizon has no counterpart of): the same item, the same
+/// damage for an item that can be damaged, and no other component compared. This is what
+/// `ArrayStackOrListFilter` asks.
+pub fn is_matching_item_or_list<S: Stack, D: Damage<S>>(damage: &D, base: &S, comparison: &S) -> bool {
+    is_matching_item(damage, base, comparison, true, false)
+}
+
+/// `StackUtil.matchesStackOrList` and `canStacksOrListsMerge` without the item lists: the same
+/// item with the same components.
+pub fn matches_stack_or_list<S: Stack>(filter_or_list: &S, test: &S) -> bool {
+    can_merge(filter_or_list, test)
 }
 
 /// BCCE's `ItemStackKey`: a stack as a map's key. Two keys are equal when they are the same item
@@ -179,22 +227,34 @@ pub mod fixture {
         pub count: u32,
         pub data: Option<u32>,
         pub max: u32,
+        /// The damage taken, for an item that can be damaged; none for one that cannot.
+        pub damage: Option<u32>,
     }
 
     impl TestStack {
         /// `count` of a plain item that stacks to 64.
         pub fn new(item: u16, count: u32) -> Self {
-            Self { item, count, data: None, max: 64 }
+            Self { item, count, data: None, max: 64, damage: None }
         }
 
         /// `count` of an item carrying the component `data`.
         pub fn with_data(item: u16, count: u32, data: u32) -> Self {
-            Self { item, count, data: Some(data), max: 64 }
+            Self { item, count, data: Some(data), max: 64, damage: None }
         }
 
         /// `count` of a plain item that stacks to `max`.
         pub fn sized(item: u16, count: u32, max: u32) -> Self {
-            Self { item, count, data: None, max }
+            Self { item, count, data: None, max, damage: None }
+        }
+
+        /// `count` of an item that can be damaged, with `damage` taken.
+        pub fn worn(item: u16, count: u32, damage: u32) -> Self {
+            Self { item, count, data: None, max: 1, damage: Some(damage) }
+        }
+
+        /// `count` of an item that can be damaged and carries the component `data`.
+        pub fn worn_with_data(item: u16, count: u32, damage: u32, data: u32) -> Self {
+            Self { item, count, data: Some(data), max: 1, damage: Some(damage) }
         }
     }
 
@@ -208,7 +268,11 @@ pub mod fixture {
         }
 
         fn same_item(&self, other: &Self) -> bool {
-            self.item == other.item && self.data == other.data
+            self.item == other.item && self.data == other.data && self.damage == other.damage
+        }
+
+        fn same_kind(&self, other: &Self) -> bool {
+            self.item == other.item
         }
 
         fn identity_hash(&self) -> u64 {
@@ -230,9 +294,39 @@ mod tests {
         assert!(can_merge(&plain, &TestStack::new(1, 3)));
         assert!(!can_merge(&plain, &named), "a component tells two stacks apart");
         assert!(!can_merge(&plain, &TestStack::new(2, 64)));
-        // Item lists are not ported: the list variants are this one.
-        assert!(matches_item(&named, &TestStack::with_data(1, 1, 7)));
-        assert!(!matches_item(&named, &plain));
+        // Item lists are not ported: `isMatchingItemOrList` compares the item and the damage,
+        // `matchesStackOrList` the components as well.
+        let damage = |stack: &TestStack| stack.damage;
+        assert!(is_matching_item_or_list(&damage, &named, &TestStack::with_data(1, 1, 7)));
+        assert!(!matches_stack_or_list(&named, &plain));
+    }
+
+    #[test]
+    fn matching_an_item_compares_the_damage_and_the_components_as_asked() {
+        let plain = TestStack::new(1, 1);
+        let named = TestStack::with_data(1, 1, 7);
+        let worn = TestStack::worn(1, 1, 3);
+        let worn_named = TestStack::worn_with_data(1, 1, 3, 7);
+        let damage = |stack: &TestStack| stack.damage;
+        // The item alone.
+        assert!(is_matching_item(&damage, &named, &plain, false, false));
+        assert!(!is_matching_item(&damage, &named, &TestStack::new(2, 1), false, false));
+        // The damage, for an item that can be damaged; a component is not looked at.
+        assert!(is_matching_item(&damage, &worn, &worn_named, true, false));
+        assert!(!is_matching_item(&damage, &worn, &TestStack::worn(1, 1, 4), true, false));
+        assert!(!is_matching_item(&damage, &worn, &plain, true, false));
+        assert!(
+            is_matching_item(&damage, &plain, &named, true, false),
+            "an item that cannot be damaged has no damage to compare"
+        );
+        // The components.
+        assert!(!is_matching_item(&damage, &named, &plain, false, true));
+        assert!(is_matching_item(&damage, &named, &TestStack::with_data(1, 1, 7), false, true));
+        // What the two list helpers ask for.
+        assert!(is_matching_item_or_list(&damage, &worn, &worn_named));
+        assert!(!is_matching_item_or_list(&damage, &worn, &plain));
+        assert!(matches_stack_or_list(&named, &TestStack::with_data(1, 5, 7)));
+        assert!(!matches_stack_or_list(&named, &plain));
     }
 
     #[test]

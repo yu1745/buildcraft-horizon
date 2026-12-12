@@ -7,6 +7,8 @@
 pub mod stack;
 #[path = "../../src/inventory/filter.rs"]
 pub mod filter;
+#[path = "../../src/inventory/fluid.rs"]
+pub mod fluid;
 #[path = "../../src/inventory/handler.rs"]
 pub mod handler;
 #[path = "../../src/inventory/transactor.rs"]

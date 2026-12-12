@@ -15,11 +15,11 @@ use std::rc::Rc;
 
 use mod_api::*;
 
-use crate::inventory::filter::StackFilter;
+use crate::inventory::filter::{Fuel, StackFilter};
 use crate::inventory::handler::{
     Access, Handler, Part, extract_any, extract_item, insert_all_at_once, insert_any, insert_item, insert_list,
 };
-use crate::inventory::stack::{Stack, can_merge};
+use crate::inventory::stack::{Damage, Stack, can_merge};
 use crate::inventory::transactor::{Transactor, move_items};
 use crate::util::Pos;
 
@@ -44,6 +44,42 @@ impl Stack for ItemStack {
         let mut hasher = DefaultHasher::new();
         ItemResource::of(self).hash(&mut hasher);
         hasher.finish()
+    }
+
+    /// `ItemStack.isSameItem`: the same item, whatever its components.
+    fn same_kind(&self, other: &Self) -> bool {
+        ItemStack::same_item(self, other)
+    }
+}
+
+/// `ItemStack.isDamageableItem` and `getDamageValue` for a stack: how much damage it has taken,
+/// or none for an item that cannot be damaged. This is what `StackUtil.isMatchingItem` asks
+/// about, and what `ArrayStackOrList` is made of.
+pub fn damage_of(host: &dyn Host, stack: &ItemStack) -> Option<u32> {
+    ItemResource::of(stack).damageable(host).then(|| stack.damage())
+}
+
+/// `StackFilter.FUEL`: whether the stack burns. BCCE asks `ItemStack.getBurnTime(null) > 0`;
+/// Horizon answers the cooking-fuel burn time in ticks (`item_burn_time`).
+pub fn is_fuel(host: &dyn Host, stack: &ItemStack) -> bool {
+    host.item_burn_time(stack.item()).is_some_and(|ticks| ticks > 0)
+}
+
+/// `StackFilter.FUEL` as the game's answer gives it, for a machine that moves items with the
+/// shared host. It borrows the host only while it answers, so it is safe between the calls a
+/// move makes into its two ends.
+pub fn fuel(shared: Shared<'_>) -> Fuel<impl Fn(&ItemStack) -> bool + '_> {
+    Fuel(move |stack: &ItemStack| {
+        let borrow = shared.borrow();
+        is_fuel(&**borrow, stack)
+    })
+}
+
+/// What the game answers about damage, for `ArrayStackOrList` and `StackUtil.isMatchingItem`.
+pub fn damage(shared: Shared<'_>) -> impl Damage<ItemStack> + '_ {
+    move |stack: &ItemStack| {
+        let borrow = shared.borrow();
+        damage_of(&**borrow, stack)
     }
 }
 

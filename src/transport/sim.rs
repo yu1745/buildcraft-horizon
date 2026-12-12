@@ -498,6 +498,9 @@ mod tests {
         fn same_item(&self, other: &Self) -> bool {
             self.0 == other.0
         }
+        fn same_kind(&self, other: &Self) -> bool {
+            self.0 == other.0
+        }
         fn identity_hash(&self) -> u64 {
             u64::from(self.0)
         }
