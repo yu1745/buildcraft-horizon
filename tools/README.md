@@ -27,6 +27,10 @@ tests/wp08_states.py           # 占用位的测量：四种方块状态声明�
 性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`ARCHITECTURE.md` 3.13），
 记数字前先看 `uptime`，忙时跑出的数字用分部重跑覆盖掉。
 
+测试客户端一律用 `taskset` 启动，并行的任务各用自己的核：`taskset -c 0-3,8-9 python3 -B tests/wp08.py`。
+宿主把服务端线程绑在允许集合里最快的一个物理核上（本机 CPU 0、1，`client.log` 的 `pinned to CPUs`），不带约束的
+每个实例都选同一个核，而回调的 100 ms 预算按墙钟算。08 的停组在换核启动之后仍出现过，见 `docs/wp08.md`「停组的五次」。
+
 `tools/wasm_chain.py <buildcraft.hmod> <函数编号>...` 解开 `client.log` 里停组回溯的编号（`stopped its group`
 后面的 `<wasm function N>`，最里面的一帧在前）：模块自己的函数没有名字，导入的和导出的有，所以看得出是哪条路径、
 停在哪个宿主接口上。`--calls` 再把模块反汇编（1 到 2 分钟，要 wabt 的 `wasm-objdump`），给出每一帧调了什么。

@@ -30,7 +30,7 @@ BCCE（BuildCraft Community Edition，1.21.1-neoforge 目标）在 Horizon `1878
 | `src/gui/` | 账本框架与斯特林菜单 |
 | `src/models/` | BC8 变量模型的表达式解释器与求值（只进宿主工具，不进 hmod） |
 | `scripts/` | `env.sh`、`build.sh`、`run.sh` |
-| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`、`import-wp08`（见 `tools/README.md`） |
+| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`、`import-wp08`、`wasm_chain.py`（见 `tools/README.md`） |
 | `tests/` | `host.sh`（宿主测试）、`slice1.py`（实机验收）、`wp08.py`（管道部件的实机验收）、`wp08_states.py`（占用位测量） |
 | `assets/`、`data/` | 模组的资源与声明：导入的记在 `.bc-import-manifest.json`，生成的记在 `.bc-generated.json` |
 | `evidence/slice1/` | 验收的截图、对比图、原始数字与日志 |
@@ -138,6 +138,8 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
   插件只有管塞，管线（16 色）已可用，见上面的「08 追加：管道的部件」。
 - 内燃、创造、FE 引擎只有方块和物品；引擎链式供电与朝向逻辑只做了构建，没有专门实测；引擎每 tick 读写 NBT 没有优化。
 - 冷路径预热没有做。普通回调约有 100 ms 预算，机器被别的任务占满时会误触发，整个组被停用，重启客户端恢复。
+  08 在成千条命令铺部件时实测到五次（load 13 以上；单次回调均值不到 1 ms，换核启动后仍有一次，没有解决），
+  见 `docs/wp08.md`「停组的五次」。测试客户端请用 `taskset -c 0-3,8-9` 启动（`tools/README.md`）。
 - 没有验证的：多人联机下的载荷同步（只在单机实机跑过）、`zh_cn` 下的界面、GUI scale 3、生存模式的合成。
 
 ## 文档

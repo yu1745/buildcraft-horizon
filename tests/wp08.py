@@ -15,7 +15,7 @@
 
   tests/wp08.py [--task wp08] [--only plugs,collide,wires,redstone,save,perf] [--skip-reenter]
 
-The package is built first (./scripts/build.sh wp08). Each part gets a new world with a stone platform
+Build first (./scripts/build.sh wp08): this only starts the client. Each part gets a new world with a stone platform
 at y=199; the worlds are deleted at the end. Screenshots, raw numbers and every command with its reply
 go to evidence/wp08/. The exit code is 1 when a check fails. The client is started here and stopped by
 its own pid, never by name.

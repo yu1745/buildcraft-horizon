@@ -49,7 +49,8 @@ const WRITES_A_TICK: usize = 64;
 
 /// One kind of pluggable: BCCE's `PipePluggable` as a definition rather than an instance. What
 /// separates one pluggable from another of the kind is `data`, saved in its pipe's block entity
-/// and handed to every method. Every method has a default: a pluggable says only what it does.
+/// and handed to every method. Three are wanted of every pluggable, `id`, `item` and
+/// `bounding_box`; every other method has a default, so a pluggable says only what it does.
 pub trait Pluggable: Send + Sync {
     /// Its registered name, as BCCE's `PluggableDefinition.identifier` spells it
     /// (`buildcrafttransport:blocker`). A saved pluggable is found again by it: never change it.

@@ -53,7 +53,8 @@ def calls(binary):
     calls, callers, sizes = {}, defaultdict(list), {}
     current, body, count = None, Counter(), 0
     head = re.compile(r"^[0-9a-f]+ func\[(\d+)\]")
-    call = re.compile(r"\| call(?:_indirect)? (\d+)")
+    # `call`, `call_indirect` and their tail-call forms: a hook's last call is often a tail call.
+    call = re.compile(r"\| (?:return_)?call(?:_indirect)? (\d+)")
     for line in objdump(binary, "-d"):
         if " func[" in line:
             if current is not None:
@@ -118,8 +119,7 @@ def main():
 
 def show(binary, wanted, with_calls):
     names = heads(binary)
-    calls, callers, sizes = calls(binary) if with_calls else ({}, defaultdict(list), {})
-    wanted_set = set(wanted)
+    made, callers, sizes = calls(binary) if with_calls else ({}, defaultdict(list), {})
     for depth, index in enumerate(wanted):
         name = names.get(index, "<无名：模块自己的函数>")
         line = f"#{depth} func {index} {short(name)}"
@@ -128,10 +128,10 @@ def show(binary, wanted, with_calls):
         print(line)
         if not with_calls:
             continue
-        for callee, times in calls.get(index, Counter()).most_common():
+        for callee, times in made.get(index, Counter()).most_common():
             if callee in names:
                 print(f"      {times}× 宿主接口 {short(names[callee])}")
-        inner = [(callee, times) for callee, times in calls.get(index, Counter()).most_common() if callee not in names]
+        inner = [(callee, times) for callee, times in made.get(index, Counter()).most_common() if callee not in names]
         print("      调用的无名函数：" + " ".join(f"{callee}×{times}" for callee, times in inner[:16]))
     return 0
 
