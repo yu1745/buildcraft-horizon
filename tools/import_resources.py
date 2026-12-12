@@ -16,6 +16,20 @@ import tempfile
 
 ASSET_FOLDERS = {"blockstates", "models", "textures", "lang", "items", "gui", "atlases"}
 LOCALES = ("en_us", "zh_cn")
+DYES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
+        "purple", "blue", "brown", "green", "red", "black")
+# NeoForge 的公共标签（`c:`）在 Horizon 里没有。配方引用它们的地方换成各标签在原版里的那个成员：
+# `c:ingots/iron` 等只多收别的模组的锭，`c:dyes/<颜色>` 只有那一种染料（`TagsItems.DYES`）。
+# 导入的配方因此只认原版的这些物品，别的模组加进公共标签的东西不算（`docs/wp01.md`「与原版差异」）。
+TAG_ALIASES = {
+    "c:dusts/redstone": "minecraft:redstone",
+    "c:gems/diamond": "minecraft:diamond",
+    "c:gems/lapis": "minecraft:lapis_lazuli",
+    "c:gems/quartz": "minecraft:quartz",
+    "c:ingots/gold": "minecraft:gold_ingot",
+    "c:ingots/iron": "minecraft:iron_ingot",
+    **{f"c:dyes/{dye}": f"minecraft:{dye}_dye" for dye in DYES},
+}
 
 
 def json_bytes(value):
@@ -41,7 +55,7 @@ def ingredient(value):
         if isinstance(value.get("item"), str):
             return value["item"]
         if isinstance(value.get("tag"), str):
-            return "#" + value["tag"]
+            return TAG_ALIASES.get(value["tag"], "#" + value["tag"])
     raise ValueError("non-vanilla ingredient")
 
 
