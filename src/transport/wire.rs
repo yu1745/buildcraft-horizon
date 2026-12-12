@@ -5,6 +5,7 @@
 
 use mod_api::*;
 
+use crate::inventory::nbt::{stack_bytes, stack_of_bytes};
 use crate::transport::sim::{Item, Observer};
 use crate::util::Pos;
 
@@ -72,8 +73,7 @@ impl Message {
         let mut bytes: Vec<u8> = Vec::with_capacity(2 + frame.min(512) * 64);
         bytes.extend_from_slice(&0u32.to_le_bytes());
         for start in starts {
-            let Some(Tag::Compound(stack)) = start.item.stack.to_nbt(host).map(Tag::Compound) else { continue };
-            let Ok(nbt) = Tag::Compound(stack).to_network_bytes() else { continue };
+            let Some(nbt) = stack_bytes(host, &start.item.stack) else { continue };
             let needed = OVERHEAD + nbt.len();
             if count == frame || (count > 0 && bytes.len() + needed > FRAME) {
                 bytes[..4].copy_from_slice(&(count as u32).to_le_bytes());
@@ -118,15 +118,11 @@ impl Message {
             let speed = f32::from_le_bytes(number::<4>(&mut rest)?);
             let uid = i64::from_le_bytes(number::<8>(&mut rest)?);
             let length = u32::from_le_bytes(number::<4>(&mut rest)?) as usize;
-            let (tag, used) = Tag::from_network_bytes(take(&mut rest, length)?, Some(1 << 20)).ok()?;
-            if used != length {
-                return None;
-            }
-            let Tag::Compound(stack) = tag else { return None };
+            let stack = stack_of_bytes(host, take(&mut rest, length)?)?;
             starts.push(Start {
                 pos,
                 item: Item {
-                    stack: ItemStack::from_nbt(host, &stack)?,
+                    stack,
                     uid,
                     to_center,
                     side,

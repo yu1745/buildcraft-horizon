@@ -69,13 +69,10 @@ pub fn connects(a: u8, b: u8) -> bool {
     !(a.extracts && b.extracts) && (a.family == 0 || b.family == 0 || a.family == b.family)
 }
 
-/// What a pipe holds: a stack with its count, and what makes two of them the same item.
-pub trait Stack: Clone {
-    fn count(&self) -> u32;
-    fn with_count(&self, count: u32) -> Option<Self>;
-    /// Whether both are one and the same item (`ItemStack.isSameItemSameTags`), count apart.
-    fn same_item(&self, other: &Self) -> bool;
-}
+/// What a pipe holds: a stack with its count, and what makes two of them the same item. The
+/// trait itself lives with the inventories (`crate::inventory::stack`), which added
+/// `identity_hash` to the three methods it had here.
+pub use crate::inventory::stack::Stack;
 
 /// One item in one pipe, in one of its two halves.
 #[derive(Clone, Debug, PartialEq)]
@@ -500,6 +497,9 @@ mod tests {
         }
         fn same_item(&self, other: &Self) -> bool {
             self.0 == other.0
+        }
+        fn identity_hash(&self) -> u64 {
+            u64::from(self.0)
         }
     }
 

@@ -7,6 +7,7 @@
 pub mod commands;
 pub mod energy;
 pub mod gui;
+pub mod inventory;
 pub mod mj;
 pub mod transport;
 pub mod util;
