@@ -69,5 +69,9 @@ EOF
 selection+=(--include data/buildcraftcore/loot_table/blocks/engine.json)
 "$root/tools/import-bcce" --output "$output" --report "$output/import-report.json" \
     "${selection[@]}" "${args[@]}"
+# The engine shells: BCCE's one variable model, baked once for each of the five engine types.
+baked=$root/.build-test/bake-slice1
+rm -rf -- "$baked"
+"$root/tools/bake_bcmodels" "$baked" buildcraftcore engine
 python3 -B "$root/tools/slice1_assets.py" --source "$source/src/main/resources" \
-    --output "$output" --report "$output/import-report.json"
+    --output "$output" --baked "$baked/assets/buildcraftcore" --report "$output/import-report.json"

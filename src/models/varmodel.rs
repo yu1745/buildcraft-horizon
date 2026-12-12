@@ -4,8 +4,10 @@
 
 use std::collections::HashMap;
 
-use crate::expr::{self, Expr, Scope, Value, FACING};
-use crate::json::{self, Json};
+// `super`, not `crate`: the tests and tools/bake_bcmodels compile these files from different
+// crate roots, but always as siblings.
+use super::expr::{self, Expr, Scope, Value, FACING};
+use super::json::{self, Json};
 
 /// Minecraft's `Direction` order, which is also `mod_api::Direction`'s.
 pub const DIRECTIONS: [&str; 6] = ["down", "up", "north", "south", "west", "east"];

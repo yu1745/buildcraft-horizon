@@ -3,8 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::json::Json;
-use crate::varmodel::{DIRECTIONS, Quad, face_corners, facing};
+// `super`, not `crate`: the tests and tools/bake_bcmodels compile these files from different
+// crate roots, but always as siblings.
+use super::json::Json;
+use super::varmodel::{DIRECTIONS, Quad, face_corners, facing};
 
 pub struct Baked {
     pub elements: Vec<Json>,

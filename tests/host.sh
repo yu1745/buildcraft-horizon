@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Every test that needs no game: the engine simulation and the piston animation, the travelling
+# items and the diamond pipe's routing, the expression interpreter, the variable model evaluator and
+# the bake. They time nothing, so they run on any machine.
+#   tests/host.sh            all of them
+#   tests/host.sh engine|transport|models|bake
+# Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${BC_TEST_DIR:-"$root/.build-test"}
+export SPIKE_BAKE_OUT="$out/bake"
+rustc=${BC_RUSTC:-+1.99.1}
+mkdir -p "$out"
+
+engine() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/engine.rs" -o "$out/engine-tests"
+    "$out/engine-tests"
+}
+transport() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
+    "$out/transport-tests"
+}
+models() {
+    "$root/tests/models.sh"
+}
+# The bake tool as the importer runs it: five engine shells and the gate's 240 states.
+bake() {
+    rm -rf -- "$out/bake-tool"
+    "$root/tools/bake_bcmodels" "$out/bake-tool" buildcraftlib all
+    local engine gate
+    engine=$(find "$out/bake-tool/assets/buildcraftlib/models/block/engine" -name '*.json' | wc -l)
+    gate=$(find "$out/bake-tool/assets/buildcraftlib/models/block/gate" -name '*.json' | wc -l)
+    [[ $engine == 5 && $gate == 240 ]] || { echo "bake wrote $engine engine and $gate gate models" >&2; exit 1; }
+    echo "bake tool: $engine engine models, $gate gate models"
+}
+
+if (($#)); then
+    for suite in "$@"; do
+        case $suite in
+            engine|transport|models|bake) "$suite" ;;
+            *) echo "unknown suite '$suite'" >&2; exit 2 ;;
+        esac
+    done
+else
+    engine
+    transport
+    models
+    bake
+fi

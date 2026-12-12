@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Bakes BC8 variable models to vanilla block models: the offline route of ARCHITECTURE.md.
+#   tools/bake_bcmodels OUT_DIR NAMESPACE [engine|gate|all]
+# The program is compiled from tools/bake_bcmodels.rs into .build-test/ (BC_TEST_DIR changes that),
+# so nothing is written outside the project. BC_RUSTC names another compiler than 1.99.1.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${BC_TEST_DIR:-"$root/.build-test"}
+mkdir -p "$out"
+program=$out/bake_bcmodels
+exec 9>"$out/bake_bcmodels.lock"
+flock 9
+rustc "${BC_RUSTC:-+1.99.1}" --edition 2024 "$root/tools/bake_bcmodels.rs" -o "$program.tmp"
+mv "$program.tmp" "$program"
+exec "$program" "$@"

@@ -2,8 +2,8 @@
 """Generates what the first slice needs and no BCCE file maps onto:
 
  - `buildcraftcore:engine`: the block, its 30-state blockstate and a shell model per engine type
-   (BCCE draws the shell with `builtin:rotate_facing`; here the blockstate turns a static model, as
-   spike-03 recommends);
+   (the shell is `engine_base.json` baked by tools/bake_bcmodels; BCCE draws it with
+   `builtin:rotate_facing`, here the blockstate turns the static model, as spike-03 recommends);
  - `buildcrafttransport:pipe_holder`, one block for every pipe kind. BCCE keeps a pipe's kind in its
    block entity and draws core and arms in code (`PipeBaseModelGenStandard`). Here the kind is a
    block-state property, fixed once so state ids never move, and the body is a multipart of static
@@ -40,6 +40,8 @@ CORNERS = {
     "east": ((1, 1, 1), (1, 0, 1), (1, 0, 0), (1, 1, 0)),
 }
 ENGINE_TYPES = ("wood", "stone", "iron", "creative", "fe")
+# The file tools/bake_bcmodels writes an engine type's shell to, under `models/block/engine/`.
+ENGINE_BAKED = {"wood": "redstone", "stone": "stone", "iron": "iron", "creative": "creative", "fe": "fe"}
 ENGINE_ITEMS = {
     "wood": "buildcraftcore:engine_redstone",
     "stone": "buildcraftenergy:engine_stone",
@@ -258,22 +260,22 @@ def arm_quads(side):
     return quads
 
 
-def shell_model(kind):
-    """`buildcraftlib:models/block/engine_base.json`: the base plate and the trunk."""
+def shell_model(baked, kind):
+    """`buildcraftlib:models/block/engine_base.json` as tools/bake_bcmodels baked it: the base plate
+    and the trunk. The bake names a texture after the model's, `<namespace>:block/engine/<name>`;
+    they go back to BCCE's own sprites, which the importer copies."""
     back, side, trunk = ENGINE_TEXTURES[kind]
-
-    def faces(bottom, top, whole, edge):
-        return {"down": {"uv": whole, "texture": bottom}, "up": {"uv": whole, "texture": top},
-                "north": {"uv": edge, "texture": "#1"}, "south": {"uv": edge, "texture": "#1"},
-                "west": {"uv": edge, "texture": "#1"}, "east": {"uv": edge, "texture": "#1"}}
-
-    return {
-        "textures": {"particle": back, "0": back, "1": side, "2": trunk},
-        "elements": [
-            {"from": [0, 0, 0], "to": [16, 4, 16], "faces": faces("#0", "#0", [0, 0, 16, 16], [0, 0, 16, 4])},
-            {"from": [4, 4, 4], "to": [12, 16, 12], "faces": faces("#2", "#2", [0, 0, 8, 8], [8, 0, 16, 12])},
-        ],
-    }
+    model = load_json(baked.joinpath("models/block/engine", f"{ENGINE_BAKED[kind]}.json").read_bytes())
+    known = {"chamber": "buildcraftlib:blocks/engine/chamber_base", "trunk": trunk}
+    for name, sprite in model["textures"].items():
+        if not sprite.startswith("#"):
+            short = sprite.rsplit("/", 1)[1]
+            if short not in known:
+                if not short.endswith(("_back", "_side")):
+                    raise ValueError(f"{sprite} in the baked shell of the {kind} engine")
+                known[short] = back if short.endswith("_back") else side
+            model["textures"][name] = known[short]
+    return model
 
 
 def pipe_shapes():
@@ -316,13 +318,13 @@ def pipe_loot(kinds):
     }]}
 
 
-def generate(source):
+def generate(source, baked):
     """Every generated file, by path from the project root, and the numbers for the report."""
     files, without_body = {}, {}
     sprites = Sprites(source)
     states = {}
     for kind in ENGINE_ITEMS:
-        files[Path("assets/buildcraftcore/models/block/engine", f"{kind}.json")] = json_bytes(shell_model(kind))
+        files[Path("assets/buildcraftcore/models/block/engine", f"{kind}.json")] = json_bytes(shell_model(baked, kind))
         for facing in DIRS:
             states[f"type={kind},facing={facing}"] = {"model": f"buildcraftcore:block/engine/{kind}",
                                                       **ENGINE_ROTATION[facing]}
@@ -403,10 +405,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--source", type=Path, required=True, help="BCCE's effective resource tree")
     parser.add_argument("--output", type=Path, required=True, help="project root")
+    parser.add_argument("--baked", type=Path, required=True,
+                        help="assets/<namespace> as tools/bake_bcmodels wrote it")
     parser.add_argument("--report", type=Path, help="the import report to add this step's numbers to")
     args = parser.parse_args()
     root, source = args.output.resolve(), args.source.resolve()
-    files, report = generate(source)
+    files, report = generate(source, args.baked.resolve())
     manifest = root / GENERATED
     previous = set(load_json(manifest.read_bytes())) if manifest.exists() else set()
     for path in previous - set(files):

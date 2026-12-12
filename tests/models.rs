@@ -263,7 +263,15 @@ fn bounds(corners: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
 }
 
 const ENGINE_BASE: &str = include_str!("../src/models/fixtures/engine_base.json");
-const ENGINE_KINDS: [(&str, &str); 3] = [("redstone", "wood"), ("stone", "stone"), ("iron", "iron")];
+/// The engine types with a shell model: the name BCCE's item uses for the type, the namespace of
+/// its textures and their folder.
+const ENGINE_KINDS: [(&str, &str, &str); 5] = [
+    ("redstone", "buildcraftcore", "wood"),
+    ("stone", "buildcraftenergy", "stone"),
+    ("iron", "buildcraftenergy", "iron"),
+    ("creative", "buildcraftcore", "creative"),
+    ("fe", "buildcraftenergy", "fe"),
+];
 
 /// The engine's shell, `engine_base` through the same pipeline: one static model a kind. Each
 /// kind's blockstate names it for the six facings, as the shell stays upright: only the
@@ -280,7 +288,7 @@ pub fn bake_engine(out: &std::path::Path, namespace: &str) -> usize {
             other => {
                 let (folder, face) = other.rsplit_once('/')?;
                 let kind = folder.rsplit_once('/')?.1;
-                if !ENGINE_KINDS.iter().any(|(_, kind_of)| *kind_of == kind) || !matches!(face, "back" | "side") {
+                if !ENGINE_KINDS.iter().any(|(_, _, kind_of)| *kind_of == kind) || !matches!(face, "back" | "side") {
                     return None;
                 }
                 format!("engine/{kind}_{face}")
@@ -289,15 +297,15 @@ pub fn bake_engine(out: &std::path::Path, namespace: &str) -> usize {
         Some(format!("{namespace}:block/{name}"))
     };
     let mut variants: Vec<(String, Json)> = Vec::new();
-    for (kind, textures) in ENGINE_KINDS {
+    for (kind, folder, textures) in ENGINE_KINDS {
         let text = ENGINE_BASE
             .replace(
                 "buildcraftcore:blocks/engine/wood/back",
-                &format!("buildcraftenergy:blocks/engine/{textures}/back"),
+                &format!("{folder}:blocks/engine/{textures}/back"),
             )
             .replace(
                 "buildcraftcore:blocks/engine/wood/side",
-                &format!("buildcraftenergy:blocks/engine/{textures}/side"),
+                &format!("{folder}:blocks/engine/{textures}/side"),
             );
         let model = varmodel::load(&text, &|_| None).unwrap();
         let groups = Instance::new(&model).bake(&model, 0.0).unwrap();
@@ -342,7 +350,7 @@ fn the_engine_shell_bakes_through_the_same_pipeline() {
     let out = std::path::PathBuf::from(
         std::env::var("SPIKE_BAKE_OUT").unwrap_or_else(|_| "target/spike-bake".to_owned()),
     );
-    assert_eq!(bake_engine(&out, "spike_03_engines"), 18);
+    assert_eq!(bake_engine(&out, "spike_03_engines"), 30);
     let text = std::fs::read_to_string(out.join("assets/spike_03_engines/models/block/engine/stone.json")).unwrap();
     let parsed = json::parse(&text).unwrap();
     let elements = parsed.get("elements").unwrap().array().unwrap();
@@ -361,8 +369,8 @@ fn the_engine_shell_bakes_through_the_same_pipeline() {
             assert!(texture.starts_with('#') && declared.contains(&name), "{texture} in {declared:?}");
         }
     }
-    for kind in ENGINE_KINDS {
-        let state = std::fs::read_to_string(out.join(format!("assets/spike_03_engines/blockstates/engine_{}.json", kind.0))).unwrap();
+    for (kind, _, _) in ENGINE_KINDS {
+        let state = std::fs::read_to_string(out.join(format!("assets/spike_03_engines/blockstates/engine_{kind}.json"))).unwrap();
         let parsed = json::parse(&state).unwrap();
         assert_eq!(parsed.get("variants").unwrap().object().unwrap().len(), 6);
     }
@@ -442,7 +450,7 @@ fn the_gate_bakes_to_static_block_models() {
     assert!(quads >= 240 * 6);
     assert!(leds.is_empty(), "the gate has no leds");
     // Each written model parses again and names existing textures only.
-    let models = out.join(format!("assets/{namespace}/models/block/gate"));
+    let models = out.join("assets/spike_03_engines/models/block/gate");
     let mut files = 0;
     for entry in std::fs::read_dir(&models).unwrap() {
         let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
