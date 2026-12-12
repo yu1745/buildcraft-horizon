@@ -1006,18 +1006,20 @@ where
 }
 
 /// Tells every pluggable on the pipe which of its wires began or stopped being powered, and puts
-/// what they changed back. Whether their data changed.
+/// what they changed back, the new power kept: the table already holds it. Whether they changed
+/// their data or what they feed the wires.
 fn told_power(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, was: u8, now: u8) -> bool {
     let Some(mut after) = with_known(name, |table| table.pipes.get(&pos).cloned()).flatten() else { return false };
-    after.powered = was;
-    let changed = ask(host, level, pos, &mut after, |definition, _, pipe, data| {
+    after.powered = now;
+    let before = after.clone();
+    let _ = ask(host, level, pos, &mut after, |definition, _, pipe, data| {
         for part in 0..8 {
             if was >> part & 1 != now >> part & 1 && let Some(colour) = pipe.wire_colour(part) {
                 definition.wires_changed(pipe, data, colour);
             }
         }
     });
-    changed && store(name, pos, &after).is_some()
+    (after.plugs != before.plugs || after.outputs != before.outputs) && store(name, pos, &after).is_some()
 }
 
 /// `bc plug`, `bc wire`, `bc emit`, `bc signal`, `bc wrench`: the tools the acceptance script

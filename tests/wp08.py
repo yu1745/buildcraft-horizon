@@ -79,10 +79,26 @@ class Game:
         self.process = None
         self.worlds = []
         self.output = None
+        self.counting = False
+        self.counted = {}
 
     def trace(self, command, reply):
+        if self.counting:
+            kind = re.sub(r"-?\d+", "N", " ".join(command.split()[:6]))
+            self.counted[kind] = self.counted.get(kind, 0) + 1
+            return
         self.log.write(f"{time.strftime('%H:%M:%S')} {command}\n    {json.dumps(reply, ensure_ascii=False)[:900]}\n")
         self.log.flush()
+
+    def count_only(self, counting=True):
+        """From now on commands are counted by kind and not written line by line, until called
+        with False again: the perf part lays 6000 parts by command, and a line each says nothing
+        their count does not."""
+        self.counting = counting
+        if not counting and self.counted:
+            self.log.write(f"## {sum(self.counted.values())} commands, counted by kind and not written line by line: {self.counted}\n")
+            self.log.flush()
+            self.counted = {}
 
     def say(self, text):
         print(text, flush=True)
@@ -242,6 +258,7 @@ class Game:
         line = self.bc("plug", *pos)
         match = LINE.fullmatch(line.strip())
         if match is None:
+            self.count_only(False)
             raise SystemExit(f"bc plug {pos} answered something else: {line!r}")
         plugs = {}
         for item in match[4].split():
@@ -310,6 +327,17 @@ class Game:
                 "frame_p50_ms": reply["p50_ms"], "frame_p95_ms": reply["p95_ms"],
                 "frame_p99_ms": reply["p99_ms"], "frame_max_ms": reply["max_ms"]}
 
+    def steady(self, rounds=8, seconds=2):
+        """`bench` again until two in a row are within a quarter of each other: a world just
+        opened is still loading and meshing chunks. Then the measure itself, 5 seconds."""
+        first = self.bench(seconds)
+        for _ in range(rounds):
+            second = self.bench(seconds)
+            if max(first["frame_p95_ms"], second["frame_p95_ms"]) <= 4.0 * min(first["frame_p95_ms"], second["frame_p95_ms"]):
+                break
+            first = second
+        return self.bench()
+
     def clocks(self, samples=6):
         """The server's own clock (`bc stats`), `samples` reads a second apart."""
         found = []
@@ -350,7 +378,8 @@ class Checks:
         self.game, self.results = game, []
 
     def that(self, name, ok, detail=""):
-        self.results.append({"check": name, "ok": bool(ok), "detail": str(detail)[:400]})
+        # A check's own numbers go whole into the record; a text is cut for it.
+        self.results.append({"check": name, "ok": bool(ok), "detail": detail if isinstance(detail, dict) else str(detail)[:400]})
         self.game.say(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:300]}"))
 
     def failed(self):
@@ -802,18 +831,25 @@ def perf(game, checks):
     game.stand(25.5, TOP + 40, 19.5)
     game.raw("look", 180, 89, timeout=30)
     game.wait(20)
-    bare = game.bench()
+    bare = game.steady()
     bare_clocks = game.clocks(4)
     started = time.monotonic()
     laid = 0
-    for line in lines:
-        for pos in line:
-            game.bc("plug", *pos, "up", BLOCKER_ID)
-            for corner in ("+++", "++-", "-+-", "-++"):
-                game.bc("wire", *pos, CORNERS[corner], "red")
-            game.bc("wire", *pos, CORNERS["---"], "blue")
-            laid += 1
+    game.count_only()
+    try:
+        for line in lines:
+            for pos in line:
+                game.bc("plug", *pos, "up", BLOCKER_ID)
+                for corner in ("+++", "++-", "-+-", "-++"):
+                    game.bc("wire", *pos, CORNERS[corner], "red")
+                game.bc("wire", *pos, CORNERS["---"], "blue")
+                laid += 1
+    finally:
+        # Written even where a command is left without its answer: how far the laying got.
+        game.log.write(f"## laid {laid} of 1000 pipes\n")
+        game.log.flush()
     seconds = time.monotonic() - started
+    game.count_only(False)
     game.wait(120)
     corners = (lines[0][0], lines[0][-1], lines[-1][0], lines[-1][-1])
     sample = [game.parts(pos)["wires"] for pos in corners]

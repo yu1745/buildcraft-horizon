@@ -26,12 +26,12 @@ BCCE（BuildCraft Community Edition，1.21.1-neoforge 目标）在 Horizon `1878
 |---|---|
 | `src/lib.rs`、`src/commands.rs`、`src/util.rs`、`src/mj.rs` | 入口、`/bc` 命令、工具、MJ 单位 |
 | `src/energy/` | 引擎：模拟、活塞动画、运动件绘制、方块实体与注册 |
-| `src/transport/` | 物品管道：推进、路由、载荷、世界读写与存档、客户端插值、管理器 |
+| `src/transport/` | 物品管道：推进、路由、载荷、世界读写与存档、客户端插值、管理器；`plug/` 是管道的部件（08）：插件框架、命中、绘制、管线 |
 | `src/gui/` | 账本框架与斯特林菜单 |
 | `src/models/` | BC8 变量模型的表达式解释器与求值（只进宿主工具，不进 hmod） |
 | `scripts/` | `env.sh`、`build.sh`、`run.sh` |
-| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`（见 `tools/README.md`） |
-| `tests/` | `host.sh`（宿主测试）、`slice1.py`（实机验收） |
+| `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1`、`import-wp08`（见 `tools/README.md`） |
+| `tests/` | `host.sh`（宿主测试）、`slice1.py`（实机验收）、`wp08.py`（管道部件的实机验收）、`wp08_states.py`（占用位测量） |
 | `assets/`、`data/` | 模组的资源与声明：导入的记在 `.bc-import-manifest.json`，生成的记在 `.bc-generated.json` |
 | `evidence/slice1/` | 验收的截图、对比图、原始数字与日志 |
 
@@ -74,6 +74,7 @@ tools/hdb ready              # 控制套接字 control/bc-R0.sock；子命令见
 tests/host.sh                # 不需要游戏：引擎、管道、模型、烘焙工具
 ./scripts/build.sh R0 && python3 -B tests/slice1.py        # 切片的实机验收（1280x720、GUI scale 2）
 python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的部分，其余证据不动
+./scripts/build.sh wp08 && python3 -B tests/wp08.py       # 管道部件的实机验收（960x540），同样可以 --only 分部
 ```
 
 `slice1.py` 自己启动并结束客户端，每个部分用一个新世界，结束后删掉；截图、对比图、原始数字和每条控制命令
@@ -111,6 +112,19 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
 
 宿主测试：`tests/host.sh` 的引擎 14 项、管道 18 项、模型 11 项通过；烘焙工具写出 5 个引擎外壳模型和门的 240 个状态。
 
+## 08 追加：管道的部件
+
+- `buildcrafttransport:pipe_holder` 多了 `plug`、`wire` 两个布尔（共 10240 态）和方块实体里的部件：每个面一个插件、
+  每个角一根线。第一个插件是管塞（`plug_blocker`，BCCE 的 `PluggableBlocker`）；管线 `wire/<颜色>` 16 种。
+  插件框架的接口说明、最小示例和给 12、13、26 包的话都在 `docs/wp08.md` 的「怎么加一个新插件」。
+- 行为：六面装卸、按部件命中与线框、扳手或徒手只拆命中的一件、插件挡住连接、拆整根管掉落全部部件；
+  管线沿管道连通、同色成一个系统、有红石读写接口；重进世界状态一致。
+- 管子进了 `mineable/pickaxe`，并声明 `requires_tool: false`：徒手拆也掉落（BCCE 的管子不要求工具）。
+- 调试：`/bc plug`、`/bc wire`、`/bc emit`、`/bc signal`、`/bc input`、`/bc aim`、`/bc wrench`。
+- `tests/wp08.py` 的 42 项检查、`tests/host.sh plug` 的 14 项通过；证据在 `evidence/wp08/`。
+  占用位为什么放方块实体：`ARCHITECTURE.md` 3.2 与 `evidence/wp08/occupancy-*`。
+- 导入顺序：`tools/import-slice1` 之后必须再跑 `tools/import-wp08`。
+
 ## 已知差异、降级与未验证
 
 与 BCCE 相比，R0 交付时留着这些（详见 `ARCHITECTURE.md` 第 6 节）：
@@ -120,7 +134,8 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
   展开态面板那 0.52% 的差异主要就是它。归工作包 03 与 07。
 - 所有者账本的头像画成锁图标（基线是人脸）：1878df8 的 `draw.entity` 画不出玩家头。
 - 基线把展开账本里的文字和图标画得比原色暗约 1%，原因没有查到；账本用 `within_8` 判定。
-- 木管「填充」贴图、lapis 与 daizuli 管的物品没有做；插件、门、管线、伪装、透镜与流体、动力管道都还没有行为。
+- 木管「填充」贴图、lapis 与 daizuli 管的物品没有做；门、伪装、透镜与流体、动力管道都还没有行为。
+  插件只有管塞，管线（16 色）已可用，见上面的「08 追加：管道的部件」。
 - 内燃、创造、FE 引擎只有方块和物品；引擎链式供电与朝向逻辑只做了构建，没有专门实测；引擎每 tick 读写 NBT 没有优化。
 - 冷路径预热没有做。普通回调约有 100 ms 预算，机器被别的任务占满时会误触发，整个组被停用，重启客户端恢复。
 - 没有验证的：多人联机下的载荷同步（只在单机实机跑过）、`zh_cn` 下的界面、GUI scale 3、生存模式的合成。
@@ -130,4 +145,5 @@ python3 -B tests/slice1.py --only perf,gold               # 只重跑点名的�
 - `ARCHITECTURE.md`：工程布局、14 项架构决策（把 `spikes/*/NOTES.md` 的结论落成规则）、提交前的检查单。
 - `WORKPACKAGES.md`：32 个工作包的上游边界、依赖、验收方式与派包顺序。
 - `tools/README.md`：构建、运行、`hdb`、`ui-compare`、资源导入的用法与实机经验。
+- `docs/wp08.md`：管道多部件框架（08）的交付文档：结论、怎么加一个新插件、验收数字、差异与未验证。
 - 工程根 `AGENTS.md`、`docs/`（`SPIKE-COMMON.md`、`PLAN.md`、`WP-COMMON.md`）：Horizon 文档索引、通用约定与进度。

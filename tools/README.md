@@ -12,18 +12,25 @@
 ./scripts/run.sh R0            # 启动客户端（默认 960x540；BC_WIDTH/BC_HEIGHT 改窗口，BC_RENDER_DISTANCE 改视距）
 tests/host.sh                  # 不需要游戏的测试：引擎、管道、模型、烘焙工具
 tests/slice1.py                # 切片的实机验收（自己启动并结束客户端，1280x720）
+tests/wp08.py                  # 管道部件的实机验收（插件、碰撞、管线、红石、重进、1000 根的帧时间），960x540
+tests/wp08_states.py           # 占用位的测量：四种方块状态声明各自的形状表、启动时间、状态总数
 ```
 
 `build.sh` 可设 `CARGO_TARGET_DIR`（默认 `target/<任务名>`）、`CARGO_BUILD_JOBS`（默认 6）、
 `RUSTUP_TOOLCHAIN`（默认 1.99.1）、`BC_HORIZON_HOME`（默认 `~/Desktop/mc/horizon`，读客户端与资源）、
 `BC_SDK_DIR`（默认工程旁的 `vendor/horizon-1878df8`）。hmod 变化时脚本会删掉游戏目录的 `.horizon-cache`，
-所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|models|bake` 只跑一部分，
+所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|plug|models|bake` 只跑一部分，
 产物在 `.build-test/`（`BC_TEST_DIR` 可改）。
 
 `tests/slice1.py --only perf,gold` 只重跑点名的部分（`gui,engines,pipes,perf,gold`）：本部分的检查与图片
 替换 `evidence/slice1/summary.json` 里原有的，其它部分原样保留，命令记录写 `run-<部分>.log`。
 性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`ARCHITECTURE.md` 3.13），
 记数字前先看 `uptime`，忙时跑出的数字用分部重跑覆盖掉。
+
+`tools/wasm_chain.py <buildcraft.hmod> <函数编号>...` 解开 `client.log` 里停组回溯的编号（`stopped its group`
+后面的 `<wasm function N>`，最里面的一帧在前）：模块自己的函数没有名字，导入的和导出的有，所以看得出是哪条路径、
+停在哪个宿主接口上。`--calls` 再把模块反汇编（1 到 2 分钟，要 wabt 的 `wasm-objdump`），给出每一帧调了什么。
+需要 wabt（`npm i -g wabt`）。
 
 ## hdb：控制客户端
 
@@ -64,8 +71,17 @@ tools/hdb wait-log <日志> <正则>
 | 帧时间 | `bench <秒> raw`、`stats` | 回 `frame_ms` 数组和 p50/p95/p99/max、`cpu`、`gpu`、`avg_fps` |
 | 聊天 | `command <原版命令>` | 回 `chat` 行；负坐标要用 `~` 相对的写法 |
 
-实机验收的几条经验：新世界先 `gamerule doMobSpawning false` 并 `time 6000`；玩家站的平台由 `fill` 铺出来，
-每换世界出生点不同；`status` 的 `server` 在标题屏是 `null`；机器忙时一条命令往返 2–5 tick。
+实机验收的几条经验：新世界先 `gamerule minecraft:spawn_mobs false`（这个引擎版本的规则名，`doMobSpawning` 报参数错误）
+并 `time 6000`；玩家站的平台由 `fill` 铺出来，每换世界出生点不同；`status` 的 `server` 在标题屏是 `null`；
+机器忙时一条命令往返 2–5 tick。
+
+`tests/wp08.py` 里用到、别处也会踩到的几条：
+
+- `interact X Y Z FACE` 和 `break X Y Z` 都会先把视角转到那个面的中心。要精确瞄准，按眼位算出 yaw/pitch 后 `look`，
+  再 `mouse right click`；前后各等 2 tick（客户端的准星目标是上一帧的；点击在游戏里处理之前就 `tp` 会把它带走）。
+- 玩家的眼位、位置、血量在 `state` 里，`status` 没有。`tp` 的落点被挡时静默不动；生存模式落体不能用校验站位的封装。
+- 性能对照要先等区块加载和网格化结束再量，否则刚开世界时的数偏大。
+- `bc aim <pos>` 说出服务端把视线落在哪个部件上、最近 4 次点击做了什么；排查装卸和命中先看它。
 
 ## ui-compare：GUI 与基线对照
 
@@ -128,3 +144,8 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
   生成的文件记在 `.bc-generated.json`，下次导入会删掉不再生成的文件。
 
 工作包为自己的资源加 `tools/import-wp<编号>`：写好自己的选择参数，**语言键只追加**。
+`tools/import-wp08` 是 08 的：管塞（模型 `plugs/blocker`、贴图、物品、名字）、16 种颜色的管线（`textures/wires/` 的贴图、
+`wire/<颜色>` 物品及其模型和贴图、名字）、`plugs` 创造栏、线的物品贴图目录（`assets/minecraft/atlases/items.json`），
+以及把 `pipe_holder` 加进 `data/minecraft/tags/block/mineable/pickaxe.json`（BCCE 把它列在里面；不在 mineable 标签里的
+内容方块不掉落）。管道方块的声明（`plug`、`wire` 两个属性和形状表、`blocks.json` 里的 `wires/` 目录）是
+`tools/slice1_assets.py` 的。**顺序**：`tools/import-slice1`，然后各包的导入器——语言文件是追加写的，顺序反了会缺键。

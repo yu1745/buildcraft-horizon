@@ -253,8 +253,21 @@ fn commit(host: &mut dyn ServerHost, level: LevelRef, name: &str, edit: &Edit) -
                 return Err(());
             }
         }
-        host.set_block_property(pos, "plug", if edit.next.any_plug() { "true" } else { "false" });
-        host.set_block_property(pos, "wire", if edit.next.any_wire() { "true" } else { "false" });
+        // A property is written only when its value changes: written with the value the block
+        // held, it costs the host a round of shape updates and neighbour notices all the same,
+        // which is most of what an edit costs.
+        let (held_plug, held_wire) = {
+            let states = host.block_states();
+            let state = level.block_state(&*host, pos);
+            let holds = |key: &str| state.is_some_and(|state| state.property(&states, key).ok().flatten() == Some("true"));
+            (holds("plug"), holds("wire"))
+        };
+        if held_plug != edit.next.any_plug() {
+            host.set_block_property(pos, "plug", if edit.next.any_plug() { "true" } else { "false" });
+        }
+        if held_wire != edit.next.any_wire() {
+            host.set_block_property(pos, "wire", if edit.next.any_wire() { "true" } else { "false" });
+        }
         if let Some((side, joined)) = edit.join {
             host.set_block_property(pos, plug::SIDES[side], if joined { "true" } else { "false" });
         }
@@ -271,18 +284,22 @@ fn commit(host: &mut dyn ServerHost, level: LevelRef, name: &str, edit: &Edit) -
 }
 
 /// What follows an edit of the pipe at `pos`: its connections and its neighbours' are checked at
-/// the level's next tick, and a pluggable that was taken off is told so.
-fn after(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, removed: Option<(&'static dyn Pluggable, Compound)>) {
+/// the level's next tick, and a pluggable that was taken off is told so, once, with the pipe as
+/// it is without it.
+fn after(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, removed: Option<(usize, Plug)>) {
     transport::recheck(name, pos);
     for face in 0..6 {
         transport::recheck(name, plug::offset(pos, face));
     }
     let Some(mut fittings) = plug::fittings(name, pos) else { return };
-    if let Some((definition, data)) = removed {
-        let _ = plug::ask(host, level, pos, &mut fittings, |_, _, pipe, _| definition.removed(pipe, &data));
+    let before = fittings.clone();
+    if let Some((side, plug)) = removed {
+        let mut pipe = Pipe { host: &mut *host, level, pos, side, fittings: &mut fittings };
+        plug.def.removed(&mut pipe, &plug.data);
     }
-    let saved = plug::ask(host, level, pos, &mut fittings, |definition, _, pipe, data| definition.connection_changed(pipe, data));
-    if saved {
+    let _ = plug::ask(host, level, pos, &mut fittings, |definition, _, pipe, data| definition.connection_changed(pipe, data));
+    // What they changed is kept, be it their data or what they set the pipe to give.
+    if fittings != before {
         plug::store(name, pos, &fittings);
         plug::write_one(host, level, name, pos);
     }
@@ -321,8 +338,8 @@ fn place(
 }
 
 /// What taking the part aimed at off the pipe changes: the pipe after it, what it drops and the
-/// pluggable that left, if one did. `None` for the pipe's core and arms: those are the pipe.
-fn removal(snapshot: &Snapshot, target: geom::Target) -> Option<(Pos, Fittings, Vec<ItemStack>, Option<Plug>)> {
+/// face and pluggable that left, if one did. `None` for the pipe's core and arms: those are the pipe.
+fn removal(snapshot: &Snapshot, target: geom::Target) -> Option<(Pos, Fittings, Vec<ItemStack>, Option<(usize, Plug)>)> {
     let mut next = snapshot.here.clone();
     let (mut drops, mut left) = (Vec::new(), None);
     let wire = |colour: u8, count: u32| plug::wire_item(colour).and_then(|item| ItemStack::new(item, count));
@@ -330,7 +347,7 @@ fn removal(snapshot: &Snapshot, target: geom::Target) -> Option<(Pos, Fittings, 
         geom::Target::Plug(side) => {
             let plug = next.plugs[side].take()?;
             drops.extend(plug.def.drops(&plug.data));
-            left = Some(plug);
+            left = Some((side, plug));
         }
         geom::Target::Wire(part) => {
             let colour = next.wires[part];
@@ -504,7 +521,7 @@ fn on_destroyed(host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<
     if !commit(host, level, &name, &edit) {
         return Some(false);
     }
-    after(host, level, &name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+    after(host, level, &name, pos, left);
     if player.is_creative(&*host) != Some(true) {
         let at = pos.map(|value| f64::from(value) + 0.5);
         for stack in drops {
@@ -520,8 +537,8 @@ fn pick(host: &dyn Host, event: &mut CloneItemStackEvent<'_>) -> Option<ItemStac
     if event.state.block() != transport::block_key() {
         return None;
     }
-    // Told no player: of this level's, the one whose own ray ends on the pipe.
-    let aimed = online_players(host)?.into_iter().find_map(|player| {
+    // Told no player: of the level the block is in, the one whose own ray ends on the pipe.
+    let aimed = online_players(host, event.dimension.key().id())?.into_iter().find_map(|player| {
         let level = player.level(host)?;
         aimed(host, player, level, at(event.pos), None)
     })?;
@@ -534,9 +551,9 @@ fn pick(host: &dyn Host, event: &mut CloneItemStackEvent<'_>) -> Option<ItemStac
     }
 }
 
-/// The players of the host's level, as a hook told no player finds them.
-fn online_players(host: &dyn Host) -> Option<Vec<PlayerRef>> {
-    let level = host.level(&host.dimension())?;
+/// The players of the level `dimension`, as a hook told no player finds them.
+fn online_players(host: &dyn Host, dimension: &str) -> Option<Vec<PlayerRef>> {
+    let level = host.level(dimension)?;
     level.online_players(host)
 }
 
@@ -559,7 +576,7 @@ fn unwrench(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, name:
     if !commit(host, level, name, &edit) {
         return false;
     }
-    after(host, level, name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+    after(host, level, name, pos, left);
     for stack in drops {
         let _ = player.give_stack(host, stack);
     }
@@ -642,12 +659,12 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
     let level = host.level(&name).ok_or("no level")?;
     let pos = position(argument)?;
     let pipe = || plug::fittings(&name, pos).ok_or_else(|| "no pipe there".to_owned());
-    let saved = |host: &mut dyn ServerHost, next: Fittings, join, left: Option<Plug>| -> Result<String, String> {
+    let saved = |host: &mut dyn ServerHost, next: Fittings, join, left: Option<(usize, Plug)>| -> Result<String, String> {
         let edit = Edit { pos, next, join, cost: None };
         if !commit(host, level, &name, &edit) {
             return Err("the pipe's block entity is not there".into());
         }
-        after(host, level, &name, pos, left.as_ref().map(|plug| (plug.def, plug.data.clone())));
+        after(host, level, &name, pos, left);
         describe(&name, pos)
     };
     match what {
@@ -657,7 +674,7 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             let mut next = pipe()?;
             let mut left = None;
             match word(argument, "id")?.trim() {
-                "none" | "-" => left = next.plugs[side].take(),
+                "none" | "-" => left = next.plugs[side].take().map(|plug| (side, plug)),
                 id => {
                     let definition = plug::lookup(id).ok_or_else(|| format!("no pluggable {id}"))?;
                     if next.plugs[side].is_some() {
