@@ -438,6 +438,9 @@ def engines(game, checks):
     line = wait_engine(game, engine, lambda line: line["pumping"] == "0", ticks=10)
     checks.that(f"redstone: without the redstone block the engine stops pumping (after its stroke)",
                 line["signal"] == "0" and line["pumping"] == "0", line)
+    # The client may have begun another stroke before the stop reached it, as BCCE's
+    # ClientPistonAnimation does: up to 69 ticks were measured until it rests (docs/wp03.md 3.3).
+    game.wait(90)
     still = game.shots(2, "engine-still", 30)
     rest = changed(still[0], still[1], box)
     checks.that("piston: it rests when the power goes", rest < 0.002, f"pixels changed: {rest:.4f}")
