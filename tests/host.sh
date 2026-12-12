@@ -24,6 +24,10 @@ gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
     "$out/gui-tests"
 }
+fluid() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/fluid.rs" -o "$out/fluid-tests"
+    "$out/fluid-tests"
+}
 models() {
     "$root/tests/models.sh"
 }
@@ -41,7 +45,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|models|gui|bake) "$suite" ;;
+            engine|transport|models|gui|fluid|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -50,5 +54,6 @@ else
     transport
     models
     gui
+    fluid
     bake
 fi
