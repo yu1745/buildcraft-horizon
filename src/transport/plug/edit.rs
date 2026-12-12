@@ -125,9 +125,17 @@ fn ray(host: &dyn Host, player: PlayerRef, level: LevelRef) -> Option<([f64; 3],
     Some((eye, direction, hit))
 }
 
+/// The unit vector from `from` to `to`; `None` when they are the same point.
+fn toward(from: [f64; 3], to: [f64; 3]) -> Option<[f64; 3]> {
+    let span: [f64; 3] = std::array::from_fn(|axis| to[axis] - from[axis]);
+    let length = span.iter().map(|value| value * value).sum::<f64>().sqrt();
+    (length > 1e-9).then(|| span.map(|value| value / length))
+}
+
 /// What the player looks at in the pipe at `pos` (`BlockPipeHolder.rayTrace`): the host's outline
-/// gives the point, then the ray goes on from it to the first real part. Where the host's clip
-/// does not end on this pipe, `reported` is the point, as the client sent it.
+/// gives the point, then the ray goes on from it to the first real part. A click tells where the
+/// client's crosshair met the outline (`reported`): the ray is the one from the eye through it,
+/// which is what the player saw. A break tells no point: the ray is the server's own.
 struct Aimed {
     snapshot: Snapshot,
     target: geom::Target,
@@ -135,17 +143,32 @@ struct Aimed {
     direction: [f64; 3],
     /// Where the ray meets the part, on the part itself.
     point: [f64; 3],
-    /// The face of the host's outline the ray entered by, 0 to 5.
+    /// The side the ray entered the part by where the part has a box of its own (the core's),
+    /// else the side of the host's outline: the face a pluggable held against the pipe goes on.
     face: usize,
+    /// The side of the host's outline the ray entered by, 0 to 5.
+    outline_face: usize,
 }
 
 fn aimed(host: &dyn Host, player: PlayerRef, level: LevelRef, pos: Pos, reported: Option<([f64; 3], usize)>) -> Option<Aimed> {
     let name = level.dimension().id(host)?;
     let snapshot = plug::snapshot(&name, pos)?;
     let (eye, direction, hit) = ray(host, player, level)?;
-    let (outline, face) = match &hit {
-        Some(hit) if !hit.miss && hit.block == pos => (hit.location, hit.face as usize),
-        _ => reported?,
+    // The server's own look can still be the one of the tick before: a click that follows a turn
+    // is handled before the turn is. The client's point is taken only where it is where it says:
+    // on this pipe, within the arm's reach.
+    let seen = reported.filter(|(point, _)| {
+        (0..3).all(|axis| {
+            let local = point[axis] - f64::from(pos[axis]);
+            (-0.05..=1.05).contains(&local)
+        }) && eye.iter().zip(point).map(|(a, b)| (a - b) * (a - b)).sum::<f64>() <= REACH * REACH
+    });
+    let (outline, face, direction) = match seen {
+        Some((point, face)) => (point, face, toward(eye, point)?),
+        None => match &hit {
+            Some(hit) if !hit.miss && hit.block == pos => (hit.location, hit.face as usize, direction),
+            _ => return None,
+        },
     };
     let target = snapshot.select(eye, outline);
     // The point on the part itself: where the ray enters its box, else the outline's point. The
@@ -162,11 +185,19 @@ fn aimed(host: &dyn Host, player: PlayerRef, level: LevelRef, pos: Pos, reported
     let point = bounds
         .and_then(|bounds| geom::entry_distance(origin, direction, &bounds))
         .map_or(outline, |distance| std::array::from_fn(|axis| eye[axis] + direction[axis] * distance));
-    Some(Aimed { snapshot, target, eye, direction, point, face })
+    // The core takes a pluggable on the side of its own box the ray came in by, which is what
+    // BCCE's hit on the core tells (`re.getDirection()`), not on the side of the host's coarser
+    // outline: from above the pipe, the ray crosses the panel on the pipe's south face and lands
+    // on the core's top.
+    let own = matches!(target, geom::Target::Core)
+        .then(|| geom::entry_face(origin, direction, &geom::CENTER))
+        .flatten();
+    Some(Aimed { snapshot, target, eye, direction, point, face: own.unwrap_or(face), outline_face: face })
 }
 
 /// The wire item's place (`activatePipe`): on a wire, the corner past the face the ray entered
 /// it by, in this pipe or the next; anywhere else, the corner of the point the ray reached.
+/// `reported_face` is the host's, for a wire the ray was inside of already.
 fn wire_place(aimed: &Aimed, reported_face: usize) -> (Pos, usize) {
     match aimed.target {
         geom::Target::Wire(part) => {
@@ -367,7 +398,7 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Opt
     }
     // A wire item lays a wire.
     if let Some(colour) = plug::wire_colour_of(item) {
-        let (at, part) = wire_place(&aimed, aimed.face);
+        let (at, part) = wire_place(&aimed, aimed.outline_face);
         let mut next = plug::fittings(&name, at)?;
         if next.wires[part] != 0 {
             return None;
@@ -545,7 +576,9 @@ fn describe(name: &str, pos: Pos) -> Result<String, String> {
 /// pluggable or takes it off; `bc wire <pos> <corner 0-7> <colour|none>` lays a wire or takes it
 /// off: both as a click would, without a player. `bc emit <pos> <side> <colour> <on|off>` feeds a
 /// wire as a pluggable's action would; `bc signal <pos> <side> <0-15>` sets what the pipe gives
-/// beyond a face; `bc wrench <pos>` takes the part the player looks at off and gives it to them.
+/// beyond a face; `bc input <pos> <side>` tells what the pipe reads from the block beyond a face;
+/// `bc aim <pos>` names the part the player's look meets in the pipe there;
+/// `bc wrench <pos>` takes the part the player looks at off and gives it to them.
 pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) -> Result<String, String> {
     let name = host.dimension();
     let level = host.level(&name).ok_or("no level")?;
@@ -611,6 +644,38 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             };
             plug::output(host, level, &name, pos, Some(side), value);
             describe(&name, pos)
+        }
+        "input" => {
+            // `IPipeHolder.getRedstoneInput`, read as a ticking pluggable reads it.
+            let side = side_of(argument)?;
+            let mut next = pipe()?;
+            let value = {
+                let mut pipe = Pipe { host, level, pos, side, fittings: &mut next };
+                pipe.redstone_input(Some(side))
+            };
+            describe(&name, pos).map(|line| format!("input {value} | {line}"))
+        }
+        "aim" => {
+            // The part a click or a break here acts on, as the server works it out: for a test.
+            let player = host.players().acting_player().ok_or("a player must run this")?;
+            match aimed(&*host, player, level, pos, None) {
+                Some(aimed) => Ok(format!("{:?}, entered by side {} at {:?}", aimed.target, aimed.face, aimed.point)),
+                // Not this pipe: the server's own view of the player is told, to tell a stale
+                // one from a shape the ray meets first.
+                None => Ok(format!(
+                    "nothing: {}",
+                    ray(&*host, player, level).map_or("no eye".to_owned(), |(eye, direction, hit)| format!(
+                        "eye {eye:?} looking {direction:?}; the host's outline gives {}",
+                        hit.map_or("nothing".to_owned(), |hit| format!(
+                            "{} {:?} at {:?}{}",
+                            if hit.miss { "a miss near" } else { "the block" },
+                            hit.block,
+                            hit.location,
+                            if hit.inside { " (from inside)" } else { "" }
+                        ))
+                    ))
+                )),
+            }
         }
         "wrench" => {
             let player = host.players().acting_player().ok_or("a player must run this")?;

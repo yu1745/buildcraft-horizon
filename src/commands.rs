@@ -198,7 +198,9 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
         }),
         // A pipe's parts: what it holds, and the tools that change it as a click would.
-        what @ ("plug" | "wire" | "emit" | "signal" | "wrench") => transport::plug::command(host, what, &argument),
+        what @ ("plug" | "wire" | "emit" | "signal" | "input" | "aim" | "wrench") => {
+            transport::plug::command(host, what, &argument)
+        }
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -227,6 +229,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc wire <pos:block_pos> <corner:integer> <colour:word>",
         "bc emit <pos:block_pos> <side:word> <colour:word> <on:word>",
         "bc signal <pos:block_pos> <side:word> <level:integer>",
+        "bc input <pos:block_pos> <side:word>",
+        "bc aim <pos:block_pos>",
         "bc wrench <pos:block_pos>",
     ] {
         event.commands.push(Command::op(usage, 2));

@@ -343,7 +343,9 @@ def pipe_block():
     return {
         # The template is a metal block: BCCE's `SoundType.METAL` is its own sound.
         "template": "minecraft:iron_block", "item": False,
-        "properties": {"occludes": False, "hardness": 0.25, "explosion_resistance": 3.0},
+        # `strength(0.25f).explosionResistance(3.0f)` and no tool asked for: a pipe broken by
+        # hand drops, with every part on it (the template alone would want a pickaxe).
+        "properties": {"occludes": False, "hardness": 0.25, "explosion_resistance": 3.0, "requires_tool": False},
         # `kind`'s values and the six joins never move: state ids depend on their order. The two
         # booleans say whether the pipe holds any pluggable, any wire (10240 states; the engine
         # allows a block 65536, and six per-face bits would be 163840).
