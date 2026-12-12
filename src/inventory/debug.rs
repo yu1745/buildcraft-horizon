@@ -508,9 +508,10 @@ fn dump(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<Str
     let size = cap.size(host);
     let _ = write!(out, "items size={size} owner={} [", cap.owner());
     for index in 0..size {
-        let amount = cap.amount(host, index);
-        let line = cap
-            .resource(host, index)
+        let resource = cap.resource(host, index);
+        // An empty slot has nothing to count.
+        let amount = if resource.is_some() { cap.amount(host, index) } else { 0 };
+        let line = resource
             .and_then(|resource| resource.to_stack(amount))
             .map_or_else(|| "-".to_owned(), |stack| stack_line(&*host, &stack));
         let _ = write!(out, " {index}:{line}");
@@ -570,16 +571,18 @@ fn transfer(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>, undo: boo
     let src = end_of(host, level, from, from_side);
     let dst = end_of(host, level, to, to_side);
     let mut answer = Err("the move was not made".to_owned());
+    host::reset_crossings();
     let _ = host.transaction(|host, tx| {
         let wanted: Option<&dyn StackFilter<ItemStack>> = filter.as_ref().map(|filter| filter as &dyn StackFilter<ItemStack>);
         match host::move_between(host, tx, src, dst, wanted, max, route) {
             Ok(moved) => {
                 answer = Ok(format!(
-                    "moved={} route={:?} fell_back={} committed={}",
+                    "moved={} route={:?} fell_back={} committed={} crossings={}",
                     moved.items,
                     moved.route,
                     moved.fell_back,
-                    !undo
+                    !undo,
+                    host::crossings()
                 ));
                 if undo { Err(()) } else { Ok(()) }
             }

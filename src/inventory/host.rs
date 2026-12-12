@@ -9,7 +9,7 @@
 //! abort puts back what a move wrote. The only thing in memory is a view's layout: which of the
 //! block entity's slots a part of the machine reaches, and what it may do with them.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -22,6 +22,27 @@ use crate::inventory::handler::{
 use crate::inventory::stack::{Damage, Stack, can_merge};
 use crate::inventory::transactor::{Transactor, move_items};
 use crate::util::Pos;
+
+thread_local! {
+    /// How many calls into the host this thread has made: each of them crosses the wire, and a
+    /// callback has about a hundred milliseconds for all of them together.
+    static CROSSINGS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Counts one call into the host.
+fn crossed() {
+    CROSSINGS.with(|count| count.set(count.get().wrapping_add(1)));
+}
+
+/// How many calls into the host were counted since the last reset_crossings.
+pub fn crossings() -> u32 {
+    CROSSINGS.with(Cell::get)
+}
+
+/// Starts the count again.
+pub fn reset_crossings() {
+    CROSSINGS.with(|count| count.set(0));
+}
 
 impl Stack for ItemStack {
     fn count(&self) -> u32 {
@@ -179,17 +200,27 @@ pub fn identity_of(level: LevelRef, pos: Pos) -> usize {
     hasher.finish() as usize
 }
 
+/// The most one stack of `stack` holds by its own `minecraft:max_stack_size` component, where it
+/// has one that is above zero.
+fn own_max(stack: &ItemStack) -> Option<u32> {
+    let patch = stack.components().map(|components| components.as_nbt())?;
+    match patch.get(&"minecraft:max_stack_size".into()) {
+        Some(Tag::Int(max)) if *max > 0 => Some(*max as u32),
+        _ => None,
+    }
+}
+
+/// `Item.getDefaultMaxStackSize` for an item, as the game says.
+fn item_max(host: &dyn ServerHost, item: ItemKey) -> u32 {
+    crossed();
+    host.max_stack_size(item).unwrap_or(64)
+}
+
 /// How many of `stack` one slot holds: the stack's own `minecraft:max_stack_size` component
 /// where it has one, else the item's (`Item.getDefaultMaxStackSize`). The game checks the same
 /// limit when a slot is written.
 pub fn stack_max_of(host: &dyn ServerHost, stack: &ItemStack) -> u32 {
-    if let Some(patch) = stack.components().map(|components| components.as_nbt())
-        && let Some(Tag::Int(max)) = patch.get(&"minecraft:max_stack_size".into())
-        && *max > 0
-    {
-        return *max as u32;
-    }
-    host.max_stack_size(stack.item()).unwrap_or(64).max(1)
+    own_max(stack).unwrap_or_else(|| item_max(host, stack.item())).max(1)
 }
 
 /// The part of a machine a capability lookup was made through: the side it names, or the
@@ -221,6 +252,12 @@ pub struct BeView<'a> {
     /// transaction without a commit.
     failed: bool,
     dirty: bool,
+    /// What each of the block entity's slots held when it was last read or written here. A
+    /// callback asks for the same slots again and again (every scan of a move), and each ask
+    /// would cross the wire.
+    held: RefCell<Vec<Option<Option<ItemStack>>>>,
+    /// The most one stack of an item holds, as the game said.
+    maxes: RefCell<Vec<(ItemKey, u32)>>,
 }
 
 impl<'a> BeView<'a> {
@@ -241,7 +278,9 @@ impl<'a> BeView<'a> {
     pub fn shared(host: Shared<'a>, tx: Option<&'a Transaction>, level: LevelRef, pos: Pos, layout: &'static Layout, map: SlotMap) -> Option<Self> {
         let (entity, present, stale) = {
             let borrow = host.borrow();
+            crossed();
             let entity = borrow.block_entity(level, pos)?;
+            crossed();
             let (present, stale) = match entity.item_slot(&**borrow, layout.slots.saturating_sub(1) as u32) {
                 Ok(_) => (layout.slots, false),
                 Err(BlockEntityItemError::SlotOutOfBounds { slots, .. }) => (slots as usize, false),
@@ -253,7 +292,20 @@ impl<'a> BeView<'a> {
             }
             (entity, present, stale)
         };
-        Some(Self { host, tx, entity, layout, present, stale, map, identity: identity_of(level, pos), failed: false, dirty: false })
+        Some(Self {
+            host,
+            tx,
+            entity,
+            layout,
+            present,
+            stale,
+            map,
+            identity: identity_of(level, pos),
+            failed: false,
+            dirty: false,
+            held: RefCell::new(vec![None; layout.slots]),
+            maxes: RefCell::new(Vec::new()),
+        })
     }
 
     /// How many of the block entity's slots its item list holds right now.
@@ -287,6 +339,7 @@ impl<'a> BeView<'a> {
         if self.dirty {
             self.dirty = false;
             let mut borrow = self.host.borrow_mut();
+            crossed();
             let _ = self.entity.set_changed(&mut **borrow);
         }
     }
@@ -295,8 +348,18 @@ impl<'a> BeView<'a> {
         if be >= self.present || self.stale {
             return None;
         }
-        let borrow = self.host.borrow();
-        self.entity.item_slot(&**borrow, be as u32).ok().flatten()
+        if let Some(held) = self.held.borrow().get(be).and_then(Option::as_ref) {
+            return held.clone();
+        }
+        let read = {
+            let borrow = self.host.borrow();
+            crossed();
+            self.entity.item_slot(&**borrow, be as u32).ok().flatten()
+        };
+        if let Some(slot) = self.held.borrow_mut().get_mut(be) {
+            *slot = Some(read.clone());
+        }
+        read
     }
 
     fn write(&mut self, be: usize, stack: Option<ItemStack>) {
@@ -308,9 +371,17 @@ impl<'a> BeView<'a> {
             self.failed = true;
             return;
         }
-        let mut borrow = self.host.borrow_mut();
-        if self.entity.set_item_slot(&mut **borrow, tx, be as u32, stack).is_err() {
+        let written = {
+            let mut borrow = self.host.borrow_mut();
+            crossed();
+            self.entity.set_item_slot(&mut **borrow, tx, be as u32, stack.clone()).is_ok()
+        };
+        if !written {
             self.failed = true;
+            return;
+        }
+        if let Some(slot) = self.held.borrow_mut().get_mut(be) {
+            *slot = Some(stack);
         }
     }
 }
@@ -334,8 +405,19 @@ impl Handler<ItemStack> for BeView<'_> {
     }
 
     fn stack_max(&self, stack: &ItemStack) -> u32 {
-        let borrow = self.host.borrow();
-        stack_max_of(&**borrow, stack)
+        if let Some(own) = own_max(stack) {
+            return own.max(1);
+        }
+        let item = stack.item();
+        if let Some((_, max)) = self.maxes.borrow().iter().find(|(known, _)| *known == item) {
+            return *max;
+        }
+        let max = {
+            let borrow = self.host.borrow();
+            item_max(&**borrow, item)
+        };
+        self.maxes.borrow_mut().push((item, max.max(1)));
+        max.max(1)
     }
 
     fn can_set(&self, slot: usize, stack: &ItemStack) -> bool {
@@ -401,12 +483,39 @@ pub struct CapTransactor<'a> {
     cap: Capability<dyn ResourceHandler<ItemResource>>,
     identity: usize,
     size: usize,
+    /// Every slot's kind and amount, read once and then kept: a move asks its source again and
+    /// again, and each ask would cross the wire twice a slot.
+    held: RefCell<Option<Vec<Option<(ItemResource, u32)>>>>,
 }
 
 impl CapTransactor<'_> {
     /// The handler's slots, as they were when the transactor was made.
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    /// What every slot holds, as this transactor last read or left it.
+    fn snapshot(&self) -> Vec<Option<(ItemResource, u32)>> {
+        if let Some(held) = self.held.borrow().as_ref() {
+            return held.clone();
+        }
+        let mut slots = Vec::with_capacity(self.size);
+        for index in 0..self.size {
+            let mut borrow = self.host.borrow_mut();
+            crossed();
+            let resource = self.cap.resource(&mut **borrow, index);
+            // An empty slot has nothing to count.
+            let amount = if resource.is_some() {
+                crossed();
+                self.cap.amount(&mut **borrow, index)
+            } else {
+                0
+            };
+            drop(borrow);
+            slots.push(resource.map(|resource| (resource, amount)));
+        }
+        *self.held.borrow_mut() = Some(slots.clone());
+        slots
     }
 }
 
@@ -417,10 +526,15 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
         let mut went = 0u32;
         let mut borrow = self.host.borrow_mut();
         let _ = borrow.transaction(|host, tx| {
+            crossed();
             went = self.cap.insert_any(host, tx, &resource, count).min(count);
             if simulate || (all_or_none && went < count) { Err(()) } else { Ok(()) }
         });
         drop(borrow);
+        if !simulate {
+            // Where the handler put them is its own to say.
+            *self.held.borrow_mut() = None;
+        }
         stack.with_count(count - went)
     }
 
@@ -434,13 +548,10 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
         let mut kind: Option<ItemResource> = None;
         let mut total = 0u32;
         let mut plan: Vec<(usize, u32)> = Vec::new();
-        for index in 0..self.size {
-            let (resource, amount) = {
-                let mut borrow = self.host.borrow_mut();
-                (self.cap.resource(&mut **borrow, index), self.cap.amount(&mut **borrow, index))
-            };
-            let Some(resource) = resource else { continue };
-            if amount == 0 || !resource.to_stack(1).is_some_and(|one| filter.matches(Some(&one))) {
+        for (index, held) in self.snapshot().iter().enumerate() {
+            let Some((resource, amount)) = held else { continue };
+            let resource = resource.clone();
+            if *amount == 0 || !resource.to_stack(1).is_some_and(|one| filter.matches(Some(&one))) {
                 continue;
             }
             match &kind {
@@ -448,7 +559,7 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
                 Some(known) if *known != resource => continue,
                 Some(_) => {}
             }
-            let take = amount.min(max - total);
+            let take = (*amount).min(max - total);
             plan.push((index, take));
             total += take;
             if total >= max {
@@ -468,8 +579,25 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
             if ask == 0 {
                 break;
             }
-            let mut borrow = self.host.borrow_mut();
-            taken += self.cap.extract(&mut **borrow, self.tx, index, &kind, ask).min(ask);
+            let got = {
+                let mut borrow = self.host.borrow_mut();
+                crossed();
+                self.cap.extract(&mut **borrow, self.tx, index, &kind, ask).min(ask)
+            };
+            taken += got;
+            // What the slot holds now, as far as this transactor knows.
+            if let Some(slots) = self.held.borrow_mut().as_mut() {
+                let left = match slots.get_mut(index) {
+                    Some(Some((_, amount))) => {
+                        *amount = amount.saturating_sub(got);
+                        *amount
+                    }
+                    _ => 0,
+                };
+                if left == 0 && index < slots.len() {
+                    slots[index] = None;
+                }
+            }
         }
         kind.to_stack(taken)
     }
@@ -499,6 +627,8 @@ pub struct StorageTransactor<'a> {
     cap: Capability<dyn ItemStorage>,
     identity: usize,
     unavailable: bool,
+    /// What it holds by kind, listed once and then kept until something is written.
+    kinds: RefCell<Option<Vec<(ItemResource, u64)>>>,
 }
 
 impl StorageTransactor<'_> {
@@ -515,6 +645,9 @@ impl StorageTransactor<'_> {
             self.unavailable = true;
             return Err(());
         }
+        if let Some(held) = self.kinds.borrow().as_ref() {
+            return Ok(held.clone());
+        }
         let mut out: Vec<(ItemResource, u64)> = Vec::new();
         let mut page = StoragePage::new(MAX_STORAGE_PAGE).map_err(|_| ())?;
         let mut cursor = Some(0u64);
@@ -523,6 +656,7 @@ impl StorageTransactor<'_> {
             let Some(at) = cursor else { break };
             let next = {
                 let mut borrow = self.host.borrow_mut();
+                crossed();
                 self.cap.page(&mut **borrow, at, &mut page)
             };
             match next {
@@ -539,6 +673,7 @@ impl StorageTransactor<'_> {
                 }
             }
         }
+        *self.kinds.borrow_mut() = Some(out.clone());
         Ok(out)
     }
 }
@@ -551,16 +686,21 @@ impl Transactor<ItemStack> for StorageTransactor<'_> {
         let mut borrow = self.host.borrow_mut();
         // Asked of the handler first: a handler that cannot answer says so here, before anything
         // is written.
+        crossed();
         if self.cap.space_for(&mut **borrow, &resource).is_err() {
             self.unavailable = true;
             drop(borrow);
             return Some(stack);
         }
         let _ = borrow.transaction(|host, tx| {
+            crossed();
             went = self.cap.insert(host, tx, &resource, count).min(count);
             if simulate || (all_or_none && went < count) { Err(()) } else { Ok(()) }
         });
         drop(borrow);
+        if !simulate {
+            *self.kinds.borrow_mut() = None;
+        }
         stack.with_count(stack.count() - went as u32)
     }
 
@@ -580,8 +720,10 @@ impl Transactor<ItemStack> for StorageTransactor<'_> {
             return kind.to_stack(want as u32);
         }
         let mut borrow = self.host.borrow_mut();
+        crossed();
         let took = self.cap.extract(&mut **borrow, self.tx, &kind, want).min(want);
         drop(borrow);
+        *self.kinds.borrow_mut() = None;
         kind.to_stack(took as u32)
     }
 
@@ -767,13 +909,23 @@ fn make<'a>(shared: &Shared<'a>, tx: &'a Transaction, end: &End, route: Route) -
         let mut borrow = shared.borrow_mut();
         return match route {
             Route::Items => {
+                crossed();
                 let cap = end.level.capability(&mut **borrow, &ITEMS, end.pos, side).ok_or("nothing to move into or out of there")?;
+                crossed();
                 let size = cap.size(&mut **borrow);
-                Ok(One::Items(CapTransactor { host: shared.clone(), tx, cap, identity, size }))
+                Ok(One::Items(CapTransactor { host: shared.clone(), tx, cap, identity, size, held: RefCell::new(None) }))
             }
             Route::Storage | Route::Auto => {
+                crossed();
                 let cap = end.level.capability(&mut **borrow, &STORAGE, end.pos, side).ok_or("nothing to move into or out of there")?;
-                Ok(One::Storage(StorageTransactor { host: shared.clone(), tx, cap, identity, unavailable: false }))
+                Ok(One::Storage(StorageTransactor {
+                    host: shared.clone(),
+                    tx,
+                    cap,
+                    identity,
+                    unavailable: false,
+                    kinds: RefCell::new(None),
+                }))
             }
         };
     };
