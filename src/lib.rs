@@ -20,6 +20,7 @@ struct BuildCraft;
 impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let ready = energy::register(r).and_then(|()| transport::register(r));
+        let ready = ready.and_then(|()| gui::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 
@@ -78,6 +79,7 @@ impl Hooks for BuildCraft {
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
         transport::stopped();
         energy::reset();
+        gui::stopped();
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
@@ -93,6 +95,41 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         energy::reset();
+    }
+
+    /// The GUI framework's share of the screen hooks: each takes the input only while one of its
+    /// menus is on screen (`gui`). A taken input is cancelled.
+    fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if gui::mouse_released(host, event.screen, event.button, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if gui::mouse_dragged(host, event.screen, event.button, event.delta, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if gui::scrolled(host, event.screen, event.scroll, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
+        gui::closing();
+    }
+
+    /// Help outlines and ghost slots' highlight, over the host's slot items.
+    fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
+        gui::foreground(host, event.draw, event.screen);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {

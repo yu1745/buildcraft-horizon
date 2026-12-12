@@ -1,0 +1,901 @@
+//! The client's side of a menu while it is open, and the server's side of a press on it.
+//!
+//! A menu is a `&'static dyn `[`Menu`]. Each frame the host calls [`draw`] with the panel's origin
+//! and the menu's data slots; the menu draws its panel and its controls through a [`Ui`], which
+//! remembers the controls it drew for the press and tooltip hooks that follow. What lasts from
+//! frame to frame (how far each ledger is open, a scrollbar's offset, a text field's text) is one
+//! [`Client`] per open menu, taken out of its static for the duration of a hook: no lock is held
+//! while the host is called.
+//!
+//! A control's state is the server's. A press on a button or a ghost slot becomes the number
+//! `screen_click` answers, the host sends it to the server as a menu button, and `menu_button`
+//! calls the menu's [`Menu::press`] with the block entity to change. What is the client's own (a
+//! scrollbar, the text while it is typed, which ledger is open) never leaves the client, except a
+//! text field's text when Enter is pressed in it ([`text`]).
+
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
+
+use mod_api::client::widgets::{Outcome, TextField, WidgetId, Widgets};
+use mod_api::*;
+
+use crate::gui::help::{self, Help};
+use crate::gui::remember;
+use crate::gui::ledger::{HELP_COLOUR, ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH};
+use crate::gui::pos::{Rect, Side, available_width, inventory_y, wrap};
+use crate::gui::scroll::{Scroll, Thumb};
+use crate::gui::widget::{self, SHEET, Click, Id, Look};
+
+/// The player's choice of the help ledger (`GuiConfigManager.getOrAddBoolean("buildcraftlib:base",
+/// "ledger.help.is_open")`).
+pub const HELP_KEY: &str = "buildcraftlib:base/ledger.help.is_open";
+/// The player's choice of the owner's ledger.
+pub const OWNER_KEY: &str = "buildcraftlib:base/ledger.owner.is_open";
+/// `LedgerEngine`'s and `LedgerDynamoMJ`'s choice of the power ledger.
+pub const ENGINE_POWER_KEY: &str = "buildcraftlib:engine/ledger.power.is_open";
+/// `LedgerTablePower`'s.
+pub const TABLE_POWER_KEY: &str = "buildcraftsilicon:all_tables/ledger.power.is_open";
+
+/// A menu: what it shows, and what the server does when a control is pressed. One `static` per
+/// menu type; `ARCHITECTURE.md` 3.11 and `docs/wp03.md` show a whole one.
+pub trait Menu: Sync {
+    /// The menu's type: what the block's `block_container` names and
+    /// `data/<ns>/horizon/menu/<name>.json` declares.
+    fn name(&self) -> &'static str;
+    /// The panel's size, width then height.
+    fn size(&self) -> [f32; 2];
+    /// Where the host draws the menu's container slots' top left corners, from the panel's; none
+    /// for a menu without slots. The host numbers them after the player's 36.
+    fn slots(&self) -> Vec<Option<[f32; 2]>> {
+        Vec::new()
+    }
+    /// The panel, under everything else.
+    fn background(&self, ui: &mut Ui<'_>) {
+        let _ = ui;
+    }
+    /// The controls in the order they are drawn, and the menu's ledgers.
+    fn controls(&self, ui: &mut Ui<'_>) {
+        let _ = ui;
+    }
+    /// The server: the player pressed control `id` with `click`. The block entity is out of the
+    /// world for the call and may be changed (its `nbt` is what lasts, its `data` what the menu
+    /// shows on the next tick); `event.carried` is what the player holds on the cursor.
+    fn press(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: Id, click: Click) -> bool {
+        let _ = (host, event, id, click);
+        false
+    }
+    /// The server: the player pressed Enter in text field `id` after typing `text`
+    /// ([`text::drain`]). The block entity is the one being ticked.
+    fn typed(&self, host: &mut dyn ServerHost, entity: &mut ModBlockEntityView<'_>, id: Id, text: &str) -> bool {
+        let _ = (host, entity, id, text);
+        false
+    }
+}
+
+/// Translations a menu gathered before it draws, to use while it does.
+pub struct Translations {
+    keys: Vec<&'static str>,
+    texts: Vec<String>,
+}
+
+impl Translations {
+    /// The translation of `key` (one of those asked for), or the key where the language has none.
+    pub fn get(&self, key: &str) -> String {
+        self.keys.iter().position(|known| *known == key).and_then(|index| self.texts.get(index)).cloned().unwrap_or_else(|| key.to_owned())
+    }
+}
+
+/// Text over the menu's data slots: one character a slot, so Latin names and Chinese ones both
+/// fit (a character past the basic plane is a question mark). Up to `slots` characters; the rest
+/// is cut off. The slots are padded with 0, which ends the text.
+pub fn pack_text(text: &str, slots: usize, out: &mut Vec<i32>) {
+    for character in text.chars().take(slots) {
+        out.push(u16::try_from(character as u32).map_or(i32::from(b'?'), i32::from));
+    }
+    out.extend(std::iter::repeat_n(0, slots.saturating_sub(text.chars().count().min(slots))));
+}
+
+/// The text [`pack_text`] wrote at `at`.
+pub fn unpack_text(data: &[i32], at: usize, slots: usize) -> String {
+    data.get(at..at + slots).unwrap_or_default().iter().copied().take_while(|value| *value != 0).filter_map(|value| u16::try_from(value).ok()).map(|value| char::from_u32(u32::from(value)).unwrap_or('?')).collect()
+}
+
+/// `BlockEntityPart::screen` for `menu`: the panel the host lays its slots out on. The menu draws
+/// the panel and its labels itself.
+pub fn screen(menu: &'static dyn Menu) -> Screen {
+    Screen {
+        width: menu.size()[0],
+        height: menu.size()[1],
+        slots: menu.slots(),
+        inventory_x: 8.0,
+        inventory_y: inventory_y(menu.size()[1]),
+        own_background: true,
+        own_labels: true,
+        ..Default::default()
+    }
+}
+
+/// A line of a tooltip.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tip {
+    /// As written; legacy colour codes (`§`) work.
+    Text(String),
+    /// A language key.
+    Key(String),
+}
+
+impl From<&str> for Tip {
+    fn from(text: &str) -> Self {
+        Self::Text(text.to_owned())
+    }
+}
+
+impl Tip {
+    /// A tooltip of one line.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text(text.into())
+    }
+
+    /// A tooltip of one translated line.
+    pub fn key(key: impl Into<String>) -> Self {
+        Self::Key(key.into())
+    }
+
+    fn line(&self, tr: &dyn Fn(&str) -> String) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::Key(key) => tr(key),
+        }
+    }
+}
+
+/// A button as the menu shows it now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    /// Its label, centred: nothing for an icon's own.
+    pub text: String,
+    /// A toggle's or a radio button's state (`GuiAbstractButton.active`): the server's.
+    pub active: bool,
+    /// A disabled button shows its disabled look and takes no press.
+    pub enabled: bool,
+    /// An invisible one is neither drawn nor pressed.
+    pub visible: bool,
+}
+
+impl Default for Button {
+    fn default() -> Self {
+        Self { text: String::new(), active: false, enabled: true, visible: true }
+    }
+}
+
+impl Button {
+    /// An enabled button labelled `text`.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into(), ..Self::default() }
+    }
+
+    /// With its state.
+    pub fn active(self, active: bool) -> Self {
+        Self { active, ..self }
+    }
+
+    /// Disabled.
+    pub fn disabled(self) -> Self {
+        Self { enabled: false, ..self }
+    }
+}
+
+/// Which way a gauge fills from its sprite.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    /// Upward from the bottom, showing the sprite's top rows at the bottom of the rectangle
+    /// (`GuiAssemblyTable`: its progress bar).
+    Up,
+    /// Downward from the top, showing the sprite's bottom rows at the bottom of the rectangle
+    /// (a furnace's flame, the Stirling engine's).
+    Down,
+    /// Rightward from the left edge, showing the sprite's left columns (a furnace's arrow).
+    Right,
+    /// Leftward from the right edge, showing the sprite's right columns.
+    Left,
+}
+
+/// What a control the pointer can act on is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Button { look: Look, button: Button },
+    /// A ghost slot and what it shows.
+    Ghost { stack: Option<ItemStack> },
+    /// A scrollbar: its track is where the thumb is dragged, `wheel` where the wheel turns it.
+    Scroll { scroll: Scroll, wheel: Rect },
+    /// A text field.
+    Field,
+}
+
+/// A control as it was last drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element {
+    pub id: Id,
+    pub rect: Rect,
+    pub kind: Kind,
+}
+
+impl Element {
+    fn hit(&self, at: [f32; 2]) -> bool {
+        let shown = match &self.kind {
+            Kind::Button { button, .. } => button.visible,
+            _ => true,
+        };
+        shown && self.rect.contains(at)
+    }
+}
+
+/// What the client keeps between frames of one menu.
+#[derive(Default)]
+pub struct State {
+    /// The press the earlier hook saw, for the one `screen_click` reports.
+    click: Option<Click>,
+    /// The control under the left button since it went down.
+    held: Option<Id>,
+    /// Scrollbars' offsets.
+    offsets: BTreeMap<Id, i32>,
+    /// The scrollbar being dragged.
+    drag: Option<Id>,
+    /// The text fields, as the game edits them, by control.
+    fields: Widgets,
+    field_ids: BTreeMap<Id, WidgetId>,
+    /// The fields the menu drew this frame; the others are put out of sight.
+    seen: Vec<Id>,
+}
+
+/// One open menu: its controls as last drawn, its ledgers and what else lasts between frames.
+pub struct Client {
+    menu: &'static dyn Menu,
+    session: Option<crate::gui::menu::Session>,
+    origin: [f32; 2],
+    screen: [f32; 2],
+    elements: Vec<Element>,
+    tips: Vec<(Rect, Tip)>,
+    helps: Vec<Help>,
+    /// The control the help ledger explains.
+    selected: Option<Help>,
+    /// What the menu listed this frame.
+    ledgers: Vec<Ledger>,
+    shown: Ledgers,
+    state: State,
+}
+
+impl Client {
+    fn new(menu: &'static dyn Menu, session: Option<crate::gui::menu::Session>) -> Self {
+        Self {
+            menu,
+            session,
+            origin: [0.0, 0.0],
+            screen: [0.0, 0.0],
+            elements: Vec::new(),
+            tips: Vec::new(),
+            helps: Vec::new(),
+            selected: None,
+            ledgers: Vec::new(),
+            shown: Ledgers::default(),
+            state: State::default(),
+        }
+    }
+
+    fn panel(&self) -> [f32; 2] {
+        self.menu.size()
+    }
+
+    /// The control at `at` (from the panel's top left), the last drawn first.
+    fn element_at(&self, at: [f32; 2]) -> Option<&Element> {
+        self.elements.iter().rev().find(|element| element.hit(at))
+    }
+
+    fn offset_of(&self, element: &Element) -> i32 {
+        match &element.kind {
+            Kind::Scroll { scroll, .. } => self.state.offsets.get(&element.id).copied().unwrap_or(0).clamp(0, scroll.max_offset()),
+            _ => 0,
+        }
+    }
+}
+
+static CLIENT: LazyLock<Mutex<Option<Client>>> = LazyLock::new(|| Mutex::new(None));
+
+fn take() -> Option<Client> {
+    CLIENT.lock().unwrap().take()
+}
+
+fn give(client: Client) {
+    *CLIENT.lock().unwrap() = Some(client);
+}
+
+/// No menu is open, or a level went away: nothing is remembered.
+pub fn reset() {
+    *CLIENT.lock().unwrap() = None;
+}
+
+/// A client tick: the ledgers slide.
+pub fn tick() {
+    if let Some(mut client) = take() {
+        client.shown.tick();
+        give(client);
+    }
+}
+
+/// What a menu draws with, for one frame.
+pub struct Ui<'a> {
+    draw: &'a mut dyn DrawContext,
+    host: &'a dyn ClientHost,
+    client: &'a mut Client,
+    data: &'a [i32],
+}
+
+impl<'a> Ui<'a> {
+    /// The menu's data slots, as last sent; empty until the first ones arrive.
+    pub fn data(&self) -> &'a [i32] {
+        self.data
+    }
+
+    /// The translation of `key`, or the key where the language has none.
+    pub fn tr(&self, key: &str) -> String {
+        self.host.translate(key).unwrap_or_else(|| key.to_owned())
+    }
+
+    /// The panel's top left on screen.
+    pub fn origin(&self) -> [f32; 2] {
+        self.client.origin
+    }
+
+    /// The translations of `keys`, gathered now: a closure cannot use `self` while a control does.
+    pub fn translations(&self, keys: &[&'static str]) -> Translations {
+        Translations { keys: keys.to_vec(), texts: keys.iter().map(|key| self.tr(key)).collect() }
+    }
+
+    /// The pointer, from the panel's top left.
+    pub fn mouse(&self) -> [f32; 2] {
+        let [x, y] = self.host.cursor();
+        [x - self.client.origin[0], y - self.client.origin[1]]
+    }
+
+    /// The screen's size.
+    pub fn screen(&self) -> [f32; 2] {
+        self.client.screen
+    }
+
+    /// Vanilla's background before a menu's own drawing, dimmed as BuildCraft's menus are.
+    pub fn background(&mut self) {
+        crate::gui::menu_background(self.draw);
+    }
+
+    /// Part `src` of sprite `name`, stretched over `rect`.
+    pub fn sprite(&mut self, rect: Rect, name: &str, src: [f32; 4]) {
+        self.sprite_tinted(rect, name, src, None);
+    }
+
+    pub fn sprite_tinted(&mut self, rect: Rect, name: &str, src: [f32; 4], tint: Option<u32>) {
+        let _ = self.draw.sprite(name, src, rect.on_screen(self.client.origin), tint);
+    }
+
+    /// A flat rectangle, 0xAARRGGBB.
+    pub fn fill(&mut self, rect: Rect, colour: u32) {
+        self.draw.fill(rect.on_screen(self.client.origin), colour);
+    }
+
+    /// A line of text with its top left at `at`.
+    pub fn text(&mut self, at: [f32; 2], text: &str, colour: u32, shadow: bool) {
+        self.draw.text(text, [self.client.origin[0] + at[0], self.client.origin[1] + at[1]], colour, shadow);
+    }
+
+    /// A line of text at `rect`'s top left.
+    pub fn label(&mut self, rect: Rect, text: &str, colour: u32, shadow: bool) {
+        self.text([rect.x, rect.y], text, colour, shadow);
+    }
+
+    /// A slot's frame as the game's panels draw one: a dark edge above and to the left, a light
+    /// one below and to the right (`#373737` and `#FFFFFF`), round an inside of `fill`. A filter
+    /// slot is a container slot over a coloured inside.
+    pub fn slot(&mut self, rect: Rect, fill: u32) {
+        self.fill(Rect::new(rect.x, rect.y, rect.w, 1.0), 0xff_37_37_37);
+        self.fill(Rect::new(rect.x, rect.y, 1.0, rect.h), 0xff_37_37_37);
+        self.fill(Rect::new(rect.x, rect.bottom() - 1.0, rect.w, 1.0), 0xff_ff_ff_ff);
+        self.fill(Rect::new(rect.right() - 1.0, rect.y, 1.0, rect.h), 0xff_ff_ff_ff);
+        self.fill(Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0), fill);
+    }
+
+    /// Draws what `inside` draws cut to `rect` (`GuiGraphics.enableScissor`): a list that scrolls,
+    /// a viewport.
+    pub fn clip<R>(&mut self, rect: Rect, inside: impl FnOnce(&mut Self) -> R) -> R {
+        let clipped = self.draw.push_clip(rect.on_screen(self.client.origin)).is_ok();
+        let drawn = inside(self);
+        if clipped {
+            let _ = self.draw.pop_clip();
+        }
+        drawn
+    }
+
+    /// The width of `text` as drawn.
+    pub fn text_width(&self, text: &str) -> f32 {
+        self.draw.text_width(text)
+    }
+
+    /// A button. A sheet button's label is centred on it; its look follows `enabled`, `active`
+    /// and the pointer, and while the left button is held down on it (`IButtonBehaviour.DEFAULT`).
+    pub fn button(&mut self, id: Id, rect: Rect, look: impl Into<Look>, button: Button) {
+        if !button.visible {
+            return;
+        }
+        let look = look.into();
+        let hovered = rect.contains(self.mouse());
+        let active = button.active || self.client.state.held == Some(id);
+        match look {
+            Look::Sheet(sheet) => {
+                self.sprite(rect, SHEET, sheet.source(button.enabled, active, hovered));
+                if !button.text.is_empty() {
+                    let width = self.text_width(&button.text);
+                    let at = widget::label_at(rect, width);
+                    self.text(at, &button.text, widget::button_text_colour(button.enabled, hovered) | 0xff_00_00_00, false);
+                }
+            }
+            Look::Image { .. } => {
+                let frame = look.image_frame(button.enabled, active, hovered).expect("an image button has a frame");
+                self.sprite(rect, look_image_sheet(look), frame);
+                if let Some((icon, inner)) = look.image_inner() {
+                    self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, inner, inner), look_image_sheet(look), [icon[0], icon[1], inner, inner]);
+                }
+            }
+            Look::Vanilla => {
+                let _ = self.draw.widget_button(rect.on_screen(self.client.origin), &Text::literal(button.text.clone()), button.enabled, hovered && button.enabled);
+            }
+        }
+        self.client.elements.push(Element { id, rect, kind: Kind::Button { look, button } });
+    }
+
+    /// A ghost slot: a filter's item, shown but not stored (`WidgetPhantomSlot`). The menu draws
+    /// nothing else there; under the pointer it is highlighted and names its stack.
+    pub fn ghost(&mut self, id: Id, rect: Rect, stack: Option<ItemStack>) {
+        if let Some(stack) = &stack {
+            let count = stack.count();
+            let text = (count > 1).then(|| count.to_string());
+            self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+        }
+        self.client.elements.push(Element { id, rect, kind: Kind::Ghost { stack } });
+    }
+
+    /// A ghost slot whose stack the menu's data slots carry: the item's place in the item
+    /// registry's order ([`crate::gui::items::index`], 0 for none) in slot `at`, its count in
+    /// the one after.
+    pub fn ghost_at(&mut self, id: Id, rect: Rect, at: usize) {
+        let pair = self.data.get(at..at + 2).filter(|pair| pair.len() == 2 && pair[0] > 0 && pair[1] > 0);
+        let stack = pair.and_then(|pair| {
+            let (item, count) = (pair[0], pair[1]);
+            crate::gui::items::client_key(self.host, item).and_then(|key| ItemStack::new(key, u32::try_from(count).unwrap_or(1)))
+        });
+        self.ghost(id, rect, stack);
+    }
+
+    /// A scrollbar: a thumb `scroll.thumb` high that travels `scroll.travel` down `track`, for
+    /// `scroll.content` rows of which `scroll.visible` are shown. The wheel turns it while the
+    /// pointer is on `wheel` (the list itself), the left button drags it. The offset is the
+    /// client's own; it starts at 0 for each opening.
+    pub fn scroll(&mut self, id: Id, track: Rect, wheel: Rect, scroll: Scroll, thumb: Thumb) -> i32 {
+        let offset = self.client.state.offsets.get(&id).copied().unwrap_or(0).clamp(0, scroll.max_offset());
+        self.client.state.offsets.insert(id, offset);
+        match thumb {
+            Thumb::Plain => {
+                self.fill(track, 0xff_00_00_00);
+                if scroll.scrollable() {
+                    self.fill(scroll.thumb_rect(track, offset), 0xff_c0_c0_c0);
+                }
+            }
+            Thumb::Sprite { sheet, enabled, disabled, size } => {
+                // The thumb when there is something to scroll, the other sprite when there is not.
+                let src = if scroll.scrollable() { enabled } else { disabled };
+                self.sprite(Rect::new(track.x, track.y + scroll.thumb_top(offset), size, size), sheet, src);
+            }
+        }
+        self.client.elements.push(Element { id, rect: track, kind: Kind::Scroll { scroll, wheel } });
+        offset
+    }
+
+    /// A text field (`EditBox`): one line, up to `max_len` characters. Click in it to type, Enter
+    /// sends it to the server ([`Menu::typed`]). What has been typed so far.
+    pub fn field(&mut self, id: Id, rect: Rect, max_len: usize) -> String {
+        let on_screen = rect.on_screen(self.client.origin);
+        let widget = match self.client.state.field_ids.get(&id) {
+            Some(widget) => *widget,
+            None => {
+                let widget = self.client.state.fields.add_text_field(TextField::new(on_screen, max_len));
+                self.client.state.field_ids.insert(id, widget);
+                widget
+            }
+        };
+        self.client.state.seen.push(id);
+        self.client.elements.push(Element { id, rect, kind: Kind::Field });
+        self.client.state.fields.text_field_mut(widget).map_or_else(String::new, |field| {
+            field.rect = on_screen;
+            field.active = true;
+            field.value().to_owned()
+        })
+    }
+
+    /// Replaces the text of field `id` (`EditBox.setValue`).
+    pub fn set_field(&mut self, id: Id, value: &str) {
+        if let Some(field) = self.client.state.field_ids.get(&id).and_then(|widget| self.client.state.fields.text_field_mut(*widget)) {
+            field.set_value(value);
+        }
+    }
+
+    /// A gauge: part of sprite `src` over `rect`, filled to `amount` (0 to 1) as `fill` goes
+    /// (`GuiIcon.drawCutInside`). Nothing at 0 or less.
+    pub fn gauge(&mut self, rect: Rect, sheet: &str, src: [f32; 4], amount: f32, fill: Fill) {
+        if !(amount > 0.0) || rect.w <= 0.0 || rect.h <= 0.0 {
+            return;
+        }
+        let amount = if amount.is_finite() { amount.min(1.0) } else { 1.0 };
+        let [sx, sy, sw, sh] = src;
+        let (shown, drawn) = match fill {
+            // The sprite's top rows, at the rectangle's bottom.
+            Fill::Up => {
+                let height = (rect.h * amount).ceil().min(rect.h);
+                ([sx, sy, sw, sh * height / rect.h], Rect::new(rect.x, rect.y + rect.h - height, rect.w, height))
+            }
+            // The sprite's bottom rows, at the rectangle's bottom.
+            Fill::Down => {
+                let height = (rect.h * amount).ceil().min(rect.h);
+                let cut = sh * height / rect.h;
+                ([sx, sy + sh - cut, sw, cut], Rect::new(rect.x, rect.y + rect.h - height, rect.w, height))
+            }
+            // The sprite's left columns, from the rectangle's left.
+            Fill::Right => {
+                let width = (rect.w * amount).ceil().min(rect.w);
+                ([sx, sy, sw * width / rect.w, sh], Rect::new(rect.x, rect.y, width, rect.h))
+            }
+            // The sprite's right columns, at the rectangle's right.
+            Fill::Left => {
+                let width = (rect.w * amount).ceil().min(rect.w);
+                let cut = sw * width / rect.w;
+                ([sx + sw - cut, sy, cut, sh], Rect::new(rect.x + rect.w - width, rect.y, width, rect.h))
+            }
+        };
+        self.sprite(drawn, sheet, shown);
+    }
+
+    /// A tank: `fluid` (its id, `minecraft:water`) filled from the bottom to `amount` (0 to 1).
+    pub fn tank(&mut self, rect: Rect, fluid: Option<&str>, amount: f32) {
+        let Some(fluid) = fluid.filter(|_| amount > 0.0) else { return };
+        let filled = Rect::new(rect.x, rect.y + rect.h * (1.0 - amount.clamp(0.0, 1.0)), rect.w, rect.h * amount.clamp(0.0, 1.0));
+        self.clip(filled, |ui| {
+            let mut y = rect.y;
+            while y < rect.bottom() {
+                let mut x = rect.x;
+                while x < rect.right() {
+                    let origin = ui.client.origin;
+                    ui.draw.fluid(fluid, [origin[0] + x, origin[1] + y], 16.0);
+                    x += 16.0;
+                }
+                y += 16.0;
+            }
+        });
+    }
+
+    /// A tooltip over `rect`.
+    pub fn tip(&mut self, rect: Rect, tip: impl Into<Tip>) {
+        self.client.tips.push((rect, tip.into()));
+    }
+
+    /// Marks `help.rect` as having help: while the help ledger is open it is outlined in
+    /// `help.colour`, and resting the pointer on it shows the help's title and text there.
+    pub fn help(&mut self, help: Help) {
+        self.client.helps.push(help);
+    }
+
+    /// A ledger beside the panel, in the order listed after the last one.
+    pub fn ledger(&mut self, ledger: Ledger) {
+        self.client.ledgers.push(ledger);
+    }
+
+    /// The help ledger, at the left of the panel (`LedgerHelp`): call it after the last `help`.
+    pub fn help_ledger(&mut self) {
+        self.sync_help();
+        let has_any = !self.client.helps.is_empty();
+        let mut ledger = Ledger::new(HELP_KEY, Side::Left, HELP_COLOUR, &format!("{ICONS}{}", if has_any { "help" } else { "warning_minor" }), self.tr("gui.ledger.help"));
+        ledger.remeasure = true;
+        ledger.first_line_colour = Some(0);
+        if let Some(selected) = self.client.selected {
+            let side = Side::Left;
+            let room = available_width(side.anchor_x(self.client.origin, self.client.panel()), self.client.screen[0], false, CLOSED_WIDTH);
+            let width = crate::gui::pos::text_width(room, 150.0);
+            ledger.title = crate::util::filled(self.host.translate("gui.ledger.help.selected"), "gui.ledger.help.selected", &self.tr(selected.title));
+            ledger.lines = wrap(&self.tr(selected.text), width, |text| self.draw.text_width(text)).into_iter().map(|line| crate::gui::ledger::Line::new(line, selected.colour | 0xff_00_00_00, false)).collect();
+        }
+        self.ledger(ledger);
+    }
+
+    /// `LedgerHelp.tick` and its `drawForeground`: which control is explained follows the
+    /// pointer while the ledger is open, and is forgotten when it closes.
+    fn sync_help(&mut self) {
+        let closed = self.client.shown.get(HELP_KEY).is_none_or(|(_, open)| open.size(0.0) == (CLOSED_WIDTH, CLOSED_HEIGHT));
+        if closed {
+            self.client.selected = None;
+            return;
+        }
+        if let Some(selected) = self.client.selected
+            && !self.client.helps.iter().any(|help| help::same_target(help, &selected))
+        {
+            self.client.selected = None;
+        }
+        if let Some(index) = help::at(&self.client.helps, self.mouse()) {
+            self.client.selected = Some(self.client.helps[index]);
+        }
+    }
+
+    fn finish(&mut self) {
+        let Ui { draw, host, client, data: _ } = self;
+        // A field the menu did not draw this frame is put out of sight, where nothing reaches it.
+        for (id, widget) in client.state.field_ids.clone() {
+            if !client.state.seen.contains(&id)
+                && let Some(field) = client.state.fields.text_field_mut(widget)
+            {
+                field.active = false;
+                field.rect = [-1000.0, -1000.0, 0.0, 0.0];
+            }
+        }
+        client.state.seen.clear();
+        let _ = client.state.fields.draw(&mut **draw, *host, host.cursor());
+        let (origin, panel, screen) = (client.origin, client.panel(), client.screen);
+        let ledgers = std::mem::take(&mut client.ledgers);
+        client.shown.show(ledgers);
+        client.shown.measure(&**draw, origin, panel, screen);
+        client.shown.draw(&mut **draw, origin, panel, screen, 0.0);
+    }
+}
+
+fn look_image_sheet(look: Look) -> &'static str {
+    match look {
+        Look::Image { sheet, .. } => sheet,
+        _ => "",
+    }
+}
+
+/// `screen_draw` of a menu of ours: the panel and the controls, under the host's slot items.
+pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2], data: &[i32], menu: &'static dyn Menu) {
+    let session = crate::gui::menu::session(host);
+    let mut client = take()
+        .filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8) && client.session == session)
+        .unwrap_or_else(|| Client::new(menu, session));
+    client.origin = origin;
+    client.screen = draw.size();
+    client.elements.clear();
+    client.tips.clear();
+    client.helps.clear();
+    client.ledgers.clear();
+    let mut ui = Ui { draw, host, client: &mut client, data };
+    menu.background(&mut ui);
+    menu.controls(&mut ui);
+    ui.finish();
+    give(client);
+}
+
+/// What is drawn over the host's slot items (`screen_render_foreground`): the help ledger's
+/// outlines and the ghost slots the pointer is on.
+pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
+    let Some(client) = take() else { return };
+    let at = [host.cursor()[0] - client.origin[0], host.cursor()[1] - client.origin[1]];
+    if client.shown.draws_open(HELP_KEY) {
+        // Every control with help is outlined; the one explained more so (`help_split`'s quadrants).
+        for help in &client.helps {
+            let selected = client.selected.is_some_and(|selected| help::same_target(help, &selected));
+            highlight(draw, selected, help.rect.contains(at), help.rect.on_screen(client.origin), help.colour);
+        }
+    }
+    for element in &client.elements {
+        if matches!(element.kind, Kind::Ghost { stack: Some(_) }) && element.rect.contains(at) {
+            draw.fill(element.rect.on_screen(client.origin), 0x70_ff_ff_ff);
+        }
+    }
+    give(client);
+}
+
+/// `SPRITE_HELP_SPLIT`: a quadrant of `help_split` (16 by 16) drawn nine-sliced, its border two
+/// texels wide (`SpriteNineSliced(…, 2, 2, 6, 6, 8)`): the right half hovered, the lower one
+/// selected.
+fn highlight(draw: &mut dyn DrawContext, selected: bool, hovered: bool, [x, y, width, height]: [f32; 4], tint: u32) {
+    let (far_x, far_y) = (if hovered { 8.0 } else { 0.0 }, if selected { 8.0 } else { 0.0 });
+    let border = 2.0;
+    let (middle, middle_height) = ((width - 2.0 * border).max(0.0), (height - 2.0 * border).max(0.0));
+    let rows = [(y, border, 0.0), (y + border, middle_height, border), (y + border + middle_height, border, 6.0)];
+    let columns = [(x, border, 0.0), (x + border, middle, border), (x + border + middle, border, 6.0)];
+    for (row_y, row_height, src_y) in rows {
+        for (column_x, column_width, src_x) in columns {
+            if row_height > 0.0 && column_width > 0.0 {
+                draw.sprite(
+                    &format!("{ICONS}help_split"),
+                    [far_x + src_x, far_y + src_y, border, border],
+                    [column_x, row_y, column_width, row_height],
+                    Some(crate::gui::ledger::twice(tint | 0xff_00_00_00)),
+                );
+            }
+        }
+    }
+}
+
+/// `screen_click`: the press at `at` (from the panel's top left) is on a ledger or a control of
+/// ours. A ledger takes it and answers 0, a button or a ghost slot answers its number; a scrollbar
+/// or a text field takes it the same way.
+pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dyn Menu) -> Option<i32> {
+    let mut client = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8))?;
+    let session = crate::gui::menu::session(host);
+    let hit = (client.session == session).then(|| {
+        let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
+        if let Some(key) = client.shown.click(screen_at, client.origin, client.panel(), client.screen) {
+            remember(key, client.shown.get(key).is_some_and(|(_, open)| open.is_open()));
+            return Some(0);
+        }
+        let found = client.element_at(at)?.clone();
+        let click = client.state.click.take().unwrap_or_else(|| Click::from_right(right));
+        match &found.kind {
+            Kind::Button { button, .. } => button.enabled.then(|| widget::encode(found.id, click)),
+            Kind::Ghost { .. } => Some(widget::encode(found.id, click)),
+            Kind::Scroll { scroll, .. } if scroll.scrollable() => {
+                client.state.offsets.insert(found.id, scroll.at(at[1] - found.rect.y));
+                Some(0)
+            }
+            Kind::Scroll { .. } => None,
+            Kind::Field => Some(0),
+        }
+    });
+    give(client);
+    hit.flatten()
+}
+
+/// `screen_tooltip`: what is under the pointer names itself: a ledger still moving, a control's
+/// tooltip, a ghost slot's stack.
+pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, menu: &'static dyn Menu) {
+    let Some(client) = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8)) else { return };
+    if client.session == crate::gui::menu::session(host) {
+        let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
+        client.shown.tooltip(screen_at, client.origin, client.panel(), client.screen, lines);
+        if let Some(stack) = client.element_at(at).and_then(|element| match &element.kind {
+            Kind::Ghost { stack } => stack.as_ref(),
+            _ => None,
+        }) {
+            lines.push(host.hover_name(stack));
+        }
+        let tr = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
+        if let Some((_, tip)) = client.tips.iter().rev().find(|(rect, _)| rect.contains(at)) {
+            lines.push(tip.line(&tr));
+        }
+    }
+    give(client);
+}
+
+/// The mouse and keyboard hooks, while a menu of ours is open. Each answers whether it took the
+/// input, which the hook turns into its cancel.
+pub mod input {
+    use super::*;
+
+    /// `screen_mouse_button_pressed_pre`: a scrollbar is dragged from now on; the game's text
+    /// fields take the press; a button or a ghost slot leaves it to `screen_click`, which is told
+    /// here which button it was and whether Shift was held.
+    pub fn pressed(host: &dyn ClientHost, mouse: [f32; 2], button: i32, modifiers: u32) -> bool {
+        let Some(mut client) = take() else { return false };
+        client.state.click = Some(Click::from_press(button, modifiers));
+        client.state.held = None;
+        let at = [mouse[0] - client.origin[0], mouse[1] - client.origin[1]];
+        let mut taken = false;
+        if let Some(element) = client.element_at(at) {
+            let pressed = match &element.kind {
+                Kind::Scroll { scroll, .. } if button == 0 && scroll.scrollable() => Press::Drag(element.id, element.rect, *scroll),
+                Kind::Button { button: shown, .. } if button == 0 && shown.enabled => Press::Hold(element.id),
+                _ => Press::None,
+            };
+            match pressed {
+                Press::Drag(id, rect, scroll) => {
+                    client.state.drag = Some(id);
+                    client.state.offsets.insert(id, scroll.at(at[1] - rect.y));
+                    taken = true;
+                }
+                Press::Hold(id) => client.state.held = Some(id),
+                Press::None => {}
+            }
+        }
+        if !taken {
+            taken = client.state.fields.mouse_pressed(host, mouse, button, modifiers).handled();
+        }
+        give(client);
+        taken
+    }
+
+    /// `screen_mouse_button_released_pre`: the drag and the pressed look end. Cancelled only
+    /// when the press it ends was: a release the screen took ends what it began.
+    pub fn released(button: i32) -> bool {
+        let Some(mut client) = take() else { return false };
+        client.state.held = None;
+        let dragged = client.state.drag.take().is_some();
+        let _ = client.state.fields.mouse_released(button);
+        give(client);
+        dragged
+    }
+
+    /// `screen_mouse_dragged_pre`: a scrollbar's thumb follows the pointer.
+    pub fn dragged(mouse: [f32; 2], button: i32) -> bool {
+        let Some(mut client) = take() else { return false };
+        let dragged = client.drag_to(mouse, button);
+        give(client);
+        dragged
+    }
+
+    /// `screen_mouse_scrolled_pre`: the wheel turns the scrollbar whose list the pointer is on.
+    pub fn scrolled(mouse: [f32; 2], delta: [f64; 2]) -> bool {
+        let Some(mut client) = take() else { return false };
+        let at = [mouse[0] - client.origin[0], mouse[1] - client.origin[1]];
+        let Some(element) = client.elements.iter().rev().find(|element| matches!(&element.kind, Kind::Scroll { wheel, scroll } if wheel.contains(at) && scroll.scrollable())) else {
+            give(client);
+            return false;
+        };
+        let (id, offset) = (element.id, client.offset_of(element));
+        if let Kind::Scroll { scroll, .. } = &element.kind {
+            client.state.offsets.insert(id, scroll.wheel(offset, delta[1]));
+        }
+        give(client);
+        true
+    }
+
+    /// `screen_key_pressed_pre`: a text field's keys are its own while it has the focus; Enter
+    /// sends its text ([`crate::gui::text`]). Escape still closes the screen.
+    pub fn key(host: &dyn ClientHost, key: &str, modifiers: u32) -> bool {
+        let Some(mut client) = take() else { return false };
+        let taken = client.state.fields.focused().is_some();
+        if taken {
+            if let Outcome::Submitted(widget) = client.state.fields.key_pressed(host, key, modifiers)
+                && let Some((id, _)) = client.state.field_ids.iter().find(|(_, known)| **known == widget)
+                && let Some(text) = client.state.fields.text_field(widget)
+            {
+                crate::gui::text::submit(*id, text.value().to_owned());
+            }
+        }
+        give(client);
+        taken && key != "key.keyboard.escape"
+    }
+
+    /// `screen_char_typed_pre`: the typed character is the focused text field's.
+    pub fn character(host: &dyn ClientHost, c: char) -> bool {
+        let Some(mut client) = take() else { return false };
+        let taken = client.state.fields.char_typed(host, c).handled();
+        give(client);
+        taken
+    }
+
+    /// `screen_closing`: the menu is gone, and what it remembered.
+    pub fn closing() {
+        reset();
+    }
+}
+
+/// What a press on a control does before `screen_click` sees it.
+enum Press {
+    None,
+    /// The left button went down on a button: it shows its active look until it goes up.
+    Hold(Id),
+    /// The left button went down on a scrollbar: it is dragged from now on.
+    Drag(Id, Rect, Scroll),
+}
+
+impl Client {
+    /// A scrollbar being dragged to `mouse`: whether one was.
+    fn drag_to(&mut self, mouse: [f32; 2], button: i32) -> bool {
+        let Some(id) = self.state.drag.filter(|_| button == 0) else { return false };
+        let Some(element) = self.elements.iter().find(|element| element.id == id) else { return false };
+        let Kind::Scroll { scroll, .. } = &element.kind else { return false };
+        let offset = scroll.at(mouse[1] - self.origin[1] - element.rect.y);
+        self.state.offsets.insert(id, offset);
+        true
+    }
+}
+
+/// The server's `menu_button` for a menu of ours: the control and the press it was.
+pub fn press(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, menu: &'static dyn Menu) {
+    if let Some((id, click)) = widget::decode(event.context.id) {
+        menu.press(host, event, id, click);
+    }
+}

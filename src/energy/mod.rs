@@ -639,31 +639,26 @@ impl BlockEntityPart for EnginePart {
         }
     }
 
+    /// Only the Stirling engine ever opens (`EngineBlock::use_without_item`), so its screen
+    /// answers for the block; the hooks go to the GUI framework with that menu (`gui::frame`).
     fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
-        // Only the Stirling engine ever opens (`EngineBlock::use_without_item`), so its screen
-        // answers for the block.
-        (event.block == BLOCK).then(|| Screen {
-            width: 176.0,
-            height: 166.0,
-            slots: vec![Some([80.0, 41.0])],
-            inventory_x: 8.0,
-            inventory_y: 84.0,
-            own_background: true,
-            own_labels: true,
-            ..Default::default()
-        })
+        (event.block == BLOCK).then(|| gui::screen(&gui::engine::SCREEN))
     }
 
     fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
-        gui::engine::draw(host, event.draw, event.origin, event.data);
+        gui::frame::draw(host, event.draw, event.origin, event.data, &gui::engine::SCREEN);
     }
 
     fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
-        gui::engine::click(host, event.at).then_some(0)
+        gui::frame::click(host, event.at, event.right, &gui::engine::SCREEN)
     }
 
     fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
-        gui::engine::tooltip(host, event.at, event.lines);
+        gui::frame::tooltip(host, event.at, event.lines, &gui::engine::SCREEN);
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        gui::frame::press(host, event, &gui::engine::SCREEN);
     }
 }
 
@@ -765,7 +760,7 @@ pub fn use_item_on_block(host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let _ = ENGINE.set(block);
-    gui::menu::declare(BLOCK, MENU);
+    gui::menu::declare(BLOCK);
     let entity = r.block_entity_type("engine").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, EnginePart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, EngineBlock);

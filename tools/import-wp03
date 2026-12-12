@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Imports what the GUI framework (work package 03) needs: BCCE's button sheet and the list's image
+# buttons, and the generated debug block of the framework's control demo.
+#   tools/import-wp03 [--output DIR]
+# Without --output the project root is the target. Nothing is added to the creative tabs or the
+# lang files (the demo names its controls itself). The files are listed in .bc-generated-wp03.json:
+# tools/import_resources.py replaces .bc-import-manifest.json on every run, and
+# tools/slice1_assets.py deletes what .bc-generated.json lists and it no longer makes, so this
+# step keeps a list of its own.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+python3 -B "$root/tools/wp03_assets.py" --source "$source/src/main/resources" --output "$output"
