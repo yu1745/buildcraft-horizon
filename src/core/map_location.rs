@@ -134,7 +134,7 @@ fn saved(host: &dyn Host, entity: BlockEntityRef) -> Option<Located> {
     Some(Located::Area { min, max })
 }
 
-/// A saved block position: `NbtUtils.readBlockPos`'s packed long, or three ints.
+/// A saved block position: three ints, or a packed long.
 fn read_pos(tag: &Tag) -> Option<Pos> {
     match tag {
         Tag::LongArray(values) if values.len() == 1 => {
@@ -150,11 +150,9 @@ fn read_pos(tag: &Tag) -> Option<Pos> {
     }
 }
 
-/// `NbtUtils.writeBlockPos`: x's low 26 bits, z's next 26, y's low 12.
-fn write_pos(pos: Pos) -> i64 {
-    ((i64::from(pos[0]) & 0x3FF_FFFF) << 38)
-        | ((i64::from(pos[2]) & 0x3FF_FFFF) << 12)
-        | (i64::from(pos[1]) & 0xFFF)
+/// `NbtUtils.writeBlockPos`: three ints.
+fn write_pos(pos: Pos) -> Tag {
+    Tag::IntArray(vec![pos[0], pos[1], pos[2]])
 }
 
 /// `Direction.get3DDataValue` of the clicked face's normal.
@@ -297,7 +295,7 @@ fn write_location(
         Some(Located::Path(path)) => {
             // A path that ends where it began runs on around (BCCE's `PATH_REPEATING`).
             let repeating = path.len() > 1 && path.first() == path.last();
-            let list = path.iter().map(|at| Tag::LongArray(vec![write_pos(*at)])).collect();
+            let list = path.iter().map(|at| write_pos(*at)).collect();
             tag.insert("path".into(), Tag::List(list));
             if repeating { Kind::PathRepeating } else { Kind::Path }
         }

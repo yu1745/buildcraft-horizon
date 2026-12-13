@@ -313,5 +313,5 @@ fn answers_itself(host: &dyn Host, click: &BlockClick<'_>) -> bool {
     let Some(state) = level.block_state(host, click.pos) else { return false };
     let Ok(name) = states.name(state.block()) else { return false };
     let path = name.split_once(':').map_or(name, |(_, path)| path);
-    ["_sign", "_bed", "_shulker_box", "_banner", "_wall_banner"].iter().any(|suffix| path.ends_with(suffix))
+    ["_sign", "_bed", "shulker_box", "_banner"].iter().any(|suffix| path.ends_with(suffix))
 }

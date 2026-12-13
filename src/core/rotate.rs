@@ -23,8 +23,8 @@
 //!
 //! - engines: the next of BCCE's `ROTATE_FACING` order (east, south, down, west, north, up),
 //!   always, whether a receiver is there or not (a manual turn is the player's choice);
-//! - the vanilla blocks BCCE registers: doors, trapdoors and stairs (facing, with the half or
-//!   hinge the east side flips), hoppers, chests (a paired chest turns as a whole), furnaces,
+//! - the vanilla blocks BCCE registers: doors (the east side flips the hinge), trapdoors and stairs
+//!   (the east side brings an upper one down), hoppers, chests (a paired chest turns as a whole), furnaces,
 //!   pumpkins, glazed terracotta, anvils, ender chests, pistons (refused while extended),
 //!   dispensers, observers, end rods, shulker boxes, buttons, tripwire hooks, ladders, cocoa,
 //!   skulls, banners and signs;
@@ -32,8 +32,11 @@
 //!
 //! Approximations, all documented in docs/wp01.md: Horizon exposes no `isFaceSturdy`, so the
 //! "can this block's centre be supported" test is `is_solid_render` (the block itself for
-//! `rotateAnyTypeAuto`, the neighbour behind for the manual handlers), and `set_block_property`
-//! replaces `world.setBlockAndUpdate`.
+//! `rotateDirection`, the neighbour for the manual handlers), and `set_block_property` replaces
+//! `world.setBlockAndUpdate`. BCCE looks a handler up by the block's exact class, which leaves out
+//! subclasses (dropper, blast furnace, smoker, trapped chest, carved pumpkin, copper doors and
+//! stairs); here the whole family turns. Its skull handler drops the turned state it made and
+//! answers `SUCCESS`; here the skull does turn.
 
 use mod_api::*;
 
@@ -84,6 +87,30 @@ fn facts(host: &dyn Host, state: BlockState) -> Option<Facts> {
     })
 }
 
+/// Whether a wrench click on `state` is the wrench's at all: every arm of [`rotate`] but the last.
+pub fn has_handler(host: &dyn Host, state: BlockState) -> bool {
+    let states = host.block_states();
+    let Ok(name) = states.name(state.block()) else { return false };
+    if name == energy::BLOCK {
+        return true;
+    }
+    let path = name.split_once(':').map_or(name, |(_, path)| path);
+    const EXACT: [&str; 32] = [
+        "chest", "trapped_chest", "ender_chest", "piston", "sticky_piston", "hopper", "dispenser",
+        "dropper", "observer", "end_rod", "furnace", "blast_furnace", "smoker", "carved_pumpkin",
+        "jack_o_lantern", "anvil", "chipped_anvil", "damaged_anvil", "shulker_box", "ladder",
+        "tripwire_hook", "cocoa", "repeater", "comparator", "skeleton_skull",
+        "wither_skeleton_skull", "zombie_head", "player_head", "creeper_head", "dragon_head",
+        "piglin_head", "pumpkin",
+    ];
+    const FAMILIES: [&str; 9] = [
+        "_door", "_trapdoor", "_stairs", "_shulker_box", "_glazed_terracotta", "_button",
+        "_fence_gate", "_sign", "_banner",
+    ];
+    EXACT.contains(&path)
+        || (FAMILIES.iter().any(|suffix| path.ends_with(suffix)) && !path.ends_with("_hanging_sign"))
+}
+
 /// Turns the block at `pos` as BCCE's `BlockInteractionRuntime.rotate` does for a player's click.
 pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outcome {
     let Some(state) = level.block_state(host, pos) else { return Outcome::Pass };
@@ -112,13 +139,13 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
                 None => Outcome::Failed,
             }
         }
-        // Trapdoors and stairs: the east side also flips the half.
+        // Trapdoors and stairs: turned on from the east, an upper one comes down. A lower one
+        // stays: BCCE only ever sets `BOTTOM` here.
         p if p.ends_with("_trapdoor") || p.ends_with("_stairs") => {
             if facts.facing.as_deref() == Some("east")
-                && let Some(half) = facts.half
+                && facts.half.as_deref() == Some("top")
             {
-                let other = if half == "top" { "bottom" } else { "top" };
-                let _ = host.set_block_property(pos, "half", other);
+                let _ = host.set_block_property(pos, "half", "bottom");
             }
             match horizontal {
                 Some(side) => cycle(host, pos, "facing", &ROTATE_HORIZONTAL, side),
@@ -153,17 +180,12 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
             Some(side) => cycle(host, pos, "facing", &ROTATE_HOPPER, side),
             None => Outcome::Failed,
         },
-        // Free rotation of a solid block: BCCE asks whether its own centre can be supported,
-        // which a full cube can in every direction.
-        "dispenser" | "dropper" | "observer" | "end_rod" => {
-            if !facts.solid {
-                return Outcome::Failed;
-            }
-            match horizontal {
-                Some(side) => cycle(host, pos, "facing", &ROTATE_FACING, side),
-                None => Outcome::Failed,
-            }
-        }
+        // Free rotation (BCCE's `rotateFreely`): one step, with nothing asked of the block or its
+        // neighbours.
+        "dispenser" | "dropper" | "observer" | "end_rod" => match horizontal {
+            Some(side) => cycle(host, pos, "facing", &ROTATE_FACING, side),
+            None => Outcome::Failed,
+        },
         // Horizontal only, neighbours of a full cube (BCCE's `getHandlerHorizontalFreely`).
         "furnace" | "blast_furnace" | "smoker" | "carved_pumpkin" | "jack_o_lantern" | "pumpkin"
         | "ender_chest" | "anvil" | "chipped_anvil" | "damaged_anvil" => match horizontal {
@@ -179,12 +201,18 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
             None => Outcome::Failed,
         },
         // The manual handlers: the neighbour behind must be a full cube.
-        "ladder" | "cocoa" | "tripwire_hook" => match horizontal {
-            Some(side) => cycle_supported(host, level, pos, &ROTATE_HORIZONTAL, side, true),
+        "ladder" => match horizontal {
+            Some(side) => cycle_supported(host, level, pos, side, Support::Behind),
             None => Outcome::Failed,
         },
-        p if p.ends_with("_button") => {
-            // BCCE's `rotateDirection`: the block itself must support its centre.
+        // A cocoa pod hangs on the jungle log it faces (`CocoaBlock.canSurvive`).
+        "cocoa" => match horizontal {
+            Some(side) => cycle_supported(host, level, pos, side, Support::JungleLog),
+            None => Outcome::Failed,
+        },
+        p if p.ends_with("_button") || p == "tripwire_hook" => {
+            // BCCE's `rotateDirection` asks whether the block itself can support its centre. Neither
+            // can, so both refuse.
             if !facts.solid {
                 return Outcome::Failed;
             }
@@ -219,9 +247,10 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
                 }
             }
         }
-        p if p.ends_with("_wall_sign") || p.ends_with("_wall_banner") || p.ends_with("_wall_hanging_sign") => {
+        // A wall sign or banner hangs on the block behind it. A hanging sign has no handler in BCCE.
+        p if p.ends_with("_wall_sign") || p.ends_with("_wall_banner") => {
             match horizontal {
-                Some(side) => cycle_supported(host, level, pos, &ROTATE_HORIZONTAL, side, false),
+                Some(side) => cycle_supported(host, level, pos, side, Support::Behind),
                 None => Outcome::Failed,
             }
         }
@@ -263,26 +292,36 @@ fn cycle(host: &mut dyn ServerHost, pos: [i32; 3], key: &str, order: &[usize], c
     }
 }
 
-/// A step that must land on a full-cube neighbour (behind the block, or in front of it), the
-/// manual handlers' `canSurvive` test.
-fn cycle_supported(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: [i32; 3],
-    order: &[usize],
-    current: usize,
-    behind: bool,
-) -> Outcome {
+/// What a block that hangs on its neighbour needs of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Support {
+    /// A full cube behind it, opposite to where it faces.
+    Behind,
+    /// A jungle log in front, where a cocoa pod faces.
+    JungleLog,
+}
+
+/// The next horizontal side its neighbour holds it on (BCCE's `rotateAnyTypeManual`).
+fn cycle_supported(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], current: usize, needs: Support) -> Outcome {
+    let order = &ROTATE_HORIZONTAL;
     let Some(index) = order.iter().position(|side| *side == current) else { return Outcome::Failed };
     for step in 1..order.len() {
         let side = order[(index + step) % order.len()];
-        let toward = if behind { side ^ 1 } else { side };
+        let toward = if needs == Support::Behind { side ^ 1 } else { side };
         let at = [pos[0] + NORMAL[toward][0], pos[1] + NORMAL[toward][1], pos[2] + NORMAL[toward][2]];
-        let solid = {
+        let held = {
             let states = host.block_states();
-            level.block_state(host, at).and_then(|state| states.is_solid_render(state)).unwrap_or(false)
+            level.block_state(host, at).is_some_and(|state| match needs {
+                Support::Behind => states.is_solid_render(state).unwrap_or(false),
+                Support::JungleLog => states.name(state.block()).is_ok_and(|name| {
+                    matches!(
+                        name.strip_prefix("minecraft:").unwrap_or(""),
+                        "jungle_log" | "jungle_wood" | "stripped_jungle_log" | "stripped_jungle_wood"
+                    )
+                }),
+            })
         };
-        if solid && host.set_block_property(pos, "facing", util::SIDES[side]) {
+        if held && host.set_block_property(pos, "facing", util::SIDES[side]) {
             return Outcome::Rotated;
         }
     }

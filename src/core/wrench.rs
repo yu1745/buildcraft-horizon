@@ -12,8 +12,10 @@
 //! clicks, which is what the log shows.
 //! The sound is BCCE's `SoundUtil.playSlideSound`: the piston's contract when the block turned and
 //! its extend when a handler refused, at the block's own sound type's volume and pitch; a block
-//! with no handler is silent. The client swings its hand (the hook's Success), the server swings
-//! its own (SuccessServer).
+//! with no handler is silent, swings nothing and leaves the click to the other hand.
+//!
+//! Not here yet: BCCE's `ItemWrench.useOn` also unlocks `buildcraftenergy:to_much_power` when the
+//! block is an overheated engine. The advancement and the overheating are package 07's.
 //!
 //! The wrench is **not** how BCCE takes an engine or a pipe apart: that is a left-click break
 //! (`BlockPipeHolder.onDestroyedByPlayer` for a pipe's parts, the ordinary block break for an
@@ -38,8 +40,18 @@ pub struct Wrench;
 impl ItemPart for Wrench {
     fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         match host {
-            // BCCE predicts the turn on the client and swings; the server commits it.
-            HostSide::Client(_) => Some(InteractionResult::Success),
+            // The server commits the turn; the client swings for a block that has a handler. One
+            // that has none answers nothing, so the other hand gets its turn (BCCE's `PASS`).
+            HostSide::Client(host) => {
+                let state = host
+                    .player(event.player)
+                    .and_then(|player| player.level(&*host))
+                    .and_then(|level| level.block_state(&*host, event.pos));
+                match state {
+                    Some(state) if !rotate::has_handler(&*host, state) => None,
+                    _ => Some(InteractionResult::Success),
+                }
+            }
             HostSide::Server(host) => {
                 let player = host.player(event.player)?;
                 let level = player.level(host)?;

@@ -295,7 +295,6 @@ pub static MARKER_VOLUME_CONNECTED: Type = Type {
         Row::new(0.0, 8.0, 16.0, 10.0),
         Row::new(0.0, 10.0, 16.0, 12.0),
         Row::new(0.0, 12.0, 16.0, 14.0),
-        Row::new(0.0, 14.0, 16.0, 16.0),
     ],
     end: Row::new(0.0, 14.0, 16.0, 16.0),
     cap_end: Row::new(14.0, 14.0, 16.0, 16.0),

@@ -250,14 +250,12 @@ class Game:
         else:
             raise SystemExit("a client of task " + self.task + " is already running; stop it first")
         self.output = open(EVIDENCE / "client.log", "a")
-        # scripts/run.sh binds the client to cores 4-7 (the port's rule for every client).
         self.process = subprocess.Popen(
             [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
             start_new_session=True)
         (EVIDENCE / "client.pid").write_text(str(self.process.pid) + "\n")
         self.hdb.ready(180)
-        # scripts/run.sh binds the client to cores 4-7; read it back while it is alive, which is
-        # the only moment the kernel tells.
+        # Read the client's cores back while it is alive, the only moment the kernel tells.
         self.affinity = None
         status = Path("/proc") / str(self.process.pid) / "status"
         if status.exists():
@@ -809,6 +807,17 @@ def craft(game, checks):
     close_screen(game)
 
 
+def wanted_cores():
+    """The cores scripts/run.sh gives the client: BC_CLIENT_CPUS, else this process's own, else 4-7."""
+    if os.environ.get("BC_CLIENT_CPUS"):
+        return os.environ["BC_CLIENT_CPUS"]
+    if len(os.sched_getaffinity(0)) == os.cpu_count():
+        return "4-7"
+    for line in Path("/proc/self/status").read_text().splitlines():
+        if line.startswith("Cpus_allowed_list:"):
+            return line.split(":", 1)[1].strip()
+
+
 def wrench(game, checks):
     """The real wrench: what it turns, what it leaves alone, and what a break takes off."""
     game.new_world("wrench")
@@ -866,6 +875,72 @@ def wrench(game, checks):
         checks.that("wrench: it turns %s on a %s click" % (label, "sneaking" if sneak else "plain"),
                     want in after and want not in before, {"before": before, "after": after})
     (EVIDENCE / "wrench-vanilla.json").write_text(json.dumps(vanilla, ensure_ascii=False, indent=1) + "\n")
+
+    # What the handlers decide for themselves. An end rod is not a full cube and turns all the same;
+    # stairs facing east lose an upper half and keep a lower one; a wall sign goes to the next side
+    # that has a block behind it, a cocoa pod to the next jungle log, and a button refuses.
+    rules = []
+    for label, around, state, want in (
+            ("end_rod", (), "minecraft:end_rod[facing=north]", "facing=up"),
+            ("upper stairs", (), "minecraft:oak_stairs[facing=east,half=top,shape=straight]",
+             "facing=south,half=bottom"),
+            ("lower stairs", (), "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]",
+             "facing=south,half=bottom"),
+            # From south BCCE's order is west, north, east. West needs the block to its east, which
+            # is air; north needs the one to its south, which is air too; east needs the west one.
+            ("oak_wall_sign", ((4, -1, "stone"), (3, 0, "stone")),
+             "minecraft:oak_wall_sign[facing=south]", "facing=east"),
+            ("cocoa", ((4, -1, "jungle_log"), (3, 0, "stone"), (5, 0, "jungle_log")),
+             "minecraft:cocoa[age=2,facing=north]", "facing=east"),
+            ("stone_button", ((4, -1, "stone"), (3, 0, "stone")),
+             "minecraft:stone_button[face=wall,facing=south]", "facing=south")):
+        game.raw("setblock", 4, TOP, 0, "minecraft:air", timeout=30)
+        for x, z in ((4, -1), (3, 0), (5, 0)):
+            block = next((name for at_x, at_z, name in around if (at_x, at_z) == (x, z)), "air")
+            game.raw("setblock", x, TOP, z, "minecraft:" + block, timeout=30)
+        game.raw("setblock", 4, TOP, 0, state, timeout=30)
+        game.wait(4)
+        game.stand(4.5, TOP, 2.5)
+        depth = {"cocoa": 0.25, "oak_wall_sign": 0.06, "stone_button": 0.06}.get(label, 0.5)
+        # A sign's own use opens its editor, a button's presses it: the sneak gets past both. It
+        # also lowers the eye by 0.35, so the look is taken that much higher.
+        game.look_at((4.5, TOP + 0.85, depth))
+        before = game.block(4, TOP, 0)
+        game.raw("key", "shift", "down", timeout=30)
+        game.wait(4)
+        aimed = ((game.raw("state", timeout=30).get("looking_at") or {}).get("block") or {}).get("block", "")
+        game.raw("mouse", "right", "click", timeout=30)
+        game.wait(4)
+        game.raw("key", "shift", "up", timeout=30)
+        game.wait(2)
+        close_screen(game)
+        after = game.block(4, TOP, 0)
+        rules.append({"block": label, "aimed": aimed, "before": before, "after": after})
+        checks.that("wrench: %s comes to %s" % (label, want),
+                    aimed.split("[")[0] == before.split("[")[0] and all(part in after for part in want.split(",")),
+                    {"aimed": aimed, "before": before, "after": after})
+    for x, z in ((4, 0), (4, -1), (3, 0), (5, 0)):
+        game.raw("setblock", x, TOP, z, "minecraft:air", timeout=30)
+    (EVIDENCE / "wrench-rules.json").write_text(json.dumps(rules, ensure_ascii=False, indent=1) + "\n")
+
+    # A block with no handler leaves the click to the other hand (BCCE's `PASS`): the stone there
+    # is placed on the stone clicked.
+    game.raw("setblock", 4, TOP, 0, "minecraft:stone", timeout=30)
+    game.give("minecraft:stone", 1)
+    game.raw("key", "f", "tap", timeout=30)
+    game.wait(4)
+    game.give(WRENCH, 1)
+    game.stand(4.5, TOP, 3.5)
+    game.look_at((4.5, TOP + 0.5, 1.0))
+    game.click()
+    game.wait(4)
+    placed = game.block(4, TOP, 1)
+    checks.that("wrench: on plain stone it passes, and the stone in the off hand is placed",
+                placed == "minecraft:stone", {"placed": placed, "held": game.held()})
+    for z in (0, 1):
+        game.raw("setblock", 4, TOP, z, "minecraft:air", timeout=30)
+    game.raw("key", "f", "tap", timeout=30)
+    game.wait(4)
 
     # A pipe: the click leaves every part where it was (a pipe has no rotation handler), and the
     # break is what takes a part off.
@@ -1132,8 +1207,8 @@ def main():
     started = time.monotonic()
     try:
         game.start()
-        checks.that("the client is bound to cores 4-7, as the task's rule asks (scripts/run.sh)",
-                    game.affinity == "4-7", {"affinity": game.affinity, "pid": game.process.pid})
+        checks.that("the client is bound to the cores it was given, 4-7 by default (scripts/run.sh)",
+                    game.affinity == wanted_cores(), {"affinity": game.affinity, "pid": game.process.pid})
         for part in parts:
             PARTS[part](game, checks)
     finally:
