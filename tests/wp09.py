@@ -81,6 +81,19 @@ PARTS = {
     "render": ("render:", ("wp09-render-",)),
     "perf": ("perf:", ()),
 }
+# The check names each part writes, for a `--only` run to replace its own in summary.json.
+CHECK_PREFIXES = {
+    "routes": ("routes:", "iron:", "void:"),
+    "wood": ("wood:",),
+    "diamond": ("diamond:",),
+    "emzuli": ("emzuli:",),
+    "obsidian": ("obsidian:",),
+    "void": ("void:",),
+    "buffer": ("buffer:",),
+    "menus": ("menus:",),
+    "render": ("render:",),
+    "perf": ("perf:",),
+}
 
 
 class Game:
@@ -824,7 +837,8 @@ def perf(game, checks):
     mspt = sum(clock["mspt"] for clock in clocks) / len(clocks)
     checks.that(f"perf: 1000 items in 500 pipes: mspt {mspt:.2f}, pipe callback {hook_us:.0f} µs a tick, "
                 f"frames p50 {full['frame_p50_ms']:.2f} p95 {full['frame_p95_ms']:.2f}",
-                mspt < 50 and full["frame_p95_ms"] < 16.7, {"clocks": clocks, "profile": profile["report"], "frames": full})
+                mspt < 50 and full["frame_p95_ms"] < 16.7,
+                {"clocks": clocks, "profile": profile["report"], "frames": full, "load": os.getloadavg()})
 
     # 1000 items in a gold ring, in a world of their own: the payload's bytes a tick and how many
     # half-pipe crossings start.
@@ -849,7 +863,7 @@ def perf(game, checks):
     checks.that(f"perf: 1000 items in gold pipes: {starts:.0f} crossings a tick sampled (peak {peak:.0f}), "
                 f"{payload_peak:.0f} bytes a tick of flow payload at the peak, none lost",
                 gold["items"] == 1000 and gold["dropped"] == 0 and peak >= 800 and payload_peak > 0,
-                {"line": gold["line"], "samples": samples})
+                {"line": gold["line"], "samples": samples, "load": os.getloadavg()})
 
 
 def main():
@@ -885,8 +899,17 @@ def main():
         if "perf" in wanted:
             perf(game, checks)
     finally:
+        results = checks.results
+        if args.only:
+            # A part run alone replaces its own checks and leaves every other part's as they were.
+            prefixes = tuple(prefix for part in wanted for prefix in CHECK_PREFIXES.get(part, ()))
+            previous = EVIDENCE / "summary.json"
+            if previous.exists():
+                kept = [check for check in json.loads(previous.read_text())["checks"]
+                        if not check["check"].startswith(prefixes)]
+                results = kept + results
         summary = {"task": args.task, "parts": wanted,
-                   "checks": checks.results, "failed": len(checks.failed())}
+                   "checks": results, "failed": sum(not check["ok"] for check in results)}
         (EVIDENCE / f"summary-{'-'.join(wanted)}.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
         (EVIDENCE / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
         try:
