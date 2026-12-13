@@ -55,6 +55,11 @@ impl Hooks for BuildCraft {
         energy::use_item_on_block(host, event)
     }
 
+    /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        core::right_click_block(host, event)
+    }
+
     /// The pipe manager learns of every pipe that appears or goes, however it was put there.
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];

@@ -26,13 +26,39 @@ pub fn stack_with_data(
     tag: Compound,
     max_stack: Option<u32>,
 ) -> Option<ItemStack> {
-    let id = ComponentId::new("minecraft:custom_data")?;
+    stack_with_optional_data(host, stack, Some(tag), max_stack)
+}
+
+/// [`stack_with_data`] with `None` taking the custom data away, as BCCE's
+/// `setCustomData(stack, null)` does when nothing is left to keep.
+pub fn stack_with_optional_data(
+    host: &dyn Host,
+    stack: &ItemStack,
+    tag: Option<Compound>,
+    max_stack: Option<u32>,
+) -> Option<ItemStack> {
+    let custom = ComponentId::new("minecraft:custom_data")?;
     let mut resource = ItemResource::of(stack);
-    resource = resource.with_component(host, &id, Tag::Compound(tag)).ok()?;
+    // A write that would say what the stack already says is skipped: an empty compound, or a
+    // removal marker for a limit the stack never overrode, would only make two alike stacks stop
+    // stacking.
+    match tag {
+        Some(tag) if !tag.is_empty() => {
+            resource = resource.with_component(host, &custom, Tag::Compound(tag)).ok()?;
+        }
+        _ if component(stack, "minecraft:custom_data").is_some() => {
+            resource = resource.without_component(host, &custom);
+        }
+        _ => {}
+    }
     let max = ComponentId::new("minecraft:max_stack_size")?;
+    let current = component(stack, "minecraft:max_stack_size");
     match max_stack {
-        Some(limit) => resource = resource.with_component(host, &max, Tag::Int(limit as i32)).ok()?,
-        None => resource = resource.without_component(host, &max),
+        Some(limit) if current != Some(Tag::Int(limit as i32)) => {
+            resource = resource.with_component(host, &max, Tag::Int(limit as i32)).ok()?;
+        }
+        None if current.is_some() => resource = resource.without_component(host, &max),
+        _ => {}
     }
     resource.to_stack(1)
 }
