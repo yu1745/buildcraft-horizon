@@ -24,10 +24,10 @@ fn claim_forces_only_new_chunks_and_answers_a_second_time_until_forced() {
     let mut registry = Registry::new();
     let forced = set(&[]);
     let wanted = set(&[[0, 0], [1, 0]]);
-    assert_eq!(registry.claim(1, &wanted, &forced), vec![[0, 0], [1, 0]]);
-    assert_eq!(registry.claim(1, &wanted, &forced), vec![[0, 0], [1, 0]],
-               "not forced yet, so ask again");
-    assert_eq!(registry.claim(1, &wanted, &set(&[[0, 0], [1, 0]])), Vec::<[i32; 2]>::new(),
+    assert_eq!(registry.claim(1, &wanted, &forced).0, vec![[0, 0], [1, 0]]);
+    assert_eq!(registry.claim(1, &wanted, &forced), (Vec::<[i32; 2]>::new(), false),
+               "the same demand is no work");
+    assert_eq!(registry.claim(1, &wanted, &set(&[[0, 0], [1, 0]])).0, Vec::<[i32; 2]>::new(),
                "both are forced now");
     assert!(registry.is_ours([0, 0]));
     assert_eq!(registry.owner_count([0, 0]), 1);
@@ -54,7 +54,7 @@ fn a_chunk_lives_until_its_last_owner_releases_it() {
 fn an_administrators_forceload_is_never_released() {
     let mut registry = Registry::new();
     let chunk = [4, 4];
-    assert!(registry.claim(1, &set(&[chunk]), &set(&[chunk])).is_empty(),
+    assert!(registry.claim(1, &set(&[chunk]), &set(&[chunk])).0.is_empty(),
             "the administrator had forced it before us");
     assert!(registry.held_before(chunk));
     registry.release(1);
@@ -96,6 +96,24 @@ fn a_refused_unforce_is_tried_again() {
     assert_eq!(registry.take_releases(16), vec![[5, 5]], "the chunk is still ours");
     registry.released([5, 5], true);
     assert!(!registry.is_ours([5, 5]));
+}
+
+#[test]
+fn a_claim_after_a_queued_release_keeps_the_chunk_and_forces_it_again() {
+    let mut registry = Registry::new();
+    let chunk = [2, 2];
+    registry.claim(1, &set(&[chunk]), &set(&[]));
+    registry.release(1);
+    assert!(registry.has_releases());
+    // Reclaimed before the release tick ran, and the world no longer has it forced.
+    let (force, changed) = registry.claim(2, &set(&[chunk]), &set(&[]));
+    assert!(changed);
+    assert_eq!(force, vec![chunk], "it is forced again");
+    assert!(!registry.has_releases(), "the queued release is cancelled");
+    assert_eq!(registry.take_releases(16), Vec::<[i32; 2]>::new(), "and never runs");
+    assert_eq!(registry.owner_count(chunk), 1);
+    registry.release(2);
+    assert_eq!(registry.take_releases(16), vec![chunk]);
 }
 
 #[test]

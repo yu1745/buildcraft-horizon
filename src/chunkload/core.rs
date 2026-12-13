@@ -46,10 +46,13 @@ impl Registry {
     }
 
     /// What `owner` asks for now. Returns the chunks that must be forced (new records, or an
-    /// owned record that is no longer forced); chunks whose last owner left are queued by
-    /// [`Self::take_releases`].
-    pub fn claim(&mut self, owner: Owner, wanted: &BTreeSet<Chunk>, forced_now: &BTreeSet<Chunk>) -> Vec<Chunk> {
+    /// owned record that is no longer forced) and whether anything changed at all; chunks whose
+    /// last owner left are queued by [`Self::take_releases`].
+    pub fn claim(&mut self, owner: Owner, wanted: &BTreeSet<Chunk>, forced_now: &BTreeSet<Chunk>) -> (Vec<Chunk>, bool) {
         let previous = self.owners.get(&owner).cloned().unwrap_or_default();
+        if previous == *wanted {
+            return (Vec::new(), false);
+        }
         for chunk in previous.difference(wanted) {
             self.drop_owner(*chunk, owner);
         }
@@ -61,6 +64,9 @@ impl Registry {
                 releasing: false,
             });
             record.owners.insert(owner);
+            // Claimed again before the queued release ran: the chunk stays ours and must not be
+            // unforced (and must be forced again if it no longer is).
+            record.releasing = false;
             if !forced_now.contains(chunk) && !record.releasing {
                 force.push(*chunk);
             }
@@ -70,7 +76,12 @@ impl Registry {
         } else {
             self.owners.insert(owner, wanted.clone());
         }
-        force
+        (force, true)
+    }
+
+    /// What `owner` wants, for the idempotent early return.
+    pub fn wants(&self, owner: Owner) -> Option<&BTreeSet<Chunk>> {
+        self.owners.get(&owner)
     }
 
     /// `owner` releases everything; the chunks with no other owner join the release queue.
@@ -155,6 +166,11 @@ impl Registry {
     /// A chunk forced by this mod, for `/bc chunk` and the tests.
     pub fn is_ours(&self, chunk: Chunk) -> bool {
         self.chunks.contains_key(&chunk)
+    }
+
+    /// Whether any record waits for a release tick.
+    pub fn has_releases(&self) -> bool {
+        self.chunks.values().any(|record| record.releasing && record.owners.is_empty())
     }
 
     pub fn held_before(&self, chunk: Chunk) -> bool {

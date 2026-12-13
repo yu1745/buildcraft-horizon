@@ -162,6 +162,38 @@ fn valid_connections_skip_a_taken_axis_and_find_the_nearest_only() {
 }
 
 #[test]
+fn valid_connections_walk_direction_order() {
+    let mut graph = Graph::new(Kind::Volume);
+    for pos in [[0, 0, 0], [0, -2, 0], [0, 2, 0], [0, 0, -2], [0, 0, 2], [-2, 0, 0], [2, 0, 0]] {
+        graph.add_marker(pos);
+    }
+    // Direction.values(): down, up, north, south, west, east.
+    assert_eq!(
+        graph.valid_connections([0, 0, 0]),
+        vec![[0, -2, 0], [0, 2, 0], [0, 0, -2], [0, 0, 2], [-2, 0, 0], [2, 0, 0]]
+    );
+    graph.try_connect([0, 0, 0], [0, -2, 0]);
+    let after = graph.valid_connections([0, 0, 0]);
+    assert!(!after.contains(&[0, 2, 0]), "the Y axis is taken by the first connection");
+    assert_eq!(after.first(), Some(&[0, 0, -2]), "north comes before the rest now");
+}
+
+#[test]
+fn manual_attempt_connects_in_direction_order() {
+    let mut graph = Graph::new(Kind::Volume);
+    for pos in [[0, 0, 0], [0, 0, 2], [0, 2, 0]] {
+        graph.add_marker(pos);
+    }
+    graph.manual_attempt([0, 0, 0]);
+    // Down/up first, then south: each takes its own axis, and the last corner (0,2,2) is absent.
+    let members = graph.connection_for([0, 0, 0]).map(|connection| connection.markers());
+    // A volume connection is a set, so its members answer in position order.
+    assert_eq!(members, Some(vec![[0, 0, 0], [0, 0, 2], [0, 2, 0]]),
+               "both connect, then the box corner is filled in");
+    assert_eq!(graph.area_at([0, 0, 0]), Some(Area { min: [0, 0, 0], max: [0, 2, 2] }));
+}
+
+#[test]
 fn graph_saved_form_round_trips_both_kinds() {
     let mut volume = Graph::new(Kind::Volume);
     for pos in [[0, 0, 0], [1, 0, 0], [1, 1, 0]] {
@@ -194,8 +226,13 @@ fn volume_box_corners_and_slot_boxes() {
     assert_eq!(volume::slot_corner(4, area), [0, 4, 4]);
     assert_eq!(volume::slot_corner(2, area), [4, 0, 4]);
     assert_eq!(volume::slot_corner(1, area), [4, 4, 0]);
+    // The handle is on `Box.getBoundingBox()`'s max side: max + 1, not max.
+    assert_eq!(volume::slot_box(0, area, 0.0), [5.0, 5.0, 5.0, 5.0, 5.0, 5.0]);
+    assert_eq!(volume::slot_box(7, area, 0.0), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     let bounds = volume::slot_box(7, area, 3.0 / 16.0);
     assert_eq!(bounds, [-3.0 / 16.0, -3.0 / 16.0, -3.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0]);
+    let high = volume::slot_box(0, area, 3.0 / 16.0);
+    assert_eq!(high, [5.0 - 3.0 / 16.0, 5.0 - 3.0 / 16.0, 5.0 - 3.0 / 16.0, 5.0 + 3.0 / 16.0, 5.0 + 3.0 / 16.0, 5.0 + 3.0 / 16.0]);
 }
 
 #[test]
@@ -321,13 +358,39 @@ fn volume_data_saved_form_round_trips_boxes_editors_and_locks() {
 fn volume_box_ray_selection() {
     let mut volume_box = VolumeBox::new(1, [0, 0, 0]);
     volume_box.max = [2, 2, 2];
-    // The add-on handle is a 1/16 cube centred on the corner coordinate (2, 2, 2).
-    let (slot, _) = volume_box.selects_slot([6.0, 2.0, 2.0], [-1.0, 0.0, 0.0]).expect("the +X corner");
+    // The add-on handle is a 1/16 cube centred on `Box.getBoundingBox()`'s corner (3, 3, 3).
+    let (slot, _) = volume_box.selects_slot([6.0, 3.0, 3.0], [-1.0, 0.0, 0.0]).expect("the +X corner");
     assert_eq!(volume::slot_corner(slot, volume_box.area()), [2, 2, 2]);
+    assert_eq!(volume::slot_box(slot, volume_box.area(), 0.0), [3.0, 3.0, 3.0, 3.0, 3.0, 3.0]);
     // The resize handle is the whole corner block, 2..3 on every axis.
     let (corner, _) = volume_box.selects_corner([6.0, 3.0, 3.0], [-1.0, 0.0, 0.0]).expect("the full corner");
     assert_eq!(corner, [2, 2, 2]);
     assert!(volume_box.selects_corner([6.0, 30.0, 6.0], [-1.0, 0.0, 0.0]).is_none());
+}
+
+#[test]
+fn take_area_and_take_path_need_a_connection() {
+    // `TileMarkerVolume.removeFromWorld` / `TileMarkerPath.removeFromWorld` only ever walk a
+    // connection; a lone marker answers its own cell but is left standing. The rule is pinned
+    // here through the graph, which is what the host-free part of the call decides.
+    let mut volume = Graph::new(Kind::Volume);
+    volume.add_marker([1, 1, 1]);
+    assert_eq!(volume.area_at([1, 1, 1]), Some(Area { min: [1, 1, 1], max: [1, 1, 1] }));
+    assert!(volume.connection_for([1, 1, 1]).is_none());
+    let mut path = Graph::new(Kind::Path);
+    path.add_marker([1, 1, 1]);
+    assert_eq!(path.path_at([1, 1, 1]), Some(Vec::new()));
+}
+
+#[test]
+fn removing_a_lone_marker_reports_a_change() {
+    // The server writes the graph back only when `remove_marker` says something changed; a lone
+    // marker left in the cache would otherwise reappear from the saved graph.
+    let mut graph = Graph::new(Kind::Volume);
+    graph.add_marker([1, 1, 1]);
+    assert!(graph.remove_marker([1, 1, 1]));
+    assert!(!graph.has_marker([1, 1, 1]));
+    assert!(!graph.remove_marker([1, 1, 1]), "a second removal changes nothing");
 }
 
 #[test]

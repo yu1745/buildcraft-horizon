@@ -121,7 +121,10 @@ pub struct Beam {
 impl Beam {
     /// A beam between two points in blocks, one row a block, lit as BCCE lights a box's edges.
     pub fn new(kind: &'static Type, start: [f32; 3], end: [f32; 3]) -> Self {
-        Self { kind, start, end, scale: 1.0 / 16.0, light: FULL_BRIGHT, double_face: true }
+        // BCCE's `LaserData_BC8` constructor: `doubleFace = false`. Its laser render state
+        // disables cull, so one winding is visible from both sides and the duplicate that
+        // `doubleFace` adds only z-fights.
+        Self { kind, start, end, scale: 1.0 / 16.0, light: FULL_BRIGHT, double_face: false }
     }
 
     /// The same beam drawn at `light`.
@@ -135,21 +138,35 @@ impl Beam {
         self.scale = scale;
         self
     }
+
+    /// Draw both windings (BCCE's `doubleFace`, used by a package that needs it).
+    pub fn double_face(mut self, double: bool) -> Self {
+        self.double_face = double;
+        self
+    }
 }
 
-/// Draws `beam` as `LaserRenderer_BC8` bakes a laser: the two caps, the two ends, then the middle
-/// rows of each side. Says how many quads it drew.
-pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
+/// One textured quad of a beam, in world space: `uv` is four texel coordinates of a 16-texel
+/// sprite (BCCE's `LaserRow` form).
+#[derive(Clone, Copy, Debug)]
+pub struct Quad {
+    pub corners: [[f32; 3]; 4],
+    pub uv: [f32; 4],
+}
+
+/// Bakes `beam` as `LaserRenderer_BC8` does: the two caps, the two ends, then the middle rows of
+/// each side, all in world space. The caller draws them with whichever context it has.
+pub fn bake(beam: Beam) -> Vec<Quad> {
     // `LaserContext`: `Vec3 delta = data.start.subtract(data.end)` — from the end towards the
     // start, which is the direction the beam's own +x is turned away from.
     let delta: [f32; 3] = std::array::from_fn(|axis| beam.start[axis] - beam.end[axis]);
     let real_length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
     if real_length < 1e-4 {
-        return 0;
+        return Vec::new();
     }
     let (middle_width, middle_height) = beam.kind.middle_size();
     if middle_width <= 0.0 {
-        return 0;
+        return Vec::new();
     }
     // `LaserContext`: the beam runs along +x of its own frame, turned by two angles and scaled.
     let length = real_length / beam.scale;
@@ -173,7 +190,7 @@ pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
     let (start_width, _) = beam.kind.start.size();
     let (end_width, _) = beam.kind.end.size();
     // The caps: a square across the beam at each end.
-    let mut drawn = 0;
+    let mut drawn = Vec::new();
     for (row, at) in [(beam.kind.cap_start, 0.0f32), (beam.kind.cap_end, length)] {
         let height = row.size().1;
         let hh = height / 2.0;
@@ -182,7 +199,7 @@ pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
         } else {
             [[at, -hh, hh], [at, -hh, -hh], [at, hh, -hh], [at, hh, hh]]
         };
-        drawn += quad(draw, beam, to_world, corners, row.uv(0.0, 1.0));
+        drawn.push(Quad { corners: corners.map(&to_world), uv: row.uv(0.0, 1.0) });
     }
     // The ends, then the middle rows: as many as fill what the ends leave (`bakeFor`).
     let room = (length - start_width - end_width).max(0.0);
@@ -203,14 +220,14 @@ pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
     if start_length > 0.0 {
         let uv = beam.kind.start.uv(1.0 - start_length / start_width, 1.0);
         for side in SIDES {
-            drawn += side_quad(draw, beam, to_world, side, 0.0, start_length, middle_height, uv);
+            drawn.push(side_quad(to_world, side, 0.0, start_length, middle_height, uv));
         }
     }
     if end_length > 0.0 {
         let from = length - end_length;
         let uv = beam.kind.end.uv(0.0, end_length / end_width);
         for side in SIDES {
-            drawn += side_quad(draw, beam, to_world, side, from, length, middle_height, uv);
+            drawn.push(side_quad(to_world, side, from, length, middle_height, uv));
         }
     }
     for side in SIDES {
@@ -221,7 +238,7 @@ pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
         for index in 0..middle_count {
             let row = rows[index % rows.len()];
             let from = start_length + middle_width * index as f32;
-            drawn += side_quad(draw, beam, to_world, side, from, from + middle_width, middle_height, row.uv(0.0, 1.0));
+            drawn.push(side_quad(to_world, side, from, from + middle_width, middle_height, row.uv(0.0, 1.0)));
         }
     }
     drawn
@@ -229,15 +246,13 @@ pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
 
 /// One side of a beam from `from` to `to` along it, `height` texels tall, textured with `uv`.
 fn side_quad(
-    draw: &mut dyn BlockEntityDrawContext,
-    beam: Beam,
     to_world: impl Fn([f32; 3]) -> [f32; 3],
     side: Side,
     from: f32,
     to: f32,
     height: f32,
     uv: [f32; 4],
-) -> usize {
+) -> Quad {
     let h = height / 2.0;
     // The corners run round the beam as `CompiledLaserRow` writes them.
     let corners = match side {
@@ -246,24 +261,21 @@ fn side_quad(
         Side::Left => [[from, -h, -h], [from, h, -h], [to, h, -h], [to, -h, -h]],
         Side::Right => [[to, -h, h], [to, h, h], [from, h, h], [from, -h, h]],
     };
-    quad(draw, beam, to_world, corners, uv)
+    Quad { corners: corners.map(&to_world), uv }
 }
 
-/// One quad of the beam, in its own frame, taken to the world; twice when `double_face`.
-fn quad(
-    draw: &mut dyn BlockEntityDrawContext,
-    beam: Beam,
-    to_world: impl Fn([f32; 3]) -> [f32; 3],
-    corners: [[f32; 3]; 4],
-    uv: [f32; 4],
-) -> usize {
-    let corners = corners.map(&to_world);
+/// Draws a baked beam with a block entity's context; says how many quads it drew.
+pub fn draw(draw: &mut dyn BlockEntityDrawContext, beam: Beam) -> usize {
     draw.set_light(beam.light);
-    let mut drawn = usize::from(draw.quad(beam.kind.sprite, corners, uv, 0xFF_FF_FF));
-    if beam.double_face {
-        // The same side seen from inside the beam: wound the other way.
-        let flipped = [corners[3], corners[2], corners[1], corners[0]];
-        drawn += usize::from(draw.quad(beam.kind.sprite, flipped, [uv[2], uv[3], uv[0], uv[1]], 0xFF_FF_FF));
+    let mut drawn = 0;
+    for quad in bake(beam) {
+        drawn += usize::from(draw.quad(beam.kind.sprite, quad.corners, quad.uv, 0xFF_FF_FF));
+        if beam.double_face {
+            // The same side seen from inside the beam: wound the other way.
+            let flipped = [quad.corners[3], quad.corners[2], quad.corners[1], quad.corners[0]];
+            let uv = quad.uv;
+            drawn += usize::from(draw.quad(beam.kind.sprite, flipped, [uv[2], uv[3], uv[0], uv[1]], 0xFF_FF_FF));
+        }
     }
     drawn
 }

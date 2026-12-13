@@ -34,6 +34,22 @@ impl Hooks for BuildCraft {
         commands::register(event);
     }
 
+    fn register_render_pipelines(
+        &self,
+        _: &RegistrationContext,
+        event: &mut RegisterRenderPipelinesEvent<'_>,
+    ) {
+        core::marker::client::register_pipelines(event);
+    }
+
+    fn client_setup(&self, host: &mut dyn ClientHost, _: &mut ClientSetupEvent) {
+        core::marker::client::resolve_pipelines(host);
+    }
+
+    fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _: &mut ClientResourcesReloadedEvent) {
+        core::marker::client::resolve_pipelines(host);
+    }
+
     /// The map location's item model asks for BCCE's `map_type` number.
     fn register_range_select_item_model_property(
         &self,
@@ -122,6 +138,11 @@ impl Hooks for BuildCraft {
         gui::stopped();
         chunkload::reset();
         core::marker::reset();
+    }
+
+    /// Record the advancement criteria the game granted (the tests' `bc advancement`).
+    fn player_advancement_progress(&self, _: &mut dyn ServerHost, event: &mut PlayerAdvancementProgressEvent<'_>) {
+        core::marker::record_advancement(event.advancement, event.criterion, event.progress_type == ProgressType::Grant);
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {

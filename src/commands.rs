@@ -282,6 +282,8 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             _ => Ok(crate::core::marker::describe_boxes(&*host)),
         },
         "map" => map_line(host),
+        // The advancement criteria the game granted to this world, for the acceptance checks.
+        "advancement" => Ok(crate::core::marker::advancements()),
         "chunk" => match event.command.literals.get(2).map(String::as_str) {
             Some("list") => Ok(crate::chunkload::describe(host.dimension())),
             Some("orphan") => (|| -> Answer {
@@ -345,6 +347,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc volume probe",
         "bc volume uses",
         "bc volume last",
+        "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",
         "bc chunk list",

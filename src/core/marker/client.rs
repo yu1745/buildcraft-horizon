@@ -20,46 +20,175 @@ use super::graph::{Area, Connection, Graph, Kind, Pos};
 use super::saved;
 use super::volume::{self, VolumeData};
 use crate::core::laser;
-use std::sync::{LazyLock, Mutex};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
-/// BCCE's `marker_volume_connected`: (175, 30, 30).
-const VOLUME_RED: u32 = 0xFF_AF_1E_1E;
-/// BCCE's `marker_volume_signal`: (50, 115, 223).
-const VOLUME_BLUE: u32 = 0xFF_32_73_DF;
-/// BCCE's `stripes_read`: (75, 110, 228).
-const STRIPES_READ: u32 = 0xFF_4B_6E_E4;
-/// BCCE's `stripes_write`: (255, 237, 51).
-const STRIPES_WRITE: u32 = 0xFF_FF_ED_33;
 /// From BCCE's `LaserBoxRenderer.RENDER_SCALE` and `RenderMarkerVolume.SCALE`.
 const BOX_SCALE: f32 = 1.0 / 16.05;
 const SIGNAL_SCALE: f32 = 1.0 / 16.2;
 
-static MARKER_CACHE: LazyLock<Mutex<saved::SavedMarkers>> =
-    LazyLock::new(|| Mutex::new(saved::SavedMarkers::default()));
-static BOX_CACHE: LazyLock<Mutex<VolumeData>> =
-    LazyLock::new(|| Mutex::new(VolumeData::default()));
+/// The pipelines `render_boxes` draws with: one per sprite, because a pipeline binds one texture.
+const PIPELINES: [(&str, &str); 5] = [
+    ("buildcraftcore:marker_volume_connected", "buildcraftcore:block/lasers/marker_volume_connected"),
+    ("buildcraftcore:marker_volume_signal", "buildcraftcore:block/lasers/marker_volume_signal"),
+    ("buildcraftcore:stripes_read", "buildcraftcore:block/lasers/stripes_read"),
+    ("buildcraftcore:stripes_write", "buildcraftcore:block/lasers/stripes_write"),
+    ("buildcraftcore:marker_addon", "minecraft:block/quartz_block_top"),
+];
+const CONNECTED: usize = 0;
+const SIGNAL: usize = 1;
+const READ: usize = 2;
+const WRITE: usize = 3;
+const ADDON: usize = 4;
+
+static RESOLVED: LazyLock<Mutex<[Option<RenderPipelineRef>; PIPELINES.len()]>> =
+    LazyLock::new(|| Mutex::new([None; PIPELINES.len()]));
+
+/// `Hooks::register_render_pipelines`: one textured pipeline per sprite the volume boxes use.
+pub fn register_pipelines(event: &mut RegisterRenderPipelinesEvent<'_>) {
+    let fragment = Identifier::parse("buildcraftcore:marker_sprite").expect("a static id");
+    for (id, sprite) in PIPELINES {
+        let id = Identifier::parse(id).expect("a static id");
+        let sprite = Identifier::parse(sprite).expect("a static id");
+        event.pipelines.push(
+            RenderPipeline::new(
+                id.clone(),
+                fragment.clone(),
+                PipelineBlend::Translucent,
+                WorldDepth::Tested,
+            )
+            .textured(PipelineTexture::Sprite(sprite)),
+        );
+    }
+}
+
+/// `client_setup` / `client_resources_reloaded`: resolve every pipeline, and again after a reload
+/// (an old handle is `Stale`).
+pub fn resolve_pipelines(host: &dyn ClientHost) {
+    let mut resolved = [None; PIPELINES.len()];
+    for (index, (id, _)) in PIPELINES.iter().enumerate() {
+        if let Ok(id) = Identifier::parse(id) {
+            resolved[index] = host.render_assets().render_pipeline(&id).ok();
+        }
+    }
+    if let Ok(mut cache) = RESOLVED.lock() {
+        *cache = resolved;
+    }
+}
+
+/// One connection with the lookups rendering repeats every frame.
+#[derive(Clone)]
+struct Cached {
+    connection: Connection,
+    members: Vec<Pos>,
+    /// The axes the connection already uses (BCCE's `getConnectedAxis`), for signal beams.
+    taken: [bool; 3],
+}
+
+/// The whole client-side marker state: decoded once per changed attachment, then shared by
+/// every block entity with an `Arc` instead of decoded and cloned per block entity per frame.
+#[derive(Default)]
+struct ClientMarkers {
+    markers: saved::SavedMarkers,
+    volume: Vec<Cached>,
+    path: Vec<Cached>,
+    volume_at: BTreeMap<Pos, usize>,
+    path_at: BTreeMap<Pos, usize>,
+}
+
+impl ClientMarkers {
+    fn new(markers: &saved::SavedMarkers) -> Self {
+        let mut client = ClientMarkers { markers: markers.clone(), ..ClientMarkers::default() };
+        for kind in [Kind::Volume, Kind::Path] {
+            let graph = markers.graph(kind);
+            let (cache, index) = match kind {
+                Kind::Volume => (&mut client.volume, &mut client.volume_at),
+                Kind::Path => (&mut client.path, &mut client.path_at),
+            };
+            for connection in graph.connections() {
+                let members = connection.markers();
+                let mut taken = [false; 3];
+                for a in &members {
+                    for b in &members {
+                        if let Some(axis) = super::graph::direct_axis(*a, *b) {
+                            taken[axis] = true;
+                        }
+                    }
+                }
+                let at = cache.len();
+                for pos in &members {
+                    index.insert(*pos, at);
+                }
+                cache.push(Cached { connection: connection.clone(), members, taken });
+            }
+        }
+        client
+    }
+
+    fn connection(&self, kind: Kind, pos: Pos) -> Option<&Cached> {
+        let index = match kind {
+            Kind::Volume => &self.volume_at,
+            Kind::Path => &self.path_at,
+        };
+        index.get(&pos).and_then(|at| match kind {
+            Kind::Volume => self.volume.get(*at),
+            Kind::Path => self.path.get(*at),
+        })
+    }
+
+    fn graph(&self, kind: Kind) -> &Graph {
+        self.markers.graph(kind)
+    }
+}
+
+static MARKER_CACHE: LazyLock<Mutex<Arc<ClientMarkers>>> =
+    LazyLock::new(|| Mutex::new(Arc::new(ClientMarkers::default())));
+static LAST_MARKERS: LazyLock<Mutex<Vec<u8>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static BOX_CACHE: LazyLock<Mutex<Arc<VolumeData>>> =
+    LazyLock::new(|| Mutex::new(Arc::new(VolumeData::default())));
+static LAST_BOXES: LazyLock<Mutex<Vec<u8>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// The connector held, read once per frame rather than twice per block entity: the hand does not
+/// change within one client tick, and rendering repeats it for every marker in view.
+static CONNECTOR: LazyLock<Mutex<(i64, bool)>> = LazyLock::new(|| Mutex::new((i64::MIN, false)));
+static TICK: LazyLock<Mutex<i64>> = LazyLock::new(|| Mutex::new(i64::MIN));
 
 /// Read the synced level attachments once a client tick. Rendering hooks get an immutable host,
 /// and `attachments()` needs a mutable one, so the snapshot is taken here.
 pub fn refresh(host: &mut dyn ClientHost) {
+    if let Ok(mut tick) = TICK.lock() {
+        *tick = tick.saturating_add(1);
+    }
     let marker_bytes = saved::MARKERS.get(host.attachments(), Holder::Level).unwrap_or_default();
     let box_bytes = saved::BOXES.get(host.attachments(), Holder::Level).unwrap_or_default();
-    *MARKER_CACHE.lock().unwrap() = saved::SavedMarkers::decode(&marker_bytes);
-    *BOX_CACHE.lock().unwrap() = VolumeData::decode(&box_bytes).unwrap_or_default();
+    if LAST_MARKERS.lock().map(|last| *last != marker_bytes).unwrap_or(true) {
+        let markers = saved::SavedMarkers::decode(&marker_bytes);
+        *MARKER_CACHE.lock().unwrap() = Arc::new(ClientMarkers::new(&markers));
+        if let Ok(mut last) = LAST_MARKERS.lock() {
+            *last = marker_bytes;
+        }
+    }
+    if LAST_BOXES.lock().map(|last| *last != box_bytes).unwrap_or(true) {
+        *BOX_CACHE.lock().unwrap() = Arc::new(VolumeData::decode(&box_bytes).unwrap_or_default());
+        if let Ok(mut last) = LAST_BOXES.lock() {
+            *last = box_bytes;
+        }
+    }
 }
 
 /// The synced marker graphs, decoded only when the attachment's bytes changed.
-pub fn markers() -> saved::SavedMarkers {
+fn markers() -> Arc<ClientMarkers> {
     MARKER_CACHE.lock().unwrap().clone()
 }
 
-pub fn boxes() -> VolumeData {
+fn boxes() -> Arc<VolumeData> {
     BOX_CACHE.lock().unwrap().clone()
 }
 
 pub fn reset() {
-    *MARKER_CACHE.lock().unwrap() = saved::SavedMarkers::default();
-    *BOX_CACHE.lock().unwrap() = VolumeData::default();
+    *MARKER_CACHE.lock().unwrap() = Arc::new(ClientMarkers::default());
+    *BOX_CACHE.lock().unwrap() = Arc::new(VolumeData::default());
+    LAST_MARKERS.lock().map(|mut last| last.clear());
+    LAST_BOXES.lock().map(|mut last| last.clear());
 }
 
 fn camera(host: &dyn ClientHost) -> [f64; 3] {
@@ -84,6 +213,21 @@ fn is_nearest(host: &dyn ClientHost, self_pos: Pos, positions: &[Pos]) -> bool {
         }
     }
     best == self_pos
+}
+
+/// The connector held, answered once per game time.
+fn connector_held(host: &dyn ClientHost) -> bool {
+    let game_time = TICK.lock().map(|tick| *tick).unwrap_or(i64::MIN);
+    if let Ok(mut cache) = CONNECTOR.lock()
+        && cache.0 == game_time
+    {
+        return cache.1;
+    }
+    let held = holding_connector(host);
+    if let Ok(mut cache) = CONNECTOR.lock() {
+        *cache = (game_time, held);
+    }
+    held
 }
 
 /// The item in either hand is the marker connector.
@@ -190,21 +334,27 @@ fn beam(draw: &mut dyn BlockEntityDrawContext, pos: Pos, kind: &'static laser::T
 /// One marker block entity's share of the drawing.
 pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, kind: Kind, nbt: &Compound) {
     let markers = markers();
-    let graph = markers.graph(kind);
-    if !graph.has_marker(pos) {
+    if !markers.graph(kind).has_marker(pos) {
         return;
     }
-    let connector = holding_connector(host);
+    let connector = connector_held(host);
 
-    if let Some(connection) = graph.connection_for(pos) {
-        let positions = connection.markers();
-        if is_nearest(host, pos, &positions) {
-            draw_connection(draw, pos, connection);
+    if let Some(connection) = markers.connection(kind, pos) {
+        match &connection.connection {
+            // A box outline is one small shape: the marker nearest the camera draws it once.
+            Connection::Volume { .. } => {
+                if is_nearest(host, pos, &connection.members) {
+                    draw_connection(draw, pos, &connection.connection);
+                }
+            }
+            // A long path is one segment per marker: each block entity pays for its own piece
+            // instead of one marker paying for all 64 in a single `submit` call.
+            Connection::Path { order, looped } => draw_path_segment(draw, pos, order, *looped),
         }
     }
 
     if connector {
-        for other in graph.valid_connections(pos) {
+        for other in markers.graph(kind).valid_connections(pos) {
             let mut pair = vec![pos, other];
             pair.sort();
             if !is_nearest(host, pos, &pair) {
@@ -223,7 +373,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     }
 
     if kind == Kind::Volume && byte(nbt, "Signals") != 0 {
-        let taken = taken_axes(pos, graph);
+        let taken = markers.connection(kind, pos).map_or([false; 3], |connection| connection.taken);
         let from = center(pos);
         for axis in 0..3 {
             if taken[axis] {
@@ -238,20 +388,15 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     }
 }
 
-fn taken_axes(pos: Pos, graph: &Graph) -> [bool; 3] {
-    let mut taken = [false; 3];
-    if let Some(connection) = graph.connection_for(pos)
-        && let Connection::Volume { markers } = connection
-    {
-        for a in markers {
-            for b in markers {
-                if let Some(axis) = super::graph::direct_axis(*a, *b) {
-                    taken[axis] = true;
-                }
-            }
-        }
+/// The one segment of `order` that starts at `pos` (the last member also draws a loop's close).
+fn draw_path_segment(draw: &mut dyn BlockEntityDrawContext, pos: Pos, order: &[Pos], looped: bool) {
+    let Some(index) = order.iter().position(|at| *at == pos) else { return };
+    if let Some(next) = order.get(index + 1) {
+        beam(draw, pos, &laser::MARKER_PATH_CONNECTED, center(pos), center(*next), 1.0 / 16.05, 0.125);
     }
-    taken
+    if looped && index + 2 == order.len() && order.len() > 2 {
+        beam(draw, pos, &laser::MARKER_PATH_CONNECTED, center(pos), center(order[0]), 1.0 / 16.05, 0.125);
+    }
 }
 
 fn draw_connection(draw: &mut dyn BlockEntityDrawContext, pos: Pos, connection: &Connection) {
@@ -331,7 +476,6 @@ fn draw_connection(draw: &mut dyn BlockEntityDrawContext, pos: Pos, connection: 
 /// the signal beams' 64-block reach.
 pub fn bounds(host: &dyn ClientHost, pos: Pos, kind: Kind, nbt: &Compound) -> [f64; 6] {
     let markers = markers();
-    let graph = markers.graph(kind);
     let mut min = [-1.0f64; 3];
     let mut max = [2.0f64; 3];
     let mut include = |at: Pos| {
@@ -340,13 +484,13 @@ pub fn bounds(host: &dyn ClientHost, pos: Pos, kind: Kind, nbt: &Compound) -> [f
             max[axis] = max[axis].max(f64::from(at[axis] - pos[axis] + 1));
         }
     };
-    if let Some(connection) = graph.connection_for(pos) {
-        for at in connection.markers() {
-            include(at);
+    if let Some(connection) = markers.connection(kind, pos) {
+        for at in &connection.members {
+            include(*at);
         }
     }
-    if holding_connector(host) {
-        for at in graph.valid_connections(pos) {
+    if connector_held(host) {
+        for at in markers.graph(kind).valid_connections(pos) {
             include(at);
         }
     }
@@ -364,42 +508,57 @@ fn byte(nbt: &Compound, key: &str) -> i8 {
     }
 }
 
-/// Volume boxes after translucent terrain: unlit lines at BCCE's colours, and a small white cube
-/// for every mounted add-on.
-pub fn render_boxes(_host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
+/// Volume boxes after translucent terrain: `LaserBoxRenderer`'s textured edges (`center = false`)
+/// through the laser pipelines, and `AddonDefaultRenderer`'s opaque `quartz_block_top` cube.
+pub fn render_boxes(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     let data = boxes();
-    let mut lines = Vec::new();
-    let mut quads = Vec::new();
+    if data.boxes.is_empty() {
+        return;
+    }
+    let Some(pipelines) = RESOLVED.lock().map(|cache| *cache).ok() else { return };
+    let me = host.local_player().map(|player| player.uuid());
+    let mut batches: [Vec<PipelineQuad>; PIPELINES.len()] = Default::default();
     for volume_box in &data.boxes {
-        let color = if volume_box.is_editing() {
-            VOLUME_BLUE
+        // BCCE: the editing player alone sees the blue signal laser; everyone else sees the red
+        // box, or the machine's stripes.
+        let batch = if volume_box.editing.is_some() && volume_box.editing == me {
+            SIGNAL
         } else {
             match volume_box.machine_use() {
-                Some(0) => STRIPES_WRITE,
-                Some(1) => STRIPES_READ,
-                _ => VOLUME_RED,
+                Some(0) => WRITE,
+                Some(1) => READ,
+                _ => CONNECTED,
             }
         };
-        box_lines(&volume_box.area(), color, &mut lines);
+        for beam in box_edges(&volume_box.area()) {
+            for quad in laser::bake(beam) {
+                batches[batch].push(pipeline_quad(quad, 0xFF_FF_FF_FF));
+            }
+        }
         for slot in volume_box.addons.keys().copied() {
             let bounds = volume::slot_box(slot, volume_box.area(), 1.0 / 16.0);
-            cube_quads(bounds, 0x60_FF_FF_FF, &mut quads);
+            addon_quads(bounds, &mut batches[ADDON]);
         }
     }
-    if !lines.is_empty() {
-        let _ = draw.lines(&lines);
-    }
-    if !quads.is_empty() {
-        let _ = draw.quads(&quads);
+    for (index, quads) in batches.iter().enumerate() {
+        if quads.is_empty() {
+            continue;
+        }
+        if let Some(pipeline) = pipelines[index] {
+            let _ = draw.pipeline_quads(pipeline, quads);
+        }
     }
 }
 
-fn box_lines(area: &Area, color: u32, out: &mut Vec<WorldLine>) {
+/// `LaserBoxRenderer.makeLaserBox(..., center = false)`: every edge of the box from the block's
+/// lower corner to the upper corner + 1, each end pulled 1/16 in along the edge.
+fn box_edges(area: &Area) -> Vec<laser::Beam> {
     let min = [f64::from(area.min[0]), f64::from(area.min[1]), f64::from(area.min[2])];
     let max = [f64::from(area.max[0] + 1), f64::from(area.max[1] + 1), f64::from(area.max[2] + 1)];
     let corner = |bits: usize| -> [f64; 3] {
         std::array::from_fn(|axis| if bits >> axis & 1 == 0 { min[axis] } else { max[axis] })
     };
+    let mut edges = Vec::new();
     for axis in 0..3 {
         for other in 0..8 {
             if other >> axis & 1 != 0 {
@@ -407,22 +566,47 @@ fn box_lines(area: &Area, color: u32, out: &mut Vec<WorldLine>) {
             }
             let mut end = other;
             end |= 1 << axis;
-            out.push(WorldLine::new(corner(other), corner(end), color, 3.0, WorldDepth::Tested));
+            let mut from = corner(other);
+            let mut to = corner(end);
+            // `makeLaser`: `min + face(positive) * 1/16`, `max + face(negative) * 1/16`.
+            from[axis] += 1.0 / 16.0;
+            to[axis] -= 1.0 / 16.0;
+            let from: [f32; 3] = from.map(|value| value as f32);
+            let to: [f32; 3] = to.map(|value| value as f32);
+            edges.push(laser::Beam::new(&laser::MARKER_VOLUME_CONNECTED, from, to).scaled(BOX_SCALE));
         }
     }
+    edges
 }
 
-fn cube_quads(bounds: [f64; 6], color: u32, out: &mut Vec<WorldQuad>) {
-    let [x0, y0, z0, x1, y1, z1] = bounds;
-    let corners = [
-        [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]],
-        [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
-        [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
-        [[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]],
-        [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
-        [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]],
+fn pipeline_quad(quad: laser::Quad, color: u32) -> PipelineQuad {
+    let corners = quad.corners.map(|corner| corner.map(f64::from));
+    let [u0, v0, u1, v1] = quad.uv;
+    let uv = [
+        [u0 / 16.0, v0 / 16.0],
+        [u0 / 16.0, v1 / 16.0],
+        [u1 / 16.0, v1 / 16.0],
+        [u1 / 16.0, v0 / 16.0],
     ];
-    for face in corners {
-        out.push(WorldQuad::new(face, color, WorldDepth::Tested));
+    PipelineQuad::new(corners, uv, color)
+}
+
+/// BCCE's `AddonQuadRenderer.box`: the six faces of the 2/16 cube, each with its own shade and the
+/// `quartz_block_top` sprite.
+fn addon_quads(bounds: [f64; 6], out: &mut Vec<PipelineQuad>) {
+    let [x0, y0, z0, x1, y1, z1] = bounds;
+    let uv = [[0.0f32, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    // `AddonQuadRenderer.box`'s order and winding. Both Z faces are 204; the old port had 255 on +Z.
+    let faces: [(u32, [[f64; 3]; 4]); 6] = [
+        (204, [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]]),
+        (204, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]),
+        (127, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]),
+        (255, [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]]),
+        (153, [[x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0]]),
+        (153, [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]),
+    ];
+    for (shade, corners) in faces {
+        let color = 0xFF_00_00_00 | (u32::from(shade) * 0x00_01_01_01);
+        out.push(PipelineQuad::new(corners, uv, color));
     }
 }

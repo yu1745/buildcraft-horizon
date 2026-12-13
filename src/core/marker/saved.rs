@@ -197,6 +197,22 @@ pub fn boxes(host: &dyn Host) -> VolumeData {
         .unwrap_or_default()
 }
 
+/// Whether `volume_tick` has anything to do. It runs every level tick, so it asks this instead of
+/// cloning every box and walking them for an empty editor and lock list.
+pub fn boxes_active(host: &dyn Host) -> bool {
+    SERVER_BOXES
+        .lock()
+        .ok()
+        .and_then(|cache| {
+            cache.get(host.dimension()).map(|data| {
+                data.boxes.iter().any(|volume_box| {
+                    volume_box.editing.is_some() || volume_box.paused.is_some() || !volume_box.locks.is_empty()
+                })
+            })
+        })
+        .unwrap_or(false)
+}
+
 pub fn store_boxes(host: &mut dyn ServerHost, boxes: &VolumeData) -> bool {
     let dimension = host.dimension().to_owned();
     if let Ok(mut cache) = SERVER_BOXES.lock() {

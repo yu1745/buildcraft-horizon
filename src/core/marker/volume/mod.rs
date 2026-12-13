@@ -29,11 +29,16 @@ pub fn slot_corner(slot: u8, area: Area) -> Pos {
 
 /// `EnumAddonSlot.getBoundingBox`: a 1/16 cube around the corner, `inflate` more for the ray.
 pub fn slot_box(slot: u8, area: Area, inflate: f64) -> [f64; 6] {
-    let corner = slot_corner(slot, area);
+    // `EnumAddonSlot.getBoundingBox` reads `Box.getBoundingBox()`: a `POSITIVE` direction takes
+    // `max + 1`, not the block's `max` coordinate.
+    let corner: [f64; 3] = std::array::from_fn(|axis| {
+        let low = slot & (4 >> axis) != 0;
+        if low { f64::from(area.min[axis]) } else { f64::from(area.max[axis] + 1) }
+    });
     let mut out = [0.0; 6];
     for axis in 0..3 {
-        out[axis] = f64::from(corner[axis]) - inflate;
-        out[axis + 3] = f64::from(corner[axis]) + inflate;
+        out[axis] = corner[axis] - inflate;
+        out[axis + 3] = corner[axis] + inflate;
     }
     out
 }

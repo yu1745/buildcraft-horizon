@@ -116,8 +116,19 @@ pub fn reset() {
 /// host writes once the chunks are forced.
 pub fn request(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, owner: Pos, wanted: Vec<Chunk>) {
     let wanted: BTreeSet<Chunk> = wanted.into_iter().collect();
-    let forced = forced_now(host, level);
     let owner = core::owner_of(owner);
+    {
+        // The same demand as last time, already forced: nothing to write. This is the call a
+        // machine makes every tick, so it must not read the attachment or `forced_chunks`.
+        let Ok(levels) = SERVICE.lock() else { return };
+        if let Some(entry) = levels.get(dimension)
+            && entry.registry.wants(owner) == Some(&wanted)
+            && entry.force.is_empty()
+        {
+            return;
+        }
+    }
+    let forced = forced_now(host, level);
     let now = level.game_time(host);
     let saved = REGISTRY.get(host.attachments(), Holder::Level).unwrap_or_default();
     let snapshot = {
@@ -127,7 +138,10 @@ pub fn request(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, owne
             force: VecDeque::new(),
             reconcile_at: now.map(|now| now + RECONCILE_AFTER_TICKS),
         });
-        let force = entry.registry.claim(owner, &wanted, &forced);
+        let (force, changed) = entry.registry.claim(owner, &wanted, &forced);
+        if !changed {
+            return;
+        }
         for chunk in force {
             if !entry.force.contains(&chunk) {
                 entry.force.push_back(chunk);
@@ -136,6 +150,16 @@ pub fn request(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, owne
         entry.registry.encode()
     };
     store(host, &snapshot);
+}
+
+/// A release from a read-only hook (`block_changed`): the next level tick takes the owner away.
+pub fn queue_release(dimension: &str, owner: Pos) {
+    if let Ok(mut queue) = RELEASE_QUEUE.lock()
+        && queue.len() < 4096
+        && !queue.contains(&(dimension.to_owned(), core::owner_of(owner)))
+    {
+        queue.push((dimension.to_owned(), core::owner_of(owner)));
+    }
 }
 
 pub fn release(host: &mut dyn ServerHost, dimension: &str, owner: Pos) {
@@ -151,17 +175,13 @@ pub fn release(host: &mut dyn ServerHost, dimension: &str, owner: Pos) {
 
 /// `block_changed`: a probe (or machine) has gone. The release itself waits for the level tick.
 pub fn block_changed(dimension: &str, pos: Pos, old: BlockState, new: BlockState) {
-    if old.block() == probe_block() && new.block() != probe_block()
-        && let Ok(mut queue) = RELEASE_QUEUE.lock()
-        && queue.len() < 4096
-    {
-        queue.push((dimension.to_owned(), core::owner_of(pos)));
+    if old.block() == probe_block() && new.block() != probe_block() {
+        queue_release(dimension, pos);
     }
 }
 
 /// One level tick: process queued releases, run the load reconciliation and drain the queues.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
-    let now = level.game_time(host).unwrap_or(0);
     let releases: Vec<Owner> = {
         let Ok(mut queue) = RELEASE_QUEUE.lock() else { return };
         let mut mine = Vec::new();
@@ -176,8 +196,25 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
         *queue = rest;
         mine
     };
+    // Nothing queued, no reconciliation due, no pending force: the tick costs two lock probes.
+    let due = {
+        let Ok(levels) = SERVICE.lock() else { return };
+        match levels.get(dimension) {
+            Some(entry) => {
+                !releases.is_empty()
+                    || !entry.force.is_empty()
+                    || entry.reconcile_at.is_some()
+                    || entry.registry.has_releases()
+            }
+            None => !releases.is_empty(),
+        }
+    };
+    if !due {
+        return;
+    }
+    let now = level.game_time(host).unwrap_or(0);
     let forced = forced_now(host, level);
-    let (force, unforce, snapshot, changed) = {
+    let (force, unforce, changed) = {
         let Ok(mut levels) = SERVICE.lock() else { return };
         let Some(entry) = levels.get_mut(dimension) else { return };
         for owner in releases {
@@ -199,27 +236,38 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
             }
         }
         let unforce = entry.registry.take_releases(RELEASES_A_TICK);
-        let snapshot = entry.registry.encode();
-        (force, unforce, snapshot, changed)
+        (force, unforce, changed)
     };
     if !force.is_empty() || !unforce.is_empty() || changed {
+        let mut forced_ok = Vec::new();
         for chunk in force {
             let ok = ChunkRef::new(level, chunk).set_forced(host, true);
-            if !ok
-                && let Ok(mut levels) = SERVICE.lock()
+            if ok {
+                forced_ok.push(chunk);
+            } else if let Ok(mut levels) = SERVICE.lock()
                 && let Some(entry) = levels.get_mut(dimension)
             {
                 entry.force.push_front(chunk);
             }
         }
+        let mut released = Vec::new();
         for chunk in unforce {
             let ok = ChunkRef::new(level, chunk).set_forced(host, false);
-            if let Ok(mut levels) = SERVICE.lock()
-                && let Some(entry) = levels.get_mut(dimension)
-            {
+            released.push((chunk, ok));
+        }
+        // The snapshot is written after the host has taken the change: encoding it before the
+        // release leaves a dead record that the next join would reconcile as an orphan.
+        let snapshot = {
+            let Ok(mut levels) = SERVICE.lock() else { return };
+            let Some(entry) = levels.get_mut(dimension) else { return };
+            for chunk in forced_ok {
+                entry.registry.forced(chunk, true);
+            }
+            for (chunk, ok) in released {
                 entry.registry.released(chunk, ok);
             }
-        }
+            entry.registry.encode()
+        };
         store(host, &snapshot);
     }
 }

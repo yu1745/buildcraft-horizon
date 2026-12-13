@@ -16,6 +16,7 @@ pub mod saved;
 pub mod volume;
 
 use mod_api::*;
+use std::sync::Arc;
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
@@ -38,18 +39,49 @@ static PATH_ITEM_KEY: OnceLock<ItemKey> = OnceLock::new();
 
 /// Markers whose block has gone or whose support failed; the level tick removes them from the
 /// graph and, for a failed support, breaks the block with its loot.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Pending {
     Gone(String, Pos, Kind),
+    /// A neighbour changed: re-read the marker's support and redstone input (BCCE's
+    /// `BlockMarkerBase.updateShape` / `TileMarkerVolume.refreshSignalStateFromWorld`).
+    Check(String, Pos, Kind),
 }
 
 static PENDING: LazyLock<Mutex<Vec<Pending>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 static NEXT_ID: LazyLock<Mutex<u128>> = LazyLock::new(|| Mutex::new(1));
 static CONNECTOR_USES: LazyLock<Mutex<u32>> = LazyLock::new(|| Mutex::new(0));
 static LAST_USE: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+/// Advancement criteria granted since the world opened (``Hooks::player_advancement_progress``).
+static GRANTED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// Removals handled by one level tick; a large `/fill` cannot spend one callback on all of them.
 const REMOVALS_A_TICK: usize = 64;
+/// Neighbour re-checks handled by one level tick.
+const CHECKS_A_TICK: usize = 64;
+
+/// A marker's neighbour changed. This is BCCE's `neighborChanged`: nothing is scanned while the
+/// world stands still.
+pub fn enqueue_check(dimension: &str, pos: Pos, kind: Kind) {
+    if let Ok(mut pending) = PENDING.lock()
+        && pending.len() < 4096
+        && !pending.contains(&Pending::Check(dimension.to_owned(), pos, kind))
+    {
+        pending.push(Pending::Check(dimension.to_owned(), pos, kind));
+    }
+}
+
+/// `neighborChanged` on a marker block: its support or its redstone input may have changed.
+pub fn neighbor_changed(level: &dyn LevelHost, dimension: &str, pos: Pos, state: BlockState) {
+    let Some(name) = level.state_block(state) else { return };
+    let kind = if name == VOLUME_BLOCK {
+        Kind::Volume
+    } else if name == PATH_BLOCK {
+        Kind::Path
+    } else {
+        return;
+    };
+    enqueue_check(dimension, pos, kind);
+}
 
 pub fn volume_block() -> BlockKey {
     *VOLUME_KEY.get().expect("the marker block is registered before any hook asks")
@@ -81,6 +113,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&volume_type, MarkerVolume).map_err(|error| format!("{error:?}"))?;
     let path_type = r.block_entity_type("marker_path").blocks(&[PATH_BLOCK]).build();
     r.block_entity_part(&path_type, MarkerPath).map_err(|error| format!("{error:?}"))?;
+    r.block_part(volume, MarkerNeighbour);
+    r.block_part(path, MarkerNeighbour);
 
     r.item_part(connector_key(), Connector);
     r.item_part(volume_box_key(), VolumeBoxItem);
@@ -112,6 +146,7 @@ pub fn unloaded(dimension: &str) {
     if let Ok(mut pending) = PENDING.lock() {
         pending.retain(|entry| match entry {
             Pending::Gone(dim, _, _) => dim != dimension,
+            Pending::Check(dim, _, _) => dim != dimension,
         });
     }
     client::reset();
@@ -125,6 +160,7 @@ pub fn loaded(host: &mut dyn ServerHost, pos: Pos, kind: Kind) {
     if markers.graph_mut(kind).add_marker(pos) {
         saved::store_markers(host, &markers);
     }
+    enqueue_check(host.dimension(), pos, kind);
 }
 
 /// A placement item's `on_block_placed_by`: the clicked face becomes the marker's facing, and a
@@ -139,6 +175,7 @@ pub fn placed(host: &mut dyn ServerHost, pos: Pos, face: BlockFace, kind: Kind) 
     if changed {
         saved::store_markers(host, &markers);
     }
+    enqueue_check(host.dimension(), pos, kind);
 }
 
 /// `block_changed`: a marker block is gone. The graph is changed in the next level tick, where a
@@ -167,23 +204,43 @@ pub fn block_changed(dimension: &str, pos: Pos, old: BlockState, new: BlockState
 /// One level tick: marker removals, volume box editing and lock validity.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     process_removals(host, level, dimension);
-    check_markers(host, level);
+    check_markers(host, level, dimension);
     volume_tick(host, level);
 }
 
-/// Support and the volume marker's redstone signal, once a tick. BCCE does both from
-/// `neighborChanged` and a scheduled block tick; a level tick over the graph is simpler and its
-/// size is bounded by the markers that exist.
-fn check_markers(host: &mut dyn ServerHost, level: LevelRef) {
+/// Support and the volume marker's redstone signal for the markers whose neighbour changed since
+/// the last tick (BCCE's `updateShape` / `TileMarkerVolume.neighborChanged`). Nothing is scanned
+/// when the world stands still: with no markers the queue is empty and no graph is cloned.
+fn check_markers(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    let batch: Vec<Pending> = {
+        let Ok(mut pending) = PENDING.lock() else { return };
+        if pending.is_empty() {
+            return;
+        }
+        let mut batch = Vec::new();
+        let mut rest = Vec::new();
+        for entry in pending.drain(..) {
+            let same = match &entry {
+                Pending::Gone(dim, _, _) => dim == dimension,
+                Pending::Check(dim, _, _) => dim == dimension,
+            };
+            let check = matches!(entry, Pending::Check(_, _, _));
+            if same && check && batch.len() < CHECKS_A_TICK {
+                batch.push(entry);
+            } else {
+                rest.push(entry);
+            }
+        }
+        *pending = rest;
+        batch
+    };
+    if batch.is_empty() {
+        return;
+    }
     let mut markers = saved::markers(host);
     let mut changed = false;
-    let work: Vec<(Pos, Kind)> = markers
-        .volume
-        .markers()
-        .map(|pos| (pos, Kind::Volume))
-        .chain(markers.path.markers().map(|pos| (pos, Kind::Path)))
-        .collect();
-    for (pos, kind) in work {
+    for entry in batch {
+        let Pending::Check(_, pos, kind) = entry else { continue };
         let Some(state) = level.block_state(host, pos) else { continue };
         let matches = match kind {
             Kind::Volume => state.block() == volume_block(),
@@ -229,8 +286,9 @@ fn process_removals(host: &mut dyn ServerHost, _level: LevelRef, dimension: &str
         for entry in pending.drain(..) {
             let same = match &entry {
                 Pending::Gone(dim, _, _) => dim == dimension,
+                Pending::Check(dim, _, _) => dim == dimension,
             };
-            if same && batch.len() < REMOVALS_A_TICK {
+            if same && matches!(entry, Pending::Gone(_, _, _)) && batch.len() < REMOVALS_A_TICK {
                 batch.push(entry);
             } else {
                 rest.push(entry);
@@ -249,6 +307,7 @@ fn process_removals(host: &mut dyn ServerHost, _level: LevelRef, dimension: &str
             Pending::Gone(_, pos, kind) => {
                 changed |= markers.graph_mut(kind).remove_marker(pos);
             }
+            Pending::Check(_, _, _) => {}
         }
     }
     if changed {
@@ -272,11 +331,13 @@ pub fn path_at(host: &dyn Host, pos: Pos) -> Option<Vec<Pos>> {
 pub fn take_area(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Area> {
     let mut markers = saved::markers(host);
     let area = markers.volume.area_at(pos)?;
-    let claimed: Vec<Pos> = markers
-        .volume
-        .connection_for(pos)
-        .map(|connection| connection.markers())
-        .unwrap_or_else(|| vec![pos]);
+    // `TileMarkerVolume.removeFromWorld` does nothing without a connection: a lone marker is
+    // not an area a machine can claim, and BCCE leaves it standing. `min`/`max` still answer
+    // the marker's own cell.
+    let Some(connection) = markers.volume.connection_for(pos) else {
+        return Some(area);
+    };
+    let claimed: Vec<Pos> = connection.markers();
     for marker in &claimed {
         markers.volume.remove_marker(*marker);
     }
@@ -291,6 +352,10 @@ pub fn take_area(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option
 pub fn take_path(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Vec<Pos>> {
     let mut markers = saved::markers(host);
     let path = markers.path.path_at(pos)?;
+    if path.is_empty() {
+        // `TileMarkerPath.removeFromWorld` walks `getPath()`, which is empty without a connection.
+        return Some(path);
+    }
     let claimed: BTreeSet<Pos> = path.iter().copied().collect();
     for marker in &claimed {
         markers.path.remove_marker(*marker);
@@ -483,6 +548,19 @@ impl BlockEntityPart for MarkerVolume {
 
 pub struct MarkerPath;
 
+/// `BlockMarkerBase.onNeighborChange` / `BlockMarkerVolume.neighborChanged`: a marker's own
+/// support and redstone input are read again when a neighbour changes, never on a level-wide scan.
+pub struct MarkerNeighbour;
+
+#[mod_api::horizon_part]
+impl BlockPart for MarkerNeighbour {
+    fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let dimension = event.dimension.key().id();
+        neighbor_changed(&*level, &dimension, pos, event.state);
+    }
+}
+
 #[mod_api::horizon_part]
 impl BlockPart for MarkerPath {
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
@@ -551,6 +629,8 @@ pub struct Connector;
 #[mod_api::horizon_part]
 impl ItemPart for Connector {
     fn use_item(&self, host: HostSide<'_>, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        // BCCE's `ItemMarkerConnector.use` answers the volume-box action's result; its client
+        // half is `VolumeBoxToolActions.use`'s `PASS`, so the client never predicts a swing.
         let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
         *CONNECTOR_USES.lock().unwrap() += 1;
         let Some(player) = host.player(event.player) else {
@@ -561,13 +641,11 @@ impl ItemPart for Connector {
             *LAST_USE.lock().unwrap() = "no look".into();
             return None;
         };
-        let used = connector_use(&mut *host, player);
-        *LAST_USE.lock().unwrap() = format!("eye={eye:?} look={look:?} used={used}");
-        if used {
-            return Some(InteractionResult::SuccessServer);
-        }
+        // `MarkerCache.CACHES`: volume first, then path. The first cache that connects wins and
+        // the second is not asked (`break` in BCCE's loop).
         let mut markers = saved::markers(&*host);
         let mut changed = false;
+        let mut connected = None;
         for kind in [Kind::Volume, Kind::Path] {
             let graph = markers.graph_mut(kind);
             let candidates: Vec<Pos> = graph.markers().collect();
@@ -595,13 +673,41 @@ impl ItemPart for Connector {
             if let Some((a, b, _, _)) = best {
                 if graph.try_connect(a, b) || graph.try_connect(b, a) {
                     changed = true;
+                    connected = Some(kind);
+                    break;
                 }
             }
         }
         if changed {
             saved::store_markers(host, &markers);
         }
-        Some(InteractionResult::SuccessServer)
+        if let Some(kind) = connected {
+            award_connection(&mut *host, player, kind);
+        }
+        // The volume-box action always runs after the caches, and its result is the item's.
+        let used = connector_use(&mut *host, player);
+        *LAST_USE.lock().unwrap() =
+            format!("eye={eye:?} look={look:?} connected={connected:?} volume_box={used}");
+        Some(if used { InteractionResult::SuccessServer } else { InteractionResult::Fail })
+    }
+}
+
+/// BCCE's `AdvancementUtil.unlockAdvancement` after `ItemMarkerConnector.interactCache`: the
+/// volume cache unlocks `buildcraftcore:markers`, the path cache `buildcraftcore:path_markers`.
+/// The advancement data names a mod criterion trigger, so the game can fire it.
+fn award_connection(host: &mut dyn ServerHost, player: PlayerRef, kind: Kind) {
+    struct AlwaysConnect;
+    impl CriterionTest for AlwaysConnect {
+        fn test(&self, _: &dyn CriterionContext) -> Result<bool, CriterionTestError> {
+            Ok(true)
+        }
+    }
+    let trigger = match kind {
+        Kind::Volume => "buildcraftcore:marker_connected",
+        Kind::Path => "buildcraftcore:path_connected",
+    };
+    if let Ok(trigger) = Identifier::parse(trigger) {
+        let _ = player.trigger_criterion(host, &trigger, Arc::new(AlwaysConnect));
     }
 }
 
@@ -611,6 +717,25 @@ pub fn connector_uses() -> u32 {
 
 pub fn last_use() -> String {
     LAST_USE.lock().unwrap().clone()
+}
+
+/// `player_advancement_progress`: keep what the game granted, so a test can see whether the
+/// mod's criterion trigger completed an advancement (Horizon exposes no advancement query).
+pub fn record_advancement(advancement: &str, criterion: &str, grant: bool) {
+    if !grant || !advancement.starts_with("buildcraftcore:") {
+        return;
+    }
+    if let Ok(mut granted) = GRANTED.lock() {
+        let row = format!("{advancement}/{criterion}");
+        if !granted.contains(&row) {
+            granted.push(row);
+        }
+    }
+}
+
+pub fn advancements() -> String {
+    let granted = GRANTED.lock().map(|granted| granted.clone()).unwrap_or_default();
+    format!("granted=[{}]", granted.join("; "))
 }
 
 fn look(host: &dyn Host, player: PlayerRef) -> Option<([f64; 3], [f64; 3])> {
@@ -671,7 +796,8 @@ pub struct VolumeBoxItem;
 #[mod_api::horizon_part]
 impl ItemPart for VolumeBoxItem {
     fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
-        let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
+        // `ItemVolumeBox.useOn` answers `PASS` on the client.
+        let HostSide::Server(host) = host else { return Some(InteractionResult::Pass) };
         let player = host.player(event.player)?;
         let level = player.level(&*host)?;
         let at = [
@@ -779,6 +905,11 @@ pub fn connector_use(host: &mut dyn ServerHost, player: PlayerRef) -> bool {
 
 /// The server side of an editing box and its locks, once per level tick.
 pub fn volume_tick(host: &mut dyn ServerHost, level: LevelRef) {
+    // A level with boxes but nobody editing one and no lock to re-check costs one map lookup:
+    // BCCE hears editors and lock causes from events, not from a full scan every tick.
+    if !saved::boxes_active(host) {
+        return;
+    }
     let mut data = saved::boxes(host);
     let mut dirty = false;
     let editing: Vec<u128> = data.boxes.iter().filter_map(|volume_box| volume_box.editing).collect();

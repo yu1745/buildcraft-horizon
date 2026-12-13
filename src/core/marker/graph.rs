@@ -164,11 +164,14 @@ pub struct Graph {
     kind: Kind,
     markers: BTreeSet<Pos>,
     connections: Vec<Connection>,
+    /// `pos -> connections` index, rebuilt after every change: a marker may sit in one
+    /// connection only, so one entry per connected marker.
+    index: std::collections::BTreeMap<Pos, usize>,
 }
 
 impl Graph {
     pub fn new(kind: Kind) -> Self {
-        Self { kind, markers: BTreeSet::new(), connections: Vec::new() }
+        Self { kind, markers: BTreeSet::new(), connections: Vec::new(), index: Default::default() }
     }
 
     pub fn kind(&self) -> Kind {
@@ -194,8 +197,9 @@ impl Graph {
 
     /// `MarkerSubCache.removeMarker`, including the connection's own removal or split.
     pub fn remove_marker(&mut self, pos: Pos) -> bool {
-        self.markers.remove(&pos);
-        let mut removed = false;
+        // A lone marker is a removal too: returning false for it would leave the caller's
+        // `changed` flag unset and skip the store, so the graph would come back from its cache.
+        let mut removed = self.markers.remove(&pos);
         let mut index = 0;
         while index < self.connections.len() {
             if !self.connections[index].contains(pos) {
@@ -211,12 +215,13 @@ impl Graph {
                 }
             }
         }
+        self.reindex();
         removed
     }
 
     /// The first connection holding `pos`, in BCCE's map order (any).
     pub fn connection_for(&self, pos: Pos) -> Option<&Connection> {
-        self.connections.iter().find(|connection| connection.contains(pos))
+        self.index.get(&pos).and_then(|index| self.connections.get(*index))
     }
 
     /// `VolumeSubCache.canConnect` / `PathSubCache.canConnect`.
@@ -280,6 +285,14 @@ impl Graph {
         if !self.has_marker(to) {
             return false;
         }
+        let changed = self.try_connect_inner(from, to);
+        if changed {
+            self.reindex();
+        }
+        changed
+    }
+
+    fn try_connect_inner(&mut self, from: Pos, to: Pos) -> bool {
         let from_index = self.connection_index(from);
         let to_index = self.connection_index(to);
         match (from_index, to_index) {
@@ -408,20 +421,20 @@ impl Graph {
                     }
                 }
                 let mut valid = Vec::new();
-                for axis in 0..3 {
-                    for sign in [-1, 1] {
-                        if taken.contains(&axis) {
-                            continue;
-                        }
-                        for step in 1..=MAX_DISTANCE {
-                            let mut probe = from;
-                            probe[axis] += sign * step;
-                            if self.has_marker(probe) {
-                                if self.can_connect(from, probe) {
-                                    valid.push(probe);
-                                }
-                                break;
+                // BCCE walks `Direction.values()`: down, up, north, south, west, east. The order
+                // matters: a connection made first takes its axis and blocks the next one.
+                for (axis, sign) in [(1, -1), (1, 1), (2, -1), (2, 1), (0, -1), (0, 1)] {
+                    if taken.contains(&axis) {
+                        continue;
+                    }
+                    for step in 1..=MAX_DISTANCE {
+                        let mut probe = from;
+                        probe[axis] += sign * step;
+                        if self.has_marker(probe) {
+                            if self.can_connect(from, probe) {
+                                valid.push(probe);
                             }
+                            break;
                         }
                     }
                 }
@@ -474,6 +487,7 @@ impl Graph {
             let Connection::Volume { markers } = &mut self.connections[index] else { continue };
             let Some(area) = Area::of(markers.iter().copied()) else { continue };
             if area.is_corner(pos) && add_volume(markers, pos) {
+                self.reindex();
                 return true;
             }
         }
@@ -483,8 +497,9 @@ impl Graph {
     /// `TileMarkerVolume.onManualConnectionAttempt`: connect every valid neighbour and then fill
     /// in a corner marker that already stands there.
     pub fn manual_attempt(&mut self, pos: Pos) {
-        let mut valid = self.valid_connections(pos);
-        valid.sort();
+        // `TileMarkerVolume.onManualConnectionAttempt` walks the cache's order (Direction.values()),
+        // unsorted: the first connection takes the axis the next one would need.
+        let valid = self.valid_connections(pos);
         for other in valid {
             if self.try_connect(pos, other) || self.try_connect(other, pos) {
                 continue;
@@ -505,6 +520,7 @@ impl Graph {
         for corner in wanted {
             add_volume(markers, corner);
         }
+        self.reindex();
     }
 
     /// `PathConnection.reverseDirection`, on the marker's connection.
@@ -520,7 +536,16 @@ impl Graph {
     }
 
     fn connection_index(&self, pos: Pos) -> Option<usize> {
-        self.connections.iter().position(|connection| connection.contains(pos))
+        self.index.get(&pos).copied()
+    }
+
+    fn reindex(&mut self) {
+        self.index.clear();
+        for (index, connection) in self.connections.iter().enumerate() {
+            for pos in connection.markers() {
+                self.index.insert(pos, index);
+            }
+        }
     }
 
     /// The saved byte form; see the module comment.
@@ -604,6 +629,7 @@ impl Graph {
                 _ => return None,
             }
         }
+        graph.reindex();
         Some(graph)
     }
 }
