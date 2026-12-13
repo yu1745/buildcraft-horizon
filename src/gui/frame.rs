@@ -349,6 +349,13 @@ impl<'a> Ui<'a> {
         self.data
     }
 
+    /// The bytes the server named this opening with ([`crate::gui::menu::session`]); empty when it
+    /// named none. A menu that keeps what it shows in the block entity reads the position it put
+    /// after the four token bytes here.
+    pub fn session(&self) -> &[u8] {
+        self.client.session.as_deref().unwrap_or_default()
+    }
+
     /// The translation of `key`, or the key where the language has none.
     pub fn tr(&self, key: &str) -> String {
         self.host.translate(key).unwrap_or_else(|| key.to_owned())
@@ -451,6 +458,10 @@ impl<'a> Ui<'a> {
                 if let Some((icon, inner)) = look.image_inner() {
                     self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, inner, inner), look_image_sheet(look), [icon[0], icon[1], inner, inner]);
                 }
+            }
+            Look::Sprite { sheet, normal, active: on } => {
+                let src = if active { on.unwrap_or(normal) } else { normal };
+                self.sprite(rect, sheet, src);
             }
             Look::Vanilla => {
                 let _ = self.draw.widget_button(rect.on_screen(self.client.origin), &Text::literal(button.text.clone()), button.enabled, hovered && button.enabled);
@@ -723,6 +734,7 @@ impl<'a> Ui<'a> {
 fn look_image_sheet(look: Look) -> &'static str {
     match look {
         Look::Image { sheet, .. } => sheet,
+        Look::Sprite { sheet, .. } => sheet,
         _ => "",
     }
 }

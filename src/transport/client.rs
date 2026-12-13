@@ -23,6 +23,7 @@ struct Segment {
     stack: ItemStack,
     side: u8,
     to_center: bool,
+    colour: Option<u8>,
     started: i64,
     finishes: i64,
     /// When the half began on the client's own clock.
@@ -36,6 +37,7 @@ impl Segment {
             stack: item.stack.clone(),
             side: item.side,
             to_center: item.to_center,
+            colour: item.colour,
             started: item.started,
             finishes: item.finishes,
             local_start,

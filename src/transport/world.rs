@@ -75,6 +75,34 @@ impl Sink for World<'_> {
         }
         None
     }
+
+    fn extract_matching(&mut self, pos: Pos, side: u8, max: u32, execute: bool, wanted: &dyn Fn(&ItemStack) -> bool) -> Option<ItemStack> {
+        let around = sim::offset(pos, side);
+        let face = Some(Direction::ALL[sim::opposite(side) as usize]);
+        let handler = self.level.capability(self.host, &ITEMS, around, face)?;
+        for index in 0..handler.size(self.host) {
+            let Some(resource) = handler.resource(self.host, index) else { continue };
+            if !resource.to_stack(1).is_some_and(|one| wanted(&one)) {
+                continue;
+            }
+            let mut taken = 0;
+            let _ = self.host.transaction(|host, tx| -> Result<(), ()> {
+                taken = handler.extract(host, tx, index, &resource, max);
+                Err(())
+            });
+            if taken == 0 {
+                continue;
+            }
+            if execute {
+                taken = self
+                    .host
+                    .transaction(|host, tx| Ok::<u32, ()>(handler.extract(host, tx, index, &resource, taken)))
+                    .unwrap_or(0);
+            }
+            return (taken > 0).then(|| resource.to_stack(taken)).flatten();
+        }
+        None
+    }
 }
 
 /// One travelling item as it is saved: its `uid`, its 24 bytes and its stack.

@@ -183,7 +183,15 @@ pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> 
         openings.remove(0);
     }
     openings.push(Opening { token: token as i32, player: event.player, pos: event.pos, block, menu: declared.menu });
-    Some(token.to_le_bytes().to_vec())
+    // The opening's name, then the machine's position: a menu that keeps its state in the block
+    // entity (a pipe's filters, an emzuli's paints) needs to know which machine this screen is for,
+    // and `screen`/`screen_draw` are told the block's id but not its position. The first four
+    // bytes stay the token `open_for` and the text fields' messages name.
+    let mut data = token.to_le_bytes().to_vec();
+    for value in event.pos {
+        data.extend_from_slice(&value.to_le_bytes());
+    }
+    Some(data)
 }
 
 /// The last token handed out.

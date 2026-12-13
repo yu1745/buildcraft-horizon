@@ -12,6 +12,7 @@
 //! that come and go and of the level's tick from here.
 
 pub mod client;
+pub mod behaviour;
 pub mod plug;
 pub mod sim;
 mod wire;
@@ -117,6 +118,9 @@ struct Server {
     /// Pipes changed before their level had a table (the block is written before its entity
     /// loads): their connections are checked once the level is seen.
     early: BTreeSet<(String, Pos)>,
+    /// Pipes whose block entity is to be synced at the level's next tick (a menu press changed
+    /// its NBT after the hook that writes it).
+    sync: BTreeSet<(String, Pos)>,
 }
 
 static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::default()));
@@ -236,7 +240,8 @@ pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
         let other = kind_named(level.state_property(neighbour, "kind").unwrap_or_default());
         return sim::connects(sim::material(me), sim::material(other));
     }
-    level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
+    sim::MATERIALS[sim::material(me) as usize].to_inventory
+        && level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
 }
 
 /// Whether the pipe at `mine` joins its neighbour at `around` on `side`: no blocking pluggable
@@ -250,6 +255,37 @@ fn clear(blocked: impl Fn(Pos) -> u8, mine: Pos, side: usize, around: Pos) -> bo
 /// (`RECONNECTS_A_TICK` a tick): for a part that blocks or unblocks a face.
 pub fn recheck(name: &str, pos: Pos) {
     let _ = with_known(name, |_, level| level.reconnect.insert(pos));
+}
+
+/// Writes a pipe's own state into the level's table (`PipeBehaviour.writeToNbt`'s fields): what
+/// routing reads without asking the block entity.
+pub fn set_behaviour(name: &str, pos: Pos, state: &behaviour::State) {
+    let _ = with_known(name, |_, level| {
+        if let Some(pipe) = level.net.pipes.get_mut(&pos) {
+            behaviour::to_pipe(state, pipe);
+        }
+    });
+}
+
+/// Asks for a pipe's block entity to be synced at the level's next tick: a menu press changes
+/// the NBT after the host has written it, and the tag clients get must be built from the new NBT.
+pub fn queue_sync(name: &str, pos: Pos) {
+    SERVER.lock().unwrap().sync.insert((name.to_owned(), pos));
+}
+
+/// The sides of `mask` that join another pipe, from the level's table.
+pub fn pipe_sides(name: &str, pos: Pos, mask: u8) -> u8 {
+    with_known(name, |_, level| {
+        (0..6u8)
+            .filter(|side| mask & (1 << side) != 0 && level.net.has(sim::offset(pos, *side)))
+            .fold(0, |joined, side| joined | (1 << side))
+    })
+    .unwrap_or(0)
+}
+
+/// The kind of the pipe at `pos` in any loaded level, for a hook told only a position.
+pub fn kind_at(pos: Pos) -> Option<u8> {
+    SERVER.lock().unwrap().levels.iter().find_map(|level| level.net.pipe(pos).map(|pipe| pipe.kind))
 }
 
 /// Tells the clients of the pipe at `pos` that its block entity changed: they ask for it again,
@@ -283,11 +319,19 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
             .unwrap_or_default();
         let joined = if pipe {
             sim::connects(kind, sim::material(kind_named(&other)))
+        } else if !sim::MATERIALS[kind as usize].to_inventory {
+            false
         } else {
             level.capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize])).is_some()
         };
         mask | u8::from(joined) << side
     })
+}
+
+/// The paint of the pipe at `pos`, from its block entity; `None` for an unpainted pipe and for a
+/// pipe whose entity is not there.
+fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> Option<u8> {
+    behaviour::load(host, level, pos, kind).and_then(|state| state.paint)
 }
 
 /// The pipe's block takes the connections its neighbours give it. Nothing of the server's table
@@ -299,7 +343,31 @@ fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let Some(me) = level.block_state(host, pos) else { return };
     let states = host.block_states();
     let mask = mask_of(|key| me.property(&states, key).ok().flatten().map(str::to_owned));
-    let wanted = wanted_mask(host, level, name, pos, kind);
+    let mut wanted = wanted_mask(host, level, name, pos, kind);
+    if sim::MATERIALS[kind as usize].router != sim::Router::Structure && wanted != 0 {
+        let mine = paint_at(host, level, pos, kind);
+        for side in 0..6u8 {
+            if wanted & (1 << side) == 0 {
+                continue;
+            }
+            let around = sim::offset(pos, side);
+            let Some(neighbour) = level.block_state(host, around) else { continue };
+            if neighbour.block() != block_key() {
+                continue;
+            }
+            let states = host.block_states();
+            let other = neighbour.property(&states, "kind").ok().flatten().unwrap_or_default();
+            let other_kind = sim::material(kind_named(other));
+            if sim::MATERIALS[other_kind as usize].router == sim::Router::Structure {
+                wanted &= !(1 << side);
+                continue;
+            }
+            let other = paint_at(host, level, around, other_kind);
+            if !sim::colours_connect(mine, other) {
+                wanted &= !(1 << side);
+            }
+        }
+    }
     for side in 0..6 {
         if wanted >> side & 1 != mask >> side & 1 {
             host.set_block_property(pos, sim::SIDES[side], if wanted >> side & 1 != 0 { "true" } else { "false" });
@@ -356,6 +424,26 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     .unwrap_or_default();
     for pos in rechecks {
         reconnect(host, level, name, pos);
+    }
+    // Pipe menus change the block entity's NBT after the hook that writes it: the sync goes out
+    // at the next tick, a fixed number at a time.
+    let syncs: Vec<Pos> = {
+        let mut server = SERVER.lock().unwrap();
+        if server.levels.iter().any(|level| level.name == name) {
+            let mine: Vec<Pos> = server.sync.iter().filter(|(found, _)| found == name).map(|(_, pos)| *pos).collect();
+            let taken: Vec<Pos> = mine.into_iter().take(WAKES_A_TICK).collect();
+            for pos in &taken {
+                server.sync.remove(&(name.to_owned(), *pos));
+            }
+            taken
+        } else {
+            Vec::new()
+        }
+    };
+    for pos in syncs {
+        if host.block_entity(level, pos).is_some() {
+            host.block_entity_sync(pos);
+        }
     }
     let messages = with_level(host, name, |host, server, state| {
         let (mine, rest): (Vec<(String, Pos)>, Vec<(String, Pos)>) =
@@ -446,7 +534,15 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         let states = host.block_states();
         mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned))
     };
-    let _ = with_level(host, &name, |_, _, pipe| pipe.net.set_pipe(pos, kind, mask));
+    let saved = host.block_entity(level, pos).and_then(|entity| entity.data(&*host)).map(|nbt| behaviour::read(&*host, &nbt, kind));
+    let _ = with_level(host, &name, |_, _, pipe| {
+        pipe.net.set_pipe(pos, kind, mask);
+        if let Some(saved) = &saved
+            && let Some(entry) = pipe.net.pipes.get_mut(&pos)
+        {
+            behaviour::to_pipe(saved, entry);
+        }
+    });
 }
 
 /// The block at `pos` of the level became a pipe of `kind` and connections `mask`, or stopped
@@ -697,12 +793,20 @@ impl BlockEntityPart for PipeEntity {
         } else {
             tag.insert("wires".into(), Tag::ByteArray(Vec::new()));
         }
+        // The pipe's own state: its facing, filters, mode and paint. The server's table knows the
+        // kind (the block entity does not); a plain pipe has no such key at all.
+        if let Some(kind) = kind_at(event.pos)
+            && let Some(state) = behaviour::update_tag(&event.entity.nbt, kind)
+        {
+            tag.insert("i".into(), Tag::Compound(state));
+        }
         Some(tag)
     }
 
     fn block_entity_data_received(&self, host: &dyn ClientHost, event: &mut BlockEntityDataReceivedEvent<'_>) {
         plug::render::received(host, event.entity, &event.tag);
         if let Some(pos) = event.entity.position(host) {
+            behaviour::received(host, pos, &event.tag);
             client::wake(pos);
         }
     }

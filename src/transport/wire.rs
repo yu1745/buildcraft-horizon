@@ -13,8 +13,9 @@ use crate::util::Pos;
 pub const ID: &str = "buildcrafttransport:items";
 /// The most one message carries: well under a packet's limit, so the frame is never refused.
 const FRAME: usize = 192 * 1024;
-/// Room allowed for a start before its stack: position, times, speed, identity and the stack's length.
-const OVERHEAD: usize = 49;
+/// Room allowed for a start before its stack: position, side, half, colour, times, speed, identity
+/// and the stack's length.
+const OVERHEAD: usize = 50;
 
 /// One half-pipe crossing as it began.
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +87,7 @@ impl Message {
             }
             bytes.push(start.item.side);
             bytes.push(u8::from(start.item.to_center));
+            bytes.push(start.item.colour.map_or(0, |colour| colour.min(15) + 1));
             bytes.extend_from_slice(&start.item.started.to_le_bytes());
             bytes.extend_from_slice(&start.item.finishes.to_le_bytes());
             bytes.extend_from_slice(&start.item.speed.to_le_bytes());
@@ -113,6 +115,10 @@ impl Message {
             }
             let side = take(&mut rest, 1)?[0] % 6;
             let to_center = take(&mut rest, 1)?[0] & 1 != 0;
+            let colour = match take(&mut rest, 1)?[0] {
+                0 => None,
+                code => Some((code - 1).min(15)),
+            };
             let started = i64::from_le_bytes(number::<8>(&mut rest)?);
             let finishes = i64::from_le_bytes(number::<8>(&mut rest)?);
             let speed = f32::from_le_bytes(number::<4>(&mut rest)?);
@@ -130,6 +136,7 @@ impl Message {
                     finishes,
                     speed,
                     tried: 0,
+                    colour,
                 },
             });
         }
