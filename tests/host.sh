@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|marker|chunk|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -37,6 +37,15 @@ inventory() {
 models() {
     "$root/tests/models.sh"
 }
+# The marker graph and volume boxes (wp19), and the chunk loader's ownership.
+marker() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/marker.rs" -o "$out/marker-tests"
+    "$out/marker-tests"
+}
+chunk() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/chunk.rs" -o "$out/chunk-tests"
+    "$out/chunk-tests"
+}
 # The bake tool as the importer runs it: five engine shells and the gate's 240 states.
 bake() {
     rm -rf -- "$out/bake-tool"
@@ -51,7 +60,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|marker|chunk|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -62,5 +71,7 @@ else
     models
     gui
     inventory
+    marker
+    chunk
     bake
 fi

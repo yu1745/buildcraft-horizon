@@ -7,6 +7,7 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::*;
 
 use crate::energy;
+use crate::core::{data, map_location};
 use crate::transport;
 use crate::util::{self, Pos};
 
@@ -128,6 +129,43 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     Ok(line)
 }
 
+/// The acting player's held map location, as BCCE's item saved it.
+fn map_line(host: &mut dyn ServerHost) -> Answer {
+    let player = host.players().acting_player().ok_or("no acting player")?;
+    let living = host.living(player.entity()).ok_or("the player is not a living entity")?;
+    let stack = living.hand_item(&*host, Hand::Main).ok_or("nothing in the main hand")?;
+    let kind = map_location::kind(&stack);
+    let tag = data::custom_data(&stack);
+    let name = match kind {
+        map_location::Kind::Clean => "clean",
+        map_location::Kind::Spot => "spot",
+        map_location::Kind::Area => "area",
+        map_location::Kind::Path => "path",
+        map_location::Kind::Zone => "zone",
+        map_location::Kind::PathRepeating => "path_repeating",
+    };
+    let line = match kind {
+        map_location::Kind::Area => format!(
+            "kind={name} min=[{},{},{}] max=[{},{},{}]",
+            data::int(&tag, "xMin"),
+            data::int(&tag, "yMin"),
+            data::int(&tag, "zMin"),
+            data::int(&tag, "xMax"),
+            data::int(&tag, "yMax"),
+            data::int(&tag, "zMax"),
+        ),
+        map_location::Kind::Path | map_location::Kind::PathRepeating => {
+            let count = match tag.get(&"path".into()) {
+                Some(Tag::List(path)) => path.len(),
+                _ => 0,
+            };
+            format!("kind={name} path_len={count}")
+        }
+        _ => format!("kind={name}"),
+    };
+    Ok(line)
+}
+
 /// The last profile asked for, to read its report.
 static PROFILING: LazyLock<Mutex<Option<ProfileHandle>>> = LazyLock::new(|| Mutex::new(None));
 
@@ -197,6 +235,69 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             energy::set_frozen(pos, !energy::is_frozen(pos));
             format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
         }),
+        "marker" => match event.command.literals.get(2).map(String::as_str) {
+            Some("line") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let step = [
+                    integer(argument("dx"))?,
+                    integer(argument("dy"))?,
+                    integer(argument("dz"))?,
+                ];
+                let count = integer(argument("count"))?;
+                let level = level(host)?;
+                Ok(format!("{} markers", crate::core::marker::debug_path_line(host, level, pos, step, count)))
+            })(),
+            Some("possible") => block_pos(argument("pos")).map(|pos| {
+                format!("{:?}", crate::core::marker::possible(&*host, pos))
+            }),
+            _ => block_pos(argument("pos")).map(|pos| crate::core::marker::describe_marker(&*host, pos)),
+        },
+        "volume" => match event.command.literals.get(2).map(String::as_str) {
+            Some("addon") => block_pos(argument("pos")).and_then(|pos| {
+                crate::core::marker::attach_test_addon(host, pos).map(|slot| format!("attached test addon at slot {slot}"))
+            }),
+            Some("lock") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let cause = block_pos(argument("cause"))?;
+                let level = level(host)?;
+                crate::core::marker::add_resize_lock(host, level, pos, cause).map(|()| "locked".into())
+            })(),
+            Some("click") => block_pos(argument("pos")).and_then(|pos| {
+                crate::core::marker::click_addon(host, pos).map(|()| "clicked".into())
+            }),
+            Some("connector") => {
+                (|| -> Answer {
+                    let player = host.players().acting_player().ok_or("no acting player")?;
+                    Ok(format!("used={}", crate::core::marker::connector_use(host, player)))
+                })()
+            }
+            Some("probe") => {
+                (|| -> Answer {
+                    let player = host.players().acting_player().ok_or("no acting player")?;
+                    crate::core::marker::probe_boxes(&*host, player).ok_or_else(|| "no look".to_owned())
+                })()
+            }
+            Some("uses") => Ok(format!("connector uses={}", crate::core::marker::connector_uses())),
+            Some("last") => Ok(crate::core::marker::last_use()),
+            _ => Ok(crate::core::marker::describe_boxes(&*host)),
+        },
+        "map" => map_line(host),
+        "chunk" => match event.command.literals.get(2).map(String::as_str) {
+            Some("list") => Ok(crate::chunkload::describe(host.dimension())),
+            Some("orphan") => (|| -> Answer {
+                let x = integer(argument("x"))?;
+                let z = integer(argument("z"))?;
+                let level = level(host)?;
+                let dimension = host.dimension().to_owned();
+                Ok(format!("orphan [{};{}] forced={}", x, z, crate::chunkload::debug_orphan(host, level, &dimension, [x, z])))
+            })(),
+            _ => block_pos(argument("pos")).and_then(|pos| {
+                let level = level(host)?;
+                crate::chunkload::probe_ticks(&*host, level, pos)
+                    .map(|ticks| format!("ticks={ticks} chunk=[{},{}]", pos[0] >> 4, pos[2] >> 4))
+                    .ok_or_else(|| "no chunk probe there".into())
+            }),
+        },
         // A pipe's parts: what it holds, and the tools that change it as a click would.
         what @ ("plug" | "wire" | "emit" | "signal" | "input" | "aim" | "wrench") => {
             transport::plug::command(host, what, &argument)
@@ -233,6 +334,21 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc input <pos:block_pos> <side:word>",
         "bc aim <pos:block_pos>",
         "bc wrench <pos:block_pos>",
+        "bc marker <pos:block_pos>",
+        "bc marker possible <pos:block_pos>",
+        "bc marker line <pos:block_pos> <dx:integer> <dy:integer> <dz:integer> <count:integer>",
+        "bc volume",
+        "bc volume addon <pos:block_pos>",
+        "bc volume lock <pos:block_pos> <cause:block_pos>",
+        "bc volume click <pos:block_pos>",
+        "bc volume connector",
+        "bc volume probe",
+        "bc volume uses",
+        "bc volume last",
+        "bc map",
+        "bc chunk <pos:block_pos>",
+        "bc chunk list",
+        "bc chunk orphan <x:integer> <z:integer>",
     ] {
         event.commands.push(Command::op(usage, 2));
     }

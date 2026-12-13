@@ -13,6 +13,7 @@ pub mod items;
 pub mod laser;
 pub mod laser_test;
 pub mod map_location;
+pub mod marker;
 pub mod paint;
 pub mod rotate;
 pub mod wrench;
@@ -43,6 +44,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
             r.item_part(key, brush::Brush);
         }
     }
+    marker::register(r)?;
     Ok(())
 }
 
