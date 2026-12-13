@@ -271,6 +271,22 @@ pub fn is_gas(id: &str) -> bool {
     by_id(id).is_some_and(|fluid| fluid.gas())
 }
 
+/// The translation key that names the fluid `id`: BCCE's `fluid_type.buildcraftenergy.<path>`,
+/// vanilla's by its block (`block.minecraft.water`), and another mod's `fluid_type.<ns>.<path>`.
+pub fn name_key_of(id: &str) -> String {
+    if let Some(fluid) = by_id(id) {
+        return fluid.name_key();
+    }
+    match id {
+        "minecraft:water" => "block.minecraft.water".to_owned(),
+        "minecraft:lava" => "block.minecraft.lava".to_owned(),
+        other => match other.split_once(':') {
+            Some((namespace, path)) => format!("fluid_type.{namespace}.{path}"),
+            None => format!("fluid_type.minecraft.{other}"),
+        },
+    }
+}
+
 /// The bucket item `id` belongs to, as the fluid that fills it.
 pub fn by_bucket(id: &str) -> Option<Fluid> {
     FLUIDS.iter().copied().find(|fluid| fluid.bucket_id().as_deref() == Some(id))

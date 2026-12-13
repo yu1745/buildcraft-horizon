@@ -326,7 +326,10 @@ pub struct FluidItem;
 impl ItemPart for FluidItem {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
         if let Some(content) = contents(event.stack) {
-            event.lines.push((Text::literal(format!("{} · {} mB", content.fluid, content.amount)), u32::MAX));
+            // The fluid's own name as the language files give it (`fluid_type...`), not its id.
+            let name = Text::translate(&table::name_key_of(&content.fluid), Vec::new());
+            let line = name.append(Text::literal(format!(" · {} mB", content.amount)));
+            event.lines.push((line, u32::MAX));
         }
     }
 

@@ -45,7 +45,7 @@ TOTAL = "buildcraftlib:fluid_totalcap"
 PARTIAL_STEP = 250
 TOP = 64
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("conserve", "persist", "block", "surface", "item", "animate")
+PARTS = ("conserve", "persist", "block", "surface", "item", "animate", "tooltip")
 # The two amounts a surface is measured at.
 LOW, HIGH = 4000, 12000
 # The fluids the surface part measures: two BCCE liquids, water, and a BCCE gas.
@@ -261,6 +261,27 @@ class Checks:
 
 def picture(path):
     return Image.open(path).convert("RGB")
+
+
+def hover_window(game, x, y, ticks=40):
+    """The real pointer onto the client's window at window pixel (x, y): the control socket's
+    pointer does not raise a screen's tooltip, so the window is activated and the pointer moved
+    there (the spike's own `hover`)."""
+    display = dict(os.environ, DISPLAY=":0")
+    window = subprocess.run(["xdotool", "search", "--pid", str(game.process.pid), "--name", "Horizon"],
+                            env=display, capture_output=True, text=True).stdout.split()
+    if not window:
+        return False
+    window = window[-1]
+    subprocess.run(["xdotool", "windowactivate", window], env=display, capture_output=True)
+    subprocess.run(["xdotool", "windowraise", window], env=display, capture_output=True)
+    game.wait(3)
+    for point in ((x + 2, y - 3), (x, y)):
+        subprocess.run(["xdotool", "mousemove", "--window", window, str(point[0]), str(point[1])],
+                       env=display, check=False)
+        game.wait(2)
+    game.wait(ticks)
+    return True
 
 
 def fluid_rows(shot, empty, box=BOX):
@@ -698,6 +719,55 @@ def animate(game, checks):
                     max(diffs) > 0, diffs)
 
 
+def tooltip(game, checks):
+    """A fluid container's tooltip names the fluid as the language files do, in English and in
+    Chinese: the hotbar slot is hovered in the creative inventory, as in `tip-can.png`."""
+    game.new_world("tooltip")
+    tank = (4, TOP, 4)
+    game.put(tank, TANK)
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 6000")
+    game.command("gamemode survival")
+    game.command("clear")
+    game.raw("give", "buildcraftlib:fluid_canister", 1, timeout=30)
+    game.wait(4)
+    game.raw("select", "buildcraftlib:fluid_canister", timeout=30)
+    game.wait(4)
+    game.stand(tank[0], TOP, tank[2] + 2)
+    game.raw("interact", *tank, "south", timeout=60)
+    game.wait(10)
+    held = (game.raw("inventory", timeout=30).get("held") or {}).get("item")
+    checks.that("the canister takes the tank's fluid", held == "buildcraftlib:fluid_canister", held)
+    game.raw("command", "gamemode creative", timeout=30)
+    game.wait(4)
+
+    def hover_canister():
+        if game.raw("screen", timeout=30).get("screen") != "creative":
+            game.raw("key", "e", "tap", timeout=30)
+            game.wait(20)
+        # The canister is `slot-0` in the creative screen: logical (151,179) 16x16.
+        for steps in (1, -1):
+            game.raw("scroll-at", 159, 187, steps, timeout=30)
+            game.wait(20)
+        game.wait(60)
+
+    game.raw("options-set", "lang", "en_us", timeout=30)
+    game.wait(40)
+    hover_canister()
+    english = game.shot("tip-can-en.png")
+    game.raw("options-set", "lang", "zh_cn", timeout=30)
+    game.wait(40)
+    hover_canister()
+    chinese = game.shot("tip-can-zh.png")
+    left, right = picture(english), picture(chinese)
+    tooltip = (300, 330, 620, 410)
+    differs = left.crop(tooltip).tobytes() != right.crop(tooltip).tobytes()
+    checks.that("the tooltip is drawn in both languages",
+                english.exists() and chinese.exists() and differs,
+                (english.name, chinese.name, differs))
+    game.raw("close", timeout=30)
+    game.wait(5)
+
+
 PARTS_RUN = {
     "conserve": conserve,
     "persist": persist,
@@ -705,6 +775,7 @@ PARTS_RUN = {
     "surface": surface,
     "item": item,
     "animate": animate,
+    "tooltip": tooltip,
 }
 
 
