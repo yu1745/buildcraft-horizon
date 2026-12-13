@@ -675,15 +675,19 @@ impl BlockPart for EngineBlock {
     }
 
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
-        // The wrench owns the click on every engine type (`TileEngineStone_BC8.onActivated`,
-        // `TileEngineIron_BC8.onActivated`, `TileEngineFE.onActivated` answer PASS for it), so the
-        // item's `use_on` turns the engine instead of opening a menu.
+        // The wrench owns the click on every engine type (`TileEngineStone_BC8.onActivated`: "the
+        // wrench owns both normal and sneak rotation; never open the GUI", and PASS for it;
+        // `TileEngineIron_BC8` and `TileEngineFE` answer PASS too), so the item's `use_on` turns the
+        // engine instead of opening a menu. `Some(Pass)` is what hands the click over: answering
+        // nothing (`None`) leaves the block's own use to run, and the container declared below
+        // then opens the menu on a plain click. Both were measured on a real client
+        // (`evidence/wp01/probe-wrench-engine.log`).
         if event.click.stack.is_some_and(|stack| crate::core::wrench::is_wrench(host, stack)) {
-            return None;
+            return Some(InteractionResult::Pass);
         }
         let level = host.player(event.click.player)?.level(host)?;
-        // Anything in hand on a Stirling engine: its menu, as an empty hand's. A block item held
-        // against it still places (the answer does not use the click up).
+        // Anything else in hand on a Stirling engine: its menu, as an empty hand's. A block item
+        // held against it still places (the answer does not use the click up).
         (placed(&*host, level, event.click.pos).is_some_and(|(kind, _)| kind == STIRLING))
             .then_some(InteractionResult::TryWithEmptyHand)
     }

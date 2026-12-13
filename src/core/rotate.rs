@@ -14,8 +14,10 @@
 //! `evidence/wp01/probe-wrench-rotate.log`): stairs and the observer turned plain and sneaking;
 //! furnace, hopper, chest, dispenser and anvil turned only while sneaking, their menu taking the
 //! plain click; the ladder turned neither way, because its handler refuses without a full cube
-//! behind it (it was standing with air there). The engines take the click even while sneaking:
-//! BCCE's `TileEngineBase_BC8.onActivated` passes it to the wrench rather than opening its menu.
+//! behind it (it was standing with air there). An engine turns on a plain click and while
+//! sneaking, its own `use_item_on` (`src/energy/mod.rs`) handing the click to the wrench as BCCE's
+//! `TileEngineStone_BC8.onActivated` passes it (PASS, no menu); measured in
+//! `evidence/wp01/probe-wrench-engine.log`.
 //!
 //! The dispatch follows BCCE's classes by block id, because Horizon has no Java classes:
 //!
