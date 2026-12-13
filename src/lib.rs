@@ -110,7 +110,6 @@ impl Hooks for BuildCraft {
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
-        fluid::util::level_tick();
         fluid::level_tick_post(host, level);
     }
 

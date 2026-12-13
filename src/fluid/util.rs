@@ -3,50 +3,10 @@
 //! machine's tanks.
 #![allow(dead_code)]
 
-use std::sync::Mutex;
-
 use mod_api::*;
 
 use crate::fluid::{items, store};
 use crate::util::{Pos, NORMAL};
-
-/// The server tick (counted from `level_tick_post`) and the last machine a fluid container was
-/// used on, by player.
-static TICK: Mutex<i64> = Mutex::new(0);
-static LAST_CLICK: Mutex<Option<(u128, i64)>> = Mutex::new(None);
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// One server tick: the window `suppress_duplicate_use` judges by.
-pub fn level_tick() {
-    *lock(&TICK) += 1;
-}
-
-/// A fluid container was used on a machine: remember it (and the tick) so the item use that the
-/// engine sends after a cancelled window click can be told apart and dropped.
-fn note_click(player: u128) {
-    *lock(&LAST_CLICK) = Some((player, *lock(&TICK)));
-}
-
-/// Whether `use_item` for `player` is the engine's second half of a click on a machine that
-/// `right_click_block` already answered. Measured: the interaction packet is followed by an item
-/// use even when the right-click hook consumes the click, and a full bucket would pour its fluid
-/// into the world beside the machine and be used up. One such use per click, within three ticks.
-pub fn suppress_duplicate_use(player: u128, stack: &ItemStack) -> bool {
-    if !items::is_container_stack(stack) {
-        return false;
-    }
-    let mut last = lock(&LAST_CLICK);
-    match *last {
-        Some((who, tick)) if who == player && *lock(&TICK) - tick <= 3 => {
-            *last = None;
-            true
-        }
-        _ => false,
-    }
-}
 
 /// A fluid handler as the level hands it out.
 pub type Handler = Capability<dyn ResourceHandler<FluidResource>>;
@@ -206,7 +166,6 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
             // on to pour itself into the world beside the machine. `Fail` was measured to let the
             // item's own use run here; `Success` ends the click.
             let _ = moved;
-            note_click(click.player);
             *event.cancellation_result = InteractionResult::Success;
         }
         HostSide::Client(client) => {
