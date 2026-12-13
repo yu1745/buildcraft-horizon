@@ -51,8 +51,9 @@ pub fn set_fluid(host: &dyn Host, stack: &ItemStack, id: &str, amount: u32) -> O
     fluid.insert("id".into(), Tag::String(id.into()));
     fluid.insert("amount".into(), Tag::Int(amount as i32));
     tag.insert("fluid".into(), Tag::Compound(fluid));
-    let max = if amount > MAX_FLUID_HELD { amount } else { MAX_FLUID_HELD };
-    super::data::stack_with_data(host, stack, tag, Some(max.max(1)))
+    // BCCE's tank capacity (500, or the whole overflow amount) is not the stack limit: the item
+    // stays stacksTo(1) as its declaration says, so no minecraft:max_stack_size override.
+    super::data::stack_with_data(host, stack, tag, None)
 }
 
 /// BCCE's `addFluidDrops`: `amount` mB as shards of up to 500, the last one carrying the rest.

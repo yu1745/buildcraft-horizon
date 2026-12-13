@@ -10,6 +10,8 @@ pub mod data;
 pub mod fragile;
 pub mod items;
 pub mod map_location;
+pub mod rotate;
+pub mod wrench;
 
 use mod_api::*;
 
@@ -24,6 +26,9 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     }
     if let Some(key) = items::MAP_KEY.get() {
         r.item_part(*key, map_location::MapPart);
+    }
+    if let Some(key) = items::WRENCH_KEY.get() {
+        r.item_part(*key, wrench::Wrench);
     }
     Ok(())
 }

@@ -675,6 +675,12 @@ impl BlockPart for EngineBlock {
     }
 
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        // The wrench owns the click on every engine type (`TileEngineStone_BC8.onActivated`,
+        // `TileEngineIron_BC8.onActivated`, `TileEngineFE.onActivated` answer PASS for it), so the
+        // item's `use_on` turns the engine instead of opening a menu.
+        if event.click.stack.is_some_and(|stack| crate::core::wrench::is_wrench(host, stack)) {
+            return None;
+        }
         let level = host.player(event.click.player)?.level(host)?;
         // Anything in hand on a Stirling engine: its menu, as an empty hand's. A block item held
         // against it still places (the answer does not use the click up).
