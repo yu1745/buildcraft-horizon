@@ -388,14 +388,10 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     }
 }
 
-/// The one segment of `order` that starts at `pos` (the last member also draws a loop's close).
+/// The segment of a path that starts at `pos`.
 fn draw_path_segment(draw: &mut dyn BlockEntityDrawContext, pos: Pos, order: &[Pos], looped: bool) {
-    let Some(index) = order.iter().position(|at| *at == pos) else { return };
-    if let Some(next) = order.get(index + 1) {
-        beam(draw, pos, &laser::MARKER_PATH_CONNECTED, center(pos), center(*next), 1.0 / 16.05, 0.125);
-    }
-    if looped && index + 2 == order.len() && order.len() > 2 {
-        beam(draw, pos, &laser::MARKER_PATH_CONNECTED, center(pos), center(order[0]), 1.0 / 16.05, 0.125);
+    if let Some(next) = super::graph::segment_from(order, looped, pos) {
+        beam(draw, pos, &laser::MARKER_PATH_CONNECTED, center(pos), center(next), 1.0 / 16.05, 0.125);
     }
 }
 

@@ -118,6 +118,15 @@ fn path_keeps_click_order_and_closes_into_a_loop() {
 }
 
 #[test]
+fn each_path_marker_draws_the_line_to_the_next_and_the_last_one_closes_the_loop() {
+    let order = [[0, 0, 0], [4, 0, 0], [4, 0, 4], [0, 0, 4]];
+    let lines = |looped| order.map(|pos| graph::segment_from(&order, looped, pos));
+    assert_eq!(lines(false), [Some(order[1]), Some(order[2]), Some(order[3]), None]);
+    assert_eq!(lines(true), [Some(order[1]), Some(order[2]), Some(order[3]), Some(order[0])]);
+    assert_eq!(graph::segment_from(&order, true, [9, 9, 9]), None);
+}
+
+#[test]
 fn path_end_removal_opens_the_loop_and_middle_removal_splits() {
     let mut graph = Graph::new(Kind::Path);
     for pos in [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0]] {

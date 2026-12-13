@@ -629,8 +629,7 @@ pub struct Connector;
 #[mod_api::horizon_part]
 impl ItemPart for Connector {
     fn use_item(&self, host: HostSide<'_>, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
-        // BCCE's `ItemMarkerConnector.use` answers the volume-box action's result; its client
-        // half is `VolumeBoxToolActions.use`'s `PASS`, so the client never predicts a swing.
+        // BCCE's client half is `PASS`. Here it is `Success`: see docs/wp19.md, differences.
         let HostSide::Server(host) = host else { return Some(InteractionResult::Success) };
         *CONNECTOR_USES.lock().unwrap() += 1;
         let Some(player) = host.player(event.player) else {

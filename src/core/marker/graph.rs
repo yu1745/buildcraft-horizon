@@ -662,6 +662,18 @@ fn connected_axes(markers: &BTreeSet<Pos>) -> BTreeSet<usize> {
     taken
 }
 
+/// Where the line drawn from `pos` goes (`PathConnection.renderInWorld`, one line a marker): to the
+/// next marker, and from the last one back to the first when the path is a loop. `order` holds the
+/// first marker once.
+pub fn segment_from(order: &[Pos], looped: bool, pos: Pos) -> Option<Pos> {
+    let index = order.iter().position(|at| *at == pos)?;
+    match order.get(index + 1) {
+        Some(next) => Some(*next),
+        None if looped => order.first().copied(),
+        None => None,
+    }
+}
+
 /// `VolumeConnection.canAddMarker`.
 pub fn can_add_volume(markers: &BTreeSet<Pos>, to: Pos) -> bool {
     let taken = connected_axes(markers);

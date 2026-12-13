@@ -37,6 +37,8 @@ import signal
 import subprocess
 import sys
 import time
+
+from PIL import Image
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -462,6 +464,38 @@ def path(game, checks):
     game.look_at([21.5, TOP + 0.4, 0.5])
     game.wait(10)
     game.shot("wp19-path-line.png")
+
+    # A square loop, joined side by side with the connector: every side is drawn, the closing one
+    # too, and no diagonal.
+    corners = [(30, TOP, 0), (34, TOP, 0), (34, TOP, 4), (30, TOP, 4)]
+    sides = [(32.5, 0.5), (34.5, 2.5), (32.5, 4.5), (30.5, 2.5)]
+    for corner in corners:
+        game.set(*corner, PATH_MARK)
+    game.stand(32.5, TOP, 2.5)
+    for x, z in sides:
+        game.look_at([x, TOP + 0.5, z])
+        game.wait(4)
+        game.click()
+        game.wait(8)
+    line = game.bc("marker", *corners[0])
+    square = path_of(line)
+    checks.that("path: four connector clicks join four markers into a loop",
+                square is not None and square[0] and len(square[1]) == 5, line)
+    game.empty_hand()
+    game.set(32, TOP + 5, -4, "minecraft:glass")
+    game.stand(32.5, TOP + 6, -3.5)
+    drawn = []
+    for index, (x, z) in enumerate([*sides, (32.5, 2.5)]):
+        game.look_at([x, TOP + 0.56, z])
+        game.wait(6)
+        name = f"wp19-path-square-{index}.png"
+        game.shot(name)
+        picture = Image.open(EVIDENCE / name).convert("RGB")
+        middle_x, middle_y = picture.width // 2, picture.height // 2
+        near = [picture.getpixel((middle_x + dx, middle_y + dy)) for dx in range(-9, 10) for dy in range(-9, 10)]
+        drawn.append(sum(1 for r, g, b in near if max(r, g, b) - min(r, g, b) > 60))
+    checks.that("path: each of the loop's four sides is drawn and nothing crosses its middle",
+                all(count > 60 for count in drawn[:4]) and drawn[4] == 0, drawn)
 
 
 def box(game, checks):
