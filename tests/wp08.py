@@ -601,8 +601,9 @@ def plugs(game, checks):
     game.mode("creative")
     game.raw("select", BLOCKER, timeout=30)
 
-    # In survival a click costs the item.
-    had = game.inventory()
+    # In survival a click costs the item. What the breaks above dropped may still lie here and be
+    # picked up meanwhile, so the ground is counted too.
+    had = game.holdings()
     game.mode("survival")
     game.stand(0.5, TOP, 2.5)
     game.look_at(face_point(lone, "south"))
@@ -616,9 +617,9 @@ def plugs(game, checks):
     held = game.parts(lone)
     checks.that("plugs: in survival a click puts a blocker on the south face and a red wire on the -++ corner, and costs the item",
                 held["plugs"] == {"south": BLOCKER_ID} and held["wires"][CORNERS["-++"]] == "red"
-                and game.inventory().get(BLOCKER) == had.get(BLOCKER, 0) - 1
-                and game.inventory().get(RED_WIRE, 0) == had.get(RED_WIRE, 0) - 1,
-                f"{held['line']} {gained(had, game.inventory())}")
+                and game.holdings().get(BLOCKER) == had.get(BLOCKER, 0) - 1
+                and game.holdings().get(RED_WIRE, 0) == had.get(RED_WIRE, 0) - 1,
+                f"{held['line']} {gained(had, game.holdings())}")
 
     # Without the wrench a break takes the part aimed at off and drops it, and leaves the pipe.
     had = game.holdings()
