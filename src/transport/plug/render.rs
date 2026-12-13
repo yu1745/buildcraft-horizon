@@ -138,10 +138,13 @@ impl From<Fittings> for Around {
 /// Draws the parts of the pipe at `pos` into its block entity. A pipe that holds none draws
 /// nothing; what is drawn is kept by the caller.
 pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) {
-    let mut fittings = CLIENT.try_lock().ok().and_then(|client| client.get(&pos).cloned()).unwrap_or_else(|| plug::read(nbt));
-    if fittings.is_empty() {
-        return;
-    }
+    // Asked of every frame while items travel in the pipe: the saved tag is read once, and
+    // `received` takes its place when the server sends another.
+    let held = CLIENT.try_lock().ok().map(|mut client| {
+        let held = client.entry(pos).or_insert_with(|| plug::read(nbt));
+        (!held.is_empty()).then(|| held.clone())
+    });
+    let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return };
     fittings.joined = joined_of(host, state);
     fittings.kind = kind_of(host, state);
     for (side, plug) in fittings.plugs.iter().enumerate() {
