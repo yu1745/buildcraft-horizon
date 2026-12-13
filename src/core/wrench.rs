@@ -1,8 +1,15 @@
 //! The wrench (`buildcraftcore:wrench`): BCCE's `ItemWrench`.
 //!
 //! Right-clicking a block turns it through `rotate` — the engine, and the vanilla blocks BCCE
-//! registers a rotation handler for. A sneak does not change that: BCCE's `doesSneakBypassUse`
-//! returns true, and the engine blocks pass the click to the item even with an item in hand.
+//! registers a rotation handler for. Whether a click reaches the wrench at all is the engine's
+//! order: a block's own use is asked first, so a plain click on a furnace or a hopper opens its
+//! menu and turns nothing; a sneaking click skips the block's use, so the wrench turns those blocks
+//! too. A block with no use of its own — stairs, an observer — turns on a plain click. That is what
+//! a real client measured (`evidence/wp01/probe-wrench-rotate.log`: eight blocks, plain and
+//! sneaking). BCCE's `doesSneakBypassUse` returns true with the comment "older targets use the
+//! historical Forge/NeoForge sneak-bypass contract", whose reading is that a sneak does not skip
+//! the item; this port does not implement that method — Horizon's own sneak gate produces the same
+//! clicks, which is what the log shows.
 //! The sound is BCCE's `SoundUtil.playSlideSound`: the piston's contract when the block turned and
 //! its extend when a handler refused, at the block's own sound type's volume and pitch; a block
 //! with no handler is silent. The client swings its hand (the hook's Success), the server swings

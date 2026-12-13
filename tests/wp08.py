@@ -2,8 +2,8 @@
 """A pipe's parts in a real client, driven over the control socket (wp08).
 
   plugs     a blocker goes on each of the six faces by a click and is hit where it is aimed at from
-            the side; the wrench and a bare hand take off the one part aimed at; a blocking one opens
-            the pipe's join; a pipe broken whole drops every part with it
+            the side; the wrench in hand turns nothing on a pipe and a break takes off the one part
+            aimed at; a blocking one opens the pipe's join; a pipe broken whole drops every part with it
   collide   what a player stands on and walks into: a bare pipe, one with a pluggable, one with a wire
   wires     wires laid on the corners by a click and carried on to the next pipe by a click on
             one, running along the pipes, each colour apart, powered and not; taken off again by
@@ -49,6 +49,8 @@ BLOCKER = f"{NS}:plug_blocker"
 BLOCKER_ID = f"{NS}:blocker"
 RED_WIRE = f"{NS}:wire/red"
 BLUE_WIRE = f"{NS}:wire/blue"
+# 01's wrench, the real item: BCCE's `ItemWrench`, which only ever rotates a block.
+WRENCH = "buildcraftcore:wrench"
 TOP = 200
 # Which way a face points: its axis and its sign.
 WAYS = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
@@ -131,9 +133,11 @@ class Game:
         else:
             raise SystemExit(f"a client of task {self.task} is already running; stop it first")
         self.output = open(EVIDENCE / "client.log", "a")
+        # Bound to cores 4-7 (the task's rule for every client it starts): the client is the one
+        # process whose frame time the perf part measures.
         self.process = subprocess.Popen(
-            [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
-            start_new_session=True)
+            ["taskset", "-c", "4-7", str(ROOT / "scripts" / "run.sh"), self.task],
+            stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(60)
         # An unfocused window would be held to 30 frames a second after a while, and the toast
@@ -512,33 +516,90 @@ def plugs(game, checks):
     game.look_at((0.5, TOP + 0.5, 0.5))
     game.shot("wp08-plugs-six-faces.png")
 
-    # Hit from the side: the blocker aimed at is the one the wrench takes, whichever else is there.
+    # Hit from the side with the real wrench (01's `buildcraftcore:wrench`) in hand. BCCE's
+    # `ItemWrench.useOn` only ever calls `BlockInteractionRuntime.rotate`, and a pipe has no rotation
+    # handler, so the click leaves every part where it was. What takes a part off is the break aimed
+    # at it — the wrench makes no difference there, as a bare hand does it too.
+    # Given and taken in hand while still creative: a survival `give` of a stack limit 1 into a
+    # full-enough hotbar is not the point of this check.
+    # `give` runs a server console command and answers at once, so the item lands a tick or two
+    # later: the same wait the brush probe takes.
+    game.raw("give", WRENCH, 1, timeout=30)
+    game.wait(4)
+    game.raw("select", WRENCH, timeout=30)
+    game.wait(2)
+    hand = game.raw("inventory", timeout=30)
+    checks.that("plugs: the wrench 01 ships is a real item a player can hold",
+                (hand.get("held") or {}).get("item") == WRENCH, f"{hand.get('held')} {hand.get('counts')}")
+    game.mode("survival")
+    game.wait(4)
+    checks.that("plugs: the wrench is still in hand after the switch to survival",
+                (game.raw("inventory", timeout=30).get("held") or {}).get("item") == WRENCH,
+                game.raw("inventory", timeout=30).get("held"))
+    had = game.holdings()
     for face, (stand, side) in OBLIQUE.items():
         game.stand(*stand)
         game.look_at(blocker_side_point(lone, face, side))
-        # `bc wrench` follows the server's copy of the view, which a turn takes a tick or more to
-        # reach: on a machine under load 40 three ticks were not always enough. The wrench item
-        # itself goes by the click, which tells where the crosshair was.
         game.wait(6)
         if face == "north":
             game.shot("wp08-plugs-outline-north.png")
-        answer = game.bc("wrench", *lone)
+        clicked = game.parts(lone)["plugs"]
+        game.click()
+        game.wait(4)
+        held = game.parts(lone)["plugs"]
+        checks.that(f"plugs: the wrench in hand turns nothing on a pipe: aimed at the {face} blocker, the click leaves every part as it was",
+                    held == clicked and held.get(face) == BLOCKER_ID, f"{clicked} -> {held} {game.block(*lone)}")
+        broke = game.mine(lambda: face not in game.parts(lone)["plugs"])
         held = game.parts(lone)["plugs"]
         seen = game.raw("state", timeout=30)
         cross = (seen.get("looking_at") or {}).get("block") or {}
-        checks.that(f"plugs: aimed at the {face} blocker beside the others, the wrench takes that one and no other",
-                    answer == "taken" and face not in held and all(value == BLOCKER_ID for value in held.values()),
-                    f"{answer!r} {held} aim={game.bc('aim', *lone)!r} crosshair={cross.get('pos')} "
+        checks.that(f"plugs: a break aimed at the {face} blocker beside the others takes that one and no other",
+                    broke and face not in held and all(value == BLOCKER_ID for value in held.values()),
+                    f"broke={broke} {held} aim={game.bc('aim', *lone)!r} crosshair={cross.get('pos')} "
                     f"{cross.get('face')} {cross.get('point')} eye={seen['player']['eye']}")
-    checks.that("plugs: with every blocker taken off the pipe is whole and bare, and the wrench gave each to the player",
+    checks.that("plugs: with every blocker taken off the pipe is whole and bare, and the five breaks gave one each to the player",
                 game.parts(lone)["plugs"] == {} and "plug=false" in game.block(*lone)
-                and game.inventory().get(BLOCKER) == before.get(BLOCKER) + 5,
-                f"{game.parts(lone)['line']} {game.inventory()}")
+                and gained(had, game.holdings()) == {BLOCKER: 5},
+                f"{game.parts(lone)['line']} {gained(had, game.holdings())}")
     game.stand(2.5, TOP, 2.5)
     game.look_at(face_point(lone, "up"))
     game.wait(3)
-    checks.that("plugs: the wrench does nothing on the pipe's core", game.bc("wrench", *lone) != "taken",
-                game.parts(lone)["line"])
+    game.click()
+    game.wait(4)
+    checks.that("plugs: the wrench does nothing on the pipe's core",
+                "plug=false" in game.block(*lone) and game.parts(lone)["plugs"] == {},
+                f"{game.parts(lone)['line']} {game.block(*lone)}")
+    # The same wrench on blocks that turn, which is what shows the item's click reaches the server
+    # at all: a click that changed nothing on the pipe above would also be one that never arrived.
+    # A block with no use of its own takes the wrench on a plain click; one whose own use opens a
+    # menu (a furnace) needs the sneak, which is how vanilla and NeoForge let an item past it —
+    # BCCE's `ItemWrench.doesSneakBypassUse` returns true so the wrench still works there.
+    for label, state, sneak, turned in (
+        ("stairs", "minecraft:oak_stairs[facing=north,half=bottom,shape=straight]", False, "facing=east"),
+        ("observer", "minecraft:observer[facing=north]", False, "facing=up"),
+        ("furnace", "minecraft:furnace[facing=north]", True, "facing=east"),
+    ):
+        game.raw("setblock", -4, TOP, 0, state, timeout=30)
+        game.wait(4)
+        game.stand(-4.5, TOP, 3.5)
+        game.look_at((-3.5, TOP + 0.5, 0.5))
+        before_state = game.block(-4, TOP, 0)
+        if sneak:
+            game.raw("key", "shift", "down", timeout=30)
+            game.wait(2)
+        game.click()
+        if sneak:
+            game.raw("key", "shift", "up", timeout=30)
+            game.wait(2)
+        after_state = game.block(-4, TOP, 0)
+        checks.that(f"plugs: the wrench turns a {label} on a {'sneaking' if sneak else 'plain'} click, "
+                    f"so the real item's click does reach the server",
+                    turned in after_state and turned not in before_state,
+                    f"{before_state} -> {after_state}")
+    game.raw("setblock", -4, TOP, 0, "minecraft:air", timeout=30)
+
+    game.mode("creative")
+    game.raw("select", BLOCKER, timeout=30)
 
     # In survival a click costs the item.
     had = game.inventory()

@@ -6,6 +6,17 @@
 //! (`BlockPipeHolder.onDestroyedByPlayer` takes the aimed part off), not a wrench click; that is
 //! why `src/transport/plug/edit.rs` no longer takes parts off on a right click (docs/wp01.md).
 //!
+//! Which click reaches the wrench is the engine's order, and it matches BCCE's: the block's own
+//! use is asked first, so a plain click on a furnace, hopper, chest, dispenser or anvil opens its
+//! menu and turns nothing; a sneaking click skips the block's use, so those turn only while
+//! sneaking. A block with no use of its own (stairs, an observer) turns on a plain click. All eight
+//! were measured both ways on a real client (docs/wp01.md, step 3; raw log in
+//! `evidence/wp01/probe-wrench-rotate.log`): stairs and the observer turned plain and sneaking;
+//! furnace, hopper, chest, dispenser and anvil turned only while sneaking, their menu taking the
+//! plain click; the ladder turned neither way, because its handler refuses without a full cube
+//! behind it (it was standing with air there). The engines take the click even while sneaking:
+//! BCCE's `TileEngineBase_BC8.onActivated` passes it to the wrench rather than opening its menu.
+//!
 //! The dispatch follows BCCE's classes by block id, because Horizon has no Java classes:
 //!
 //! - engines: the next of BCCE's `ROTATE_FACING` order (east, south, down, west, north, up),
