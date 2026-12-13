@@ -7,6 +7,7 @@
 pub mod commands;
 pub mod core;
 pub mod energy;
+pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
@@ -25,9 +26,21 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
+        let ready = ready.and_then(|()| fluid::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 
+    /// The item component a fluid container keeps its fluid in (`fluid::items`).
+    fn component_types(&self, _: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
+        fluid::component_types(event);
+    }
+
+    /// The still and flowing sprites of BCCE's fluids, at every resource load.
+    fn register_fluid_models(&self, _: &RegistrationContext, event: &mut RegisterFluidModelsEvent<'_>) {
+        fluid::declare::register_models(event);
+    }
+
+    /// A fluid container in a hand against the tanks of a machine, ending the click on both sides.
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         commands::register(event);
     }
@@ -57,7 +70,21 @@ impl Hooks for BuildCraft {
 
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
-        core::right_click_block(host, event)
+        // Package 01's brush, then package 05's buckets.
+        match host {
+            HostSide::Client(host) => {
+                if matches!(core::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                fluid::util::right_click_block(HostSide::Client(host), event)
+            }
+            HostSide::Server(host) => {
+                if matches!(core::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                fluid::util::right_click_block(HostSide::Server(host), event)
+            }
+        }
     }
 
     /// The pipe manager learns of every pipe that appears or goes, however it was put there.
@@ -83,6 +110,7 @@ impl Hooks for BuildCraft {
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
+        fluid::level_tick_post(host, level);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -96,6 +124,7 @@ impl Hooks for BuildCraft {
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
         transport::level_unload(host, event.dimension);
+        fluid::level_unload(&event.dimension);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
@@ -107,12 +136,14 @@ impl Hooks for BuildCraft {
         transport::stopped();
         energy::reset();
         gui::stopped();
+        fluid::stopped();
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
         transport::plug::render::reset();
         gui::reset();
+        fluid::client_level();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -125,6 +156,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         energy::reset();
         gui::reset();
+        fluid::client_level();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -170,6 +202,7 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         transport::client::tick();
         gui::tick(host);
+        fluid::client_tick_post(host);
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
@@ -195,6 +228,16 @@ impl Hooks for BuildCraft {
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         transport::plug::render::outline(host, event);
+    }
+
+    /// A command the local player typed, before the server sees it: `/bc fluid alpha half|full`
+    /// is answered here, since how a fluid surface is drawn is the client's own choice.
+    /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
+    fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if fluid::render::alpha_command(&event.command) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
