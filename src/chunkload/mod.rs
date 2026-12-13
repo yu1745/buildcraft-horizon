@@ -24,9 +24,12 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 
 use core::{Chunk, Owner, Pos, Registry};
 
-/// BCCE's spike-04 recommendation: 16 forced-state changes a tick.
-pub const RELEASES_A_TICK: usize = 16;
-pub const FORCES_A_TICK: usize = 16;
+/// `ChunkRef::set_forced` is synchronous: on a chunk the save does not hold it generates or reads
+/// it, and the review's `client.log` traces show a batch of them overrunning a hook's 100 ms
+/// budget (`LevelsBackendMut::chunk_set_forced` under `chunkload::tick`). Two a tick keeps the
+/// worst case small; a machine's radius takes a few seconds to settle instead of one tick.
+pub const RELEASES_A_TICK: usize = 2;
+pub const FORCES_A_TICK: usize = 2;
 /// The load-time reconciliation waits for chunks and block entities to come back.
 pub const RECONCILE_AFTER_TICKS: i64 = 40;
 
