@@ -103,15 +103,15 @@ def main():
     blockstate = load_json((ROOT / "assets" / NS / "blockstates/pipe_holder.json").read_bytes())
     for kind in ("lapis_item", "daizuli_item"):
         blockstate["multipart"].append({"when": {"kind": kind},
-                                       "apply": {"model": f"{NS}:block/pipe/{kind}_core"}})
+                                       "apply": {"model": f"{NS}:block/pipe/{kind}_white_core"}})
         for side in range(6):
             blockstate["multipart"].append({"when": {"AND": [{"kind": kind}, {s1.DIRS[side]: "true"}]},
-                                           "apply": {"model": f"{NS}:block/pipe/{kind}_{s1.DIRS[side]}"}})
+                                           "apply": {"model": f"{NS}:block/pipe/{kind}_white_{s1.DIRS[side]}"}})
     # Iron's static body is the filled one: with no facing every face is `_filled` in BCCE.
     for entry in blockstate["multipart"]:
         model = entry.get("apply", {}).get("model", "")
-        if model.endswith("iron_item_core"):
-            entry["apply"]["model"] = model.replace("iron_item_core", "iron_item_filled_core")
+        if model.endswith("iron_item_core") or model.endswith("iron_item_core_filled"):
+            entry["apply"]["model"] = model.replace("iron_item_core_filled", "iron_item_filled_core").replace("iron_item_core", "iron_item_filled_core")
         if "/iron_item_" in model and not model.endswith(("_clear", "_filled", "_filled_core")):
             entry["apply"]["model"] = model + "_filled"
     files[Path("assets", NS, "blockstates/pipe_holder.json")] = json_bytes(blockstate)

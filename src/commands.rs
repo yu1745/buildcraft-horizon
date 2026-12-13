@@ -88,9 +88,10 @@ fn probe(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     for (count, item) in &items {
         let _ = write!(
             listed,
-            "[{count} side={} {} speed={:.3} t={}..{}] ",
+            "[{count} side={} {} colour={} speed={:.3} t={}..{}] ",
             util::SIDES[item.side as usize],
             if item.to_center { "to-centre" } else { "to-side" },
+            item.colour.map_or(-1_i16, i16::from),
             item.speed,
             item.started,
             item.finishes
@@ -276,6 +277,46 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 };
                 transport::debug_store(host, level, pos, &state).then(|| format!("paint {colour}")).ok_or_else(|| "the pipe refused the write".into())
             })(),
+            Some("colour") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let colour = word(argument("colour"))?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                state.colour = if colour == "none" {
+                    0
+                } else {
+                    crate::core::items::DYES.iter().position(|dye| *dye == colour).ok_or("not a dye")? as u8
+                };
+                transport::debug_store(host, level, pos, &state).then(|| format!("colour {colour}")).ok_or_else(|| "the pipe refused the write".into())
+            })(),
+            Some("presetcolour") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let slot = integer(argument("slot"))?.clamp(0, 3) as usize;
+                let colour = word(argument("colour"))?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                state.slot_colours[slot] = if colour == "none" {
+                    None
+                } else {
+                    Some(crate::core::items::DYES.iter().position(|dye| *dye == colour).ok_or("not a dye")? as u8)
+                };
+                transport::debug_store(host, level, pos, &state).then(|| format!("preset {slot} colour {colour}")).ok_or_else(|| "the pipe refused the write".into())
+            })(),
+            Some("power") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let micro = integer(argument("micro"))?;
+                let level = level(host)?;
+                let left = transport::power_any(host, level, pos, i64::from(micro));
+                Ok(format!("power {} left {left}", i64::from(micro) - left))
+            })(),
+            Some("dir") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                state.dir = side as i8;
+                transport::debug_store(host, level, pos, &state).then(|| format!("dir {side}")).ok_or_else(|| "the pipe refused the write".into())
+            })(),
             _ => block_pos(argument("pos")).and_then(|pos| {
                 let level = level(host)?;
                 let state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
@@ -396,6 +437,10 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe mode <pos:block_pos> <mode:word>",
         "bc pipe preset <pos:block_pos> <slot:integer>",
         "bc pipe paint <pos:block_pos> <colour:word>",
+        "bc pipe colour <pos:block_pos> <colour:word>",
+        "bc pipe presetcolour <pos:block_pos> <slot:integer> <colour:word>",
+        "bc pipe power <pos:block_pos> <micro:integer>",
+        "bc pipe dir <pos:block_pos> <side:word>",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",

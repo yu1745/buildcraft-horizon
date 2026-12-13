@@ -196,7 +196,8 @@ impl Menu for Emzuli {
             let id = Id(EMZULI_PAINT_FIRST + slot as u16);
             ui.button(
                 id,
-                Rect::at(x, y),
+                // `GuiButtonDrawable` is 20 by 20 (`GuiRectangle(20, 20)`), not a slot's 18.
+                Rect::new(x, y, 20.0, 20.0),
                 Look::Sprite {
                     sheet: EMZULI_PANEL,
                     normal: [176.0, 0.0, 20.0, 20.0],

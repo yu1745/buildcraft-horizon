@@ -679,6 +679,19 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
     }
 }
 
+/// The test's `bc pipe power`: the same MJ entry an engine's push uses. An engine next to a
+/// pipe also joins it as an item side (Horizon's engines expose their fuel slot as an ITEMS
+/// capability, unlike BCCE's), so a test that needs one item side powers the pipe here instead.
+/// Answers the power left.
+pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64) -> i64 {
+    let obsidian = level.block_state(host, pos).is_some_and(|state| kind_of_state(host, state) == "obsidian_item");
+    if obsidian {
+        obsidian_powered(host, level, pos, micro, true)
+    } else {
+        powered(host, level, pos, micro, true)
+    }
+}
+
 /// The obsidian pipe's MJ handler: what a power push can spend.
 fn obsidian_request(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
     512 * MICRO - obsidian_powered(host, level, pos, 512 * MICRO, false)
