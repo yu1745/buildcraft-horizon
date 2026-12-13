@@ -5,6 +5,7 @@
 //! Joules, and wooden and stone item pipes.
 
 pub mod commands;
+pub mod core;
 pub mod energy;
 pub mod gui;
 pub mod inventory;
@@ -21,6 +22,7 @@ struct BuildCraft;
 impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let ready = energy::register(r).and_then(|()| transport::register(r));
+        let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
@@ -28,6 +30,19 @@ impl Hooks for BuildCraft {
 
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         commands::register(event);
+    }
+
+    /// The map location's item model asks for BCCE's `map_type` number.
+    fn register_range_select_item_model_property(
+        &self,
+        _: &RegistrationContext,
+        event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>,
+    ) {
+        core::register_model_properties(event);
+    }
+
+    fn item_model_range_property(&self, _: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
+        core::model_property(event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
@@ -38,6 +53,11 @@ impl Hooks for BuildCraft {
     /// the block, so an item's `block` field cannot name it.
     fn use_item_on_block(&self, host: HostSide<'_>, event: &mut UseItemOnBlockEvent<'_>) -> Flow {
         energy::use_item_on_block(host, event)
+    }
+
+    /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        core::right_click_block(host, event)
     }
 
     /// The pipe manager learns of every pipe that appears or goes, however it was put there.
