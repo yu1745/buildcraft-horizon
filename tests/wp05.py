@@ -102,7 +102,7 @@ class Game:
             env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540"), start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(90)
-        for key, value in (("tutorialStep", "none"), ("enableVsync", "false"), ("maxFps", "260")):
+        for key, value in (("tutorialStep", "none"), ("enableVsync", "false"), ("maxFps", "260"), ("lang", "en_us")):
             try:
                 self.raw("options-set", key, value, timeout=20)
             except SOCKET_ERRORS:
@@ -229,7 +229,11 @@ class Game:
         try:
             self.raw("close", timeout=20)
             self.raw("pause", timeout=20)
-            self.raw("click-button", "Save and Quit to Title", timeout=180)
+            try:
+                self.raw("click-button", "Save and Quit to Title", timeout=180)
+            except SOCKET_ERRORS:
+                # A client left in Chinese names the button differently.
+                self.raw("click-button", "保存并退回", timeout=180)
         except SOCKET_ERRORS:
             pass
         for _ in range(90):
@@ -569,12 +573,15 @@ def surface(game, checks):
             checks.that(f"{full} at {amount} mB is what the tank says", tanks[0][1] == amount, tanks)
             shots[(fluid, amount, "empty")] = empty
             shots[(fluid, amount, "full")] = game.shot(f"surface-{fluid}-{amount}.png")
-            # The same fluid, the same place, drawn from the half-alpha sprite.
+            # The same fluid, the same place, drawn from the half-alpha sprite. The switch is the
+            # player's own command: the control socket's `command` reaches the mod's client
+            # `command` hook in single player, while `chat` only runs `handle_chat_input` and no
+            # client hook sees it (measured: `chat /bc fluid alpha half` left alpha full).
             try:
-                game.raw("chat", "/bc fluid alpha half", timeout=30)
+                game.raw("command", "bc fluid alpha half", timeout=30)
                 game.wait(25)
                 shots[(fluid, amount, "half")] = game.shot(f"surface-{fluid}-{amount}-half.png")
-                game.raw("chat", "/bc fluid alpha full", timeout=30)
+                game.raw("command", "bc fluid alpha full", timeout=30)
                 game.wait(25)
             except SOCKET_ERRORS as error:
                 checks.that(f"{full} at {amount} draws at half alpha too", False, error)
@@ -595,22 +602,26 @@ def surface(game, checks):
             detail = f"liquid rows {low} -> {high} (stands on the floor, grows up)"
         checks.that(f"{full} surface rises with the amount it holds", ok, detail)
 
-    # Half alpha really blends: the same pixels are pulled towards what is behind the fluid.
+    # Half alpha really blends: the mean colour over the fluid's own rows is pulled towards what
+    # is behind it (the empty tank's stone). An animated sprite changes a few pixels between two
+    # screenshots, so the mean over the region is compared, not point by point.
     for fluid, full in SURFACE_FLUIDS:
         plain = picture(shots[(fluid, HIGH, "full")])
         ghost = picture(shots[(fluid, HIGH, "half")])
+        empty = picture(shots[(fluid, HIGH, "empty")])
         rows = fluid_rows(str(shots[(fluid, HIGH, "full")]), str(shots[(fluid, HIGH, "empty")]))
         if rows is None:
             continue
-        middle = (rows[0] + rows[1]) // 2
-        sample = [(x, middle) for x in (470, 485, 500)]
-        solid = [plain.getpixel(point) for point in sample]
-        blended = [ghost.getpixel(point) for point in sample]
-        # A blend moves each channel towards the background, so the mean channel is not the
-        # same; a sprite that only dropped its alpha byte would leave the colours alone.
-        moved = all(s != b for s, b in zip(solid, blended))
+
+        def mean(image):
+            pixels = [image.getpixel((x, y)) for y in range(rows[0], rows[1] + 1) for x in range(BOX[0] + 8, BOX[2] - 8)]
+            return tuple(sum(pixel[channel] for pixel in pixels) / len(pixels) for channel in range(3))
+
+        solid, blended, behind = mean(plain), mean(ghost), mean(empty)
+        distance = lambda a, b: sum(abs(a[channel] - b[channel]) for channel in range(3))
+        moved = distance(blended, behind) + 5.0 < distance(solid, behind)
         checks.that(f"{full} at half alpha blends with what is behind it", moved,
-                    f"full={solid} half={blended}")
+                    f"full={solid} half={blended} behind={behind}")
 
     # BCCE own screenshots of its tank, beside ours.
     copied = []
@@ -821,6 +832,8 @@ def gui(game, checks):
     sample = fuel.getpixel((270, 150))
     checks.that("the tank control tiles a BCCE fluid's own sprite",
                 sample[0] > 100 and sample[1] > 100 and sample[2] < 80, sample)
+    game.raw("options-set", "lang", "en_us", timeout=30)
+    game.wait(40)
     game.raw("close", timeout=30)
     game.wait(5)
 
