@@ -158,10 +158,40 @@ pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos) {
     for segment in segments {
         draw.push();
         draw.translate(segment.at(now, partial));
+        let direction = if segment.to_center { segment.side ^ 1 } else { segment.side };
+        let (yaw, roll) = match direction {
+            2 => (90.0, 0.0),  // north
+            3 => (-90.0, 0.0), // south
+            4 => (180.0, 0.0), // west
+            0 => (0.0, -90.0), // down
+            1 => (0.0, 90.0),  // up
+            _ => (0.0, 0.0),   // east
+        };
+        if yaw != 0.0 {
+            draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0, 0.0, 0.0]);
+        }
+        if roll != 0.0 {
+            draw.rotate_about([0.0, 0.0, 1.0], roll, [0.0, 0.0, 0.0]);
+        }
+        draw.translate([0.0, -0.2, 0.0]);
         draw.item(&segment.stack, ItemDisplayContext::Ground, None, 0);
         draw.pop();
+        if let Some(colour) = segment.colour {
+            draw.push();
+            draw.translate(segment.at(now, partial));
+            let tint = LIGHT_HEX[15 - colour.min(15) as usize];
+            let faces = std::array::from_fn(|_| Some(CubeFace::new("buildcrafttransport:pipes/colour_item_box")));
+            let _ = draw.cube([-3.2, -3.2, -3.2], [3.2, 3.2, 3.2], faces, tint);
+            draw.pop();
+        }
     }
 }
+
+/// `ColourUtil.LIGHT_HEX`.
+const LIGHT_HEX: [u32; 16] = [
+    0x18_14_14, 0xbe_2b_27, 0x00_7f_0e, 0x89_50_2d, 0x25_31_93, 0x7e_34_bf, 0x29_97_99, 0xa0_a7_a7,
+    0x7a_7a_7a, 0xd9_71_99, 0x39_d5_2e, 0xff_d9_1c, 0x66_aa_ff, 0xd9_43_c6, 0xea_78_35, 0xe4_e4_e4,
+];
 
 /// What the client has drawn and been told, for a test to read.
 pub fn counts() -> (u64, u64, usize) {

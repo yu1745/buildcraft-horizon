@@ -39,7 +39,7 @@ impl Sink for World<'_> {
         let normal = sim::NORMAL[side as usize];
         let [x, y, z] = pos.map(f64::from);
         let at = std::array::from_fn::<f64, 3, _>(|axis| [x, y, z][axis] + 0.5 + f64::from(normal[axis]) * 0.5);
-        let _ = self.level.spawn_item_with_motion(
+        let spawned = self.level.spawn_item_with_motion(
             self.host,
             at[0],
             at[1],
@@ -48,6 +48,10 @@ impl Sink for World<'_> {
             normal.map(|value| f64::from(value) * 0.1),
             10,
         );
+        if let Ok(Some(entity)) = spawned {
+            let now = self.level.game_time(self.host).unwrap_or(0);
+            super::note_dropped(entity, now + 20);
+        }
     }
 
     fn extract(&mut self, pos: Pos, side: u8, max: u32, execute: bool) -> Option<ItemStack> {

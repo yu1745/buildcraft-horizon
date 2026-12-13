@@ -22,7 +22,7 @@ use mod_api::*;
 use crate::gui::help::{self, Help};
 use crate::gui::remember;
 use crate::gui::ledger::{ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH, Line};
-use crate::gui::pos::{Rect, Side, available_width, inventory_y, text_width};
+use crate::gui::pos::{Rect, Side, available_width, text_width};
 use crate::gui::scroll::{Scroll, Thumb};
 use crate::gui::widget::{self, SHEET, Click, Id, Look};
 
@@ -48,6 +48,11 @@ pub trait Menu: Sync {
     fn name(&self) -> &'static str;
     /// The panel's size, width then height.
     fn size(&self) -> [f32; 2];
+    /// Where the player's inventory rows start in the panel: BCCE's `addFullPlayerInventory`,
+    /// which a few menus place elsewhere than the usual 82 rows above the bottom.
+    fn inventory_y(&self) -> f32 {
+        crate::gui::pos::inventory_y(self.size()[1])
+    }
     /// Where the host draws the menu's container slots' top left corners, from the panel's; an
     /// empty list for a menu without slots. The host numbers them after the player's 36. `None`
     /// for a slot the host must neither draw nor let be clicked: the menu draws and answers it
@@ -107,7 +112,7 @@ pub fn screen(menu: &'static dyn Menu) -> Screen {
         height: menu.size()[1],
         slots: menu.slots(),
         inventory_x: 8.0,
-        inventory_y: inventory_y(menu.size()[1]),
+        inventory_y: menu.inventory_y(),
         own_background: true,
         own_labels: true,
         ..Default::default()
@@ -382,6 +387,11 @@ impl<'a> Ui<'a> {
         self.client.screen
     }
 
+    /// The menu panel's size.
+    pub fn size(&self) -> [f32; 2] {
+        self.client.panel()
+    }
+
     /// Part `src` of sprite `name`, stretched over `rect`.
     pub fn sprite(&mut self, rect: Rect, name: &str, src: [f32; 4]) {
         self.sprite_tinted(rect, name, src, None);
@@ -521,7 +531,7 @@ impl<'a> Ui<'a> {
     /// of nine and the hotbar. For a panel whose texture does not draw them: the game's slot
     /// frame ([`Self::slot`]) round a grey inside.
     pub fn inventory(&mut self) {
-        let top = inventory_y(self.client.panel()[1]);
+        let top = self.client.menu.inventory_y();
         for row in 0..4 {
             for column in 0..9 {
                 self.slot(Rect::new(8.0 + 18.0 * column as f32, top + if row == 3 { 54.0 } else { 18.0 * row as f32 }, 18.0, 18.0), 0xff_8b_8b_8b);

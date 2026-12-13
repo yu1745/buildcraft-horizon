@@ -476,6 +476,29 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
         let held = commit(host, level, &name, &edit);
         return (held.then_some(InteractionResult::Success), if held { format!("a wire on corner {part} of {at:?}: {:?} entered by side {}", aimed.target, aimed.face) } else { format!("the pipe at {at:?} could not be written") });
     }
+    // The pipe's own behaviour: a wrench turns a directional pipe or cycles a colour; the three
+    // filtered pipes open their menus (`BlockPipeHolder.activatePipe` → `onPipeActivate`).
+    if let Some(state) = level.block_state(&*host, click.pos) {
+        let kind = transport::sim::material(transport::kind_of_state(&*host, state));
+        let router = transport::sim::MATERIALS[kind as usize].router;
+        let part = match aimed.target {
+            geom::Target::Core => None,
+            _ => Some(side),
+        };
+        let wrench = crate::core::wrench::is_wrench(&*host, stack);
+        if router == transport::sim::Router::Diamond {
+            return (transport::menu::open(host, &click, level, transport::menu::DIAMOND, kind), format!("the diamond pipe's filters"));
+        }
+        if wrench && transport::behaviour::wrench(host, level, click.pos, part) {
+            return (Some(InteractionResult::Success), format!("a wrench on the pipe at {:?}", click.pos));
+        }
+        if matches!(router, transport::sim::Router::WoodDiamond) && plug::pluggable_of(item).is_none() {
+            return (transport::menu::open(host, &click, level, transport::menu::DIAMOND_WOOD, kind), format!("the diamond wooden pipe's filters"));
+        }
+        if router == transport::sim::Router::Emzuli {
+            return (transport::menu::open(host, &click, level, transport::menu::EMZULI, kind), format!("the emzuli pipe's presets"));
+        }
+    }
     (None, "left alone, nothing in hand for a pipe".into())
 }
 
@@ -487,6 +510,21 @@ fn use_without_item(host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'
     let name = level.dimension().id(&*host)?;
     let face = plug::face_of(click.hit.face).unwrap_or(0);
     let aimed = aimed(&*host, player, level, click.pos, Some((click.hit.point, face)))?;
+    if aimed.target == geom::Target::Core || matches!(aimed.target, geom::Target::Arm(_)) {
+        if let Some(state) = level.block_state(&*host, click.pos) {
+            let kind = transport::sim::material(transport::kind_of_state(&*host, state));
+            let router = transport::sim::MATERIALS[kind as usize].router;
+            let id = match router {
+                transport::sim::Router::Diamond => Some(transport::menu::DIAMOND),
+                transport::sim::Router::WoodDiamond => Some(transport::menu::DIAMOND_WOOD),
+                transport::sim::Router::Emzuli => Some(transport::menu::EMZULI),
+                _ => None,
+            };
+            if let Some(id) = id {
+                return transport::menu::open(host, &click, level, id, kind);
+            }
+        }
+    }
     let geom::Target::Plug(side) = aimed.target else { return None };
     let mut fittings = aimed.snapshot.here.clone();
     let mut used = false;

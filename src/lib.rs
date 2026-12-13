@@ -232,6 +232,17 @@ impl Hooks for BuildCraft {
         if gui::background(host, event) { Flow::Cancel } else { Flow::Continue }
     }
 
+    /// A pipe menu opened without a block (its block state carries the pipe kind, not a menu
+    /// type) draws its panel through the global screen hooks.
+    fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        transport::menu::render_background(host, event.draw, event.screen);
+    }
+
+    /// A press on one of its ghost slots or buttons goes to the server as a menu button.
+    fn container_mouse_input_pre(&self, host: &mut dyn ClientHost, event: &mut ContainerMouseInputPreEvent) -> Flow {
+        transport::menu::mouse_input(host, event)
+    }
+
     /// Help outlines and ghost slots' highlight, over the host's slot items.
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);
@@ -253,10 +264,12 @@ impl Hooks for BuildCraft {
     /// The models the pipes' parts are drawn with, each turned to every face at baking.
     fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         transport::plug::render::standalone_models(&mut event.forms);
+        transport::body::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
+        transport::body::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.

@@ -13,6 +13,9 @@
 
 pub mod client;
 pub mod behaviour;
+pub mod body;
+pub mod filtered;
+pub mod menu;
 pub mod plug;
 pub mod sim;
 mod wire;
@@ -24,6 +27,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::*;
 
 use sim::{Item, Net, Sink};
+use sim::Stack as _;
 use wire::{Message, Start};
 
 use crate::energy::MjHandler;
@@ -87,6 +91,8 @@ struct Level {
     bytes_max: usize,
     /// Bytes of payload sent so far.
     bytes_total: usize,
+    /// Obsidian pipes still waiting out BCCE's `DROP_GAP` after they loaded.
+    waiting: std::collections::BTreeMap<Pos, i64>,
 }
 
 impl Level {
@@ -104,6 +110,7 @@ impl Level {
             bytes_last: 0,
             bytes_max: 0,
             bytes_total: 0,
+            waiting: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -128,6 +135,22 @@ static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::def
 static PIPE_ITEMS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 static PIPE: OnceLock<BlockKey> = OnceLock::new();
 static NEWS: OnceLock<ToClient<Message>> = OnceLock::new();
+/// Item entities a pipe dropped: an obsidian pipe does not suck them back for `DROP_GAP` ticks
+/// (`PipeBehaviourObsidian.entityDropTime`).
+static DROPPED: LazyLock<Mutex<Vec<(EntityRef, i64)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn note_dropped(entity: EntityRef, until: i64) {
+    let mut dropped = DROPPED.lock().unwrap();
+    dropped.retain(|(_, at)| *at > until);
+    dropped.push((entity, until));
+}
+
+fn was_dropped(entity: EntityRef, now: i64) -> bool {
+    let mut dropped = DROPPED.lock().unwrap();
+    let held = dropped.iter().any(|(known, until)| *known == entity && now < *until);
+    dropped.retain(|(known, until)| *known != entity || now < *until);
+    held
+}
 /// The last few shape and placement answers, for a test to read (`bc trace`).
 static TRACE: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -524,6 +547,111 @@ pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64,
     }
 }
 
+/// The power an engine pushed into an obsidian pipe: spent on dropped items in front of its one
+/// open face, at half a MJ an item and a quarter a block (`PipeBehaviourObsidian`). What is left
+/// over.
+fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64, execute: bool) -> i64 {
+    if micro <= 0 {
+        return micro;
+    }
+    let Some(name) = level.dimension().id(&*host) else { return micro };
+    let now = level.game_time(host).unwrap_or(0);
+    let Some((open, mask)) = with_known(&name, |_, state| {
+        let pipe = state.net.pipe(pos)?;
+        (pipe.kind == sim::OBSIDIAN_ITEM && pipe.mask.count_ones() == 1).then(|| (sim::opposite(pipe.mask.trailing_zeros() as u8), pipe.mask))
+    })
+    .flatten()
+    else {
+        return micro;
+    };
+    let _ = mask;
+    if with_known(&name, |_, state| state.waiting.get(&pos).is_some_and(|until| now < *until)).unwrap_or(false) {
+        return micro;
+    }
+    let normal = sim::NORMAL[open as usize];
+    let centre = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
+    let mut left = micro;
+    for distance in 1..=4 {
+        let moved = f64::from(distance);
+        let min: [f64; 3] = std::array::from_fn(|axis| {
+            let along = f64::from(normal[axis]) * moved;
+            if normal[axis] == 0 { centre[axis] - 0.4 - f64::from(distance) } else { centre[axis] + along - 0.9 }
+        });
+        let max: [f64; 3] = std::array::from_fn(|axis| {
+            let along = f64::from(normal[axis]) * moved;
+            if normal[axis] == 0 { centre[axis] + 0.4 + f64::from(distance) } else { centre[axis] + along + 0.9 }
+        });
+        let Some(found) = level.entities_in(host, min, max) else { continue };
+        for entity in found {
+            if was_dropped(entity, now) {
+                continue;
+            }
+            let Some(item) = host.item_entity(entity) else { continue };
+            let Some(stack) = item.stack(&*host) else { continue };
+            let Some(at) = entity.block_position(host) else { continue };
+            let distance = (0..3).map(|axis| (at[axis] - pos[axis]).pow(2) as f64).sum::<f64>().sqrt();
+            let cost = sim::obsidian_cost(distance);
+            if cost <= 0 || left < cost {
+                continue;
+            }
+            let max = (left / cost).max(1) as u32;
+            let taken = stack.count().min(max);
+            if taken == 0 {
+                continue;
+            }
+            if execute {
+                let rest = stack.with_count(stack.count() - taken);
+                match rest {
+                    Some(rest) => {
+                        let _ = item.set_stack(host, rest);
+                    }
+                    None => {
+                        entity.discard(host);
+                    }
+                }
+                let uid = with_known(&name, |_, state| {
+                    let uid = state.net.next_uid;
+                    state.net.next_uid += 1;
+                    state.dirty = true;
+                    uid
+                })
+                .unwrap_or(1);
+                if let Some(part) = stack.with_count(taken) {
+                    let item = Item::enter(part, open, sim::OBSIDIAN_SPEED, now, uid);
+                    let added = with_known(&name, |_, state| {
+                        let pipe = state.net.pipes.get_mut(&pos)?;
+                        pipe.items.push(item.clone());
+                        Some(pipe.kind)
+                    })
+                    .flatten()
+                    .is_some();
+                    if added {
+                        let _ = with_known(&name, |_, state| wake(host, level, state, pos));
+                    }
+                }
+                left -= cost * i64::from(taken);
+            } else {
+                left -= cost;
+            }
+            break;
+        }
+        if left <= 0 {
+            break;
+        }
+    }
+    if left == micro {
+        // BCCE's idle draw: an offer below one MJ comes back short by one.
+        micro.saturating_sub(sim::MJ_PER_ITEM).max(0)
+    } else {
+        left
+    }
+}
+
+/// The obsidian pipe's MJ handler: what a power push can spend.
+fn obsidian_request(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
+    512 * MICRO - obsidian_powered(host, level, pos, 512 * MICRO, false)
+}
+
 /// A pipe's block entity came into the world: its kind and connections are noted, and the items
 /// saved with the level are its own again.
 pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
@@ -535,8 +663,12 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned))
     };
     let saved = host.block_entity(level, pos).and_then(|entity| entity.data(&*host)).map(|nbt| behaviour::read(&*host, &nbt, kind));
+    let now = level.game_time(host).unwrap_or(0);
     let _ = with_level(host, &name, |_, _, pipe| {
         pipe.net.set_pipe(pos, kind, mask);
+        if kind == sim::OBSIDIAN_ITEM {
+            pipe.waiting.insert(pos, now + 20);
+        }
         if let Some(saved) = &saved
             && let Some(entry) = pipe.net.pipes.get_mut(&pos)
         {
@@ -733,11 +865,19 @@ impl MjHandler for WoodPipe {
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
         // `getPowerRequested`: of a push of 512 MJ, what a take would leave.
-        512 * MICRO - powered(host, self.at.level, self.at.pos, 512 * MICRO, false)
+        if kind_at(self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
+            obsidian_request(host, self.at.level, self.at.pos)
+        } else {
+            512 * MICRO - powered(host, self.at.level, self.at.pos, 512 * MICRO, false)
+        }
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
-        powered(host, self.at.level, self.at.pos, micro, true)
+        if kind_at(self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
+            obsidian_powered(host, self.at.level, self.at.pos, micro, true)
+        } else {
+            powered(host, self.at.level, self.at.pos, micro, true)
+        }
     }
 
     fn pulsed(&self) -> bool {
@@ -811,8 +951,15 @@ impl BlockEntityPart for PipeEntity {
         }
     }
 
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let Some(player) = host.player(event.context.player) else { return };
+        let Some(level) = player.level(&*host) else { return };
+        let _ = menu::press(host, event, level);
+    }
+
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         client::submit(event.draw, event.pos);
     }
 }
@@ -832,10 +979,16 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let entity = r.block_entity_type("pipe").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, PipeEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(pipe, PipeBlock);
+    filtered::register(r)?;
+    menu::register(r)?;
     plug::register(r);
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
         plug::mj_handler(at)
-            .or_else(|| (kind_of_state(host, state) == "wood_item").then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>))
+            .or_else(|| {
+                let kind = sim::material(kind_of_state(host, state));
+                (sim::MATERIALS[kind as usize].extracts || kind == sim::OBSIDIAN_ITEM)
+                    .then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
+            })
     });
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()
