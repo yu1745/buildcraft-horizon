@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Imports what work package 06 (MJ commons and conversion) needs from BCCE and generates the rest.
+#   tools/import-wp06 [--output DIR] [--force]
+# The MJ dynamo's item model, its three block textures, the GUI texture, the engine chamber and
+# light sprites it draws, its loot table and recipe, and its BCCE language keys. The blockstate,
+# shell model, block/item/menu declarations, the new `buildcraftcompat:mj_converter`, the tag and
+# creative-tab entries and the converter's name come from tools/wp06_assets.py.
+#
+# `import_resources.py` rewrites the two language files with exactly the keys it was asked for, so
+# this step saves them first and wp06_assets.py merges the earlier keys back.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+
+stage=$(mktemp -d "$root/.build-wp06-import-XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+
+selection=(
+    --model buildcraftenergy:item/mj_dynamo
+    --texture buildcraftenergy:blocks/mj_dynamo/back
+    --texture buildcraftenergy:blocks/mj_dynamo/front
+    --texture buildcraftenergy:blocks/mj_dynamo/side
+    --texture buildcraftenergy:gui/mj_dynamo_gui
+    --texture buildcraftlib:blocks/engine/trunk_blue
+    --texture buildcraftlib:blocks/engine/chamber_base
+    --texture buildcraftcore:blocks/engine/trunk_light
+    --include data/buildcraftenergy/loot_table/blocks/mj_dynamo.json
+    --include data/buildcraftenergy/recipe/mj_dynamo.json
+    --lang-key block.buildcraftenergy.mj_dynamo
+    --lang-key buildcraft.help.mj_dynamo.fe_battery.title
+    --lang-key buildcraft.help.mj_dynamo.fe_battery.desc
+    --lang-key buildcraft.help.fe_engine.upgrades.title
+    --lang-key buildcraft.help.fe_engine.upgrades.desc
+    --lang-key buildcraft.gui.fe_engine.upgrade_types
+    --lang-key buildcraft.fe.flow.short
+    --lang-key buildcraft.fe.flow.long
+    --lang-key buildcraft.fe.static.short
+    --lang-key buildcraft.fe.static.long
+)
+"$root/tools/import-bcce" --output "$stage" --report "$stage/import-report.json" "${selection[@]}" "${args[@]}"
+
+# Copy only this package's files. The shared `.bc-import-manifest.json` belongs to
+# tools/import-slice1: an import published over the project would delete every file this selection
+# does not name (the engines, the pipes, wp01's and wp05's resources).
+copy() {
+    local relative=$1
+    if [[ -f $stage/$relative ]]; then
+        mkdir -p "$output/$(dirname "$relative")"
+        cp "$stage/$relative" "$output/$relative"
+    fi
+}
+for relative in \
+    assets/buildcraftenergy/models/item/mj_dynamo.json \
+    assets/buildcraftenergy/textures/blocks/mj_dynamo/back.png \
+    assets/buildcraftenergy/textures/blocks/mj_dynamo/front.png \
+    assets/buildcraftenergy/textures/blocks/mj_dynamo/side.png \
+    assets/buildcraftenergy/textures/gui/mj_dynamo_gui.png \
+    assets/buildcraftlib/textures/blocks/engine/trunk_blue.png \
+    assets/buildcraftlib/textures/blocks/engine/chamber_base.png \
+    assets/buildcraftcore/textures/blocks/engine/trunk_light.png \
+    data/buildcraftenergy/loot_table/blocks/mj_dynamo.json \
+    data/buildcraftenergy/recipe/mj_dynamo.json
+do
+    copy "$relative"
+done
+
+python3 -B "$root/tools/wp06_assets.py" --source "$source/src/main/resources" --output "$output" \
+    --lang-source "$stage/assets"

@@ -91,7 +91,7 @@ fn facts(host: &dyn Host, state: BlockState) -> Option<Facts> {
 pub fn has_handler(host: &dyn Host, state: BlockState) -> bool {
     let states = host.block_states();
     let Ok(name) = states.name(state.block()) else { return false };
-    if name == energy::BLOCK {
+    if name == energy::BLOCK || name == energy::dynamo_block::BLOCK {
         return true;
     }
     let path = name.split_once(':').map_or(name, |(_, path)| path);
@@ -118,7 +118,7 @@ pub fn has_handler(host: &dyn Host, state: BlockState) -> bool {
 pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outcome {
     let Some(state) = level.block_state(host, pos) else { return Outcome::Pass };
     let Some(facts) = facts(host, state) else { return Outcome::Pass };
-    if facts.name == energy::BLOCK {
+    if facts.name == energy::BLOCK || facts.name == energy::dynamo_block::BLOCK {
         return rotate_engine(host, level, pos);
     }
     let path = facts.name.split(':').nth(1).unwrap_or("");
@@ -304,6 +304,13 @@ fn rotate_engine(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> O
     let index = ROTATE_FACING.iter().position(|side| *side == current).unwrap_or(0);
     let next = ROTATE_FACING[(index + 1) % ROTATE_FACING.len()];
     if host.set_block_property(pos, "facing", util::SIDES[next]) {
+        // `TileEngineBase_BC8.attemptManualRotation` sets `manuallySelectedDirection`, so a
+        // dynamo the player aimed stays aimed even when no receiver is on that face.
+        if host.block_states().name(state.block()).is_ok_and(|name| name == energy::dynamo_block::BLOCK)
+            && let Some(entity) = host.block_entity(level, pos)
+        {
+            let _ = entity.merge_data(host, Compound::from([("Manual".into(), Tag::Byte(1))]));
+        }
         Outcome::Rotated
     } else {
         Outcome::Failed
