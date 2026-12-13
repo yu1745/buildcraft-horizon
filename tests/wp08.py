@@ -133,11 +133,11 @@ class Game:
         else:
             raise SystemExit(f"a client of task {self.task} is already running; stop it first")
         self.output = open(EVIDENCE / "client.log", "a")
-        # Bound to cores 4-7 (the task's rule for every client it starts): the client is the one
-        # process whose frame time the perf part measures.
+        # `scripts/run.sh` binds the client to cores 4-7 (the port's rule for every client); the
+        # perf part's frame times are measured there.
         self.process = subprocess.Popen(
-            ["taskset", "-c", "4-7", str(ROOT / "scripts" / "run.sh"), self.task],
-            stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True)
+            [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
+            start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(60)
         # An unfocused window would be held to 30 frames a second after a while, and the toast
