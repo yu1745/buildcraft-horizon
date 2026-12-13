@@ -11,6 +11,7 @@
 //! 17, 18) declare their tanks with `store::declare` and open them by face; `docs/wp05.md` §6
 //! shows how.
 
+pub mod commands;
 pub mod debug;
 pub mod declare;
 pub mod drops;

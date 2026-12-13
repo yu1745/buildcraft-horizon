@@ -108,9 +108,46 @@ def debug_texture(colour):
     return buffer.getvalue()
 
 
+def bucket_mask():
+    """Where a bucket's fluid shows: a 16 by 16 mask, white inside the bucket's body and clear
+    outside it (the engine draws the fluid's still sprite through this)."""
+    image = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    for y in range(6, 15):
+        # The bucket narrows towards its foot: two pixels in at the sides below the rim.
+        inset = 3 if y < 12 else 3 + (y - 11)
+        for x in range(2 + inset, 14 - inset):
+            image.putpixel((x, y), (255, 255, 255, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def canister_texture():
+    """A small can (the debug fluid container): grey body, a lighter band and a dark rim."""
+    image = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+    body, edge, band = (150, 152, 156, 255), (92, 94, 98, 255), (196, 198, 204, 255)
+    for y in range(3, 16):
+        for x in range(4, 12):
+            image.putpixel((x, y), body)
+    for y in range(3, 16):
+        image.putpixel((4, y), edge)
+        image.putpixel((11, y), edge)
+    for x in range(4, 12):
+        image.putpixel((x, 3), edge)
+        image.putpixel((x, 8), band)
+    image.putpixel((6, 1), edge)
+    image.putpixel((6, 2), edge)
+    image.putpixel((7, 1), edge)
+    image.putpixel((7, 2), edge)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
 def tank_model(sprite):
-    """An open box: a floor and four one-pixel walls, so the fluid drawn inside shows through.
-    BCCE's tank block model is the same shape at 12 by 16 by 12."""
+    """An open frame: a floor, four corner posts and a rim round the top, so a fluid drawn inside
+    is seen from every side. BCCE's tank block model is the same idea at 12 by 16 by 12 with glass
+    in the openings."""
     def element(start, end):
         faces = {face: {"texture": "#all"} for face in ("down", "up", "north", "south", "west", "east")}
         return {"from": list(start), "to": list(end), "faces": faces}
@@ -118,10 +155,14 @@ def tank_model(sprite):
         "textures": {"all": sprite},
         "elements": [
             element((0, 0, 0), (16, 1, 16)),
-            element((0, 1, 0), (16, 16, 1)),
-            element((0, 1, 15), (16, 16, 16)),
-            element((0, 1, 1), (1, 16, 15)),
-            element((15, 1, 1), (16, 16, 15)),
+            element((0, 1, 0), (1, 16, 1)),
+            element((15, 1, 0), (16, 16, 1)),
+            element((0, 1, 15), (1, 16, 16)),
+            element((15, 1, 15), (16, 16, 16)),
+            element((0, 15, 0), (16, 16, 1)),
+            element((0, 15, 15), (16, 16, 16)),
+            element((0, 15, 1), (1, 16, 15)),
+            element((15, 15, 1), (16, 16, 15)),
         ],
     }
 
@@ -186,13 +227,32 @@ def generate(source, report):
         files[Path("assets", NS, "items", f"{path}_bucket.json")] = json_bytes(
             {"model": {"type": "minecraft:model", "model": f"{NS}:item/{path}_bucket"}})
         files[Path("assets", NS, "models/item", f"{path}_bucket.json")] = json_bytes({
-            "parent": "neoforge:item/bucket",
-            "loader": "neoforge:fluid_container",
+            # BCCE's own model is this type with the bucket from neoforge's namespace as its
+            # parent; the engine's resources carry no neoforge models, so the textures are
+            # vanilla's bucket and the fluid mask drawn below.
+            "type": "neoforge:fluid_container",
             "fluid": f"{NS}:{path}",
             "apply_tint": False,
+            "cover_is_mask": True,
             # BCCE has this true on every one of its thirty bucket models.
             "flip_gas": True,
+            "textures": {
+                "particle": "minecraft:item/bucket",
+                "base": "minecraft:item/bucket",
+                "fluid": f"{NS}:item/bucket_fluid_mask",
+                "cover": "minecraft:item/bucket",
+            },
         })
+    files[Path("assets", NS, "textures/item/bucket_fluid_mask.png")] = bucket_mask()
+    # The debug fluid container: a can holding up to 16000 mB (src/fluid/items.rs).
+    files[Path("assets/buildcraftlib/textures/item/fluid_canister.png")] = canister_texture()
+    files[Path("assets/buildcraftlib/models/item/fluid_canister.json")] = json_bytes(
+        {"parent": "minecraft:item/generated",
+         "textures": {"layer0": "buildcraftlib:item/fluid_canister"}})
+    files[Path("assets/buildcraftlib/items/fluid_canister.json")] = json_bytes(
+        {"model": {"type": "minecraft:model", "model": "buildcraftlib:item/fluid_canister"}})
+    files[Path("data/buildcraftlib/horizon/item/fluid_canister.json")] = json_bytes(
+        {"template": "minecraft:iron_ingot"})
     for block, (colour, _) in DEBUG.items():
         sprite = f"buildcraftlib:block/{block}"
         files[Path("assets/buildcraftlib/textures/block", f"{block}.png")] = debug_texture(colour)

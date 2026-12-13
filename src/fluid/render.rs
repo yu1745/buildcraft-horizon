@@ -163,8 +163,13 @@ pub fn prism(draw: &mut dyn BlockEntityDrawContext, look: &Look, min: [f64; 3], 
         Alpha::Full => look.sprite.as_str(),
         Alpha::Half => look.half.as_str(),
     };
-    let frame = geom::frame(draw.game_time() as f64 + f64::from(draw.partial()), look.frames, look.frametime);
-    let lift = frame as f64 * 16.0;
+    // The uv rectangle is in texels of 16 per side, as draw.quad reads it, and the sprite strip
+    // is what the atlas gives: the spike measured that a rectangle of the still sprite draws the
+    // fluid (frame 0 of BCCE's 32), and that a rectangle moved down by a frame's height draws
+    // nothing, so the engine does not scroll an animated still here. The surface is therefore
+    // frame 0 of the sprite; geom::frame is what a client-side animation will use once the engine
+    // animates a block sprite (docs/wp05.md section 4).
+    let _ = geom::frame(draw.game_time() as f64 + f64::from(draw.partial()), look.frames, look.frametime);
     let mut drawn = 0;
     for kind in 0..6 {
         if hidden >> kind & 1 == 1 {
@@ -174,7 +179,7 @@ pub fn prism(draw: &mut dyn BlockEntityDrawContext, look: &Look, min: [f64; 3], 
             continue;
         };
         let at: [[f32; 3]; 4] = face.corners.map(|corner| corner.map(|value| value as f32));
-        let uv: [f32; 4] = [face.uv[0] as f32, (face.uv[1] + lift) as f32, face.uv[2] as f32, (face.uv[3] + lift) as f32];
+        let uv: [f32; 4] = [face.uv[0] as f32, face.uv[1] as f32, face.uv[2] as f32, face.uv[3] as f32];
         drawn += usize::from(draw.quad(sprite, at, uv, look.rgb));
     }
     drawn
@@ -216,6 +221,11 @@ pub fn tank(draw: &mut dyn BlockEntityDrawContext, pos: Pos, index: usize, capac
 pub struct Report {
     pub draws: i32,
     pub alpha: u8,
+    /// The machines this client keeps smoothers for, and the tanks it was last told of.
+    pub machines: i32,
+    pub tanks: i32,
+    /// The level tick the client has counted to.
+    pub now: i32,
     pub last: String,
 }
 
@@ -225,7 +235,15 @@ fn receive(report: Report, context: &mut dyn IPayloadContext) -> Result<(), Stri
     let Ok(host) = context.server_host() else {
         return Ok(());
     };
-    let line = format!("fluid client alpha={} draws={} last=[{}]", if report.alpha == 0 { "full" } else { "half" }, report.draws, report.last);
+    let line = format!(
+        "fluid client alpha={} draws={} machines={} tanks={} ticks={} last=[{}]",
+        if report.alpha == 0 { "full" } else { "half" },
+        report.draws,
+        report.machines,
+        report.tanks,
+        report.now,
+        report.last
+    );
     let _ = host.messages().console_log("buildcraft", ConsoleLevel::Info, &line);
     Ok(())
 }
@@ -238,15 +256,16 @@ pub fn register_payloads(r: &mut dyn Registrar) {
 
 /// Once a second the client tells the server what it drew.
 pub fn report(host: &mut dyn ClientHost) {
-    let (now, draws, alpha, last) = {
+    let (now, draws, alpha, machines, tanks, last) = {
         let client = lock();
-        (client.now, client.draws, client.alpha, client.last.clone())
+        let tanks = client.machines.values().map(|known| known.tanks.len() as i32).sum();
+        (client.now, client.draws, client.alpha, client.machines.len() as i32, tanks, client.last.clone())
     };
     if now % 20 != 0 {
         return;
     }
     if let Some(token) = REPORT.get() {
-        let _ = token.send(host, &Report { draws: draws as i32, alpha: u8::from(alpha == Alpha::Half), last });
+        let _ = token.send(host, &Report { draws: draws as i32, alpha: u8::from(alpha == Alpha::Half), machines, tanks, now: now as i32, last });
     }
 }
 
