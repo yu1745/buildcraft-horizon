@@ -73,18 +73,6 @@ pub fn interp(t: f64, a: f64, b: f64) -> f64 {
     a + (b - a) * t
 }
 
-/// The frame of an animated sprite at `time` ticks: `(time / frametime)` modulo `frames`, as the
-/// game's own animated-texture clock has it. A strip that is not animated is frame 0. Never
-/// negative and never past the strip, so an out-of-range clock or a bad `mcmeta` reads a frame
-/// that exists.
-pub fn frame(time: f64, frames: i64, frametime: f64) -> i64 {
-    if frames <= 1 || !(frametime > 0.0) || !time.is_finite() {
-        return 0;
-    }
-    let index = (time.max(0.0) / frametime).floor() as i64;
-    index.rem_euclid(frames)
-}
-
 /// The rectangle a GUI tank fills (`GuiUtil.drawFluid`): `height = amount * rect.height /
 /// capacity` of the area `x, y, w, h`, on its floor for a liquid and under its ceiling for a gas.
 /// `None` for no fluid, no capacity or a negative amount.
@@ -192,20 +180,6 @@ mod tests {
         assert_eq!(tank_level(false, -1.0, 0.0, 1.0), (0.0, 0.0));
         assert!(face(UP, [0.1, 0.0, 0.1], [0.9, 0.0, 0.9]).is_some(), "a flat top still has area; RenderTank draws nothing at all for 0 mB");
         assert!(face(UP, [0.1, 0.0, 0.1], [0.9, 0.5, 0.9]).is_some());
-    }
-
-    #[test]
-    fn a_sprite_shows_frame_by_frame_and_wraps() {
-        assert_eq!(frame(0.0, 32, 3.0), 0);
-        assert_eq!(frame(2.9, 32, 3.0), 0);
-        assert_eq!(frame(3.0, 32, 3.0), 1);
-        assert_eq!(frame(95.0, 32, 3.0), 31);
-        assert_eq!(frame(96.0, 32, 3.0), 0, "wraps after the last frame");
-        assert_eq!(frame(95.5, 32, 3.0), 31, "a partial tick stays on the frame");
-        assert_eq!(frame(-5.0, 32, 3.0), 0, "a clock before zero");
-        assert_eq!(frame(10.0, 1, 3.0), 0, "a still sprite");
-        assert_eq!(frame(10.0, 32, 0.0), 0, "a frametime of zero");
-        assert_eq!(frame(f64::NAN, 32, 3.0), 0);
     }
 
     #[test]

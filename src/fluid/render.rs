@@ -21,11 +21,6 @@ use crate::fluid::store::{FluidId, Stored};
 use crate::fluid::{geom, store, table};
 use crate::util::Pos;
 
-/// The still sprites' animation, as BCCE's `mcmeta` files have it: 32 frames of 3 ticks; water is
-/// 32 frames of one tick, lava 20 frames of two.
-const BCCE_FRAMES: i64 = 32;
-const BCCE_FRAMETIME: f64 = 3.0;
-
 /// Whether a fluid is drawn as its sprite is, or from the same sprite at half alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alpha {
@@ -39,22 +34,20 @@ impl Default for Alpha {
     }
 }
 
-/// How a fluid is drawn: the sprite, the same at half alpha, the colour the sprite is multiplied
-/// by, and the frames of the sprite's strip.
+/// How a fluid is drawn: the sprite, the same at half alpha, and the colour the sprite is
+/// multiplied by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub sprite: String,
     pub half: String,
     pub rgb: u32,
-    pub frames: i64,
-    pub frametime: f64,
 }
 
 /// How the fluid registered as `id` is drawn; none for a fluid nobody registered a look for.
 pub fn look(id: &str) -> Option<Look> {
     if let Some(fluid) = table::by_id(id) {
         let sprite = format!("{}:block/fluid/{}_still", table::NS, fluid.path());
-        return Some(Look { half: format!("{sprite}_half"), sprite, rgb: 0xFFFFFF, frames: BCCE_FRAMES, frametime: BCCE_FRAMETIME });
+        return Some(Look { half: format!("{sprite}_half"), sprite, rgb: 0xFFFFFF });
     }
     // Vanilla's sprites are packed into the client's atlas without their namespace
     // (`HudAtlas`'s `pack`: "Vanilla's sprites are packed without their namespace"), so
@@ -67,15 +60,11 @@ pub fn look(id: &str) -> Option<Look> {
             sprite: "block/water_still".to_owned(),
             half: "buildcraftlib:block/fluid/water_still_half".to_owned(),
             rgb: 0x3F76E4,
-            frames: 32,
-            frametime: 1.0,
         }),
         "minecraft:lava" => Some(Look {
             sprite: "block/lava_still".to_owned(),
             half: "buildcraftlib:block/fluid/lava_still_half".to_owned(),
             rgb: 0xFFFFFF,
-            frames: 20,
-            frametime: 2.0,
         }),
         _ => None,
     }
@@ -169,13 +158,11 @@ pub fn prism(draw: &mut dyn BlockEntityDrawContext, look: &Look, min: [f64; 3], 
         Alpha::Full => look.sprite.as_str(),
         Alpha::Half => look.half.as_str(),
     };
-    // The uv rectangle is in texels of 16 per side, as draw.quad reads it, and the sprite strip
-    // is what the atlas gives: the spike measured that a rectangle of the still sprite draws the
-    // fluid (frame 0 of BCCE's 32), and that a rectangle moved down by a frame's height draws
-    // nothing, so the engine does not scroll an animated still here. The surface is therefore
-    // frame 0 of the sprite; geom::frame is what a client-side animation will use once the engine
-    // animates a block sprite (docs/wp05.md section 4).
-    let _ = geom::frame(draw.game_time() as f64 + f64::from(draw.partial()), look.frames, look.frametime);
+    // The uv rectangle is in texels of 16 per side, as draw.quad reads it. The engine animates the
+    // HUD atlas in place every tick (`HudRenderer::animate`, `gfx.rs`), so the 16×16 region the
+    // uv names already holds the current frame of BCCE's 32-frame strip: moving the uv by a frame
+    // height draws outside the sprite (measured: nothing), so it is left at the first frame's
+    // rectangle.
     let mut drawn = 0;
     for kind in 0..6 {
         if hidden >> kind & 1 == 1 {

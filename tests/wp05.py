@@ -45,7 +45,7 @@ TOTAL = "buildcraftlib:fluid_totalcap"
 PARTIAL_STEP = 250
 TOP = 64
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("conserve", "persist", "block", "surface", "item")
+PARTS = ("conserve", "persist", "block", "surface", "item", "animate")
 # The two amounts a surface is measured at.
 LOW, HIGH = 4000, 12000
 # The fluids the surface part measures: two BCCE liquids, water, and a BCCE gas.
@@ -638,12 +638,70 @@ def item(game, checks):
                 sum(held) + BUCKET * buckets == 1600, (held, buckets, drops))
 
 
+def animate(game, checks):
+    """The still sprites animate: the engine scrolls the HUD atlas in place, so the pixels of a
+    tank's surface (water and oil) and of a world fluid change from tick to tick."""
+    game.new_world("animate")
+    graphics = game.dir / "horizon-graphics.txt"
+    settings = graphics.read_text() if graphics.exists() else ""
+    checks.that("animated textures are on in the client's options",
+                "animatedTextures:true" in settings, settings[-300:])
+    pos = (4, TOP, 4)
+    game.put(pos, TANK)
+    game.raw("fill", pos[0] - 3, TOP, pos[2] - 3, pos[0] + 3, TOP + 8, pos[2] - 2, "minecraft:stone", timeout=60)
+    game.wait(4)
+    game.stand(4, TOP, 8)
+    game.look(180, 12)
+    game.wait(20)
+    try:
+        game.raw("key", "f1", "tap", timeout=20)
+    except SOCKET_ERRORS:
+        pass
+    game.wait(10)
+    points = ((480, 310), (470, 300), (490, 300))
+    for fluid in ("water", "oil"):
+        game.command(f"bc fluid set {pos[0]} {pos[1]} {pos[2]} {fluid} 12000")
+        game.wait(40)
+        shots = []
+        for index in range(6):
+            shots.append(picture(game.shot(f"animate-tank-{fluid}-{index}.png")))
+            game.wait(5)
+        moving = [len({image.getpixel(point) for image in shots}) > 1 for point in points]
+        checks.that(f"the {fluid} surface's pixels change from tick to tick",
+                    any(moving), [("point", point, "colours", len({image.getpixel(point) for image in shots}))
+                                  for point, moves in zip(points, moving) if moves])
+
+    # A world fluid: the same check on the block's own surface.
+    for fluid, name in (("minecraft:water", "water"), ("buildcraftenergy:oil", "oil")):
+        spot = (2, TOP, 6) if fluid == "minecraft:water" else (6, TOP, 6)
+        game.raw("setblock", *spot, fluid, timeout=30)
+        game.wait(20)
+        game.stand(spot[0], TOP, spot[2] + 2)
+        game.look(180, 45)
+        game.wait(15)
+        shots = []
+        for index in range(5):
+            shots.append(picture(game.shot(f"animate-world-{name}-{index}.png")))
+            game.wait(6)
+        box = (440, 280, 520, 320)
+        diffs = []
+        for image in shots[1:]:
+            delta = 0
+            for (x, y) in ((x, y) for x in range(box[0], box[2], 4) for y in range(box[1], box[3], 4)):
+                a, b = shots[0].getpixel((x, y)), image.getpixel((x, y))
+                delta += max(abs(a[i] - b[i]) for i in range(3))
+            diffs.append(delta)
+        checks.that(f"a world {name} block's surface changes from tick to tick",
+                    max(diffs) > 0, diffs)
+
+
 PARTS_RUN = {
     "conserve": conserve,
     "persist": persist,
     "block": block,
     "surface": surface,
     "item": item,
+    "animate": animate,
 }
 
 
