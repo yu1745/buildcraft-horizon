@@ -28,6 +28,11 @@ fluid() {
     rustc "$rustc" --edition 2024 --test "$root/tests/fluid.rs" -o "$out/fluid-tests"
     "$out/fluid-tests"
 }
+# The MJ battery, the FE boundary and the dynamo simulation (wp06).
+mj() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/mj.rs" -o "$out/mj-tests"
+    "$out/mj-tests"
+}
 # A pipe holder's parts (wp08): the geometry and which part a ray meets, the wires and their
 # systems. No Horizon type is involved.
 plug() {
@@ -64,7 +69,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|marker|chunk|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|fluid|mj|marker|chunk|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -76,6 +81,7 @@ else
     gui
     inventory
     fluid
+    mj
     marker
     chunk
     bake
