@@ -311,6 +311,38 @@ pub fn kind_at(pos: Pos) -> Option<u8> {
     SERVER.lock().unwrap().levels.iter().find_map(|level| level.net.pipe(pos).map(|pipe| pipe.kind))
 }
 
+/// A pipe's own state for the test commands (`bc pipe`), from its block entity.
+pub fn debug_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<behaviour::State> {
+    let state = level.block_state(&*host, pos)?;
+    let kind = sim::material(kind_of_state(&*host, state));
+    let nbt = host.block_entity(level, pos)?.data(&*host)?;
+    Some(behaviour::read(&*host, &nbt, kind))
+}
+
+/// Writes a pipe's state back (`bc pipe`): its block entity, the level's table and its
+/// connections.
+pub fn debug_store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &behaviour::State) -> bool {
+    if !behaviour::store(host, level, pos, state) {
+        return false;
+    }
+    if let Some(name) = level.dimension().id(&*host) {
+        recheck(&name, pos);
+    }
+    true
+}
+
+/// An emzuli preset activated by a gate's action (`bc pipe preset`): active for this tick and
+/// the next, and its cursor moved to it.
+pub fn activate_preset(name: &str, pos: Pos, slot: usize) -> bool {
+    with_known(name, |_, level| {
+        let Some(pipe) = level.net.pipes.get_mut(&pos) else { return false };
+        pipe.activate_preset(slot);
+        pipe.current = slot as i8;
+        true
+    })
+    .unwrap_or(false)
+}
+
 /// Tells the clients of the pipe at `pos` that its block entity changed: they ask for it again,
 /// and so draw the items whose news is on its way. A pipe whose block entity is not there cannot
 /// be woken; its clients get its items with the next chunk they are sent.

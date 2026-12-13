@@ -187,9 +187,15 @@ impl Hooks for BuildCraft {
         gui::menu::extra_data(host, event)
     }
 
+    /// A menu a mod opened closed: the pipe menus forget which window was theirs.
+    fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
+        transport::menu::closed(host, event);
+    }
+
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         transport::behaviour::reset_client();
+        transport::menu::reset_cursor();
         transport::plug::render::reset();
         energy::reset();
         gui::reset();
@@ -200,7 +206,13 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-        if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+        if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) {
+            return Flow::Cancel;
+        }
+        if transport::menu::screen_press(host, event.screen, event.button) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
@@ -225,6 +237,7 @@ impl Hooks for BuildCraft {
 
     fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
         gui::closing();
+        transport::menu::reset_cursor();
     }
 
     /// Behind a menu of ours, vanilla's own dark background in place of the game's fill.
@@ -251,8 +264,15 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         core::marker::client::refresh(host);
         transport::client::tick();
+        transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+    }
+
+    /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a
+    /// menu opened without a block has no server-side menu handle to read it from).
+    fn container_click_sent(&self, host: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
+        transport::menu::click_sent(host, event);
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {

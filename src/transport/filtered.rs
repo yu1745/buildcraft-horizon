@@ -32,11 +32,11 @@ pub static LAYOUT: Layout = Layout {
     ],
 };
 
-/// The filtered buffer's block and block entity.
-pub struct FilteredBuffer;
+/// The filtered buffer's block: opening its menu from either hand.
+pub struct FilteredBlock;
 
 #[mod_api::horizon_part]
-impl BlockPart for FilteredBuffer {
+impl BlockPart for FilteredBlock {
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         let level = host.player(event.click.player)?.level(&*host)?;
         crate::gui::menu::open(host, &event.click, level)
@@ -48,8 +48,14 @@ impl BlockPart for FilteredBuffer {
     }
 }
 
+/// The filtered buffer's block entity: its filters' data slots, its menu and its rules.
+pub struct FilteredEntity;
+
 #[mod_api::horizon_part]
-impl BlockEntityPart for FilteredBuffer {
+impl BlockPart for FilteredEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for FilteredEntity {
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
     }
@@ -107,8 +113,8 @@ impl BlockEntityPart for FilteredBuffer {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let entity = r.block_entity_type(ENTITY).blocks(&[BLOCK]).build();
-    r.block_entity_part(&entity, FilteredBuffer).map_err(|error| format!("{error:?}"))?;
-    r.block_part(block, FilteredBuffer);
+    r.block_entity_part(&entity, FilteredEntity).map_err(|error| format!("{error:?}"))?;
+    r.block_part(block, FilteredBlock);
     let mut container = LAYOUT.container();
     container.menu = Some(FILTERED.to_owned());
     r.block_container(&block, container);

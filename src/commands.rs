@@ -229,6 +229,71 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 .map(|items| format!("injected {items} into {pos:?} from {}", util::SIDES[side as usize]))
         })(),
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
+        "pipe" => match event.command.literals.get(2).map(String::as_str) {
+            Some("filter") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let slot = integer(argument("slot"))?;
+                let stack = item(argument("item"))?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                let slot = slot.clamp(0, state.filters.len().saturating_sub(1) as i32) as usize;
+                state.filters[slot] = transport::sim::Stack::with_count(&stack, 1);
+                state.valid = state.filters.iter().any(Option::is_some);
+                transport::debug_store(host, level, pos, &state).then(|| format!("filter {slot} set")).ok_or_else(|| "the pipe refused the write".into())
+            })(),
+            Some("mode") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let mode = word(argument("mode"))?;
+                let mode = match mode {
+                    "whitelist" => transport::sim::FilterMode::WhiteList,
+                    "blacklist" => transport::sim::FilterMode::BlackList,
+                    "roundrobin" => transport::sim::FilterMode::RoundRobin,
+                    "blocking" => transport::sim::FilterMode::RoundRobinBlocking,
+                    _ => return Err("mode must be whitelist, blacklist, roundrobin or blocking".into()),
+                };
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                state.mode = mode;
+                transport::debug_store(host, level, pos, &state).then(|| format!("mode {}", mode.index())).ok_or_else(|| "the pipe refused the write".into())
+            })(),
+            Some("preset") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let slot = integer(argument("slot"))?.clamp(0, 3) as usize;
+                let level = level(host)?;
+                let name = level.dimension().id(&*host).ok_or("no level")?.to_owned();
+                let activated = transport::activate_preset(&name, pos, slot);
+                activated.then(|| format!("preset {slot} active")).ok_or_else(|| "no pipe there".into())
+            })(),
+            Some("paint") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let colour = word(argument("colour"))?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                state.paint = if colour == "none" {
+                    None
+                } else {
+                    Some(crate::core::items::DYES.iter().position(|dye| *dye == colour).ok_or("not a dye")? as u8)
+                };
+                transport::debug_store(host, level, pos, &state).then(|| format!("paint {colour}")).ok_or_else(|| "the pipe refused the write".into())
+            })(),
+            _ => block_pos(argument("pos")).and_then(|pos| {
+                let level = level(host)?;
+                let state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                let filters: Vec<String> = state.filters.iter().enumerate().filter_map(|(slot, filter)| filter.as_ref().map(|stack| format!("{slot}:{:?}x{}", stack.item(), stack.count()))).collect();
+                Ok(format!(
+                    "kind={} dir={} colour={} paint={:?} mode={} current={} valid={} filters=[{}] presets={:?}",
+                    state.kind,
+                    state.dir,
+                    state.colour,
+                    state.paint,
+                    state.mode.index(),
+                    state.current,
+                    state.valid,
+                    filters.join(","),
+                    state.slot_colours
+                ))
+            }),
+        },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
@@ -326,6 +391,11 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc perf",
         "bc inject <pos:block_pos> <side:word> <count:integer> <item:item> <speed:integer>",
         "bc probe <pos:block_pos>",
+        "bc pipe <pos:block_pos>",
+        "bc pipe filter <pos:block_pos> <slot:integer> <item:item>",
+        "bc pipe mode <pos:block_pos> <mode:word>",
+        "bc pipe preset <pos:block_pos> <slot:integer>",
+        "bc pipe paint <pos:block_pos> <colour:word>",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",

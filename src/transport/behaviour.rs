@@ -312,9 +312,11 @@ pub fn load(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> O
 pub fn store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &State) -> bool {
     let Some(name) = level.dimension().id(&*host) else { return false };
     let Some(entity) = host.block_entity(level, pos) else { return false };
-    let mut nbt = Compound::new();
+    // The whole saved compound, changed and put back: `merge_data` cannot remove a key, and a
+    // cleared filter (`filters`) or paint (`col`) is a removed key.
+    let Some(mut nbt) = entity.data(&*host) else { return false };
     write(&*host, &mut nbt, state);
-    if entity.merge_data(host, nbt).is_err() {
+    if entity.replace_data(host, nbt).is_err() {
         return false;
     }
     super::set_behaviour(&name, pos, state);
