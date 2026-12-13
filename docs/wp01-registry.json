@@ -7577,6 +7577,7 @@
    "buildcraftlib:inv_test"
   ],
   "blocks": [
+   "buildcraftcore:laser_test",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test"
   ]
@@ -7789,6 +7790,7 @@
   ],
   "blocks": [
    "buildcraftcore:engine",
+   "buildcraftcore:laser_test",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:pipe_holder"

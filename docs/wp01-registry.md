@@ -37,7 +37,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 - 多出（BCCE 没有）：无。
 - 共有的部分顺序与 BCCE 相同。
 
-本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`。
+本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcore:laser_test`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`。
 
 ## 按工作包
 
