@@ -10,6 +10,8 @@ pub mod brush;
 pub mod data;
 pub mod fragile;
 pub mod items;
+pub mod laser;
+pub mod laser_test;
 pub mod map_location;
 pub mod paint;
 pub mod rotate;
@@ -23,6 +25,7 @@ pub const MAP_PROPERTY: &str = "buildcraftcore:map_type";
 /// Registers this package's item keys and parts. From `Hooks::register`.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     items::register(r);
+    laser_test::register(r)?;
     if let Some(key) = items::FRAGILE_KEY.get() {
         r.item_part(*key, fragile::Shard);
     }
