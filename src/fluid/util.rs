@@ -68,7 +68,8 @@ pub fn accepted(host: &mut dyn ServerHost, to: &Handler, resource: &FluidResourc
 /// What `to` says it would take sets how much is asked for; the move itself is all or nothing, in a
 /// transaction: `from` is drained first, then `to` is filled, and when `to` takes less than was
 /// drained the whole move is undone and tried again with what `to` took. No millibucket is ever
-/// lost or made, whatever the two handlers do.
+/// lost or made, whatever the two handlers do. A handler whose `capacity` is its total rather than
+/// its free room (NeoForge's meaning) is only a hint: the insert says how much really went in.
 pub fn move_between(host: &mut dyn ServerHost, from: &Handler, to: &Handler, max: u32) -> Option<(FluidResource, u32)> {
     if max == 0 {
         return None;
@@ -76,22 +77,24 @@ pub fn move_between(host: &mut dyn ServerHost, from: &Handler, to: &Handler, max
     let (resource, available) = potential(host, from, max)?;
     let mut want = available.min(accepted(host, to, &resource));
     while want > 0 {
-        // The host's transaction answers none when it aborted: both writes are undone.
-        let tried = host.transaction(|host, tx| -> Result<u32, ()> {
+        // The host's transaction answers `Err(went)` when it aborted: both writes are undone. The
+        // error carries what the destination really took, so the next try asks for exactly that:
+        // a destination that takes less than it said (or a total-capacity one) cannot lose the
+        // difference. `went` is always less than `want` here, so the loop shrinks and ends.
+        match host.transaction(|host, tx| -> Result<u32, u32> {
             if from.extract_any(host, tx, &resource, want) != want {
-                return Err(());
+                return Err(0);
             }
             let went = to.insert_any(host, tx, &resource, want);
-            if went == 0 {
-                return Err(());
+            if went != want {
+                return Err(went);
             }
             Ok(went)
-        })
-        .ok()?;
-        if tried == want {
-            return Some((resource, want));
+        }) {
+            Ok(went) => return Some((resource, went)),
+            Err(0) => return None,
+            Err(went) => want = went.min(want - 1),
         }
-        want = tried;
     }
     None
 }

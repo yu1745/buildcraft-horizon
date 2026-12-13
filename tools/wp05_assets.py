@@ -57,12 +57,14 @@ DEBUG = {
     "fluid_small": ((150, 170, 190), "Small fluid tank (debug)"),
     "fluid_port": ((176, 150, 110), "Fluid tank, two faces open (debug)"),
     "fluid_partial": ((196, 120, 120), "Fluid tank, takes a little at a time (debug)"),
+    "fluid_totalcap": ((120, 150, 196), "Fluid tank, capacity is its total (debug)"),
 }
 DEBUG_ZH = {
     "fluid_tank": "流体储罐（调试）",
     "fluid_small": "小流体储罐（调试）",
     "fluid_port": "只有两面开放的流体储罐（调试）",
     "fluid_partial": "每次只收一点的流体储罐（调试）",
+    "fluid_totalcap": "容量报总量的流体储罐（调试）",
 }
 
 # Fallbacks when the localizations checkout has no key for a fluid.

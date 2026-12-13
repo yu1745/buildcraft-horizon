@@ -41,6 +41,8 @@ TANK = "buildcraftlib:fluid_tank"
 BUCKET = 1000
 PORT = "buildcraftlib:fluid_port"
 PARTIAL = "buildcraftlib:fluid_partial"
+TOTAL = "buildcraftlib:fluid_totalcap"
+PARTIAL_STEP = 250
 TOP = 64
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 PARTS = ("conserve", "persist", "block", "surface", "item")
@@ -278,10 +280,11 @@ def conserve(game, checks):
     """Fluid is never lost or made: a move between two tanks, the three boundary cases, a
     machine own handler, and the face rules."""
     game.new_world("conserve")
-    a, b, c = (4, TOP, 4), (6, TOP, 4), (8, TOP, 4)
+    a, b, c, d = (4, TOP, 4), (6, TOP, 4), (8, TOP, 4), (10, TOP, 4)
     game.put(a, TANK)
     game.put(b, TANK)
     game.put(c, PARTIAL)
+    game.put(d, TOTAL)
 
     # A plain move: 8000 mB from one tank into another.
     game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 8000")
@@ -296,7 +299,8 @@ def conserve(game, checks):
     game.command(f"bc fluid set {c[0]} {c[1]} {c[2]} oil 0")
     partial = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {c[0]} {c[1]} {c[2]} south 4000")[-1]
     took = game.amount(c)
-    checks.that("a destination that takes less moves only what it takes", "moved=" in partial and 0 < took <= 4000, (partial, took))
+    checks.that("a destination that takes only 250 a call takes exactly that, not the whole ask",
+                f"moved={PARTIAL_STEP}" in partial and took == PARTIAL_STEP, (partial, took))
     checks.that("every millibucket is still in one of the two tanks", game.amount(a) + took == 16000, (game.contents(a), game.contents(c)))
 
     # Boundary two: a source that runs dry mid-move.
@@ -312,6 +316,35 @@ def conserve(game, checks):
     checks.that("an aborted move changes nothing", "kept=true" in aborted, aborted)
     checks.that("the source still holds its fluid after the abort", game.amount(a) == 5000, game.contents(a))
     checks.that("the target is still empty after the abort", game.amount(b) == 0, game.contents(b))
+
+    # Boundary four: a destination that is full takes nothing, and nothing is lost.
+    game.put(b, "buildcraftlib:fluid_small")
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 6000")
+    game.command(f"bc fluid set {b[0]} {b[1]} {b[2]} oil 4000")
+    full = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {b[0]} {b[1]} {b[2]} south 2000")[-1]
+    checks.that("a full destination moves nothing", "moved=0" in full, full)
+    checks.that("a full destination keeps every millibucket where it was",
+                game.amount(a) == 6000 and game.amount(b) == 4000, full)
+
+    # Boundary five: two fluids that do not mix; the destination refuses and nothing moves.
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} fuel_light 3000")
+    game.command(f"bc fluid set {b[0]} {b[1]} {b[2]} oil 1000")
+    clash = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {b[0]} {b[1]} {b[2]} south 3000")[-1]
+    checks.that("a destination holding another fluid refuses it", "moved=0" in clash, clash)
+    checks.that("neither fluid changes when the two do not mix",
+                game.amount(a) == 3000 and game.amount(b) == 1000, clash)
+
+    # Boundary six: a handler whose capacity is its total, not its free room (NeoForge's meaning).
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 16000")
+    game.command(f"bc fluid set {d[0]} {d[1]} {d[2]} oil 0")
+    total = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {d[0]} {d[1]} {d[2]} south 4000")[-1]
+    checks.that("a total-capacity handler takes what fits and no fluid is lost",
+                "moved=4000" in total and game.amount(a) == 12000 and game.amount(d) == 4000, total)
+    game.command(f"bc fluid set {d[0]} {d[1]} {d[2]} oil 15000")
+    total_partial = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {d[0]} {d[1]} {d[2]} south 4000")[-1]
+    checks.that("a nearly full total-capacity handler takes its last room, conserving every drop",
+                "moved=1000" in total_partial and game.amount(a) == 11000 and game.amount(d) == 16000,
+                total_partial)
 
     # A machine own handler: put and take go through it, not around it.
     game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 0")

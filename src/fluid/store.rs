@@ -100,12 +100,16 @@ pub struct TankSpec {
     /// The most one `insert` call takes however much room the tank reports; none for all that
     /// fits. A destination that takes less than it says, for the rollback tests.
     pub per_call: Option<u32>,
+    /// Whether `capacity` answers the tank's total capacity rather than the room it has left, as
+    /// NeoForge's `getCapacityAsLong` does (the trait says capacity is not free space). Some
+    /// handlers in the wild do this; the move must conserve either way.
+    pub total_capacity: bool,
 }
 
 impl TankSpec {
     /// A tank that may be filled and drained and takes any fluid.
     pub fn new(name: &'static str, capacity: u32) -> Self {
-        Self { name, capacity, fill: true, drain: true, filter: None, per_call: None }
+        Self { name, capacity, fill: true, drain: true, filter: None, per_call: None, total_capacity: false }
     }
 
     /// `setCanFill` and `setCanDrain`: input-only is `io(true, false)`, output-only `io(false, true)`.
@@ -118,6 +122,12 @@ impl TankSpec {
     /// The most one `insert` call takes, however much room the tank reports.
     pub fn per_call(mut self, most: u32) -> Self {
         self.per_call = Some(most);
+        self
+    }
+
+    /// Answer the tank's total capacity from `capacity` instead of its free room.
+    pub fn total_capacity(mut self) -> Self {
+        self.total_capacity = true;
         self
     }
 
@@ -597,7 +607,13 @@ impl ResourceHandler<FluidResource> for Machine {
         };
         with(host, self.pos, self.spec, false, |_, tanks| {
             match tanks.get(tank) {
-                Some(tank) if tank.can_fill() && tank.is_fluid_valid(&fluid) => tank.capacity().saturating_sub(tank.amount()),
+                Some(found) if found.can_fill() && found.is_fluid_valid(&fluid) => {
+                    if self.spec.tanks[tank].total_capacity {
+                        u64::from(self.spec.tanks[tank].capacity)
+                    } else {
+                        found.capacity().saturating_sub(found.amount())
+                    }
+                }
                 _ => 0,
             }
         })
@@ -647,7 +663,11 @@ impl ResourceHandler<FluidResource> for Machine {
             let mut went = 0;
             for index in self.spec.fill_order() {
                 let Some(tank) = tanks.get_mut(index) else { continue };
-                went += tank.fill(&GameStack { amount: fluid.amount - went, ..fluid.clone() }, false);
+                // `per_call` limits every entry: the slots reached by `insert_any` too, not only a
+                // numbered `insert`.
+                let asked = fluid.amount - went;
+                let asked = self.spec.tanks[index].per_call.map_or(asked, |most| asked.min(u64::from(most)));
+                went += tank.fill(&GameStack { amount: asked, ..fluid.clone() }, false);
                 if went >= fluid.amount {
                     break;
                 }

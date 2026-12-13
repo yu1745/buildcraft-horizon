@@ -1,6 +1,7 @@
 //! The blocks the acceptance script drives the fluid code with: a tank, a small tank, a tank open on
-//! two faces only, and a tank that takes less than it says it will. No creative tab, no recipe;
-//! `/setblock` puts them down. All four carry one block entity kind and declare their tanks apart
+//! two faces only, a tank that takes less than it says it will, and one whose `capacity` answers its
+//! total rather than its free room (a handler shape other mods have). No creative tab, no recipe;
+//! `/setblock` puts them down. All five carry one block entity kind and declare their tanks apart
 //! (`store::declare`), which is what `store::declared` looks a face's rule up by.
 #![allow(dead_code)]
 
@@ -14,6 +15,7 @@ pub const TANK: &str = "buildcraftlib:fluid_tank";
 pub const SMALL: &str = "buildcraftlib:fluid_small";
 pub const PORT: &str = "buildcraftlib:fluid_port";
 pub const PARTIAL: &str = "buildcraftlib:fluid_partial";
+pub const TOTAL: &str = "buildcraftlib:fluid_totalcap";
 
 /// `tank_capacity_mb`.
 pub const CAPACITY: u32 = 16_000;
@@ -21,7 +23,7 @@ pub const SMALL_CAPACITY: u32 = 4_000;
 /// What `buildcraftlib:fluid_partial` takes in one `insert` call, however much room it says it has.
 pub const PARTIAL_STEP: u32 = 250;
 
-pub const BLOCKS: [&str; 4] = [TANK, SMALL, PORT, PARTIAL];
+pub const BLOCKS: [&str; 5] = [TANK, SMALL, PORT, PARTIAL, TOTAL];
 
 /// The box a debug tank's fluid stands in, BCCE's tank block's own (`RenderTank`).
 pub const MIN: [f64; 3] = [0.13, 0.01, 0.13];
@@ -35,6 +37,7 @@ pub fn spec(block: &str) -> MachineSpec {
         PORT => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY)])
             .faces([Face::Out, Face::In, Face::Closed, Face::Closed, Face::Closed, Face::Closed]),
         PARTIAL => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY).per_call(PARTIAL_STEP)]),
+        TOTAL => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY).total_capacity()]),
         _ => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY)]),
     }
 }
