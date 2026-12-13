@@ -40,6 +40,11 @@ pub fn keys() -> &'static Keys {
     KEYS.get().expect("registered")
 }
 
+/// The component's id as the game registers it; the registration hook asks for this.
+pub fn component_id() -> &'static str {
+    CONTENT
+}
+
 fn content_id() -> ComponentId {
     ComponentId::new(CONTENT).expect("our own component")
 }
@@ -90,7 +95,7 @@ pub fn resource_of(host: &mut dyn ServerHost, id: &str, amount: u32, components:
     let key = host.fluid_key(id)?;
     let mut stack = FluidStack::new(key, amount.max(1));
     if let Some(components) = components {
-        stack.components = Some(Box::new(Components::from(components.clone())));
+        stack.components = Some(Box::new(mod_api::Components::from(components.clone())));
     }
     Some(FluidResource::of(&stack))
 }
@@ -113,19 +118,21 @@ pub struct Container {
 
 impl Container {
     fn content(&self, host: &mut dyn ServerHost) -> Option<Content> {
-        let items = self.place.capability(host, &ITEMS)?;
+        let items = self.place.capability(host, &ITEM_ITEMS)?;
         contents(&items.resource(host, 0)?.to_stack(1)?)
     }
 
     /// The stack at the place becomes one of `item` holding `content`; 1 when it went through.
     fn write(&self, host: &mut dyn ServerHost, tx: &Transaction, content: Option<&Content>) -> u32 {
-        let stack = ItemStack::of(self.item);
+        let Some(empty) = ItemStack::new(self.item, 1) else {
+            return 0;
+        };
         let stack = match content {
-            Some(content) => match with_content(&stack, content) {
+            Some(content) => match with_content(&empty, content) {
                 Some(stack) => stack,
                 None => return 0,
             },
-            None => stack,
+            None => empty,
         };
         self.place.exchange(host, tx, &ItemResource::of(&stack), 1)
     }
@@ -378,7 +385,10 @@ pub fn fluid_drops(content: &Content) -> Vec<ItemStack> {
 /// canister.
 pub fn register(r: &mut dyn Registrar) {
     let empty_bucket = r.item_key("minecraft:bucket");
-    let buckets: Vec<(String, ItemKey)> = table::FLUIDS.iter().filter_map(|fluid| fluid.bucket_id().map(|id| (fluid.id(), r.item_key(&id)))).collect();
+    // The bucket of a world fluid is the item its declaration brings: `<fluid id>_bucket`
+    // (`FluidLook::bucket_id`), not BCCE's own `oil/cool_bucket` (`table::bucket_id`); see
+    // `table::bucket_item_id`.
+    let buckets: Vec<(String, ItemKey)> = table::FLUIDS.iter().filter_map(|fluid| fluid.bucket_item_id().map(|id| (fluid.id(), r.item_key(&id)))).collect();
     let canister = r.item_key(CANISTER);
     let _ = KEYS.set(Keys { empty_bucket, buckets, canister, shard: None });
     for (fluid, _) in &keys().buckets {

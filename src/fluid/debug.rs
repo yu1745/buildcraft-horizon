@@ -1,6 +1,7 @@
-//! The blocks the acceptance script drives the fluid code with: a tank, a small tank, a tank open
-//! on two faces only, and a tank that takes less than it says it will. No creative tab, no recipe;
-//! `/setblock` puts them down.
+//! The blocks the acceptance script drives the fluid code with: a tank, a small tank, a tank open on
+//! two faces only, and a tank that takes less than it says it will. No creative tab, no recipe;
+//! `/setblock` puts them down. All four carry one block entity kind and declare their tanks apart
+//! (`store::declare`), which is what `store::declared` looks a face's rule up by.
 #![allow(dead_code)]
 
 use mod_api::*;
@@ -22,11 +23,17 @@ pub const PARTIAL_STEP: u32 = 250;
 
 pub const BLOCKS: [&str; 4] = [TANK, SMALL, PORT, PARTIAL];
 
+/// The box a debug tank's fluid stands in, BCCE's tank block's own (`RenderTank`).
+pub const MIN: [f64; 3] = [0.13, 0.01, 0.13];
+pub const MAX: [f64; 3] = [0.86, 0.99, 0.86];
+
 /// The declaration of each debug block.
 pub fn spec(block: &str) -> MachineSpec {
     match block {
         SMALL => MachineSpec::new(vec![TankSpec::new("tank", SMALL_CAPACITY)]),
-        PORT => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY)]).face(0, Face::Out).face(1, Face::In).faces([Face::Out, Face::In, Face::Closed, Face::Closed, Face::Closed, Face::Closed]),
+        // Down drains and up fills; the four sides and nothing else are shut.
+        PORT => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY)])
+            .faces([Face::Out, Face::In, Face::Closed, Face::Closed, Face::Closed, Face::Closed]),
         PARTIAL => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY).per_call(PARTIAL_STEP)]),
         _ => MachineSpec::new(vec![TankSpec::new("tank", CAPACITY)]),
     }
@@ -54,25 +61,35 @@ impl BlockEntityPart for Entity {
     }
 
     fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
-        render::client_tick(host, event.pos);
+        render::client_tick(host, event.pos, event.state.block());
     }
 
     fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        let Some(spec) = store::spec(event.state.block()) else {
+        let Some(spec) = store::declared(event.state.block()) else {
             return;
         };
         let capacity = spec.tanks.first().map_or(CAPACITY, |tank| tank.capacity);
-        render::tank(event.draw, event.pos, 0, capacity, [0.13, 0.01, 0.13], [0.86, 0.99, 0.86], 0);
+        render::tank(&mut *event.draw, event.pos, 0, capacity, MIN, MAX, 0);
     }
 
+    /// The tanks of a broken block drop with it: every millibucket of them, as a fragile shard
+    /// where one is registered and a canister otherwise (`FluidDropRuntime`).
     fn pre_remove_side_effects(&self, level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
         let pos: Pos = [event.pos.x, event.pos.y, event.pos.z];
-        if let Some(stored) = store::held(level, pos) {
-            for tank in stored.tanks {
-                if tank.amount > 0 && !tank.fluid.is_empty() {
-                    event.drops.extend(items::fluid_drops(&items::Content { fluid: tank.fluid, amount: tank.amount as u32, components: tank.components }));
-                }
+        let Some(stored) = store::held_in(level, pos) else {
+            return;
+        };
+        for (_, fluid) in stored.tanks {
+            let Some(fluid) = fluid else { continue };
+            if fluid.amount == 0 || fluid.fluid.0.is_empty() {
+                continue;
             }
+            let content = items::Content {
+                fluid: fluid.fluid.0,
+                amount: u32::try_from(fluid.amount).unwrap_or(u32::MAX),
+                components: fluid.components,
+            };
+            event.drops.extend(items::fluid_drops(&content));
         }
     }
 }
@@ -83,7 +100,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&kind, Entity).map_err(|error| format!("{error:?}"))?;
     for block in BLOCKS {
         let key = r.block_key(block);
-        store::declare(r, key, spec(block));
+        store::declare(r, kind, key, spec(block));
     }
     Ok(())
 }

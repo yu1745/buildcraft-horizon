@@ -6,6 +6,7 @@
 
 pub mod commands;
 pub mod energy;
+pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
@@ -23,7 +24,23 @@ impl Hooks for BuildCraft {
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
+        let ready = ready.and_then(|()| fluid::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
+    }
+
+    /// The item component a fluid container keeps its fluid in (`fluid::items`).
+    fn component_types(&self, _: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
+        fluid::component_types(event);
+    }
+
+    /// The still and flowing sprites of BCCE's fluids, at every resource load.
+    fn register_fluid_models(&self, _: &RegistrationContext, event: &mut RegisterFluidModelsEvent<'_>) {
+        fluid::declare::register_models(event);
+    }
+
+    /// A fluid container in a hand against the tanks of a machine, ending the click on both sides.
+    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        fluid::util::right_click_block(host, event)
     }
 
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
@@ -63,6 +80,7 @@ impl Hooks for BuildCraft {
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
+        fluid::level_tick_post(host, level);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -76,6 +94,7 @@ impl Hooks for BuildCraft {
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
         transport::level_unload(host, event.dimension);
+        fluid::level_unload(&event.dimension);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
@@ -87,12 +106,14 @@ impl Hooks for BuildCraft {
         transport::stopped();
         energy::reset();
         gui::stopped();
+        fluid::stopped();
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
         transport::plug::render::reset();
         gui::reset();
+        fluid::client_level();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -105,6 +126,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         energy::reset();
         gui::reset();
+        fluid::client_level();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -150,6 +172,7 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         transport::client::tick();
         gui::tick(host);
+        fluid::client_tick_post(host);
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
@@ -180,6 +203,9 @@ impl Hooks for BuildCraft {
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
     /// the items in pipes are drawn.
     fn client_chat(&self, _: &mut dyn ClientHost, event: &mut ClientChatEvent<'_>) -> Flow {
+        if fluid::render::client_chat(event) {
+            return Flow::Cancel;
+        }
         let lag = event.message.trim().strip_prefix("/bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
         match lag {
             Some(lag) => {

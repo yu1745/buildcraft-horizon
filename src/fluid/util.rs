@@ -76,19 +76,18 @@ pub fn move_between(host: &mut dyn ServerHost, from: &Handler, to: &Handler, max
     let (resource, available) = potential(host, from, max)?;
     let mut want = available.min(accepted(host, to, &resource));
     while want > 0 {
-        let tried = host
-            .transaction(|host, tx| -> Result<u32, ()> {
-                if from.extract_any(host, tx, &resource, want) != want {
-                    return Err(());
-                }
-                let went = to.insert_any(host, tx, &resource, want);
-                if went == 0 {
-                    return Err(());
-                }
-                Ok(went)
-            })
-            .ok()?
-            .ok()?;
+        // The host's transaction answers none when it aborted: both writes are undone.
+        let tried = host.transaction(|host, tx| -> Result<u32, ()> {
+            if from.extract_any(host, tx, &resource, want) != want {
+                return Err(());
+            }
+            let went = to.insert_any(host, tx, &resource, want);
+            if went == 0 {
+                return Err(());
+            }
+            Ok(went)
+        })
+        .ok()?;
         if tried == want {
             return Some((resource, want));
         }
@@ -101,7 +100,7 @@ pub fn move_between(host: &mut dyn ServerHost, from: &Handler, to: &Handler, max
 /// neighbour in turn, as much as `max` a neighbour. It stops once the machine is empty. Says how
 /// much moved.
 pub fn push_around(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, max: u32) -> u32 {
-    let mut moved = 0;
+    let mut moved = 0u32;
     for side in 0..6 {
         let Some(from) = level.capability(host, &FLUIDS, pos, Some(direction(side))) else {
             continue;
@@ -122,7 +121,7 @@ pub fn push_around(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, max: u3
 /// The other way about: each neighbour in turn gives the machine at `pos` up to `max` of what it
 /// holds. Says how much moved.
 pub fn pull_around(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, max: u32) -> u32 {
-    let mut moved = 0;
+    let mut moved = 0u32;
     for side in 0..6 {
         let Some(to) = level.capability(host, &FLUIDS, pos, Some(direction(side))) else {
             continue;
@@ -144,7 +143,7 @@ pub fn pull_around(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, max: u3
 pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
     let click = event.click;
     let name = click.dimension.key().id();
-    let machine = |level: LevelRef, host: &dyn Host| level.block(host, click.pos).is_some_and(|block| store::spec(block).is_some());
+    let machine = |level: LevelRef, host: &dyn Host| store::here(host, level, click.pos).is_some();
     match host {
         HostSide::Server(server) => {
             let Some(level) = server.level(&name) else {

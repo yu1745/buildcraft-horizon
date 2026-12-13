@@ -143,6 +143,16 @@ impl Fluid {
         (!self.spout).then(|| format!("item/{}/{}_bucket", self.name(), self.heat_name()))
     }
 
+    /// The id the bucket is registered under here: `buildcraftenergy:oil_heat_1_bucket`. A world
+    /// fluid brings a bucket item named `<fluid id>_bucket` with it (`FluidLook::bucket_id` in
+    /// `horizon-mod-package`, handed to the world as `register_world_fluids`'s `bucket`), while
+    /// BCCE's own id is `oil/cool_bucket` (`bucket_id`). Whether an item of our own could take
+    /// BCCE's id beside the generated one has not been tried yet: `docs/wp05.md` §1 records it as
+    /// 待验证, together with the two places that fix the generated name.
+    pub fn bucket_item_id(&self) -> Option<String> {
+        (!self.spout).then(|| format!("{}_bucket", self.id()))
+    }
+
     /// The id of its flowing form.
     pub fn flowing_id(&self) -> String {
         format!("{NS}:flowing_{}", self.path())
@@ -151,6 +161,11 @@ impl Fluid {
     /// BCCE's translation key for the bucket (`item.buildcraftenergy.oil.cool_bucket`).
     pub fn bucket_name_key(&self) -> Option<String> {
         (!self.spout).then(|| format!("item.{NS}.{}.{}_bucket", self.name(), self.heat_name()))
+    }
+
+    /// The translation key of the item actually registered (`item.buildcraftenergy.oil_bucket`).
+    pub fn bucket_item_name_key(&self) -> Option<String> {
+        self.bucket_item_id().map(|id| format!("item.{NS}.{}", id.split_once(':').map_or("", |(_, path)| path)))
     }
 
     /// BCCE's translation key of the fluid (`fluid_type.buildcraftenergy.oil_heat_1`).
@@ -259,4 +274,9 @@ pub fn is_gas(id: &str) -> bool {
 /// The bucket item `id` belongs to, as the fluid that fills it.
 pub fn by_bucket(id: &str) -> Option<Fluid> {
     FLUIDS.iter().copied().find(|fluid| fluid.bucket_id().as_deref() == Some(id))
+}
+
+/// The bucket item registered as `id` belongs to, as the fluid that fills it.
+pub fn by_bucket_item(id: &str) -> Option<Fluid> {
+    FLUIDS.iter().copied().find(|fluid| fluid.bucket_item_id().as_deref() == Some(id))
 }

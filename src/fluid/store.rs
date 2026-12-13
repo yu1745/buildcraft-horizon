@@ -1,21 +1,23 @@
-//! A machine's tanks as the world keeps them (`docs/wp05.md` 2.2): in an attachment of its
-//! block entity, read and written only through the fluid handler, so that the host's
-//! transactions undo a write (`move_resources` drains first and fills second, and when the
-//! target takes only part it aborts the nested transaction and tries again with that part).
-//! No table in memory holds what a tank has.
+//! A machine's tanks as the world keeps them (`docs/wp05.md` §3): in an attachment of its block
+//! entity, read and written only through the fluid handler, so that the host's transactions undo a
+//! write (`move_resources` drains first and fills second, and when the target takes only part it
+//! aborts the nested transaction and tries again with that part). No table in memory holds what a
+//! tank has: `DUE` holds addresses whose clients are owed a message, never contents.
 //!
 //! A machine declares its tanks once (`declare`): name, capacity, whether it may be filled or
 //! drained, an optional filter, and what each of its six faces opens. The declaration is static;
-//! the contents are the attachment `TANKS`, laid out as BCCE's `TankManager.serializeNBT()`:
-//! a compound per tank under the tank's name, holding the fluid as `FluidStackUtil.saveOptional`
+//! the contents are the attachment `TANKS`, laid out as BCCE's `TankManager.serializeNBT()`: a
+//! compound per tank under the tank's name, holding the fluid as `FluidStackUtil.saveOptional`
 //! writes one (`id`, `amount`, `components`).
 //!
-//! What the clients are told is a second attachment, `TOLD`, which the engine sends to the
-//! clients that see the block entity. It is written from the level's tick for the machines whose
-//! tanks moved, each in its own slot of every `DEFAULT_UPDATE_RATE` ticks (the server half of
-//! `FluidSmoother`), and is never read back by a handler: it is the message, not state.
+//! What the clients are told is a second attachment, `TOLD`, which the engine sends to the clients
+//! that see the block entity. It is written from the level's tick for the machines whose tanks
+//! moved, each in its own slot of every `DEFAULT_UPDATE_RATE` ticks (the server half of
+//! `FluidSmoother`), and is never read back by a handler: it is the message, not state. A tank that
+//! went empty leaves no key behind, so a machine that holds nothing sends an empty compound once
+//! (the clients merge, so a key once sent has to be cleared once).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -50,24 +52,41 @@ impl Fluid for FluidId {
 }
 
 /// A fluid's data components: none, or the compound as the game saves it.
-pub type Components = Option<Compound>;
+pub type Data = Option<Compound>;
 
 /// A fluid stack as the game's tanks hold one.
-pub type GameStack = Stack<FluidId, Components>;
+pub type GameStack = Stack<FluidId, Data>;
 
 /// `FluidCompatRegistry` after `registerFluidCompatibility`: the thirty `c:` groups with their
 /// canonical fluids, and the spout's oil in the crude oil's group.
-pub static COMPAT: OnceLock<FluidCompat<FluidId>> = OnceLock::new();
+///
+/// The registry is built once and lent out for the mod's whole life. `FluidCompat` keeps the rule
+/// that decides whether a fluid is in a tag as a boxed closure, which is neither `Send` nor
+/// `Sync`; a wasm guest is one thread of execution and the host never runs two callbacks at once,
+/// so lending it out of a `static` is what the single-threaded guest allows (the same reason the
+/// rest of this mod keeps its state in `LazyLock<Mutex<_>>`).
+struct Shared(Option<FluidCompat<FluidId>>);
+
+// SAFETY: a wasm guest has one thread; the value is only ever read, and only from a callback.
+unsafe impl Sync for Shared {}
+// SAFETY: as above; nothing moves it between guests.
+unsafe impl Send for Shared {}
+
+static COMPAT: OnceLock<Shared> = OnceLock::new();
 
 fn compat() -> &'static FluidCompat<FluidId> {
-    COMPAT.get_or_init(|| {
-        let mut compat = FluidCompat::new();
-        for group in crate::fluid::table::compat_groups() {
-            let aliases = group.aliases.iter().map(|alias| FluidId::new(&format!("{}:{alias}", crate::fluid::table::NS))).collect();
-            compat.register(&group.tag, FluidId::new(&crate::fluid::table::FLUIDS[group.canonical].id()), aliases, |_: &FluidId| false);
-        }
-        compat
-    })
+    COMPAT
+        .get_or_init(|| {
+            let mut compat = FluidCompat::new();
+            for group in crate::fluid::table::compat_groups() {
+                let aliases: Vec<FluidId> = group.aliases.iter().map(|alias| FluidId::new(&format!("{}:{alias}", crate::fluid::table::NS))).collect();
+                compat.register(&group.tag, FluidId::new(&crate::fluid::table::FLUIDS[group.canonical].id()), aliases, |_: &FluidId| false);
+            }
+            Shared(Some(compat))
+        })
+        .0
+        .as_ref()
+        .expect("the compat registry of the fluid commons")
 }
 
 /// What a machine says about one of its tanks (`new Tank(name, capacity, tile, filter)`).
@@ -96,8 +115,14 @@ impl TankSpec {
         self
     }
 
+    /// The most one `insert` call takes, however much room the tank reports.
+    pub fn per_call(mut self, most: u32) -> Self {
+        self.per_call = Some(most);
+        self
+    }
+
     /// `setFilter`: a filter of work package 02's (`inventory::filter`), which borrows the
-    /// fluid compat registry for as long as the mod runs (`store::COMPAT`).
+    /// fluid compat registry for as long as the mod runs (`store::compat`).
     pub fn filter(mut self, filter: impl FluidFilter<GameStack> + Send + Sync + 'static) -> Self {
         self.filter = Some(Box::new(filter));
         self
@@ -108,19 +133,19 @@ impl TankSpec {
         self.filter(crate::fluid::tank::Validator(rule))
     }
 
-    fn tank(&'static self) -> Tank<'static, FluidId, Components> {
+    fn tank(&'static self) -> Tank<'static, FluidId, Data> {
         let tank = Tank::new(self.name, u64::from(self.capacity), compat()).io(self.fill, self.drain);
         match &self.filter {
-            Some(filter) => tank.filtered(Shared(filter.as_ref())),
+            Some(filter) => tank.filtered(SharedFilter(filter.as_ref())),
             None => tank.filtered(AnyFluid),
         }
     }
 }
 
 /// A spec's filter as a tank's, without copying it.
-struct Shared<'a>(&'a (dyn FluidFilter<GameStack> + Send + Sync));
+struct SharedFilter<'a>(&'a (dyn FluidFilter<GameStack> + Send + Sync));
 
-impl FluidFilter<GameStack> for Shared<'_> {
+impl FluidFilter<GameStack> for SharedFilter<'_> {
     fn matches(&self, fluid: Option<&GameStack>) -> bool {
         self.0.matches(fluid)
     }
@@ -171,9 +196,8 @@ impl MachineSpec {
     }
 
     /// The tanks as the tank logic has them, with what the attachment holds loaded into them.
-    fn manager(&'static self, stored: &Stored) -> TankManager<'static, FluidId, Components> {
-        let tanks = TankManager::with(compat(), self.tanks.iter().map(|tank| tank.tank()).collect());
-        let mut tanks = tanks;
+    fn manager(&'static self, stored: &Stored) -> TankManager<'static, FluidId, Data> {
+        let mut tanks = TankManager::with(compat(), self.tanks.iter().map(|tank| tank.tank()).collect());
         tanks.load(&stored.tanks);
         tanks
     }
@@ -205,40 +229,60 @@ impl MachineSpec {
 
 /// What a tank of the machine holds, by its name: the attachment keeps only the tanks that hold
 /// something.
-fn held<'a>(stored: &'a Stored, name: &str) -> Option<&'a GameStack> {
+fn held_of<'a>(stored: &'a Stored, name: &str) -> Option<&'a GameStack> {
     stored.tanks.iter().find(|(found, _)| found == name).and_then(|(_, fluid)| fluid.as_ref())
 }
 
-static SPECS: LazyLock<Mutex<Vec<(BlockEntityTypeKey, &'static MachineSpec)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// The machines that declared tanks: their block, and the declaration. A block is what a face's
+/// handler is looked up by, so four blocks of one block entity kind may declare differently.
+static SPECS: LazyLock<Mutex<Vec<(BlockKey, &'static MachineSpec)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// The block entity kinds that already have the handler registered, so one kind registers once.
+static KINDS: LazyLock<Mutex<Vec<BlockEntityTypeKey>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The declaration of the block entities of `kind`, if a machine declared tanks for them.
-pub fn spec(kind: BlockEntityTypeKey) -> Option<&'static MachineSpec> {
-    lock(&SPECS).iter().find(|(key, _)| *key == kind).map(|(_, spec)| *spec)
+/// The declaration of the machine whose block is `block`, if one declared tanks for it.
+pub fn declared(block: BlockKey) -> Option<&'static MachineSpec> {
+    lock(&SPECS).iter().find(|(key, _)| *key == block).map(|(_, spec)| *spec)
 }
 
-/// Declare the tanks of the block entities of `kind`: from now on every face answers `FLUIDS`
-/// with them, ahead of whatever the game itself would answer.
-pub fn declare(r: &mut dyn Registrar, kind: BlockEntityTypeKey, spec: MachineSpec) {
+/// The declaration of the machine at `pos`, if the block there is one of ours.
+pub fn here(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<&'static MachineSpec> {
+    declared(level.block(host, pos)?)
+}
+
+/// Declare the tanks of the machines of `kind` whose block is `block`: from now on every face of
+/// that block answers `FLUIDS` with them, ahead of whatever the game itself would answer. The
+/// handler of the block entity kind is registered by the first call for that kind.
+pub fn declare(r: &mut dyn Registrar, kind: BlockEntityTypeKey, block: BlockKey, spec: MachineSpec) {
     let spec: &'static MachineSpec = Box::leak(Box::new(spec));
-    lock(&SPECS).push((kind, spec));
+    lock(&SPECS).push((block, spec));
+    if lock(&KINDS).contains(&kind) {
+        return;
+    }
+    lock(&KINDS).push(kind);
     r.block_entity_capability_before_game(&FLUIDS, &kind, move |host, at| {
-        let spec = spec(kind)?;
-        if !same_level(host, at.level) || spec.tanks.is_empty() {
+        // The attachment lives in the host's current dimension: a handler asked of another
+        // level's block entity would read (and write) the same position there, so it answers
+        // nothing instead.
+        if !same_level(host, at.level) {
+            return None;
+        }
+        let spec = here(host, at.level, at.pos)?;
+        if spec.tanks.is_empty() {
             return None;
         }
         let face = at.side.map_or(Face::Both, |side| spec.faces[side as usize]);
-        (face.fill() || face.drain() && !spec.slots().is_empty()).then(|| Box::new(Machine { pos: at.pos, spec, face }) as Box<dyn ResourceHandler<FluidResource>>)
+        (face.fill() || face.drain() && !spec.slots().is_empty())
+            .then(|| Box::new(Machine { pos: at.pos, spec, face }) as Box<dyn ResourceHandler<FluidResource>>)
     });
 }
 
-/// The attachment lives in the host's current dimension: a handler asked of another level's
-/// block entity would read the wrong one, and answers nothing.
+/// Whether `level` is the dimension the host is working in.
 fn same_level(host: &dyn Host, level: LevelRef) -> bool {
-    level.dimension().id(host).is_some_and(|id| id.as_str() == host.dimension().as_str())
+    level.dimension().id(host).is_some_and(|id| id == host.dimension())
 }
 
 /// One tank as the attachment holds it, as BCCE's own NBT: `FluidStackUtil.saveOptional`.
@@ -270,7 +314,8 @@ impl Stored {
 
     fn decode(data: &Compound) -> Option<Self> {
         let mut tanks = Vec::new();
-        for (name, Tag::Compound(saved)) in data {
+        for (name, tag) in data {
+            let Tag::Compound(saved) = tag else { continue };
             let id = match saved.get(&"id".into()) {
                 Some(Tag::String(id)) => FluidId::new(&id.to_string_lossy()),
                 _ => continue,
@@ -324,10 +369,26 @@ fn holder(pos: Pos) -> Holder {
     Holder::BlockEntity(pos)
 }
 
+/// What the machine at `pos` holds, as the attachment has it; none when it holds nothing.
+pub fn held_at(host: &mut dyn ServerHost, pos: Pos) -> Option<Stored> {
+    TANKS.get_existing(host, holder(pos)).ok().flatten()
+}
+
+/// The same, for a level being changed (`pre_remove_side_effects`), which reads attachments too.
+pub fn held_in(level: &mut dyn LevelRandomHost, pos: Pos) -> Option<Stored> {
+    TANKS.get_existing(level, holder(pos)).ok().flatten()
+}
+
 /// Read the tanks of the machine at `pos`, let `read` work on them, and when `write` is set and
 /// the contents changed, put them back. `None` when the block entity's attachment cannot be
 /// reached.
-fn with<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, write: bool, read: impl FnOnce(&mut dyn ServerHost, &mut TankManager<'static, FluidId, Components>) -> T) -> Option<T> {
+fn with<T>(
+    host: &mut dyn ServerHost,
+    pos: Pos,
+    spec: &'static MachineSpec,
+    write: bool,
+    read: impl FnOnce(&mut dyn ServerHost, &mut TankManager<'static, FluidId, Data>) -> T,
+) -> Option<T> {
     let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
     let mut tanks = spec.manager(&stored);
     let answer = read(host, &mut tanks);
@@ -341,14 +402,17 @@ fn with<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, writ
     Some(answer)
 }
 
-/// The machines whose clients have to be told, by the level they stand in and their position,
-/// and the game time each was last told at. This is a list of addresses, not of contents.
+/// The machines whose clients have to be told, by the level they stand in and their position.
 #[derive(Default)]
 struct Due {
     dirty: BTreeSet<(String, Pos)>,
 }
 
 static DUE: LazyLock<Mutex<Due>> = LazyLock::new(|| Mutex::new(Due::default()));
+
+/// How many ticks each level has seen, by level: the clock a message is due by. The server ticks
+/// every level once a tick, so this is the level's own count of ticks.
+static TICKS: LazyLock<Mutex<BTreeMap<String, i64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn level_of(host: &dyn ServerHost) -> String {
     host.dimension().to_string()
@@ -361,17 +425,16 @@ fn dirty(host: &dyn ServerHost, pos: Pos) {
 
 /// Bring what the clients are told of the machine at `pos` up to date with what it holds.
 fn tell(host: &mut dyn ServerHost, pos: Pos) {
-    let Ok(Some(stored)) = TANKS.get_existing(host, holder(pos)) else {
-        return;
-    };
-    if TOLD.get_existing(host, holder(pos)).ok().flatten().as_ref() == Some(&stored) {
+    let told = TOLD.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    if told == stored {
         return;
     }
     let _ = TOLD.set(host, holder(pos), stored);
 }
 
-/// Read the attachment of the machine at `pos` into what the clients are told. A machine calls
-/// it when its block entity loads, so a client that comes with the chunk sees what is there.
+/// Read the attachment of the machine at `pos` into what the clients are told. A machine calls it
+/// when its block entity loads, so a client that comes with the chunk sees what is there.
 pub fn refresh(host: &mut dyn ServerHost, pos: Pos) {
     tell(host, pos);
 }
@@ -379,30 +442,34 @@ pub fn refresh(host: &mut dyn ServerHost, pos: Pos) {
 /// The most machines whose clients are told in one tick.
 pub const MAX_SYNCS: usize = 64;
 
-/// After a level's tick (`level_tick_post`): tell the clients of the machines of that level
-/// whose tanks moved, each in its own slot of every `DEFAULT_UPDATE_RATE` ticks, at most
-/// `MAX_SYNCS` of them a tick. The rest wait for the next tick.
-pub fn tick(host: &mut dyn ServerHost, now: i64) {
-    let level = level_of(host);
+/// After a level's tick (`level_tick_post`): tell the clients of the machines of that level whose
+/// tanks moved, each in its own slot of every `DEFAULT_UPDATE_RATE` ticks, at most `MAX_SYNCS` of
+/// them a tick. The rest wait for the next tick.
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
+    let Some(name) = level.dimension().id(host) else { return };
+    let now = {
+        let mut ticks = lock(&TICKS);
+        let counter = ticks.entry(name.clone()).or_insert(0);
+        *counter += 1;
+        *counter
+    };
     let due: Vec<Pos> = {
         let mut table = lock(&DUE);
-        table
+        let batch: Vec<Pos> = table
             .dirty
             .iter()
-            .filter(|(found, _)| *found == level)
+            .filter(|(found, _)| *found == name)
             .filter(|(_, pos)| (now + slot(*pos)).rem_euclid(DEFAULT_UPDATE_RATE) == 0)
             .take(MAX_SYNCS)
             .map(|(_, pos)| *pos)
-            .collect()
+            .collect();
+        for pos in &batch {
+            table.dirty.remove(&(name.clone(), *pos));
+        }
+        batch
     };
     for pos in &due {
         tell(host, *pos);
-    }
-    if !due.is_empty() {
-        let mut table = lock(&DUE);
-        for pos in due {
-            table.dirty.remove(&(level.clone(), pos));
-        }
     }
 }
 
@@ -419,10 +486,15 @@ pub fn told(store: &mut dyn Host, pos: Pos) -> Option<Stored> {
 
 /// Forget the machines of a level that goes away, or everything when the server stops.
 pub fn reset(level: Option<&str>) {
-    let mut table = lock(&DUE);
     match level {
-        Some(name) => table.dirty.retain(|(found, _)| found != name),
-        None => table.dirty.clear(),
+        Some(name) => {
+            lock(&DUE).dirty.retain(|(found, _)| found != name);
+            lock(&TICKS).remove(name);
+        }
+        None => {
+            lock(&DUE).dirty.clear();
+            lock(&TICKS).clear();
+        }
     }
 }
 
@@ -433,11 +505,7 @@ pub fn contents(host: &mut dyn ServerHost, pos: Pos, spec: &MachineSpec) -> Vec<
     spec.tanks
         .iter()
         .map(|tank| {
-            stored
-                .tanks
-                .iter()
-                .find(|(name, _)| name == tank.name)
-                .and_then(|(_, fluid)| fluid.as_ref())
+            held_of(&stored, tank.name)
                 .filter(|fluid| fluid.amount > 0)
                 .map_or((None, 0), |fluid| (Some(fluid.fluid.clone()), fluid.amount))
         })
@@ -447,12 +515,12 @@ pub fn contents(host: &mut dyn ServerHost, pos: Pos, spec: &MachineSpec) -> Vec<
 /// Change a machine's tanks from its own code (its tick, a button), as a handler would: `edit`
 /// works on the tanks and what it leaves is written back. `None` when the attachment cannot be
 /// reached; then nothing was written.
-pub fn edit<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, edit: impl FnOnce(&mut TankManager<'static, FluidId, Components>) -> T) -> Option<T> {
+pub fn edit<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, edit: impl FnOnce(&mut TankManager<'static, FluidId, Data>) -> T) -> Option<T> {
     with(host, pos, spec, true, |_, tanks| edit(tanks))
 }
 
 /// Read a machine's tanks from its own code without changing them.
-pub fn read<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, read: impl FnOnce(&TankManager<'static, FluidId, Components>) -> T) -> Option<T> {
+pub fn read<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, read: impl FnOnce(&TankManager<'static, FluidId, Data>) -> T) -> Option<T> {
     let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
     Some(read(&spec.manager(&stored)))
 }
@@ -463,15 +531,15 @@ pub fn fluid_of(host: &dyn Host, resource: &FluidResource) -> Option<FluidId> {
 }
 
 /// The components a resource carries, as the tank logic knows them.
-pub fn components_of(resource: &FluidResource) -> Components {
+pub fn components_of(resource: &FluidResource) -> Data {
     resource.to_stack(1).components.map(|components| components.as_nbt().clone())
 }
 
-/// The resource of `amount` of a fluid stack; `None` for a fluid nobody registered.
+/// The resource of a fluid stack; `None` for a fluid nobody registered.
 pub fn resource_of(host: &mut dyn Host, stack: &GameStack) -> Option<FluidResource> {
     let mut fluid = FluidStack::new(host.fluid_key(&stack.fluid.0)?, u32::try_from(stack.amount).unwrap_or(u32::MAX).max(1));
     if let Some(components) = &stack.components {
-        fluid.components = Some(Box::new(Components::from(components.clone())));
+        fluid.components = Some(Box::new(mod_api::Components::from(components.clone())));
     }
     Some(FluidResource::of(&fluid))
 }
@@ -494,7 +562,7 @@ impl Machine {
         self.spec.slots().get(index).copied()
     }
 
-    fn edit(&self, host: &mut dyn ServerHost, edit: impl FnOnce(&mut TankManager<'static, FluidId, Components>) -> u64) -> u32 {
+    fn edit(&self, host: &mut dyn ServerHost, edit: impl FnOnce(&mut TankManager<'static, FluidId, Data>) -> u64) -> u32 {
         u32::try_from(with(host, self.pos, self.spec, true, |_, tanks| edit(tanks)).unwrap_or(0)).unwrap_or(u32::MAX)
     }
 }
@@ -507,7 +575,7 @@ impl ResourceHandler<FluidResource> for Machine {
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
         let tank = self.tank(index)?;
         let stored = TANKS.get_existing(host, holder(self.pos)).ok().flatten().unwrap_or_default();
-        resource_of(host, held(&stored, self.spec.tanks[tank].name)?)
+        resource_of(host, held_of(&stored, self.spec.tanks[tank].name)?)
     }
 
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
@@ -515,11 +583,11 @@ impl ResourceHandler<FluidResource> for Machine {
             return 0;
         };
         let stored = TANKS.get_existing(host, holder(self.pos)).ok().flatten().unwrap_or_default();
-        u32::try_from(held(&stored, self.spec.tanks[tank].name).map_or(0, |fluid| fluid.amount)).unwrap_or(u32::MAX)
+        u32::try_from(held_of(&stored, self.spec.tanks[tank].name).map_or(0, |fluid| fluid.amount)).unwrap_or(u32::MAX)
     }
 
-    /// The room the tank has for the fluid when it could take it; the face's rule is not
-    /// looked at, as capacity is not permission to insert.
+    /// The room the tank has for the fluid when it could take it; the face's rule is not looked
+    /// at, as capacity is not permission to insert.
     fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &FluidResource) -> u32 {
         let Some(tank) = self.tank(index) else {
             return 0;
@@ -529,7 +597,7 @@ impl ResourceHandler<FluidResource> for Machine {
         };
         with(host, self.pos, self.spec, false, |_, tanks| {
             match tanks.get(tank) {
-                Some(tank) if tank.fill() && tank.is_fluid_valid(&fluid) => tank.capacity().saturating_sub(tank.amount()),
+                Some(tank) if tank.can_fill() && tank.is_fluid_valid(&fluid) => tank.capacity().saturating_sub(tank.amount()),
                 _ => 0,
             }
         })
@@ -601,9 +669,9 @@ impl ResourceHandler<FluidResource> for Machine {
         let slots = self.spec.slots();
         self.edit(host, |tanks| {
             let mut came = 0;
-            for tank in slots {
-                let Some(tank) = tanks.get_mut(tank) else { continue };
-                if !tank.drain() {
+            for index in slots {
+                let Some(tank) = tanks.get_mut(index) else { continue };
+                if !tank.can_drain() {
                     continue;
                 }
                 came += tank.drain_fluid(&GameStack { amount: fluid.amount - came, ..fluid.clone() }, false).map_or(0, |out| out.amount);
