@@ -130,13 +130,13 @@
    "id": "buildcraftcore:marker_connector",
    "owner": "19",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:volume_box",
    "owner": "19",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:map_location",
@@ -1188,13 +1188,13 @@
    "id": "buildcraftcore:marker_path",
    "owner": "19",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftcore:marker_volume",
    "owner": "19",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftenergy:mj_dynamo",
@@ -2335,9 +2335,10 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "一致",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 34）",
    "expected": [
     "buildcraftcore:wrench",
+    "buildcraftcore:marker_connector",
     "buildcraftcore:engine_redstone",
     "buildcraftenergy:engine_stone",
     "buildcraftenergy:engine_iron",
@@ -2366,7 +2367,8 @@
     "buildcraftcore:paintbrush/orange",
     "buildcraftcore:paintbrush/white",
     "buildcraftcore:map_location",
-    "buildcraftcore:redstone_control_module"
+    "buildcraftcore:redstone_control_module",
+    "buildcraftcore:volume_box"
    ]
   },
   {
@@ -2942,7 +2944,7 @@
     "minecraft:redstone_torch"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2956,7 +2958,7 @@
     "minecraft:redstone_torch"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2970,7 +2972,7 @@
     "minecraft:redstone_torch"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -3239,7 +3241,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7318,12 +7320,12 @@
   {
    "id": "buildcraftcore:blocks/marker_path",
    "owner": "19",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftcore:blocks/marker_volume",
    "owner": "19",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftcore:blocks/spring",
@@ -7577,6 +7579,7 @@
    "buildcraftlib:inv_test"
   ],
   "blocks": [
+   "buildcraftcore:chunk_probe",
    "buildcraftcore:laser_test",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test"
@@ -7708,6 +7711,7 @@
    "buildcraftcore:gears/gear_stone",
    "buildcraftcore:gears/gear_wood",
    "buildcraftcore:map_location",
+   "buildcraftcore:marker_connector",
    "buildcraftcore:paintbrush/black",
    "buildcraftcore:paintbrush/blue",
    "buildcraftcore:paintbrush/brown",
@@ -7726,6 +7730,7 @@
    "buildcraftcore:paintbrush/white",
    "buildcraftcore:paintbrush/yellow",
    "buildcraftcore:redstone_control_module",
+   "buildcraftcore:volume_box",
    "buildcraftcore:wrench",
    "buildcraftenergy:engine_fe",
    "buildcraftenergy:engine_iron",
@@ -7789,8 +7794,11 @@
    "buildcrafttransport:wood_power"
   ],
   "blocks": [
+   "buildcraftcore:chunk_probe",
    "buildcraftcore:engine",
    "buildcraftcore:laser_test",
+   "buildcraftcore:marker_path",
+   "buildcraftcore:marker_volume",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:pipe_holder"
@@ -7800,6 +7808,9 @@
     "title": "itemGroup.buildcraft.main",
     "icon": "buildcraftcore:wrench",
     "items": [
+     "buildcraftcore:marker_volume",
+     "buildcraftcore:marker_path",
+     "buildcraftcore:volume_box",
      "buildcraftcore:wrench",
      "buildcraftcore:engine_redstone",
      "buildcraftenergy:engine_stone",
@@ -7829,6 +7840,7 @@
      "buildcraftcore:paintbrush/orange",
      "buildcraftcore:paintbrush/white",
      "buildcraftcore:map_location",
+     "buildcraftcore:marker_connector",
      "buildcraftcore:redstone_control_module"
     ]
    },
@@ -7905,6 +7917,10 @@
    "buildcraftcore:",
    "buildcraftcore:",
    "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
    "buildcraftcore:black",
    "buildcraftcore:blue",
    "buildcraftcore:brown",
@@ -7946,6 +7962,8 @@
   ],
   "loot": [
    "buildcraftcore:engine",
+   "buildcraftcore:marker_path",
+   "buildcraftcore:marker_volume",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:pipe_holder"
