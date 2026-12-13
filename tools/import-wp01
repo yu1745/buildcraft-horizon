@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Imports what work package 01 (materials and basic items) needs from BCCE: the wrench, the gears,
+# the paintbrushes, the map location, the redstone controlling module and the fragile fluid shard,
+# with their models, textures, declarations, names and the main creative tab.
+#   tools/import-wp01
+# Run it after tools/import-slice1: the language files are appended to, and slice1 writes the first
+# of their keys. See tools/wp01_assets.py for what is written and why two item definitions differ
+# from BCCE's.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+python3 -B "$root/tools/wp01_assets.py"
