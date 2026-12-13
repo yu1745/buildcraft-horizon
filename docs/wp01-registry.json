@@ -7573,11 +7573,22 @@
  ],
  "extras": {
   "items": [
+   "buildcraftlib:fluid_canister",
+   "buildcraftlib:fluid_partial",
+   "buildcraftlib:fluid_port",
+   "buildcraftlib:fluid_small",
+   "buildcraftlib:fluid_tank",
+   "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test"
   ],
   "blocks": [
    "buildcraftcore:laser_test",
+   "buildcraftlib:fluid_partial",
+   "buildcraftlib:fluid_port",
+   "buildcraftlib:fluid_small",
+   "buildcraftlib:fluid_tank",
+   "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test"
   ]
@@ -7730,6 +7741,12 @@
    "buildcraftenergy:engine_fe",
    "buildcraftenergy:engine_iron",
    "buildcraftenergy:engine_stone",
+   "buildcraftlib:fluid_canister",
+   "buildcraftlib:fluid_partial",
+   "buildcraftlib:fluid_port",
+   "buildcraftlib:fluid_small",
+   "buildcraftlib:fluid_tank",
+   "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:clay_fluid",
@@ -7791,6 +7808,11 @@
   "blocks": [
    "buildcraftcore:engine",
    "buildcraftcore:laser_test",
+   "buildcraftlib:fluid_partial",
+   "buildcraftlib:fluid_port",
+   "buildcraftlib:fluid_small",
+   "buildcraftlib:fluid_tank",
+   "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:pipe_holder"
@@ -7946,6 +7968,11 @@
   ],
   "loot": [
    "buildcraftcore:engine",
+   "buildcraftlib:fluid_partial",
+   "buildcraftlib:fluid_port",
+   "buildcraftlib:fluid_small",
+   "buildcraftlib:fluid_tank",
+   "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcrafttransport:pipe_holder"
