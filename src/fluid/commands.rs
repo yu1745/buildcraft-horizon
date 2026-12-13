@@ -208,7 +208,14 @@ fn transfer(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>, abort: bo
             })
             .is_err();
         let after = (contents(host, from)?, contents(host, to)?);
-        return Ok(format!("aborted={refused} kept={} before=[{}] after=[{}]", before == after, before.0, before.1));
+        return Ok(format!(
+            "aborted={refused} kept={} before=[{}] | [{}] after=[{}] | [{}]",
+            before == after,
+            before.0,
+            before.1,
+            after.0,
+            after.1
+        ));
     }
     match util::move_between(host, &source, &target, max) {
         Some((_, moved)) => Ok(format!("moved={moved} {} {}", contents(host, from)?, contents(host, to)?)),

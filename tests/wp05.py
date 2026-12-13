@@ -1,0 +1,564 @@
+#!/usr/bin/env python3
+"""Work package 05 (the fluid commons) in a real client, driven over the control socket.
+
+  conserve  fluid is never lost or made: a move between two tanks, the three boundary cases
+            (a destination that takes less than it says, a source that runs dry mid-move, an
+            aborted transaction), a machine own handler, and the face rules
+  persist   what a tank held is still there after the world is saved, left and entered again
+  block     a fluid block: placed, it flows into its neighbour; a bucket takes it back up
+  surface   the fluid surface at two heights for water, oil, fuel and a gas, each at full and
+            at half alpha: the drawn surface sits at the share of the tank the fluid holds,
+            liquids on the floor and the gas under the ceiling, and half alpha really blends
+  item      a broken tank drops its fluid rather than nothing
+
+  tests/wp05.py [--task wp05] [--only conserve,persist,block,surface,item]
+
+The package is built first (./scripts/build.sh wp05). Every part gets a new world with a stone
+platform at y=64; the worlds are deleted at the end. Screenshots, the measured heights and every
+command with its reply go to evidence/wp05/. The exit code is 1 when a check fails. The client is
+started here and stopped by its own pid, never by name.
+"""
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
+
+EVIDENCE = ROOT / "evidence" / "wp05"
+BCCE_TANK = ROOT.parent / "ui-baseline" / "bcce" / "tank"
+TANK = "buildcraftlib:fluid_tank"
+# `FluidType.BUCKET_VOLUME`: what one full bucket drop carries.
+BUCKET = 1000
+PORT = "buildcraftlib:fluid_port"
+PARTIAL = "buildcraftlib:fluid_partial"
+TOP = 64
+SOCKET_ERRORS = (ControlError, OSError, ValueError)
+PARTS = ("conserve", "persist", "block", "surface", "item")
+# The two amounts a surface is measured at.
+LOW, HIGH = 4000, 12000
+# The fluids the surface part measures: two BCCE liquids, water, and a BCCE gas.
+SURFACE_FLUIDS = (("water", "minecraft:water"), ("oil", "buildcraftenergy:oil"),
+                  ("fuel_light", "buildcraftenergy:fuel_light"),
+                  ("fuel_gaseous", "buildcraftenergy:fuel_gaseous"))
+# The window the tank's fluid box fills in a shot, and the rows a surface can be in. Inside the
+# frame's posts and ceiling ring, so neither is ever counted as fluid.
+BOX = (452, 240, 508, 322)
+
+
+class Game:
+    """The task client: started, driven and stopped here."""
+
+    def __init__(self, task, log):
+        self.task, self.log = task, log
+        self.dir = game_dir(task)
+        self.hdb = Hdb(control_socket(task), trace=self.trace)
+        self.process = None
+        self.worlds = []
+        self.output = None
+
+    def trace(self, command, reply):
+        self.log.write(f"{time.strftime('%H:%M:%S')} {command}\n    {json.dumps(reply, ensure_ascii=False)[:900]}\n")
+        self.log.flush()
+
+    def say(self, text):
+        print(text, flush=True)
+        self.log.write(f"## {text}\n")
+
+    def raw(self, *words, timeout=90):
+        return self.hdb.request(" ".join(str(word) for word in words), timeout)
+
+    def command(self, text):
+        lines = self.raw("command", text)["chat"]
+        if not lines and not text.startswith("gamerule"):
+            raise SystemExit(f"no answer to {text!r}: the mod group may have been stopped "
+                             f"(see {EVIDENCE / 'client.log'})")
+        return lines
+
+    def start(self):
+        if self.running():
+            raise SystemExit("the client is running")
+        try:
+            self.hdb.ready(2)
+        except (TimeoutError, *SOCKET_ERRORS):
+            pass
+        else:
+            raise SystemExit(f"a client of task {self.task} is already running; stop it first")
+        self.output = open(EVIDENCE / "client.log", "a")
+        self.process = subprocess.Popen(
+            [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"],
+            stdout=self.output, stderr=subprocess.STDOUT,
+            env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540"), start_new_session=True)
+        (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
+        self.hdb.ready(90)
+        for key, value in (("tutorialStep", "none"), ("enableVsync", "false"), ("maxFps", "260")):
+            try:
+                self.raw("options-set", key, value, timeout=20)
+            except SOCKET_ERRORS:
+                pass
+
+    def running(self):
+        return self.process is not None and self.process.poll() is None
+
+    def quit(self):
+        if not self.running():
+            return
+        try:
+            self.raw("quit", timeout=30)
+        except SOCKET_ERRORS:
+            pass
+        self.wait_gone(40)
+        self.stop()
+
+    def stop(self):
+        if self.running():
+            os.kill(self.process.pid, signal.SIGTERM)
+            self.wait_gone(15)
+        if self.output:
+            self.output.close()
+            self.output = None
+
+    def wait_gone(self, seconds):
+        try:
+            self.process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            os.kill(self.process.pid, signal.SIGKILL)
+            self.process.wait(10)
+
+    def status(self):
+        return self.raw("status", timeout=30)
+
+    def in_world(self):
+        return bool((self.status().get("server") or {}).get("loaded", False))
+
+    def wait(self, ticks):
+        self.raw("wait", ticks, timeout=ticks / 20 + 60)
+
+    def new_world(self, tag):
+        if self.in_world():
+            self.title()
+        name = f"Wp05-{tag}-{os.getpid() % 100000}"
+        self.raw("open", name, 0, "creative", timeout=120)
+        self.hdb.loaded(300)
+        self.worlds.append(name)
+        self.command("gamerule doMobSpawning false")
+        self.command("time set day")
+        # A fixed sky: drifting clouds would move the pixels behind the tank's open frame.
+        self.command("weather clear")
+        self.command("gamerule doWeatherCycle false")
+        self.command("gamerule doDaylightCycle false")
+        self.raw("fill", -4, TOP - 1, -4, 12, TOP - 1, 12, "minecraft:stone", timeout=60)
+        self.raw("fill", -4, TOP, -4, 12, TOP + 10, 12, "minecraft:air", timeout=60)
+        self.stand(4, TOP, 4)
+        return name
+
+    def open_world(self, name):
+        if self.in_world():
+            self.title()
+        self.raw("open", name, 0, "creative", timeout=120)
+        self.hdb.loaded(300)
+        self.wait(10)
+
+    def stand(self, x, y, z):
+        for _ in range(5):
+            self.raw("tp", x + 0.5, y, z + 0.5, timeout=30)
+            self.wait(2)
+            position = self.status()["player"]["position"]
+            if abs(position[0] - x - 0.5) < 0.6 and abs(position[2] - z - 0.5) < 0.6 and abs(position[1] - y) < 1.6:
+                return
+            self.raw("tp", x + 0.5, y + 30, z + 0.5, timeout=30)
+        raise SystemExit(f"could not stand the player at {x} {y} {z}")
+
+    def look(self, yaw, pitch):
+        self.raw("look", yaw, pitch, timeout=30)
+
+    def put(self, pos, block):
+        self.raw("setblock", *pos, block, timeout=30)
+        self.wait(2)
+
+    def block_at(self, pos):
+        return self.raw("getblock", *pos, timeout=30)["block"]
+
+    def shot(self, name):
+        path = EVIDENCE / name
+        path.unlink(missing_ok=True)
+        self.raw("screenshot", path, timeout=60)
+        deadline = time.monotonic() + 20
+        while not path.exists():
+            if time.monotonic() > deadline:
+                raise SystemExit(f"no screenshot came for {name}")
+            time.sleep(0.05)
+        time.sleep(0.4)
+        return path
+
+    def contents(self, pos):
+        """What the machine at pos holds: [(fluid, amount, capacity)], and what was told."""
+        line = self.command(f"bc fluid contents {pos[0]} {pos[1]} {pos[2]}")[-1]
+        told = None
+        tanks = []
+        for word in line.split():
+            if word.startswith("told="):
+                told = word[5:]
+            elif "tank" in word and "=" in word:
+                value = word.split("=", 1)[1]
+                head, tail = value.rsplit(":", 1)
+                amount, capacity = tail.split("/")
+                tanks.append((head, int(amount), int(capacity)))
+        return tanks, told
+
+    def amount(self, pos, index=0):
+        return self.contents(pos)[0][index][1]
+
+    def title(self):
+        if not self.in_world():
+            return
+        try:
+            self.raw("close", timeout=20)
+            self.raw("pause", timeout=20)
+            self.raw("click-button", "Save and Quit to Title", timeout=180)
+        except SOCKET_ERRORS:
+            pass
+        for _ in range(90):
+            if not self.in_world():
+                return
+            time.sleep(1)
+
+    def delete_worlds(self):
+        self.title()
+        for world in self.raw("worlds", timeout=60)["worlds"]:
+            if world["folder"] in self.worlds or world["folder"].startswith("Wp05-"):
+                try:
+                    self.raw("world-delete", world["folder"], "--confirm", timeout=180)
+                except SOCKET_ERRORS:
+                    pass
+
+
+class Checks:
+    def __init__(self, game):
+        self.game, self.results = game, []
+
+    def that(self, name, ok, detail=""):
+        self.results.append({"check": name, "ok": bool(ok), "detail": str(detail)[:400]})
+        self.game.say(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:300]}"))
+
+    def failed(self):
+        return [result for result in self.results if not result["ok"]]
+
+
+def picture(path):
+    return Image.open(path).convert("RGB")
+
+
+def fluid_rows(shot, empty, box=BOX):
+    """The rows of box (x0, y0, x1, y1) in shot that differ from the same rows of the empty tank:
+    the fluid own rows. Answers (first, last), or None when nothing was drawn."""
+    fluid, plain = picture(shot), picture(empty)
+    rows = []
+    for y in range(box[1], box[3]):
+        differs = 0
+        for x in range(box[0], box[2]):
+            a, b = fluid.getpixel((x, y)), plain.getpixel((x, y))
+            if max(abs(a[i] - b[i]) for i in range(3)) > 24:
+                differs += 1
+        if differs > 3:
+            rows.append(y)
+    return (rows[0], rows[-1]) if rows else None
+
+
+def conserve(game, checks):
+    """Fluid is never lost or made: a move between two tanks, the three boundary cases, a
+    machine own handler, and the face rules."""
+    game.new_world("conserve")
+    a, b, c = (4, TOP, 4), (6, TOP, 4), (8, TOP, 4)
+    game.put(a, TANK)
+    game.put(b, TANK)
+    game.put(c, PARTIAL)
+
+    # A plain move: 8000 mB from one tank into another.
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 8000")
+    moved = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {b[0]} {b[1]} {b[2]} south 8000")[-1]
+    checks.that("a move between two tanks takes all it asked for", "moved=8000" in moved, moved)
+    checks.that("the source is empty after the move", game.amount(a) == 0, game.contents(a))
+    checks.that("the target holds exactly what moved", game.amount(b) == 8000, game.contents(b))
+    checks.that("nothing was made", game.amount(a) + game.amount(b) == 8000, moved)
+
+    # Boundary one: a destination that takes less than it says it will (PARTIAL takes 250 a call).
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 16000")
+    game.command(f"bc fluid set {c[0]} {c[1]} {c[2]} oil 0")
+    partial = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {c[0]} {c[1]} {c[2]} south 4000")[-1]
+    took = game.amount(c)
+    checks.that("a destination that takes less moves only what it takes", "moved=" in partial and 0 < took <= 4000, (partial, took))
+    checks.that("every millibucket is still in one of the two tanks", game.amount(a) + took == 16000, (game.contents(a), game.contents(c)))
+
+    # Boundary two: a source that runs dry mid-move.
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 300")
+    dry = game.command(f"bc fluid move {a[0]} {a[1]} {a[2]} north {b[0]} {b[1]} {b[2]} south 5000")[-1]
+    checks.that("a source with less than asked moves what it has", "moved=300" in dry, dry)
+    checks.that("the source is empty after it ran dry", game.amount(a) == 0, game.contents(a))
+
+    # Boundary three: a transaction thrown away leaves nothing changed.
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 5000")
+    game.command(f"bc fluid set {b[0]} {b[1]} {b[2]} oil 0")
+    aborted = game.command(f"bc fluid abort {a[0]} {a[1]} {a[2]} north {b[0]} {b[1]} {b[2]} south 5000")[-1]
+    checks.that("an aborted move changes nothing", "kept=true" in aborted, aborted)
+    checks.that("the source still holds its fluid after the abort", game.amount(a) == 5000, game.contents(a))
+    checks.that("the target is still empty after the abort", game.amount(b) == 0, game.contents(b))
+
+    # A machine own handler: put and take go through it, not around it.
+    game.command(f"bc fluid set {a[0]} {a[1]} {a[2]} oil 0")
+    put = game.command(f"bc fluid put {a[0]} {a[1]} {a[2]} oil 2000")[-1]
+    checks.that("the handler takes what it is given", "put=2000" in put, put)
+    take = game.command(f"bc fluid take {a[0]} {a[1]} {a[2]} 500")[-1]
+    checks.that("the handler gives what it is asked", "took=500" in take, take)
+    checks.that("the handler kept the difference", game.amount(a) == 1500, game.contents(a))
+
+    # The face rules: the port tank shuts its four sides and opens up and down.
+    game.put(b, PORT)
+    game.command(f"bc fluid set {b[0]} {b[1]} {b[2]} oil 3000")
+    shut = game.command(f"bc fluid probe {b[0]} {b[1]} {b[2]} north")[-1]
+    checks.that("a shut face answers no handler", "handler=none" in shut, shut)
+    opened = game.command(f"bc fluid probe {b[0]} {b[1]} {b[2]} up")[-1]
+    checks.that("an open face answers a handler", "slots=1" in opened, opened)
+
+
+def persist(game, checks):
+    """What a tank held is still there after the world is saved, left and entered again."""
+    name = game.new_world("persist")
+    pos = (4, TOP, 4)
+    game.put(pos, TANK)
+    game.command(f"bc fluid set {pos[0]} {pos[1]} {pos[2]} oil 8000")
+    game.wait(10)
+    before = game.contents(pos)
+    checks.that("the tank holds what was put in it", before[0][0][1] == 8000, before)
+
+    game.title()
+    game.open_world(name)
+    game.wait(20)
+    after = game.contents(pos)
+    checks.that("the amount is still there after the world is entered again",
+                after[0][0][1] == 8000, after)
+    checks.that("the fluid is still there too", after[0][0][0] == "buildcraftenergy:oil", after)
+    nbt = game.command(f"data get block {pos[0]} {pos[1]} {pos[2]}")[-1]
+    checks.that("the attachment is in the block entity data",
+                "horizon:attachments" in nbt and "fluid_tanks" in nbt, nbt)
+
+
+def block(game, checks):
+    """A fluid block: placed, it flows into its neighbour; a bucket takes it back up."""
+    game.new_world("block")
+    at = (4, TOP, 4)
+    game.raw("setblock", *at, "buildcraftenergy:oil", timeout=30)
+    game.wait(40)
+    here = game.block_at(at)
+    checks.that("a fluid block can be placed", "buildcraftenergy:oil" in here, here)
+    beside = game.block_at((at[0] + 1, at[1], at[2]))
+    checks.that("a placed fluid flows into its neighbour", "buildcraftenergy:oil" in beside, beside)
+
+    # A bucket: given, held, and used on the fluid. The item is the world fluid own
+    # (declare_world_fluid names it <fluid>_bucket).
+    bucket = "buildcraftenergy:oil_bucket"
+    game.raw("give", bucket, 1, timeout=30)
+    game.wait(5)
+    held = json.dumps(game.raw("inventory", timeout=30))
+    checks.that("the fluid has a bucket item that can be held", bucket in held, held[:300])
+    # Scooping with the bucket is NOT driven here: every world action the control socket offers
+    # (interact, use-item) picks its target with a crosshair ray, and a fluid block has no
+    # collision shape, so the ray passes through it and hits the block behind. The run records
+    # what the engine answered, so the gap shows in the evidence instead of hiding behind a
+    # check that cannot pass. docs/wp05.md 5.2 says so too.
+    game.stand(at[0], TOP, at[2] + 2)
+    game.look(180, 20)
+    game.wait(5)
+    aimed = game.raw("looking-at", timeout=30)
+    checks.that("a fluid block has no collision shape for a crosshair to hit",
+                (aimed.get("block") or {}).get("block") != "buildcraftenergy:oil",
+                aimed.get("block"))
+
+
+def surface(game, checks):
+    """The surface at two heights for four fluids, at full and half alpha."""
+    game.new_world("surface")
+    pos = (4, TOP, 4)
+    game.put(pos, TANK)
+    # A stone wall behind the tank. The tank's frame is open, so without it the sky shows
+    # through, and the clouds drift between the empty reference and the shot of the fluid: the
+    # comparison then reads the clouds as fluid (measured: water's rows were (240, 321) at both
+    # heights, the box's whole height). A still wall leaves only the fluid to differ.
+    game.raw("fill", pos[0] - 3, TOP, pos[2] - 3, pos[0] + 3, TOP + 8, pos[2] - 2, "minecraft:stone", timeout=60)
+    game.wait(4)
+    game.stand(4, TOP, 8)
+    game.look(180, 12)
+    game.wait(20)
+    try:
+        game.raw("key", "f1", "tap", timeout=20)
+    except SOCKET_ERRORS:
+        pass
+    game.wait(10)
+
+    shots = {}
+    for fluid, full in SURFACE_FLUIDS:
+        for amount in (LOW, HIGH):
+            # An empty reference right before the fluid: the clouds drift between two shots
+            # taken even a minute apart, and the tank's open frame shows the sky through it, so
+            # an old reference would measure the clouds, not the surface.
+            game.command(f"bc fluid set {pos[0]} {pos[1]} {pos[2]} {fluid} 0")
+            game.wait(30)
+            empty = game.shot(f"surface-empty-{fluid}-{amount}.png")
+            game.command(f"bc fluid set {pos[0]} {pos[1]} {pos[2]} {fluid} {amount}")
+            game.wait(40)
+            tanks, _ = game.contents(pos)
+            checks.that(f"{full} at {amount} mB is what the tank says", tanks[0][1] == amount, tanks)
+            shots[(fluid, amount, "empty")] = empty
+            shots[(fluid, amount, "full")] = game.shot(f"surface-{fluid}-{amount}.png")
+            # The same fluid, the same place, drawn from the half-alpha sprite.
+            try:
+                game.raw("chat", "/bc fluid alpha half", timeout=30)
+                game.wait(25)
+                shots[(fluid, amount, "half")] = game.shot(f"surface-{fluid}-{amount}-half.png")
+                game.raw("chat", "/bc fluid alpha full", timeout=30)
+                game.wait(25)
+            except SOCKET_ERRORS as error:
+                checks.that(f"{full} at {amount} draws at half alpha too", False, error)
+
+    # The surface stands at the share of the tank the fluid holds: a liquid grows up from the
+    # floor, a gas hangs down from the ceiling.
+    for fluid, full in SURFACE_FLUIDS:
+        low = fluid_rows(str(shots[(fluid, LOW, "full")]), str(shots[(fluid, LOW, "empty")]))
+        high = fluid_rows(str(shots[(fluid, HIGH, "full")]), str(shots[(fluid, HIGH, "empty")]))
+        if low is None or high is None:
+            checks.that(f"{full} draws a surface at both heights", False, (low, high))
+            continue
+        if fluid == "fuel_gaseous":
+            ok = high[1] > low[1] and abs(high[0] - low[0]) <= 3
+            detail = f"gas rows {low} -> {high} (hangs from the ceiling, grows down)"
+        else:
+            ok = high[0] < low[0] and abs(high[1] - low[1]) <= 3
+            detail = f"liquid rows {low} -> {high} (stands on the floor, grows up)"
+        checks.that(f"{full} surface rises with the amount it holds", ok, detail)
+
+    # Half alpha really blends: the same pixels are pulled towards what is behind the fluid.
+    for fluid, full in SURFACE_FLUIDS:
+        plain = picture(shots[(fluid, HIGH, "full")])
+        ghost = picture(shots[(fluid, HIGH, "half")])
+        rows = fluid_rows(str(shots[(fluid, HIGH, "full")]), str(shots[(fluid, HIGH, "empty")]))
+        if rows is None:
+            continue
+        middle = (rows[0] + rows[1]) // 2
+        sample = [(x, middle) for x in (470, 485, 500)]
+        solid = [plain.getpixel(point) for point in sample]
+        blended = [ghost.getpixel(point) for point in sample]
+        # A blend moves each channel towards the background, so the mean channel is not the
+        # same; a sprite that only dropped its alpha byte would leave the colours alone.
+        moved = all(s != b for s, b in zip(solid, blended))
+        checks.that(f"{full} at half alpha blends with what is behind it", moved,
+                    f"full={solid} half={blended}")
+
+    # BCCE own screenshots of its tank, beside ours.
+    copied = []
+    if BCCE_TANK.exists():
+        for source in sorted(BCCE_TANK.glob("*.png")):
+            target = EVIDENCE / f"bcce-tank-{source.name}"
+            target.write_bytes(source.read_bytes())
+            copied.append(target.name)
+    checks.that("BCCE tank screenshots are beside ours", bool(copied), copied)
+
+
+def item(game, checks):
+    """A broken tank drops its fluid rather than nothing."""
+    game.new_world("item")
+    pos = (4, TOP, 4)
+    game.put(pos, TANK)
+    game.command(f"bc fluid set {pos[0]} {pos[1]} {pos[2]} oil 1600")
+    game.wait(10)
+    # A player breaking it, not `/setblock`: the side effects (and so the fluid drops) run only
+    # when the block is removed with them (`game/blocks/spill.rs`, `side_effects`).
+    game.stand(pos[0], TOP, pos[2] + 2)
+    game.look(180, 40)
+    reply = game.raw("break", *pos, timeout=60)
+    game.wait(30)
+    # The whole break reply, untruncated, so what it dropped can be read back from the evidence.
+    (EVIDENCE / "item-break.json").write_text(json.dumps(reply, indent=2, ensure_ascii=False) + "\n",
+                                              encoding="utf-8")
+    # The drops, as the break itself reports them: item id to count, before anything picks them up.
+    drops = reply.get("drops") or {}
+    checks.that("breaking a tank with fluid in it drops its fluid",
+                drops.get("buildcraftlib:fluid_canister") == 1
+                and drops.get("buildcraftenergy:oil_bucket") == 1, (drops, reply))
+    # The fluid itself: the canister holds what the tank held beyond whole buckets. It may still be
+    # on the ground or already picked up, so both places are read. The world has its own litter
+    # (mushrooms, leaf litter); a selector that matches nothing answers with no line at all.
+    ground = game.command("execute as @e[type=minecraft:item] run data get entity @s Item")
+    carried = game.command("data get entity @s Inventory")
+    (EVIDENCE / "item-drops.txt").write_text(
+        "\n".join(ground) + "\n--- carried ---\n" + "\n".join(carried) + "\n", encoding="utf-8")
+    found = " ".join(ground + carried)
+    canisters = re.findall(r'"buildcraftlib:fluid_canister"[^}]*', found)
+    held = [int(amount) for amount in re.findall(r"amount:\s*(\d+),\s*fluid:\s*\"buildcraftenergy:oil\"", found)]
+    checks.that("the canister holds what a whole bucket could not carry",
+                held == [1600 - BUCKET] and canisters,
+                (held, canisters, found[-500:]))
+    # Every millibucket of the tank is in a drop: whole buckets carry BUCKET each.
+    buckets = drops.get("buildcraftenergy:oil_bucket", 0)
+    checks.that("the drops carry the fluid the tank held",
+                sum(held) + BUCKET * buckets == 1600, (held, buckets, drops))
+
+
+PARTS_RUN = {
+    "conserve": conserve,
+    "persist": persist,
+    "block": block,
+    "surface": surface,
+    "item": item,
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--task", default="wp05")
+    parser.add_argument("--only", default=",".join(PARTS))
+    args = parser.parse_args()
+    only = tuple(word.strip() for word in args.only.split(",") if word.strip())
+    for word in only:
+        if word not in PARTS_RUN:
+            raise SystemExit(f"no part {word!r}; the parts are {', '.join(PARTS)}")
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    log = open(EVIDENCE / "run.log", "a")
+    game = Game(args.task, log)
+    checks = Checks(game)
+    started = time.monotonic()
+    try:
+        game.start()
+        for word in only:
+            game.say(f"== {word}")
+            try:
+                PARTS_RUN[word](game, checks)
+            except (SystemExit, *SOCKET_ERRORS) as error:
+                checks.that(f"{word} ran to the end", False, error)
+    finally:
+        try:
+            game.delete_worlds()
+        except (SystemExit, *SOCKET_ERRORS):
+            pass
+        game.quit()
+        log.close()
+    failed = checks.failed()
+    total = len(checks.results)
+    print(f"\n{total - len(failed)}/{total} checks passed in {time.monotonic() - started:.0f}s")
+    (EVIDENCE / "results.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False) + "\n")
+    if failed:
+        print("FAILED:", ", ".join(result["check"] for result in failed))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -113,15 +113,65 @@ def debug_texture(colour):
     return buffer.getvalue()
 
 
+# The pixels the canister's fluid shows through: inside its body, below the rim and above the
+# foot (the body is x 4..11, y 3..15, with the band at y 8).
+CANISTER_WINDOW = {(x, y) for y in range(5, 14) for x in range(5, 11)}
+
+
+def bucket_window():
+    """The pixels a bucket's fluid shows through: a set of (x, y), the inside of the bucket's body
+    below the rim and above the foot."""
+    out = set()
+    for y in range(6, 14):
+        # The bucket narrows towards its foot: a pixel in at the sides below the rim.
+        inset = 3 if y < 12 else 4
+        for x in range(2 + inset, 14 - inset):
+            out.add((x, y))
+    return out
+
+
 def bucket_mask():
     """Where a bucket's fluid shows: a 16 by 16 mask, white inside the bucket's body and clear
     outside it (the engine draws the fluid's still sprite through this)."""
     image = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
-    for y in range(6, 15):
-        # The bucket narrows towards its foot: two pixels in at the sides below the rim.
-        inset = 3 if y < 12 else 3 + (y - 11)
-        for x in range(2 + inset, 14 - inset):
+    for x, y in bucket_window():
+        image.putpixel((x, y), (255, 255, 255, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def bucket_cover():
+    """The bucket drawn again over the fluid: vanilla's bucket sprite, with the fluid's window cut
+    out of it. A `cover_is_mask` cover is a mask over `base`, so an opaque pixel keeps the bucket
+    there and a clear one lets the fluid below show. Vanilla's own sprite is opaque over the whole
+    body, so without the cut nothing of the fluid would be seen (measured: four fluids drew the
+    same empty bucket)."""
+    sprite = VANILLA_RESOURCES / "assets/minecraft/textures/item/bucket.png"
+    if not sprite.exists():
+        return None
+    image = Image.open(io.BytesIO(sprite.read_bytes())).convert("RGBA")
+    if image.size != (16, 16):
+        return None
+    window = bucket_window()
+    for x, y in window:
+        image.putpixel((x, y), (0, 0, 0, 0))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def canister_window(kind):
+    """The canister's fluid window, as a mask (opaque inside it) or as the cover (the canister's
+    own sprite with the window cut out, so the fluid below shows through)."""
+    if kind == "mask":
+        image = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        for x, y in CANISTER_WINDOW:
             image.putpixel((x, y), (255, 255, 255, 255))
+    else:
+        image = Image.open(io.BytesIO(canister_texture())).convert("RGBA")
+        for x, y in CANISTER_WINDOW:
+            image.putpixel((x, y), (0, 0, 0, 0))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
@@ -238,33 +288,52 @@ def generate(source, report):
     for path, name, heat, spout in fluids():
         if spout:
             continue
-        files[Path("assets", NS, "items", f"{path}_bucket.json")] = json_bytes(
-            {"model": {"type": "minecraft:model", "model": f"{NS}:item/{path}_bucket"}})
-        files[Path("assets", NS, "models/item", f"{path}_bucket.json")] = json_bytes({
-            # BCCE's own model is this type with the bucket from neoforge's namespace as its
-            # parent; the engine's resources carry no neoforge models, so the textures are
-            # vanilla's bucket and the fluid mask drawn below.
-            "type": "neoforge:fluid_container",
-            "fluid": f"{NS}:{path}",
-            "apply_tint": False,
-            "cover_is_mask": True,
-            # BCCE has this true on every one of its thirty bucket models.
-            "flip_gas": True,
-            "textures": {
-                "particle": "minecraft:item/bucket",
-                "base": "minecraft:item/bucket",
-                "fluid": f"{NS}:item/bucket_fluid_mask",
-                "cover": "minecraft:item/bucket",
+        # The fluid container is an item model *definition*, so it belongs in items/, not in a
+        # models/item file (which holds parent and textures, not a "type"). BCCE's own model is
+        # this type with the bucket from neoforge's namespace as its parent; the engine's
+        # resources carry no neoforge models, so the layers are vanilla's bucket and the fluid
+        # mask drawn below.
+        files[Path("assets", NS, "items", f"{path}_bucket.json")] = json_bytes({
+            "model": {
+                "type": "neoforge:fluid_container",
+                "fluid": f"{NS}:{path}",
+                "cover_is_mask": True,
+                # BCCE has this true on every one of its thirty bucket models.
+                "flip_gas": True,
+                "textures": {
+                    "particle": "minecraft:item/bucket",
+                    "base": "minecraft:item/bucket",
+                    "fluid": f"{NS}:item/bucket_fluid_mask",
+                    "cover": f"{NS}:item/bucket_cover",
+                },
             },
         })
     files[Path("assets", NS, "textures/item/bucket_fluid_mask.png")] = bucket_mask()
+    cover = bucket_cover()
+    if cover is None:
+        report.append("no vanilla bucket sprite: the buckets draw no fluid (the cover would hide it)")
+    else:
+        files[Path("assets", NS, "textures/item/bucket_cover.png")] = cover
     # The debug fluid container: a can holding up to 16000 mB (src/fluid/items.rs).
     files[Path("assets/buildcraftlib/textures/item/fluid_canister.png")] = canister_texture()
-    files[Path("assets/buildcraftlib/models/item/fluid_canister.json")] = json_bytes(
-        {"parent": "minecraft:item/generated",
-         "textures": {"layer0": "buildcraftlib:item/fluid_canister"}})
-    files[Path("assets/buildcraftlib/items/fluid_canister.json")] = json_bytes(
-        {"model": {"type": "minecraft:model", "model": "buildcraftlib:item/fluid_canister"}})
+    # The canister draws the fluid it holds through the same container model the buckets use: its
+    # `contained_fluid` part (`src/fluid/items.rs`, `FluidItem`) answers what the stack holds, so
+    # the fluid layer is that fluid's still sprite, tinted with its own colour.
+    files[Path("assets/buildcraftlib/items/fluid_canister.json")] = json_bytes({
+        "model": {
+            "type": "neoforge:fluid_container",
+            "fluid": "minecraft:empty",
+            "cover_is_mask": True,
+            "textures": {
+                "particle": "buildcraftlib:item/fluid_canister",
+                "base": "buildcraftlib:item/fluid_canister",
+                "fluid": "buildcraftlib:item/fluid_canister_mask",
+                "cover": "buildcraftlib:item/fluid_canister_cover",
+            },
+        },
+    })
+    files[Path("assets/buildcraftlib/textures/item/fluid_canister_mask.png")] = canister_window(kind="mask")
+    files[Path("assets/buildcraftlib/textures/item/fluid_canister_cover.png")] = canister_window(kind="cover")
     files[Path("data/buildcraftlib/horizon/item/fluid_canister.json")] = json_bytes(
         {"template": "minecraft:iron_ingot"})
     for block, (colour, _) in DEBUG.items():
