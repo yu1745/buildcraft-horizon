@@ -59,6 +59,35 @@ impl BlockEntityPart for Entity {
         }
     }
 
+    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        crate::fluid::gui::tick(host, event.pos, event);
+        crate::gui::menu::grown(host, event);
+    }
+
+    fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        (event.block == crate::fluid::debug::TANK).then(|| crate::gui::screen(&crate::fluid::gui::SCREEN))
+    }
+
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        crate::gui::frame::draw(host, event.draw, event.origin, event.data, &crate::fluid::gui::SCREEN);
+    }
+
+    fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        crate::gui::frame::click(host, event.at, event.right, &crate::fluid::gui::SCREEN)
+    }
+
+    fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        crate::gui::frame::tooltip(host, event.at, event.lines, &crate::fluid::gui::SCREEN);
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        crate::gui::frame::press(host, event, &crate::fluid::gui::SCREEN);
+    }
+
     fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
         event.ticks = true;
     }

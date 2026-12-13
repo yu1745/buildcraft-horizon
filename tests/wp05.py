@@ -45,7 +45,7 @@ TOTAL = "buildcraftlib:fluid_totalcap"
 PARTIAL_STEP = 250
 TOP = 64
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("conserve", "persist", "block", "surface", "item", "animate", "tooltip")
+PARTS = ("conserve", "persist", "block", "surface", "item", "animate", "tooltip", "gui")
 # The two amounts a surface is measured at.
 LOW, HIGH = 4000, 12000
 # The fluids the surface part measures: two BCCE liquids, water, and a BCCE gas.
@@ -768,6 +768,63 @@ def tooltip(game, checks):
     game.wait(5)
 
 
+def gui(game, checks):
+    """The GUI's tank control (`gui::frame::Ui::tank`) in a real screen: the debug tank's own
+    menu draws what the machine holds, at the right height, with the fluid's sprite tiled and a
+    tooltip naming it."""
+    game.new_world("gui")
+    tank = (4, TOP, 4)
+    game.put(tank, TANK)
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 8000")
+    game.command("clear")
+    game.wait(4)
+    game.stand(tank[0], TOP, tank[2] + 2)
+    game.raw("interact", *tank, "south", timeout=60)
+    game.wait(30)
+    screen = game.raw("screen", timeout=30)
+    checks.that("an empty hand on the debug tank opens its menu",
+                screen.get("screen") == "container", screen.get("title"))
+    shot = game.shot("gui-tank-oil-8000.png")
+    # The panel (268x236) is centred in the 480x270 GUI: the tank is at (20,20) 20x48 inside it.
+    for steps in (1, -1):
+        game.raw("scroll-at", 136, 60, steps, timeout=30)
+        game.wait(20)
+    game.wait(40)
+    hover = game.shot("gui-tank-oil-8000-hover.png")
+    checks.that("the tank control answers with a tooltip",
+                picture(shot).crop((200, 40, 600, 140)).tobytes()
+                != picture(hover).crop((200, 40, 600, 140)).tobytes(),
+                hover.name)
+    # The same tank at 25% and 75%: the fluid's top edge moves, its bottom stays on the floor.
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 4000")
+    game.wait(20)
+    quarter = picture(game.shot("gui-tank-oil-4000.png"))
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 12000")
+    game.wait(20)
+    three_quarters = picture(game.shot("gui-tank-oil-12000.png"))
+    low, high = quarter.getpixel((270, 160)), three_quarters.getpixel((270, 160))
+    top_low, top_high = quarter.getpixel((270, 110)), three_quarters.getpixel((270, 110))
+    checks.that("the tank control's fluid stands on its floor at both heights",
+                max(abs(low[i] - high[i]) for i in range(3)) <= 3 and low != top_low, (low, high))
+    checks.that("the tank control's fluid rises with the amount",
+                top_low != top_high, (top_low, top_high))
+    # Water, for the sprite's own texture: a blue tiled square, not a flat colour.
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} water 8000")
+    game.wait(20)
+    water = picture(game.shot("gui-tank-water-8000.png"))
+    sample = water.getpixel((270, 150))
+    checks.that("the tank control draws a vanilla fluid as its colour",
+                sample[2] > sample[0] + 20, sample)
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} fuel_light 8000")
+    game.wait(20)
+    fuel = picture(game.shot("gui-tank-fuel-8000.png"))
+    sample = fuel.getpixel((270, 150))
+    checks.that("the tank control tiles a BCCE fluid's own sprite",
+                sample[0] > 100 and sample[1] > 100 and sample[2] < 80, sample)
+    game.raw("close", timeout=30)
+    game.wait(5)
+
+
 PARTS_RUN = {
     "conserve": conserve,
     "persist": persist,
@@ -776,6 +833,7 @@ PARTS_RUN = {
     "item": item,
     "animate": animate,
     "tooltip": tooltip,
+    "gui": gui,
 }
 
 

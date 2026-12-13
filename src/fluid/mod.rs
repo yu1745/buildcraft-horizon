@@ -16,6 +16,7 @@ pub mod debug;
 pub mod declare;
 pub mod drops;
 pub mod geom;
+pub mod gui;
 pub mod items;
 pub mod render;
 pub mod smoothing;
@@ -35,7 +36,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     declare::register_blocks(r);
     items::register(r);
     render::register_payloads(r);
-    debug::register(r)
+    debug::register(r)?;
+    gui::register(r)
 }
 
 /// The item component a container keeps its fluid in (`items::CONTENT`), registered before any
