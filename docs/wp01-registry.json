@@ -82,49 +82,49 @@
    "id": "buildcraftcore:wrench",
    "owner": "01",
    "note": "扳手",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:redstone_control_module",
    "owner": "01/04",
    "note": "物品归 01，装卸行为归 04",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:gears/gear_wood",
    "owner": "01",
    "note": "齿轮",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:gears/gear_stone",
    "owner": "01",
    "note": "齿轮",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:gears/gear_iron",
    "owner": "01",
    "note": "齿轮",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:gears/gear_gold",
    "owner": "01",
    "note": "齿轮",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:gears/gear_diamond",
    "owner": "01",
    "note": "齿轮",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/clean",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:marker_connector",
@@ -142,7 +142,7 @@
    "id": "buildcraftcore:map_location",
    "owner": "01",
    "note": "地图位置（区域的读写归 28，路径/区域提供者归 19）",
-   "now": "无"
+   "now": "已有（无模型）"
   },
   {
    "id": "buildcraftcore:list",
@@ -154,7 +154,7 @@
    "id": "buildcraftcore:fragile_fluid_shard",
    "owner": "01",
    "note": "易碎流体容器（流体内容归 05）",
-   "now": "无"
+   "now": "已有（无模型）"
   },
   {
    "id": "buildcraftcore:engine_redstone",
@@ -196,97 +196,97 @@
    "id": "buildcraftcore:paintbrush/white",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/orange",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/magenta",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/light_blue",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/yellow",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/lime",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/pink",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/gray",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/light_gray",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/cyan",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/purple",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/blue",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/brown",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/green",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/red",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:paintbrush/black",
    "owner": "01",
    "note": "画刷",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftenergy:engine_stone",
@@ -2335,13 +2335,38 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:engine_redstone，条目 5）",
+   "now": "一致",
    "expected": [
+    "buildcraftcore:wrench",
     "buildcraftcore:engine_redstone",
     "buildcraftenergy:engine_stone",
     "buildcraftenergy:engine_iron",
     "buildcraftcore:engine_creative",
-    "buildcraftenergy:engine_fe"
+    "buildcraftenergy:engine_fe",
+    "buildcraftcore:gears/gear_wood",
+    "buildcraftcore:gears/gear_stone",
+    "buildcraftcore:gears/gear_iron",
+    "buildcraftcore:gears/gear_gold",
+    "buildcraftcore:gears/gear_diamond",
+    "buildcraftcore:paintbrush/clean",
+    "buildcraftcore:paintbrush/black",
+    "buildcraftcore:paintbrush/red",
+    "buildcraftcore:paintbrush/green",
+    "buildcraftcore:paintbrush/brown",
+    "buildcraftcore:paintbrush/blue",
+    "buildcraftcore:paintbrush/purple",
+    "buildcraftcore:paintbrush/cyan",
+    "buildcraftcore:paintbrush/light_gray",
+    "buildcraftcore:paintbrush/gray",
+    "buildcraftcore:paintbrush/pink",
+    "buildcraftcore:paintbrush/lime",
+    "buildcraftcore:paintbrush/yellow",
+    "buildcraftcore:paintbrush/light_blue",
+    "buildcraftcore:paintbrush/magenta",
+    "buildcraftcore:paintbrush/orange",
+    "buildcraftcore:paintbrush/white",
+    "buildcraftcore:map_location",
+    "buildcraftcore:redstone_control_module"
    ]
   },
   {
@@ -2588,7 +2613,6 @@
    ],
    "missing": [
     "buildcraftbuilders:blueprint",
-    "buildcraftcore:gears/gear_diamond",
     "buildcraftcore:marker_volume"
    ],
    "now": "等",
@@ -2623,7 +2647,6 @@
     "minecraft:yellow_dye"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_diamond",
     "buildcraftcore:marker_volume"
    ],
    "now": "等",
@@ -2644,7 +2667,6 @@
     "minecraft:yellow_dye"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_gold",
     "buildcraftcore:marker_volume"
    ],
    "now": "等",
@@ -2662,9 +2684,7 @@
     "minecraft:paper",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_gold"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -2682,8 +2702,7 @@
     "minecraft:redstone"
    ],
    "missing": [
-    "buildcraftbuilders:blueprint",
-    "buildcraftcore:gears/gear_iron"
+    "buildcraftbuilders:blueprint"
    ],
    "now": "等",
    "simple": true
@@ -2698,9 +2717,7 @@
     "buildcraftcore:gears/gear_gold",
     "minecraft:redstone_torch"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_gold"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -2717,11 +2734,7 @@
     "minecraft:diamond_pickaxe",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_diamond",
-    "buildcraftcore:gears/gear_gold",
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -2738,9 +2751,7 @@
     "minecraft:iron_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -2817,10 +2828,8 @@
     "minecraft:glass",
     "minecraft:piston"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_wood"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2833,10 +2842,8 @@
     "buildcraftcore:gears/gear_gold",
     "minecraft:diamond"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_gold"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2849,10 +2856,8 @@
     "buildcraftcore:gears/gear_stone",
     "minecraft:gold_ingot"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2865,10 +2870,8 @@
     "buildcraftcore:gears/gear_stone",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2881,10 +2884,8 @@
     "#minecraft:stone_tool_materials",
     "buildcraftcore:gears/gear_wood"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_wood"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2897,7 +2898,7 @@
     "minecraft:stick"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2926,7 +2927,7 @@
     "minecraft:yellow_dye"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2940,10 +2941,7 @@
     "buildcraftcore:wrench",
     "minecraft:redstone_torch"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_wood",
-    "buildcraftcore:wrench"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -2985,10 +2983,8 @@
     "#c:dyes/black",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3001,10 +2997,8 @@
     "#c:dyes/blue",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3017,10 +3011,8 @@
     "#c:dyes/brown",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3035,10 +3027,8 @@
     "minecraft:string",
     "minecraft:white_wool"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_wood"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3051,10 +3041,8 @@
     "#c:dyes/cyan",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3067,10 +3055,8 @@
     "#c:dyes/gray",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3083,10 +3069,8 @@
     "#c:dyes/green",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3099,10 +3083,8 @@
     "#c:dyes/light_blue",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3115,10 +3097,8 @@
     "#c:dyes/light_gray",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3131,10 +3111,8 @@
     "#c:dyes/lime",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3147,10 +3125,8 @@
     "#c:dyes/magenta",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3163,10 +3139,8 @@
     "#c:dyes/orange",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3179,10 +3153,8 @@
     "#c:dyes/pink",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3195,10 +3167,8 @@
     "#c:dyes/purple",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3211,10 +3181,8 @@
     "#c:dyes/red",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3227,10 +3195,8 @@
     "#c:dyes/white",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3243,10 +3209,8 @@
     "#c:dyes/yellow",
     "buildcraftcore:paintbrush/clean"
    ],
-   "missing": [
-    "buildcraftcore:paintbrush/clean"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3261,7 +3225,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -3288,10 +3252,8 @@
     "buildcraftcore:gears/gear_stone",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3306,10 +3268,8 @@
     "minecraft:iron_ingot",
     "minecraft:piston"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3324,10 +3284,8 @@
     "minecraft:piston",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3342,9 +3300,7 @@
     "minecraft:piston",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -3375,10 +3331,8 @@
     "minecraft:glass",
     "minecraft:piston"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -3391,9 +3345,7 @@
     "buildcraftcore:gears/gear_stone",
     "minecraft:crafting_table"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -3407,9 +3359,7 @@
     "buildcraftcore:gears/gear_stone",
     "minecraft:crafting_table"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -3424,9 +3374,7 @@
     "minecraft:chest",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -3607,7 +3555,6 @@
     "minecraft:redstone_torch"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_diamond",
     "buildcraftfactory:tank"
    ],
    "now": "等",
@@ -3626,7 +3573,6 @@
     "minecraft:iron_ingot"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_iron",
     "buildcraftfactory:tank"
    ],
    "now": "等",
@@ -3643,9 +3589,7 @@
     "minecraft:glass",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4123,9 +4067,7 @@
     "minecraft:iron_pickaxe",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4143,7 +4085,6 @@
     "minecraft:redstone"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_iron",
     "buildcraftfactory:tank"
    ],
    "now": "等",
@@ -4204,9 +4145,7 @@
     "buildcraftcore:gears/gear_wood",
     "minecraft:paper"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_wood"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4241,7 +4180,6 @@
     "minecraft:redstone"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_gold",
     "buildcraftrobotics:redstone_board"
    ],
    "now": "等",
@@ -4505,9 +4443,7 @@
     "minecraft:piston",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4543,7 +4479,6 @@
     "minecraft:iron_ingot"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_gold",
     "buildcraftrobotics:zone_planner",
     "buildcraftsilicon:programming_table",
     "buildcraftsilicon:redstone_crystal"
@@ -4580,10 +4515,7 @@
     "minecraft:map",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_diamond",
-    "buildcraftcore:gears/gear_gold"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4958,7 +4890,6 @@
     "buildcraftsilicon:redstone_chipset/iron"
    ],
    "missing": [
-    "buildcraftcore:wrench",
     "buildcraftsilicon:redstone_chipset/iron"
    ],
    "now": "自定义（buildcraftsilicon:assembly）",
@@ -5767,9 +5698,7 @@
     "minecraft:obsidian",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_diamond"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -5786,7 +5715,6 @@
     "minecraft:obsidian"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_gold",
     "buildcraftsilicon:redstone_chipset/red"
    ],
    "now": "等",
@@ -5805,7 +5733,6 @@
     "minecraft:obsidian"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_diamond",
     "buildcraftsilicon:redstone_chipset/iron"
    ],
    "now": "等",
@@ -5910,7 +5837,6 @@
     "minecraft:obsidian"
    ],
    "missing": [
-    "buildcraftcore:gears/gear_gold",
     "buildcraftrobotics:redstone_board",
     "buildcraftsilicon:redstone_chipset/red"
    ],
@@ -6006,7 +5932,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6094,7 +6020,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6238,7 +6164,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6352,7 +6278,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6510,7 +6436,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6623,7 +6549,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6710,7 +6636,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6738,9 +6664,7 @@
     "minecraft:gold_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_stone"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -6829,7 +6753,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6961,7 +6885,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7076,7 +7000,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7132,10 +7056,8 @@
     "minecraft:white_stained_glass",
     "minecraft:yellow_stained_glass"
    ],
-   "missing": [
-    "buildcraftcore:gears/gear_gold"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -7209,7 +7131,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7311,7 +7233,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7511,7 +7433,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears/gold",
@@ -7519,7 +7441,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears/iron",
@@ -7527,7 +7449,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears/stone",
@@ -7535,7 +7457,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears/wood",
@@ -7543,7 +7465,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears/wooden",
@@ -7551,7 +7473,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/gears",
@@ -7559,7 +7481,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "c:item/hidden_from_recipe_viewers",
@@ -7575,7 +7497,7 @@
    "owners": [
     "01"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "minecraft:block/mineable/pickaxe",
@@ -7778,6 +7700,32 @@
   "items": [
    "buildcraftcore:engine_creative",
    "buildcraftcore:engine_redstone",
+   "buildcraftcore:fragile_fluid_shard",
+   "buildcraftcore:gears/gear_diamond",
+   "buildcraftcore:gears/gear_gold",
+   "buildcraftcore:gears/gear_iron",
+   "buildcraftcore:gears/gear_stone",
+   "buildcraftcore:gears/gear_wood",
+   "buildcraftcore:map_location",
+   "buildcraftcore:paintbrush/black",
+   "buildcraftcore:paintbrush/blue",
+   "buildcraftcore:paintbrush/brown",
+   "buildcraftcore:paintbrush/clean",
+   "buildcraftcore:paintbrush/cyan",
+   "buildcraftcore:paintbrush/gray",
+   "buildcraftcore:paintbrush/green",
+   "buildcraftcore:paintbrush/light_blue",
+   "buildcraftcore:paintbrush/light_gray",
+   "buildcraftcore:paintbrush/lime",
+   "buildcraftcore:paintbrush/magenta",
+   "buildcraftcore:paintbrush/orange",
+   "buildcraftcore:paintbrush/pink",
+   "buildcraftcore:paintbrush/purple",
+   "buildcraftcore:paintbrush/red",
+   "buildcraftcore:paintbrush/white",
+   "buildcraftcore:paintbrush/yellow",
+   "buildcraftcore:redstone_control_module",
+   "buildcraftcore:wrench",
    "buildcraftenergy:engine_fe",
    "buildcraftenergy:engine_iron",
    "buildcraftenergy:engine_stone",
@@ -7848,13 +7796,38 @@
   "tabs": {
    "buildcraftcore:main": {
     "title": "itemGroup.buildcraft.main",
-    "icon": "buildcraftcore:engine_redstone",
+    "icon": "buildcraftcore:wrench",
     "items": [
+     "buildcraftcore:wrench",
      "buildcraftcore:engine_redstone",
      "buildcraftenergy:engine_stone",
      "buildcraftenergy:engine_iron",
      "buildcraftcore:engine_creative",
-     "buildcraftenergy:engine_fe"
+     "buildcraftenergy:engine_fe",
+     "buildcraftcore:gears/gear_wood",
+     "buildcraftcore:gears/gear_stone",
+     "buildcraftcore:gears/gear_iron",
+     "buildcraftcore:gears/gear_gold",
+     "buildcraftcore:gears/gear_diamond",
+     "buildcraftcore:paintbrush/clean",
+     "buildcraftcore:paintbrush/black",
+     "buildcraftcore:paintbrush/red",
+     "buildcraftcore:paintbrush/green",
+     "buildcraftcore:paintbrush/brown",
+     "buildcraftcore:paintbrush/blue",
+     "buildcraftcore:paintbrush/purple",
+     "buildcraftcore:paintbrush/cyan",
+     "buildcraftcore:paintbrush/light_gray",
+     "buildcraftcore:paintbrush/gray",
+     "buildcraftcore:paintbrush/pink",
+     "buildcraftcore:paintbrush/lime",
+     "buildcraftcore:paintbrush/yellow",
+     "buildcraftcore:paintbrush/light_blue",
+     "buildcraftcore:paintbrush/magenta",
+     "buildcraftcore:paintbrush/orange",
+     "buildcraftcore:paintbrush/white",
+     "buildcraftcore:map_location",
+     "buildcraftcore:redstone_control_module"
     ]
    },
    "buildcraftcore:pipes": {
@@ -7925,7 +7898,50 @@
     ]
    }
   },
-  "recipes": [],
+  "recipes": [
+   "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:black",
+   "buildcraftcore:blue",
+   "buildcraftcore:brown",
+   "buildcraftcore:clean",
+   "buildcraftcore:cyan",
+   "buildcraftcore:gear_diamond",
+   "buildcraftcore:gear_gold",
+   "buildcraftcore:gear_iron",
+   "buildcraftcore:gear_stone",
+   "buildcraftcore:gear_wood",
+   "buildcraftcore:gray",
+   "buildcraftcore:green",
+   "buildcraftcore:light_blue",
+   "buildcraftcore:light_gray",
+   "buildcraftcore:lime",
+   "buildcraftcore:magenta",
+   "buildcraftcore:orange",
+   "buildcraftcore:pink",
+   "buildcraftcore:purple",
+   "buildcraftcore:red",
+   "buildcraftcore:white",
+   "buildcraftcore:yellow",
+   "buildcraftenergy:",
+   "buildcraftenergy:",
+   "buildcraftenergy:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:"
+  ],
   "loot": [
    "buildcraftcore:engine",
    "buildcraftlib:gui_demo",
@@ -7934,6 +7950,14 @@
   ],
   "tags": [
    "buildcrafttransport:pipe_connects/items",
+   "c:gears",
+   "c:gears/diamond",
+   "c:gears/gold",
+   "c:gears/iron",
+   "c:gears/stone",
+   "c:gears/wood",
+   "c:gears/wooden",
+   "c:tools/wrench",
    "minecraft:mineable/pickaxe"
   ]
  }

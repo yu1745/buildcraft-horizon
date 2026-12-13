@@ -68,10 +68,13 @@ def recipe(doc):
     if kind == "buildcrafttransport:pipe":
         if doc.get("mode") != "base":
             raise ValueError("pipe recipe mode needs the pipe colour/waterproof recipe")
+        # BCCE's `PipeRecipe.findBaseMatch` takes the three slots side by side in one row
+        # (`startX` to `startX + 3`), either way round, so the pattern is one row of three and
+        # not a column: a column would need the ingredients stacked, which BCCE refuses.
         doc = {
             "type": "minecraft:crafting_shaped",
             "group": doc.get("group"),
-            "pattern": ["L", "M", "R"],
+            "pattern": ["LMR"],
             "key": {"L": ingredient(doc["left"]), "M": ingredient(doc["middle"]), "R": ingredient(doc["right"])},
             "result": doc["result"],
         }

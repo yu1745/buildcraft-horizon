@@ -9,12 +9,12 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 60 |
+| 物品 | 186 | 86 |
 | 方块 | 66 | 2 |
 | 创造栏 | 6 | 3 |
-| 配方 | 325 | 0 |
+| 配方 | 325 | 42 |
 | 战利品表 | 32 | 1 |
-| 方块/物品标签 | 16 | 1 |
+| 方块/物品标签 | 16 | 9 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
 - `creative_mode_tab`：BCCE 6 项（方块实体类型、菜单等，见文末）。
@@ -44,7 +44,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 工作包 | 物品（已有/总数） | 方块（已有/总数） |
 |---|---|---|
 | R0 | 5/5 | 2/2 |
-| 01 | — | — |
+| 01 | 26/26 | — |
 | 05 | — | — |
 | 06 | — | — |
 | 08 | 17/17 | — |
@@ -88,41 +88,41 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:frame` | 22 | 无 |  |
 | `buildcraftbuilders:quarry` | 22 | 无 |  |
 | `buildcraftcompat:pipe_item_propolis` | 31 | 无 |  |
-| `buildcraftcore:wrench` | 01 | 无 | 扳手 |
-| `buildcraftcore:redstone_control_module` | 01/04 | 无 | 物品归 01，装卸行为归 04 |
-| `buildcraftcore:gears/gear_wood` | 01 | 无 | 齿轮 |
-| `buildcraftcore:gears/gear_stone` | 01 | 无 | 齿轮 |
-| `buildcraftcore:gears/gear_iron` | 01 | 无 | 齿轮 |
-| `buildcraftcore:gears/gear_gold` | 01 | 无 | 齿轮 |
-| `buildcraftcore:gears/gear_diamond` | 01 | 无 | 齿轮 |
-| `buildcraftcore:paintbrush/clean` | 01 | 无 | 画刷 |
+| `buildcraftcore:wrench` | 01 | 已有（模型断链） | 扳手 |
+| `buildcraftcore:redstone_control_module` | 01/04 | 已有（模型断链） | 物品归 01，装卸行为归 04 |
+| `buildcraftcore:gears/gear_wood` | 01 | 已有（模型断链） | 齿轮 |
+| `buildcraftcore:gears/gear_stone` | 01 | 已有（模型断链） | 齿轮 |
+| `buildcraftcore:gears/gear_iron` | 01 | 已有（模型断链） | 齿轮 |
+| `buildcraftcore:gears/gear_gold` | 01 | 已有（模型断链） | 齿轮 |
+| `buildcraftcore:gears/gear_diamond` | 01 | 已有（模型断链） | 齿轮 |
+| `buildcraftcore:paintbrush/clean` | 01 | 已有（模型断链） | 画刷 |
 | `buildcraftcore:marker_connector` | 19 | 无 |  |
 | `buildcraftcore:volume_box` | 19 | 无 |  |
-| `buildcraftcore:map_location` | 01 | 无 | 地图位置（区域的读写归 28，路径/区域提供者归 19） |
+| `buildcraftcore:map_location` | 01 | 已有（无模型） | 地图位置（区域的读写归 28，路径/区域提供者归 19） |
 | `buildcraftcore:list` | 28 | 无 | 列表 |
-| `buildcraftcore:fragile_fluid_shard` | 01 | 无 | 易碎流体容器（流体内容归 05） |
+| `buildcraftcore:fragile_fluid_shard` | 01 | 已有（无模型） | 易碎流体容器（流体内容归 05） |
 | `buildcraftcore:engine_redstone` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
 | `buildcraftcore:engine_creative` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
 | `buildcraftcore:spring_water` | 18 | 无 | 油泉/水泉 |
 | `buildcraftcore:spring_oil` | 18 | 无 | 油泉/水泉 |
 | `buildcraftcore:marker_path` | 19 | 无 |  |
 | `buildcraftcore:marker_volume` | 19 | 无 |  |
-| `buildcraftcore:paintbrush/white` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/orange` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/magenta` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/light_blue` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/yellow` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/lime` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/pink` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/gray` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/light_gray` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/cyan` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/purple` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/blue` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/brown` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/green` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/red` | 01 | 无 | 画刷 |
-| `buildcraftcore:paintbrush/black` | 01 | 无 | 画刷 |
+| `buildcraftcore:paintbrush/white` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/orange` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/magenta` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/light_blue` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/yellow` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/lime` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/pink` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/gray` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/light_gray` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/cyan` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/purple` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/blue` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/brown` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/green` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/red` | 01 | 已有（模型断链） | 画刷 |
+| `buildcraftcore:paintbrush/black` | 01 | 已有（模型断链） | 画刷 |
 | `buildcraftenergy:engine_stone` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
 | `buildcraftenergy:engine_iron` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
 | `buildcraftenergy:engine_fe` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
@@ -340,7 +340,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:main`（itemGroup.buildcraft.main）
 
-- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:engine_redstone，条目 5）（本移植的栏是 `buildcraftcore:main`）
+- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：一致（本移植的栏是 `buildcraftcore:main`）
 
 - 1. `buildcraftlib:guide`，2. `buildcraftcore:wrench`，3. `buildcraftcore:marker_connector`，4. `buildcraftsilicon:gate_copier`，5. `buildcraftcore:marker_volume`，6. `buildcraftcore:marker_path`
 - 7. `buildcraftbuilders:marker_construction`，8. `buildcraftcore:engine_redstone`，9. `buildcraftenergy:engine_stone`，10. `buildcraftenergy:engine_iron`，11. `buildcraftcore:engine_creative`，12. `buildcraftenergy:engine_fe`
@@ -412,71 +412,71 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 | 配方 | 类型 | 结果 | 归属 | 现在 | 缺的原料 |
 |---|---|---|---|---|---|
-| `buildcraftcore:gears/gear_diamond` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_diamond` | 01 | 等 01 | `buildcraftcore:gears/gear_gold` |
-| `buildcraftcore:gears/gear_gold` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_gold` | 01 | 等 01 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftcore:gears/gear_iron` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_iron` | 01 | 等 01 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftcore:gears/gear_stone` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_stone` | 01 | 等 01 | `buildcraftcore:gears/gear_wood` |
-| `buildcraftcore:gears/gear_wood` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_wood` | 01 | 等 01 | — |
-| `buildcraftcore:map_location` | `minecraft:crafting_shaped` | `buildcraftcore:map_location` | 01 | 等 01 | — |
-| `buildcraftcore:paintbrush/black` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/black` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/blue` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/blue` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/brown` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/brown` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/clean` | `minecraft:crafting_shaped` | `buildcraftcore:paintbrush/clean` | 01 | 等 01 | `buildcraftcore:gears/gear_wood` |
-| `buildcraftcore:paintbrush/cyan` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/cyan` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/gray` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/gray` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/green` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/green` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/light_blue` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/light_blue` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/light_gray` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/light_gray` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/lime` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/lime` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/magenta` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/magenta` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/orange` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/orange` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/pink` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/pink` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/purple` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/purple` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/red` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/red` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/white` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/white` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:paintbrush/yellow` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/yellow` | 01 | 等 01 | `buildcraftcore:paintbrush/clean` |
-| `buildcraftcore:wrench` | `minecraft:crafting_shaped` | `buildcraftcore:wrench` | 01 | 等 01 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftcore:redstone_control_module` | `minecraft:crafting_shaped` | `buildcraftcore:redstone_control_module` | 01/04 | 等 01 | — |
-| `buildcraftenergy:mj_dynamo` | `minecraft:crafting_shaped` | `buildcraftenergy:mj_dynamo` | 06 | 等 06 | `buildcraftcore:gears/gear_iron` |
+| `buildcraftcore:gears/gear_diamond` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_diamond` | 01 | 已有 | — |
+| `buildcraftcore:gears/gear_gold` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_gold` | 01 | 已有 | — |
+| `buildcraftcore:gears/gear_iron` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_iron` | 01 | 已有 | — |
+| `buildcraftcore:gears/gear_stone` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_stone` | 01 | 已有 | — |
+| `buildcraftcore:gears/gear_wood` | `minecraft:crafting_shaped` | `buildcraftcore:gears/gear_wood` | 01 | 已有 | — |
+| `buildcraftcore:map_location` | `minecraft:crafting_shaped` | `buildcraftcore:map_location` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/black` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/black` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/blue` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/blue` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/brown` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/brown` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/clean` | `minecraft:crafting_shaped` | `buildcraftcore:paintbrush/clean` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/cyan` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/cyan` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/gray` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/gray` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/green` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/green` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/light_blue` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/light_blue` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/light_gray` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/light_gray` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/lime` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/lime` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/magenta` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/magenta` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/orange` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/orange` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/pink` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/pink` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/purple` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/purple` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/red` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/red` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/white` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/white` | 01 | 已有 | — |
+| `buildcraftcore:paintbrush/yellow` | `minecraft:crafting_shapeless` | `buildcraftcore:paintbrush/yellow` | 01 | 已有 | — |
+| `buildcraftcore:wrench` | `minecraft:crafting_shaped` | `buildcraftcore:wrench` | 01 | 已有 | — |
+| `buildcraftcore:redstone_control_module` | `minecraft:crafting_shaped` | `buildcraftcore:redstone_control_module` | 01/04 | 已有 | — |
+| `buildcraftenergy:mj_dynamo` | `minecraft:crafting_shaped` | `buildcraftenergy:mj_dynamo` | 06 | 等 06 | — |
 | `buildcrafttransport:plug_blocker` | `minecraft:crafting_shapeless` | `buildcrafttransport:plug_blocker` | 08 | 可导入 | — |
 | `buildcrafttransport:clay_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:clay_item` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_item` | 09 | 可导入 | — |
+| `buildcrafttransport:clay_item` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_item` | 09 | 已有 | — |
 | `buildcrafttransport:cobblestone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:cobblestone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 可导入 | — |
+| `buildcrafttransport:cobblestone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 已有 | — |
 | `buildcrafttransport:cobblestone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:daizuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:daizuli_item` | 09 | 等 09 | — |
 | `buildcrafttransport:diamond_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:diamond_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 可导入 | — |
+| `buildcrafttransport:diamond_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 已有 | — |
 | `buildcrafttransport:diamond_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:diamond_wood_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:diamond_wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 可导入 | — |
+| `buildcrafttransport:diamond_wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 已有 | — |
 | `buildcrafttransport:diamond_wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:emzuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:emzuli_item` | 09 | 自定义（buildcrafttransport:pipe upgrade） | — |
 | `buildcrafttransport:emzuli_item_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:filtered_buffer` | `minecraft:crafting_shaped` | `buildcrafttransport:filtered_buffer` | 09 | 等 09 | — |
 | `buildcrafttransport:gold_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:gold_item` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 可导入 | — |
+| `buildcrafttransport:gold_item` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 已有 | — |
 | `buildcrafttransport:gold_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:iron_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:iron_item` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 可导入 | — |
+| `buildcrafttransport:iron_item` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 已有 | — |
 | `buildcrafttransport:iron_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:lapis_item` | `buildcrafttransport:pipe` | `buildcrafttransport:lapis_item` | 09 | 等 09 | — |
-| `buildcrafttransport:obsidian_item` | `buildcrafttransport:pipe` | `buildcrafttransport:obsidian_item` | 09 | 可导入 | — |
+| `buildcrafttransport:obsidian_item` | `buildcrafttransport:pipe` | `buildcrafttransport:obsidian_item` | 09 | 已有 | — |
 | `buildcrafttransport:quartz_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:quartz_item` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 可导入 | — |
+| `buildcrafttransport:quartz_item` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 已有 | — |
 | `buildcrafttransport:quartz_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:sandstone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:sandstone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 可导入 | — |
+| `buildcrafttransport:sandstone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 已有 | — |
 | `buildcrafttransport:sandstone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:stone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:stone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 可导入 | — |
+| `buildcrafttransport:stone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 已有 | — |
 | `buildcrafttransport:stone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:stripes_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stripes_item` | 09 | 等 09 | `buildcraftcore:gears/gear_gold` |
+| `buildcrafttransport:stripes_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stripes_item` | 09 | 已有 | — |
 | `buildcrafttransport:structure` | `minecraft:crafting_shaped` | `buildcrafttransport:structure` | 09 | 可导入 | — |
 | `buildcrafttransport:void_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:void_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:void_item` | `buildcrafttransport:pipe` | `buildcrafttransport:void_item` | 09 | 可导入 | — |
+| `buildcrafttransport:void_item` | `buildcrafttransport:pipe` | `buildcrafttransport:void_item` | 09 | 已有 | — |
 | `buildcrafttransport:wood_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 可导入 | — |
+| `buildcrafttransport:wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 已有 | — |
 | `buildcrafttransport:wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcraftenergy:residue_to_pipe_sealant` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 等 10 | `buildcraftenergy:oil_residue/cool_bucket` |
 | `buildcrafttransport:clay_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
@@ -527,15 +527,15 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 自定义（buildcraftsilicon:gate_logic_change） | — |
 | `buildcraftsilicon:special/facade` | `buildcraftsilicon:facade` | `None` | 13 | 自定义（buildcraftsilicon:facade） | — |
 | `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 自定义（buildcraftsilicon:facade_swap） | — |
-| `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 等 13 | `buildcraftcore:gears/gear_stone` |
+| `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 等 13 | — |
 | `buildcraftfactory:tank` | `minecraft:crafting_shaped` | `buildcraftfactory:tank` | 14 | 等 14 | — |
-| `buildcraftfactory:flood_gate` | `minecraft:crafting_shaped` | `buildcraftfactory:flood_gate` | 15 | 等 15 | `buildcraftcore:gears/gear_iron`、`buildcraftfactory:tank` |
-| `buildcraftfactory:mining_well` | `minecraft:crafting_shaped` | `buildcraftfactory:mining_well` | 15 | 等 15 | `buildcraftcore:gears/gear_iron` |
-| `buildcraftfactory:pump` | `minecraft:crafting_shaped` | `buildcraftfactory:pump` | 15 | 等 15 | `buildcraftcore:gears/gear_iron`、`buildcraftfactory:tank` |
-| `buildcraftfactory:autowork_bench_1` | `minecraft:crafting_shaped` | `buildcraftfactory:autoworkbench_item` | 16 | 等 16 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftfactory:autowork_bench_2` | `minecraft:crafting_shaped` | `buildcraftfactory:autoworkbench_item` | 16 | 等 16 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftfactory:chute` | `minecraft:crafting_shaped` | `buildcraftfactory:chute` | 16 | 等 16 | `buildcraftcore:gears/gear_stone` |
-| `buildcraftfactory:distiller` | `minecraft:crafting_shaped` | `buildcraftfactory:distiller` | 17 | 等 17 | `buildcraftcore:gears/gear_diamond`、`buildcraftfactory:tank` |
+| `buildcraftfactory:flood_gate` | `minecraft:crafting_shaped` | `buildcraftfactory:flood_gate` | 15 | 等 15 | `buildcraftfactory:tank` |
+| `buildcraftfactory:mining_well` | `minecraft:crafting_shaped` | `buildcraftfactory:mining_well` | 15 | 等 15 | — |
+| `buildcraftfactory:pump` | `minecraft:crafting_shaped` | `buildcraftfactory:pump` | 15 | 等 15 | `buildcraftfactory:tank` |
+| `buildcraftfactory:autowork_bench_1` | `minecraft:crafting_shaped` | `buildcraftfactory:autoworkbench_item` | 16 | 等 16 | — |
+| `buildcraftfactory:autowork_bench_2` | `minecraft:crafting_shaped` | `buildcraftfactory:autoworkbench_item` | 16 | 等 16 | — |
+| `buildcraftfactory:chute` | `minecraft:crafting_shaped` | `buildcraftfactory:chute` | 16 | 等 16 | — |
+| `buildcraftfactory:distiller` | `minecraft:crafting_shaped` | `buildcraftfactory:distiller` | 17 | 等 17 | `buildcraftfactory:tank` |
 | `buildcraftfactory:distiller/buildcraftenergy/fuel_mixed_heavy_heat_1` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
 | `buildcraftfactory:distiller/buildcraftenergy/fuel_mixed_light` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
 | `buildcraftfactory:distiller/buildcraftenergy/oil` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
@@ -551,7 +551,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:distiller/classic_oil_heat_2` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
 | `buildcraftfactory:distiller/forestry/bio_ethanol` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
 | `buildcraftfactory:distiller/forestry/ethanol` | `buildcraftfactory:distillation` | `None` | 17 | 自定义（buildcraftfactory:distillation） | — |
-| `buildcraftfactory:heat_exchange` | `minecraft:crafting_shaped` | `buildcraftfactory:heat_exchange` | 17 | 等 17 | `buildcraftcore:gears/gear_iron` |
+| `buildcraftfactory:heat_exchange` | `minecraft:crafting_shaped` | `buildcraftfactory:heat_exchange` | 17 | 等 17 | — |
 | `buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_dense_heat_1_to_fuel_dense` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange cooling） | — |
 | `buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_dense_heat_2_to_fuel_dense_heat_1` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange cooling） | — |
 | `buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_gaseous_heat_1_to_fuel_gaseous` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange cooling） | — |
@@ -596,21 +596,21 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:heat_exchanger/heating/minecraft/water_consumed` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange heating） | — |
 | `buildcraftfactory:water_gel` | `minecraft:crafting_shaped` | `buildcraftfactory:water_gel` | 18 | 等 18 | `buildcraftenergy:oil_residue/cool_bucket` |
 | `buildcraftfactory:water_gel_to_bucket` | `minecraft:crafting_shaped` | `minecraft:water_bucket` | 18 | 等 18 | `buildcraftfactory:gel` |
-| `buildcraftcore:marker_connector` | `minecraft:crafting_shaped` | `buildcraftcore:marker_connector` | 19 | 等 19 | `buildcraftcore:gears/gear_wood`、`buildcraftcore:wrench` |
+| `buildcraftcore:marker_connector` | `minecraft:crafting_shaped` | `buildcraftcore:marker_connector` | 19 | 等 19 | — |
 | `buildcraftcore:marker_path` | `minecraft:crafting_shaped` | `buildcraftcore:marker_path` | 19 | 等 19 | — |
 | `buildcraftcore:marker_volume` | `minecraft:crafting_shaped` | `buildcraftcore:marker_volume` | 19 | 等 19 | — |
 | `buildcraftcore:volume_box` | `minecraft:crafting_shaped` | `buildcraftcore:volume_box` | 19 | 等 19 | — |
-| `buildcraftbuilders:architect` | `minecraft:crafting_shaped` | `buildcraftbuilders:architect` | 20 | 等 20 | `buildcraftbuilders:blueprint`、`buildcraftcore:gears/gear_diamond`、`buildcraftcore:marker_volume` |
+| `buildcraftbuilders:architect` | `minecraft:crafting_shaped` | `buildcraftbuilders:architect` | 20 | 等 20 | `buildcraftbuilders:blueprint`、`buildcraftcore:marker_volume` |
 | `buildcraftbuilders:blueprint` | `minecraft:crafting_shaped` | `buildcraftbuilders:blueprint` | 20 | 等 20 | — |
-| `buildcraftbuilders:library` | `minecraft:crafting_shaped` | `buildcraftbuilders:library` | 20 | 等 20 | `buildcraftbuilders:blueprint`、`buildcraftcore:gears/gear_iron` |
+| `buildcraftbuilders:library` | `minecraft:crafting_shaped` | `buildcraftbuilders:library` | 20 | 等 20 | `buildcraftbuilders:blueprint` |
 | `buildcraftbuilders:schematic_single` | `minecraft:crafting_shaped` | `buildcraftbuilders:schematic_single` | 20 | 等 20 | — |
 | `buildcraftbuilders:template` | `minecraft:crafting_shaped` | `buildcraftbuilders:template` | 20 | 等 20 | — |
-| `buildcraftbuilders:builder` | `minecraft:crafting_shaped` | `buildcraftbuilders:builder` | 21 | 等 21 | `buildcraftcore:gears/gear_diamond`、`buildcraftcore:marker_volume` |
-| `buildcraftbuilders:marker_construction` | `minecraft:crafting_shaped` | `buildcraftbuilders:marker_construction` | 22 | 等 22 | `buildcraftcore:gears/gear_gold` |
-| `buildcraftbuilders:quarry` | `minecraft:crafting_shaped` | `buildcraftbuilders:quarry` | 22 | 等 22 | `buildcraftcore:gears/gear_diamond`、`buildcraftcore:gears/gear_gold`、`buildcraftcore:gears/gear_iron` |
-| `buildcraftbuilders:filler` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler` | 23 | 等 23 | `buildcraftcore:gears/gear_gold`、`buildcraftcore:marker_volume` |
-| `buildcraftbuilders:filler_planner` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler_planner` | 23 | 等 23 | `buildcraftcore:gears/gear_gold` |
-| `buildcraftbuilders:replacer` | `minecraft:crafting_shaped` | `buildcraftbuilders:replacer` | 23 | 等 23 | `buildcraftcore:gears/gear_iron` |
+| `buildcraftbuilders:builder` | `minecraft:crafting_shaped` | `buildcraftbuilders:builder` | 21 | 等 21 | `buildcraftcore:marker_volume` |
+| `buildcraftbuilders:marker_construction` | `minecraft:crafting_shaped` | `buildcraftbuilders:marker_construction` | 22 | 等 22 | — |
+| `buildcraftbuilders:quarry` | `minecraft:crafting_shaped` | `buildcraftbuilders:quarry` | 22 | 等 22 | — |
+| `buildcraftbuilders:filler` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler` | 23 | 等 23 | `buildcraftcore:marker_volume` |
+| `buildcraftbuilders:filler_planner` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler_planner` | 23 | 等 23 | — |
+| `buildcraftbuilders:replacer` | `minecraft:crafting_shaped` | `buildcraftbuilders:replacer` | 23 | 等 23 | — |
 | `buildcraftrobotics:assembly/hard_disk` | `buildcraftsilicon:assembly` | `buildcraftrobotics:hard_disk` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/gold` |
 | `buildcraftsilicon:assembly/diamond_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/diamond` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/and_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
@@ -637,7 +637,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:assembly/gate/or_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/or_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/or_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftcore:wrench`、`buildcraftsilicon:redstone_chipset/iron` |
+| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/iron` |
 | `buildcraftsilicon:assembly/gold_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/gold` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/iron_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/iron` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/lens/filter/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
@@ -696,7 +696,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:assembly/wire/red` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/red` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/wire/white` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/white` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/wire/yellow` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/yellow` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:assembly_table` | 24 | 等 24 | `buildcraftcore:gears/gear_diamond` |
+| `buildcraftsilicon:assembly_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:assembly_table` | 24 | 等 24 | — |
 | `buildcraftsilicon:laser` | `minecraft:crafting_shaped` | `buildcraftsilicon:laser` | 24 | 等 24 | — |
 | `buildcraftrobotics:programming_table/beekeeper` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/bomber` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
@@ -719,24 +719,24 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:programming_table/shovelman` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/stripes` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftcore:gears/gear_gold`、`buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftcore:gears/gear_diamond`、`buildcraftsilicon:redstone_chipset/iron` |
-| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftcore:gears/gear_gold`、`buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
+| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
+| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/iron` |
+| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
 | `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
 | `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/gold` |
-| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftcore:gears/gear_gold`、`buildcraftrobotics:redstone_board` |
+| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
-| `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftcore:gears/gear_gold`、`buildcraftrobotics:zone_planner`、`buildcraftsilicon:programming_table`、`buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner`、`buildcraftsilicon:programming_table`、`buildcraftsilicon:redstone_crystal` |
 | `buildcraftcore:list` | `minecraft:crafting_shaped` | `buildcraftcore:list` | 28 | 等 28 | — |
-| `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | `buildcraftcore:gears/gear_iron` |
-| `buildcraftrobotics:zone_planner` | `minecraft:crafting_shaped` | `buildcraftrobotics:zone_planner` | 28 | 等 28 | `buildcraftcore:gears/gear_diamond`、`buildcraftcore:gears/gear_gold` |
-| `buildcraftlib:guide_book` | `minecraft:crafting_shapeless` | `buildcraftlib:guide` | 29 | 等 29 | `buildcraftcore:gears/gear_wood` |
+| `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |
+| `buildcraftrobotics:zone_planner` | `minecraft:crafting_shaped` | `buildcraftrobotics:zone_planner` | 28 | 等 28 | — |
+| `buildcraftlib:guide_book` | `minecraft:crafting_shapeless` | `buildcraftlib:guide` | 29 | 等 29 | — |
 | `buildcraftcompat:pipe_item_propolis` | `buildcrafttransport:pipe` | `buildcraftcompat:pipe_item_propolis` | 31 | 等 31 | `forestry:propolis` |
-| `buildcraftcore:engine_redstone` | `minecraft:crafting_shaped` | `buildcraftcore:engine_redstone` | R0/07 | 等 R0 | `buildcraftcore:gears/gear_wood` |
-| `buildcraftenergy:combustion_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_iron` | R0/07 | 等 R0 | `buildcraftcore:gears/gear_iron` |
-| `buildcraftenergy:fe_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_fe` | R0/07 | 等 R0 | `buildcraftcore:gears/gear_iron` |
-| `buildcraftenergy:stirling_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_stone` | R0/07 | 等 R0 | `buildcraftcore:gears/gear_stone` |
+| `buildcraftcore:engine_redstone` | `minecraft:crafting_shaped` | `buildcraftcore:engine_redstone` | R0/07 | 已有 | — |
+| `buildcraftenergy:combustion_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_iron` | R0/07 | 已有 | — |
+| `buildcraftenergy:fe_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_fe` | R0/07 | 已有 | — |
+| `buildcraftenergy:stirling_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_stone` | R0/07 | 已有 | — |
 
 ### 序列化器
 
@@ -795,15 +795,15 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 | 标签 | 成员数 | 成员归属 | 现在 |
 |---|---|---|---|
-| `c:item/gears/diamond` | 1 | 01 | 无 |
-| `c:item/gears/gold` | 1 | 01 | 无 |
-| `c:item/gears/iron` | 1 | 01 | 无 |
-| `c:item/gears/stone` | 1 | 01 | 无 |
-| `c:item/gears/wood` | 1 | 01 | 无 |
-| `c:item/gears/wooden` | 1 | 01 | 无 |
-| `c:item/gears` | 5 | 01 | 无 |
+| `c:item/gears/diamond` | 1 | 01 | 已有 |
+| `c:item/gears/gold` | 1 | 01 | 已有 |
+| `c:item/gears/iron` | 1 | 01 | 已有 |
+| `c:item/gears/stone` | 1 | 01 | 已有 |
+| `c:item/gears/wood` | 1 | 01 | 已有 |
+| `c:item/gears/wooden` | 1 | 01 | 已有 |
+| `c:item/gears` | 5 | 01 | 已有 |
 | `c:item/hidden_from_recipe_viewers` | 1 | 13 | 无 |
-| `c:item/tools/wrench` | 1 | 01 | 无 |
+| `c:item/tools/wrench` | 1 | 01 | 已有 |
 | `minecraft:block/mineable/pickaxe` | 30 | 06、09、15、16、17、19、20、21、22、23、24、25、27、28、R0、R0/07 | 已有 |
 | `minecraft:block/mineable/shovel` | 1 | 18 | 无 |
 | `minecraft:item/enchantable/durability` | 1 | 22 | 无 |

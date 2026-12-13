@@ -5,7 +5,8 @@
 #   tools/import-wp01
 # Run it after tools/import-slice1: the language files are appended to, and slice1 writes the first
 # of their keys. See tools/wp01_assets.py for what is written and why two item definitions differ
-# from BCCE's.
+# from BCCE's, and tools/wp01_data.py for the recipes and tags.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B "$root/tools/wp01_assets.py"
+python3 -B "$root/tools/wp01_data.py"
