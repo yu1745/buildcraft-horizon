@@ -453,11 +453,10 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
         }
     }
     let side = geom::Piece::side_of(aimed.target, aimed.face);
-    // The wrench takes the part aimed at off and gives it to the player.
-    if item.id(&*host) == WRENCH {
-        let taken = unwrench(host, player, level, &name, &aimed);
-        return (taken.then_some(InteractionResult::Success), if taken { format!("the wrench took {:?}", aimed.target) } else { "nothing there for the wrench".into() });
-    }
+    // A wrench right click is not how BCCE takes a part off: `CustomRotationHelper` has no handler
+    // for a pipe, so the click passes through and the part stays. A left-click break aimed at the
+    // part takes it (`on_destroyed`, below); `bc wrench` remains the acceptance script's shortcut
+    // for that break, and no longer stands for the item (docs/wp01.md).
     // A pluggable's item goes on the face aimed at, where none stands.
     if let Some(definition) = plug::pluggable_of(item) {
         let placed = place(host, player, level, &name, &aimed.snapshot, side, definition, Some(click.hand));
@@ -557,17 +556,16 @@ fn online_players(host: &dyn Host, dimension: &str) -> Option<Vec<PlayerRef>> {
     level.online_players(host)
 }
 
-/// The wrench, as the package that has it registers it (`buildcraftcore:wrench`): compared by
-/// name, since this package may be built before that one is in.
-const WRENCH: &str = "buildcraftcore:wrench";
-
-/// Whether `item` is one the pipe's parts answer to: the wrench, a pluggable's item, a wire.
-fn pipe_item(host: &dyn Host, item: ItemKey) -> bool {
-    item.id(host) == WRENCH || plug::pluggable_of(item).is_some() || plug::wire_colour_of(item).is_some()
+/// Whether `item` is one the pipe's parts answer to: a pluggable's item or a wire. The wrench is
+/// not one of them: BCCE does not let it take a part off a right click, and the off-hand click
+/// after a main-hand wrench belongs to the wrench.
+fn pipe_item(_host: &dyn Host, item: ItemKey) -> bool {
+    plug::pluggable_of(item).is_some() || plug::wire_colour_of(item).is_some()
 }
 
-/// The wrench takes the part aimed at off its pipe and gives it to the player. The pipe's core
-/// and arms are not the wrench's here.
+/// `bc wrench <pos>`: takes the part aimed at off the pipe and gives it to the player, the debug
+/// shortcut the acceptance script uses for a break aimed at one part. BCCE's real wrench does not
+/// do this; its left-click break does (`on_destroyed`). The pipe's core and arms are not taken.
 fn unwrench(host: &mut dyn ServerHost, player: PlayerRef, level: LevelRef, name: &str, aimed: &Aimed) -> bool {
     let Some((pos, next, drops, left)) = removal(&aimed.snapshot, aimed.target) else {
         return false;
