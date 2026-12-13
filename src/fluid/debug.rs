@@ -69,7 +69,12 @@ impl BlockEntityPart for Entity {
             return;
         };
         let capacity = spec.tanks.first().map_or(CAPACITY, |tank| tank.capacity);
+        // A block entity's draw starts with the light the host reports; a fluid is drawn with the
+        // block's own, and a block in daylight has sky light 15.
+        let light = event.draw.light();
+        event.draw.set_light(light | 0xf000);
         render::tank(&mut *event.draw, event.pos, 0, capacity, MIN, MAX, 0);
+        event.draw.set_light(light);
     }
 
     /// The tanks of a broken block drop with it: every millibucket of them, as a fragile shard
