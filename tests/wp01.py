@@ -496,9 +496,10 @@ def tab(game, checks):
                  "first_difference": next((index for index, (a, b) in
                                            enumerate(zip(shipped.get("items") or [], expected)) if a != b),
                                           None)})
+    # A block with an item of its own is in the audit's block list.
     checks.that("tab: every entry is an item this build registers",
-                all(entry in port_items() for entry in expected),
-                [entry for entry in expected if entry not in port_items()][:8])
+                all(entry in [*port_items(), *registry()["port"]["blocks"]] for entry in expected),
+                [entry for entry in expected if entry not in [*port_items(), *registry()["port"]["blocks"]]][:8])
     # The tab as the client itself built it: the creative inventory the client exported for this
     # build, which the game writes under its own cache. Its mod pages are the clientside truth.
     exported = None
