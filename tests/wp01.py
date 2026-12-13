@@ -59,7 +59,8 @@ DYES = ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "g
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 REGISTRY = ROOT / "docs" / "wp01-registry.json"
 # The two debug items other packages own: they carry no name of their own on purpose.
-DEBUG_ITEMS = {"buildcraftlib:gui_demo", "buildcraftlib:inv_test"}
+# The packages' debug items (`buildcraftlib:`), except BCCE's own guide book there.
+LIB, LIB_OWN = "buildcraftlib:", {"buildcraftlib:guide"}
 # The main creative tab as the audit lists it: 01's own entries, in BCCE's order.
 TAB_MAIN = "buildcraftcore:main"
 
@@ -70,8 +71,8 @@ def registry():
 
 
 def port_items():
-    """Every item this build registers (the audit's `port` list), minus the two debug items."""
-    return [item for item in registry()["port"]["items"] if item not in DEBUG_ITEMS]
+    """Every item this build registers (the audit's `port` list), minus the debug items."""
+    return [item for item in registry()["port"]["items"] if not item.startswith(LIB) or item in LIB_OWN]
 
 
 def tab_entries():
