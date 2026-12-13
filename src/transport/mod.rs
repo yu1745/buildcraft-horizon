@@ -690,7 +690,13 @@ impl BlockEntityPart for PipeEntity {
         if let Some(wake) = event.entity.nbt.get(&"w".into()) {
             tag.insert("w".into(), wake.clone());
         }
-        plug::write(&plug::read(&event.entity.nbt), &mut tag);
+        // A pipe that never held a part has none of their keys, and is sent one small one: the host
+        // hands a client's whole copy of the tag to every draw, and tells nobody of an empty tag.
+        if event.entity.nbt.get(&"wires".into()).is_some() {
+            plug::write(&plug::read(&event.entity.nbt), &mut tag);
+        } else {
+            tag.insert("wires".into(), Tag::ByteArray(Vec::new()));
+        }
         Some(tag)
     }
 
