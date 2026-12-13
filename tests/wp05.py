@@ -171,14 +171,17 @@ class Game:
         self.wait(10)
 
     def stand(self, x, y, z):
+        position = None
         for _ in range(5):
-            self.raw("tp", x + 0.5, y, z + 0.5, timeout=30)
+            # The vanilla command teleports in survival too; the control socket's own `tp` refuses
+            # a spot behind a block once the player is in survival (measured writing this test).
+            self.command(f"tp @s {x + 0.5} {y} {z + 0.5}")
             self.wait(2)
             position = self.status()["player"]["position"]
             if abs(position[0] - x - 0.5) < 0.6 and abs(position[2] - z - 0.5) < 0.6 and abs(position[1] - y) < 1.6:
                 return
-            self.raw("tp", x + 0.5, y + 30, z + 0.5, timeout=30)
-        raise SystemExit(f"could not stand the player at {x} {y} {z}")
+            self.command(f"tp @s {x + 0.5} {y + 30} {z + 0.5}")
+        raise SystemExit(f"could not stand the player at {x} {y} {z} (last position {position})")
 
     def look(self, yaw, pitch):
         self.raw("look", yaw, pitch, timeout=30)
@@ -386,35 +389,125 @@ def persist(game, checks):
 
 
 def block(game, checks):
-    """A fluid block: placed, it flows into its neighbour; a bucket takes it back up."""
+    """Buckets against tanks and the world: fill and empty, refuse another fluid without
+    placing it, and what the hand does in survival and in creative."""
     game.new_world("block")
-    at = (4, TOP, 4)
+    # Buckets against a tank: the tank has a collision shape, so `interact` aims at it.
+    tank = (8, TOP, 4)
+    game.put(tank, TANK)
+
+    def bags():
+        inventory = game.raw("inventory", timeout=30)
+        return inventory.get("counts", {}), (inventory.get("held") or {}).get("item")
+
+    def hold(item):
+        game.command("clear")
+        game.raw("give", item, 1, timeout=30)
+        game.wait(4)
+        game.raw("select", item, timeout=30)
+        game.wait(4)
+
+    def click(pos, face="south"):
+        step = {"south": [0, 0, 2], "north": [0, 0, -2], "up": [0, 1, 2], "down": [0, -2, 2]}[face]
+        game.stand(pos[0] + step[0], pos[1] + step[1], pos[2] + step[2])
+        game.raw("interact", *pos, face, timeout=60)
+        game.wait(10)
+
+    fill = "buildcraftenergy:oil_bucket"
+    empty = "minecraft:bucket"
+
+    # Survival: a full bucket pours into the tank and becomes the empty bucket.
+    game.command("gamemode survival")
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 0")
+    hold(fill)
+    before, held = bags()
+    click(tank)
+    after, hand = bags()
+    checks.that("in survival a full bucket fills the tank by 1000 mB", game.amount(tank) == 1000, game.contents(tank))
+    checks.that("in survival the used bucket becomes the empty one",
+                hand == empty and after.get(fill, 0) == before.get(fill, 0) - 1 and after.get(empty, 0) == before.get(empty, 0) + 1,
+                (before, after, hand))
+
+    # Survival: an empty bucket takes a bucketful and becomes the full one.
+    hold(empty)
+    before, _ = bags()
+    click(tank)
+    after, hand = bags()
+    checks.that("in survival an empty bucket drains the tank by 1000 mB", game.amount(tank) == 0, game.contents(tank))
+    checks.that("in survival the empty bucket becomes the full one",
+                hand == fill and after.get(empty, 0) == before.get(empty, 0) - 1 and after.get(fill, 0) == before.get(fill, 0) + 1,
+                (before, after, hand))
+
+    # Creative: the held stack does not change, whatever moves.
+    game.command("gamemode creative")
+    hold(fill)
+    before, _ = bags()
+    click(tank)
+    after, hand = bags()
+    checks.that("in creative a full bucket fills the tank by 1000 mB", game.amount(tank) == 1000, game.contents(tank))
+    checks.that("in creative the held full bucket stays, and an empty one joins the inventory",
+                hand == fill and after.get(empty, 0) == before.get(empty, 0) + 1, (before, after, hand))
+    hold(empty)
+    before, _ = bags()
+    click(tank)
+    after, hand = bags()
+    checks.that("in creative an empty bucket drains the tank by 1000 mB", game.amount(tank) == 0, game.contents(tank))
+    checks.that("in creative the held empty bucket stays, and a full one joins the inventory",
+                hand == empty and after.get(fill, 0) == before.get(fill, 0) + 1, (before, after, hand))
+
+    # Another fluid is refused: the tank keeps oil and the bucket does not pour into the world.
+    other = "buildcraftenergy:fuel_light_bucket"
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} oil 2000")
+    game.command("gamemode survival")
+    hold(other)
+    before, hand_before = bags()
+    click(tank)
+    after, hand_after = bags()
+    around_air = all("minecraft:air" in game.block_at(pos) for pos in
+                     ((tank[0], tank[1] + 1, tank[2]), (tank[0], tank[1], tank[2] + 1), (tank[0], tank[1], tank[2] - 1)))
+    checks.that("a bucket of another fluid is refused by the tank", game.amount(tank) == 2000, game.contents(tank))
+    checks.that("a refused bucket does not pour its fluid into the world",
+                around_air and hand_before == hand_after and before == after, (around_air, before, after))
+
+    # The world: an empty bucket takes a source, aimed at the fluid's own surface.
+    source = (12, TOP, 4)
+    game.raw("setblock", *source, "buildcraftenergy:oil", timeout=30)
+    game.wait(10)
+    hold(empty)
+    before, _ = bags()
+    game.stand(source[0], TOP, source[2] + 2)
+    game.look(180, 22.5)
+    game.wait(5)
+    picked = game.raw("use-item", timeout=60)
+    game.wait(10)
+    after, hand = bags()
+    checks.that("an empty bucket takes a source out of the world",
+                "minecraft:air" in game.block_at(source) and hand == fill
+                and after.get(empty, 0) == before.get(empty, 0) - 1 and after.get(fill, 0) == before.get(fill, 0) + 1,
+                (picked, game.block_at(source), before, after, hand))
+
+    # The world: a full bucket pours its fluid where it is used.
+    spot = (10, TOP, 10)
+    ground = (spot[0], TOP - 1, spot[2])
+    hold(fill)
+    game.stand(spot[0], TOP, spot[2] + 2)
+    game.raw("interact", *ground, "up", timeout=60)
+    game.wait(10)
+    after, hand = bags()
+    checks.that("a full bucket pours its fluid into the world",
+                "buildcraftenergy:oil" in game.block_at(spot) and hand == empty, (game.block_at(spot), hand))
+
+    # A fluid block: placed far from every stand, it flows into its neighbour.
+    at = (0, TOP, 10)
     game.raw("setblock", *at, "buildcraftenergy:oil", timeout=30)
-    game.wait(40)
+    game.wait(80)
     here = game.block_at(at)
     checks.that("a fluid block can be placed", "buildcraftenergy:oil" in here, here)
-    beside = game.block_at((at[0] + 1, at[1], at[2]))
-    checks.that("a placed fluid flows into its neighbour", "buildcraftenergy:oil" in beside, beside)
-
-    # A bucket: given, held, and used on the fluid. The item is the world fluid own
-    # (declare_world_fluid names it <fluid>_bucket).
-    bucket = "buildcraftenergy:oil_bucket"
-    game.raw("give", bucket, 1, timeout=30)
-    game.wait(5)
-    held = json.dumps(game.raw("inventory", timeout=30))
-    checks.that("the fluid has a bucket item that can be held", bucket in held, held[:300])
-    # Scooping with the bucket is NOT driven here: every world action the control socket offers
-    # (interact, use-item) picks its target with a crosshair ray, and a fluid block has no
-    # collision shape, so the ray passes through it and hits the block behind. The run records
-    # what the engine answered, so the gap shows in the evidence instead of hiding behind a
-    # check that cannot pass. docs/wp05.md 5.2 says so too.
-    game.stand(at[0], TOP, at[2] + 2)
-    game.look(180, 20)
-    game.wait(5)
-    aimed = game.raw("looking-at", timeout=30)
-    checks.that("a fluid block has no collision shape for a crosshair to hit",
-                (aimed.get("block") or {}).get("block") != "buildcraftenergy:oil",
-                aimed.get("block"))
+    neighbours = [game.block_at(pos) for pos in
+                  ((at[0] + 1, at[1], at[2]), (at[0] - 1, at[1], at[2]),
+                   (at[0], at[1], at[2] + 1), (at[0], at[1], at[2] - 1))]
+    checks.that("a placed fluid flows into its neighbour",
+                any("buildcraftenergy:oil" in block for block in neighbours), neighbours)
 
 
 def surface(game, checks):

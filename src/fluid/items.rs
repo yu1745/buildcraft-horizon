@@ -333,6 +333,14 @@ impl ItemPart for FluidItem {
     fn contained_fluid(&self, host: &dyn ClientHost, event: &mut ContainedFluidEvent<'_>) {
         *event.fluid = contents(event.stack).and_then(|content| host.fluid_key(&content.fluid));
     }
+
+    /// The engine sends an item use after a right-click even when the block hook consumed it
+    /// (measured: a bucket on a tank poured into the world beside it). A machine click is already
+    /// answered, so its second half is dropped here.
+    fn use_item(&self, host: HostSide<'_>, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(_) = host else { return None };
+        crate::fluid::util::suppress_duplicate_use(event.player, event.stack).then_some(InteractionResult::Fail)
+    }
 }
 
 /// Whether the stack in a player's hand is a fluid container a machine answers to: a bucket, or an
@@ -340,6 +348,14 @@ impl ItemPart for FluidItem {
 pub fn is_container(host: &dyn ClientHost, stack: &ItemStack) -> bool {
     let id = stack.item().id(host);
     id.ends_with("_bucket") || contents(stack).is_some()
+}
+
+/// The same question without a host (a server item-use hook): the game's empty bucket, one of the
+/// mod's full buckets, or an item carrying fluid in `CONTENT`.
+pub fn is_container_stack(stack: &ItemStack) -> bool {
+    stack.item() == keys().empty_bucket
+        || keys().buckets.iter().any(|(_, item)| *item == stack.item())
+        || contents(stack).is_some()
 }
 
 /// Makes `item` a fluid container: its part shows the fluid it holds, and it answers
@@ -391,9 +407,12 @@ pub fn register(r: &mut dyn Registrar) {
     let buckets: Vec<(String, ItemKey)> = table::FLUIDS.iter().filter_map(|fluid| fluid.bucket_item_id().map(|id| (fluid.id(), r.item_key(&id)))).collect();
     let canister = r.item_key(CANISTER);
     let _ = KEYS.set(Keys { empty_bucket, buckets, canister, shard: None });
+    r.item_part(empty_bucket, FluidItem);
     for (fluid, _) in &keys().buckets {
         let fluid = fluid.clone();
         let id = format!("{fluid}_bucket");
+        let key = r.item_key(&id);
+        r.item_part(key, FluidItem);
         r.item_capability(&ITEM_FLUIDS, &id, move |_, place| {
             Some(Box::new(Full { place: place.clone(), fluid: fluid.clone() }) as Box<dyn ResourceHandler<FluidResource>>)
         });
