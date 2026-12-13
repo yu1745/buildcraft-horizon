@@ -415,6 +415,9 @@ def block(game, checks):
 
     fill = "buildcraftenergy:oil_bucket"
     empty = "minecraft:bucket"
+    mapped = game.command("bc fluid bucket oil")[-1]
+    checks.that("the engine maps oil to the bucket item this mod registers",
+                "bucket=buildcraftenergy:oil_bucket" in mapped, mapped)
 
     # Survival: a full bucket pours into the tank and becomes the empty bucket.
     game.command("gamemode survival")

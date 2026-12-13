@@ -25,7 +25,7 @@ use crate::util::{self as util_mod, Pos};
 type Answer = Result<String, String>;
 
 /// Every usage of `bc fluid`.
-pub fn usages() -> [&'static str; 9] {
+pub fn usages() -> [&'static str; 10] {
     [
         "bc fluid contents <pos:block_pos>",
         "bc fluid set <pos:block_pos> <fluid:word> <amount:integer>",
@@ -36,6 +36,7 @@ pub fn usages() -> [&'static str; 9] {
         "bc fluid around <pos:block_pos> <max:integer>",
         "bc fluid probe <pos:block_pos>",
         "bc fluid probe <pos:block_pos> <side:word>",
+        "bc fluid bucket <fluid:word>",
     ]
 }
 
@@ -254,6 +255,18 @@ fn probe(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Answer {
     Ok(out)
 }
 
+/// The bucket item the engine maps a fluid to (`Fluid.getBucket`): what a bucket in the world
+/// picks up, and the item `mod_fluid_of_bucket` maps back for pouring. None for a world fluid
+/// declared with `bucket: false`.
+fn bucket(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Answer {
+    let fluid = fluid(word(event.command.argument("fluid"))?);
+    if host.fluid_key(&fluid).is_none() {
+        return Err(format!("no fluid {fluid}"));
+    }
+    let item = host.fluid_bucket(&fluid).map(|key| key.id(host)).unwrap_or_else(|| "-".to_owned());
+    Ok(format!("fluid={fluid} bucket={item}"))
+}
+
 pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
     let Some(what) = event.command.literals.get(2).map(String::as_str) else {
         return Flow::Continue;
@@ -267,6 +280,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "abort" => transfer(host, event, true),
         "around" => around(host, event),
         "probe" => probe(host, event),
+        "bucket" => bucket(host, event),
         "alpha" => return alpha(host, event),
         _ => return Flow::Continue,
     };
