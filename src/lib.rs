@@ -41,10 +41,6 @@ impl Hooks for BuildCraft {
     }
 
     /// A fluid container in a hand against the tanks of a machine, ending the click on both sides.
-    fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
-        fluid::util::right_click_block(host, event)
-    }
-
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         commands::register(event);
     }
@@ -74,7 +70,21 @@ impl Hooks for BuildCraft {
 
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
-        core::right_click_block(host, event)
+        // Package 01's brush, then package 05's buckets.
+        match host {
+            HostSide::Client(host) => {
+                if matches!(core::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                fluid::util::right_click_block(HostSide::Client(host), event)
+            }
+            HostSide::Server(host) => {
+                if matches!(core::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                fluid::util::right_click_block(HostSide::Server(host), event)
+            }
+        }
     }
 
     /// The pipe manager learns of every pipe that appears or goes, however it was put there.
