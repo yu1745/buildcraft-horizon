@@ -107,7 +107,10 @@ pub fn has_handler(host: &dyn Host, state: BlockState) -> bool {
         "_door", "_trapdoor", "_stairs", "_shulker_box", "_glazed_terracotta", "_button",
         "_fence_gate", "_sign", "_banner",
     ];
-    EXACT.contains(&path)
+    // `BlockMarkerBase.attemptRotation` is registered by the block's class, which both markers are.
+    path == "marker_volume"
+        || path == "marker_path"
+        || EXACT.contains(&path)
         || (FAMILIES.iter().any(|suffix| path.ends_with(suffix)) && !path.ends_with("_hanging_sign"))
 }
 
@@ -210,6 +213,13 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
             Some(side) => cycle_supported(host, level, pos, side, Support::JungleLog),
             None => Outcome::Failed,
         },
+        p if p == "marker_volume" || p == "marker_path" => {
+            // `BlockMarkerBase.attemptRotation` is `rotateDirection(..., FACING, ROTATE_FACING)`,
+            // whose tester is `Block.canSupportCenter(world, pos, next)`: the marker block's own
+            // face in the candidate direction, not a neighbour's. Ask the host rather than
+            // guessing from `is_solid_render` (a marker is a partial shape).
+            rotate_marker(host, level, pos, horizontal)
+        }
         p if p.ends_with("_button") || p == "tripwire_hook" => {
             // BCCE's `rotateDirection` asks whether the block itself can support its centre. Neither
             // can, so both refuse.
@@ -256,6 +266,25 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
         }
         _ => Outcome::Pass,
     }
+}
+
+/// BCCE's `VanillaRotationHandlers.rotateDirection` for a marker: the first next side whose own
+/// face can support the marker's centre. `BlockMarkerBase.attemptRotation` is this exact call.
+fn rotate_marker(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], current: Option<usize>) -> Outcome {
+    let Some(index) = current.and_then(|side| ROTATE_FACING.iter().position(|step| *step == side)) else {
+        return Outcome::Failed;
+    };
+    const FACES: [BlockFace; 6] = [
+        BlockFace::Down, BlockFace::Up, BlockFace::North, BlockFace::South, BlockFace::West, BlockFace::East,
+    ];
+    for step in 1..ROTATE_FACING.len() {
+        let side = ROTATE_FACING[(index + step) % ROTATE_FACING.len()];
+        let supports = level.block_face_sturdy(host, pos, FACES[side], SupportType::Full).unwrap_or(false);
+        if supports && host.set_block_property(pos, "facing", util::SIDES[side]) {
+            return Outcome::Rotated;
+        }
+    }
+    Outcome::Failed
 }
 
 /// One property of a state as text, without keeping the metadata borrow.

@@ -9,11 +9,11 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 86 |
-| 方块 | 66 | 2 |
+| 物品 | 186 | 88 |
+| 方块 | 66 | 4 |
 | 创造栏 | 6 | 3 |
-| 配方 | 325 | 42 |
-| 战利品表 | 32 | 1 |
+| 配方 | 325 | 46 |
+| 战利品表 | 32 | 3 |
 | 方块/物品标签 | 16 | 9 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
@@ -37,7 +37,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 - 多出（BCCE 没有）：无。
 - 共有的部分顺序与 BCCE 相同。
 
-本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`。
+本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`。
 
 ## 按工作包
 
@@ -58,7 +58,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 16 | — | — |
 | 17 | — | — |
 | 18 | — | — |
-| 19 | — | — |
+| 19 | 4/2 | 2/2 |
 | 20 | — | — |
 | 21 | — | — |
 | 22 | — | — |
@@ -96,8 +96,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftcore:gears/gear_gold` | 01 | 已有（模型断链） | 齿轮 |
 | `buildcraftcore:gears/gear_diamond` | 01 | 已有（模型断链） | 齿轮 |
 | `buildcraftcore:paintbrush/clean` | 01 | 已有（模型断链） | 画刷 |
-| `buildcraftcore:marker_connector` | 19 | 无 |  |
-| `buildcraftcore:volume_box` | 19 | 无 |  |
+| `buildcraftcore:marker_connector` | 19 | 已有（模型断链） |  |
+| `buildcraftcore:volume_box` | 19 | 已有（模型断链） |  |
 | `buildcraftcore:map_location` | 01 | 已有（无模型） | 地图位置（区域的读写归 28，路径/区域提供者归 19） |
 | `buildcraftcore:list` | 28 | 无 | 列表 |
 | `buildcraftcore:fragile_fluid_shard` | 01 | 已有（无模型） | 易碎流体容器（流体内容归 05） |
@@ -277,8 +277,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:quarry_drill_collision` | 22 | 无 |  |
 | `buildcraftcore:engine` | R0/07 | 已有 | 方块已在 R0，行为归 07 |
 | `buildcraftcore:spring` | 18 | 无 |  |
-| `buildcraftcore:marker_path` | 19 | 无 |  |
-| `buildcraftcore:marker_volume` | 19 | 无 |  |
+| `buildcraftcore:marker_path` | 19 | 已有 |  |
+| `buildcraftcore:marker_volume` | 19 | 已有 |  |
 | `buildcraftenergy:mj_dynamo` | 06 | 无 |  |
 | `buildcraftenergy:spout_oil` | 05/18 | 无 | 液体方块 |
 | `buildcraftenergy:oil` | 05/18 | 无 | 液体方块 |
@@ -340,7 +340,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:main`（itemGroup.buildcraft.main）
 
-- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：一致（本移植的栏是 `buildcraftcore:main`）
+- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 34）（本移植的栏是 `buildcraftcore:main`）
 
 - 1. `buildcraftlib:guide`，2. `buildcraftcore:wrench`，3. `buildcraftcore:marker_connector`，4. `buildcraftsilicon:gate_copier`，5. `buildcraftcore:marker_volume`，6. `buildcraftcore:marker_path`
 - 7. `buildcraftbuilders:marker_construction`，8. `buildcraftcore:engine_redstone`，9. `buildcraftenergy:engine_stone`，10. `buildcraftenergy:engine_iron`，11. `buildcraftcore:engine_creative`，12. `buildcraftenergy:engine_fe`
@@ -596,10 +596,10 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:heat_exchanger/heating/minecraft/water_consumed` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange heating） | — |
 | `buildcraftfactory:water_gel` | `minecraft:crafting_shaped` | `buildcraftfactory:water_gel` | 18 | 等 18 | `buildcraftenergy:oil_residue/cool_bucket` |
 | `buildcraftfactory:water_gel_to_bucket` | `minecraft:crafting_shaped` | `minecraft:water_bucket` | 18 | 等 18 | `buildcraftfactory:gel` |
-| `buildcraftcore:marker_connector` | `minecraft:crafting_shaped` | `buildcraftcore:marker_connector` | 19 | 等 19 | — |
-| `buildcraftcore:marker_path` | `minecraft:crafting_shaped` | `buildcraftcore:marker_path` | 19 | 等 19 | — |
-| `buildcraftcore:marker_volume` | `minecraft:crafting_shaped` | `buildcraftcore:marker_volume` | 19 | 等 19 | — |
-| `buildcraftcore:volume_box` | `minecraft:crafting_shaped` | `buildcraftcore:volume_box` | 19 | 等 19 | — |
+| `buildcraftcore:marker_connector` | `minecraft:crafting_shaped` | `buildcraftcore:marker_connector` | 19 | 已有 | — |
+| `buildcraftcore:marker_path` | `minecraft:crafting_shaped` | `buildcraftcore:marker_path` | 19 | 已有 | — |
+| `buildcraftcore:marker_volume` | `minecraft:crafting_shaped` | `buildcraftcore:marker_volume` | 19 | 已有 | — |
+| `buildcraftcore:volume_box` | `minecraft:crafting_shaped` | `buildcraftcore:volume_box` | 19 | 已有 | — |
 | `buildcraftbuilders:architect` | `minecraft:crafting_shaped` | `buildcraftbuilders:architect` | 20 | 等 20 | `buildcraftbuilders:blueprint`、`buildcraftcore:marker_volume` |
 | `buildcraftbuilders:blueprint` | `minecraft:crafting_shaped` | `buildcraftbuilders:blueprint` | 20 | 等 20 | — |
 | `buildcraftbuilders:library` | `minecraft:crafting_shaped` | `buildcraftbuilders:library` | 20 | 等 20 | `buildcraftbuilders:blueprint` |
@@ -768,8 +768,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:blocks/quarry_drill_collision` | 22 | 无 |
 | `buildcraftbuilders:blocks/replacer` | 23 | 无 |
 | `buildcraftcore:blocks/engine` | R0/07 | 已有 |
-| `buildcraftcore:blocks/marker_path` | 19 | 无 |
-| `buildcraftcore:blocks/marker_volume` | 19 | 无 |
+| `buildcraftcore:blocks/marker_path` | 19 | 已有 |
+| `buildcraftcore:blocks/marker_volume` | 19 | 已有 |
 | `buildcraftcore:blocks/spring` | 18 | 无 |
 | `buildcraftenergy:blocks/mj_dynamo` | 06 | 无 |
 | `buildcraftfactory:blocks/autoworkbench_item` | 16 | 无 |

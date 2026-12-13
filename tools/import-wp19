@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Imports work package 19's language keys from BCCE and writes the marker/volume-box assets,
+# declarations, recipes, loot tables and the creative-tab entries.
+#   tools/import-wp19
+# Run it after tools/import-slice1 (and the importers of any package merged before it): the
+# language files are appended to. This does not run tools/import-bcce: its manifest replacement
+# would remove every earlier package's imported files, so the names are merged here instead, as
+# tools/import-wp08 does.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+python3 -B "$root/tools/wp19_assets.py"

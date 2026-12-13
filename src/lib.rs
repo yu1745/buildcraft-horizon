@@ -5,6 +5,7 @@
 //! Joules, and wooden and stone item pipes.
 
 pub mod commands;
+pub mod chunkload;
 pub mod core;
 pub mod energy;
 pub mod fluid;
@@ -27,6 +28,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
+        let ready = ready.and_then(|()| chunkload::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 
@@ -43,6 +45,22 @@ impl Hooks for BuildCraft {
     /// A fluid container in a hand against the tanks of a machine, ending the click on both sides.
     fn register_commands(&self, _: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
         commands::register(event);
+    }
+
+    fn register_render_pipelines(
+        &self,
+        _: &RegistrationContext,
+        event: &mut RegisterRenderPipelinesEvent<'_>,
+    ) {
+        core::marker::client::register_pipelines(event);
+    }
+
+    fn client_setup(&self, host: &mut dyn ClientHost, _: &mut ClientSetupEvent) {
+        core::marker::client::resolve_pipelines(host);
+    }
+
+    fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _: &mut ClientResourcesReloadedEvent) {
+        core::marker::client::resolve_pipelines(host);
     }
 
     /// The map location's item model asks for BCCE's `map_type` number.
@@ -91,6 +109,8 @@ impl Hooks for BuildCraft {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let name = event.dimension.key().id();
+        core::marker::block_changed(&name, pos, event.old, event.new);
+        chunkload::block_changed(&name, pos, event.old, event.new);
         let pipe = (event.new.block() == transport::block_key()).then(|| {
             let kind = transport::kind_index(level, event.new);
             let mask = transport::mask_of(|key| level.state_property(event.new, key).map(str::to_owned));
@@ -111,6 +131,13 @@ impl Hooks for BuildCraft {
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
         fluid::level_tick_post(host, level);
+        core::marker::tick(host, level, &name);
+        chunkload::tick(host, level, &name);
+    }
+
+    fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
+        core::marker::level_loaded(host, event.dimension);
+        chunkload::loaded(host, event.dimension);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -125,6 +152,8 @@ impl Hooks for BuildCraft {
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
         transport::level_unload(host, event.dimension);
         fluid::level_unload(&event.dimension);
+        chunkload::unloaded(event.dimension);
+        core::marker::unloaded(event.dimension);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
@@ -137,6 +166,13 @@ impl Hooks for BuildCraft {
         energy::reset();
         gui::stopped();
         fluid::stopped();
+        chunkload::reset();
+        core::marker::reset();
+    }
+
+    /// Record the advancement criteria the game granted (the tests' `bc advancement`).
+    fn player_advancement_progress(&self, _: &mut dyn ServerHost, event: &mut PlayerAdvancementProgressEvent<'_>) {
+        core::marker::record_advancement(event.advancement, event.criterion, event.progress_type == ProgressType::Grant);
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
@@ -157,6 +193,7 @@ impl Hooks for BuildCraft {
         energy::reset();
         gui::reset();
         fluid::client_level();
+        core::marker::client_reset();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -200,6 +237,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+        core::marker::client::refresh(host);
         transport::client::tick();
         gui::tick(host);
         fluid::client_tick_post(host);
@@ -238,6 +276,13 @@ impl Hooks for BuildCraft {
             return Flow::Cancel;
         }
         Flow::Continue
+    }
+
+    /// Volume boxes after translucent terrain: their outline and mounted add-on handles.
+    fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        if event.stage == RenderLevelStage::AfterTranslucentBlocks {
+            core::marker::client::render_boxes(host, event.draw);
+        }
     }
 
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
