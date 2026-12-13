@@ -200,12 +200,19 @@ impl Hooks for BuildCraft {
         transport::plug::render::outline(host, event);
     }
 
+    /// A command the local player typed, before the server sees it: `/bc fluid alpha half|full`
+    /// is answered here, since how a fluid surface is drawn is the client's own choice.
+    /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
+    fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if fluid::render::alpha_command(&event.command) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
     /// the items in pipes are drawn.
     fn client_chat(&self, _: &mut dyn ClientHost, event: &mut ClientChatEvent<'_>) -> Flow {
-        if fluid::render::client_chat(event) {
-            return Flow::Cancel;
-        }
         let lag = event.message.trim().strip_prefix("/bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
         match lag {
             Some(lag) => {

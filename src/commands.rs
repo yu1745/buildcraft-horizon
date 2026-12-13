@@ -243,4 +243,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in crate::fluid::commands::usages() {
         event.commands.push(Command::op(usage, 2));
     }
+    for usage in crate::fluid::commands::alpha_usages() {
+        event.commands.push(Command::op(usage, 2));
+    }
 }

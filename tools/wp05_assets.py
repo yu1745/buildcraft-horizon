@@ -38,6 +38,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
 GENERATED = ".bc-generated-wp05.json"
+
+# The engine's own resource tree, for the sprites it has and BCCE has not: the still sprites of
+# vanilla's water and lava, whose half-alpha copies this package draws (/bc fluid alpha half).
+# BC_HORIZON_HOME is what scripts/env.sh reads too; ~/Desktop/mc/horizon is the default.
+VANILLA_RESOURCES = Path(__import__("os").environ.get("BC_HORIZON_HOME", Path.home() / "Desktop/mc/horizon")) / "resources"
 NS = "buildcraftenergy"
 NAMES = [
     "oil", "oil_residue", "oil_heavy", "oil_dense", "oil_distilled",
@@ -221,6 +226,15 @@ def generate(source, report):
             files[Path(str(half) + ".mcmeta")] = meta.read_bytes()
         files[Path("data", NS, "horizon/fluid", f"{path}.json")] = json_bytes(
             {"sprite": f"{NS}:block/fluid/{path}_still"})
+    # Vanilla's water and lava: the half-alpha copies of the engine's own still sprites, so
+    # `/bc fluid alpha half` has something to draw for them too (`render::look` names these).
+    vanilla_root = VANILLA_RESOURCES
+    for vanilla in ("water", "lava"):
+        still = vanilla_root / "assets" / "minecraft" / "textures" / "block" / f"{vanilla}_still.png"
+        if not still.exists():
+            report.append(f"no vanilla {vanilla} still sprite at {still}: alpha half draws nothing for it")
+            continue
+        files[Path("assets", "buildcraftlib", "textures/block/fluid", f"{vanilla}_still_half.png")] = halve_alpha(still.read_bytes())
     for path, name, heat, spout in fluids():
         if spout:
             continue

@@ -56,16 +56,22 @@ pub fn look(id: &str) -> Option<Look> {
         let sprite = format!("{}:block/fluid/{}_still", table::NS, fluid.path());
         return Some(Look { half: format!("{sprite}_half"), sprite, rgb: 0xFFFFFF, frames: BCCE_FRAMES, frametime: BCCE_FRAMETIME });
     }
+    // Vanilla's sprites are packed into the client's atlas without their namespace
+    // (`HudAtlas`'s `pack`: "Vanilla's sprites are packed without their namespace"), so
+    // `minecraft:block/water_still` is looked up as `block/water_still`. Naming it with the
+    // namespace made `draw.quad` answer false and drew nothing: the log said `quads=0` for water
+    // and `quads=6` for BCCE's fluids, whose sprites keep their namespace because a content mod's
+    // files are not under a walked vanilla folder.
     match id {
         "minecraft:water" => Some(Look {
-            sprite: "minecraft:block/water_still".to_owned(),
+            sprite: "block/water_still".to_owned(),
             half: "buildcraftlib:block/fluid/water_still_half".to_owned(),
             rgb: 0x3F76E4,
             frames: 32,
             frametime: 1.0,
         }),
         "minecraft:lava" => Some(Look {
-            sprite: "minecraft:block/lava_still".to_owned(),
+            sprite: "block/lava_still".to_owned(),
             half: "buildcraftlib:block/fluid/lava_still_half".to_owned(),
             rgb: 0xFFFFFF,
             frames: 20,
@@ -269,9 +275,11 @@ pub fn report(host: &mut dyn ClientHost) {
     }
 }
 
-/// `/bc fluid alpha half|full` typed by the player, answered on the client: how the fluids are drawn.
-pub fn client_chat(event: &mut ClientChatEvent<'_>) -> bool {
-    let Some(word) = event.message.trim().strip_prefix("/bc fluid alpha").map(str::trim) else {
+/// `/bc fluid alpha half|full` typed by the player, answered on the client: how the fluids are
+/// drawn. `line` is the command without its slash (`bc fluid alpha half`), which is what the
+/// client's `command` hook hands over.
+pub fn alpha_command(line: &str) -> bool {
+    let Some(word) = line.trim().strip_prefix("bc fluid alpha").map(str::trim) else {
         return false;
     };
     match word {
@@ -281,3 +289,4 @@ pub fn client_chat(event: &mut ClientChatEvent<'_>) -> bool {
     }
     true
 }
+

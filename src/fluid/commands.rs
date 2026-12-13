@@ -39,6 +39,28 @@ pub fn usages() -> [&'static str; 9] {
     ]
 }
 
+/// Every usage of `bc fluid alpha`; its own literal, so the client's chat handler and the server's
+/// command agree on the words.
+pub fn alpha_usages() -> [&'static str; 2] {
+    ["bc fluid alpha <mode:word>", "bc fluid alpha half|full"]
+}
+
+/// `/bc fluid alpha half|full`: how a client draws a fluid surface, from the sprite as it is or
+/// from its half-alpha copy (`render::Alpha`). The client answers it itself (`render::client_chat`);
+/// this is the server's half, so the command is accepted (and says what it means) where no client
+/// is listening.
+pub fn alpha(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
+    let Ok(mode) = word(event.command.argument("mode")) else {
+        return Flow::Continue;
+    };
+    let line = match mode {
+        "half" | "full" => format!("bc fluid alpha: {mode} is a client's choice; the client switches on its own"),
+        _ => "bc fluid alpha: mode must be half or full".to_owned(),
+    };
+    let _ = host.commands().feedback(Text::literal(&line));
+    Flow::Cancel
+}
+
 fn block_pos(value: Option<&CommandArgumentValue>) -> Result<Pos, String> {
     match value {
         Some(CommandArgumentValue::BlockPos(pos)) => Ok(*pos),
@@ -238,6 +260,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "abort" => transfer(host, event, true),
         "around" => around(host, event),
         "probe" => probe(host, event),
+        "alpha" => return alpha(host, event),
         _ => return Flow::Continue,
     };
     let line = match answer {
