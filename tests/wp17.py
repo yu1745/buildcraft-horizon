@@ -1325,6 +1325,132 @@ def heat_balance(game, checks):
                 {"dt": dt, "before": a, "after": b})
 
 
+def heat_faces(game, checks):
+    game.new_world("heatfaces")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    source = destination_tank(game, (12, TOP, 4))
+    sink = destination_tank(game, (12, TOP, 6))
+    faces = ("down", "up", "north", "south", "west", "east")
+
+    def reset():
+        for pos in (start, end):
+            set_heat_tank(game, pos, "input", "empty", 0)
+            set_heat_tank(game, pos, "output", "empty", 0)
+        game.bc("fluid", "set", *source, "oil", 0)
+        game.bc("fluid", "set", *sink, "oil", 0)
+
+    def fluid_id(name):
+        return f"minecraft:{name}" if name in ("water", "lava") else f"buildcraftenergy:{name}"
+
+    # Every face of the start input (DOWN), start output (east), end input (west) and end output
+    # (up): both filling and draining are asserted, allowed and refused.
+    for face in faces:
+        reset()
+        game.bc("fluid", "set", *source, "oil", 1000)
+        moved = move_fluid(game, source, "down", start, face, 1000)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: Start input accepts oil through {face} only when DOWN",
+                    (moved == 1000 and info["input"] == ("buildcraftenergy:oil", 1000)) if face == "down"
+                    else moved in (0, None) and info["input"] is None,
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        set_heat_tank(game, start, "input", "oil", 500)
+        moved = move_fluid(game, start, face, sink, "down", 500)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: Start input drains oil through {face} only when DOWN",
+                    (moved == 500 and info["input"] is None) if face == "down"
+                    else moved in (0, None) and info["input"] == ("buildcraftenergy:oil", 500),
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        game.bc("fluid", "set", *source, "oil", 1000)
+        moved = move_fluid(game, source, "down", start, face, 1000)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: Start output refuses insertion through {face}",
+                    moved in (0, None) and info["output"] is None,
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        set_heat_tank(game, start, "output", "oil", 500)
+        moved = move_fluid(game, start, face, sink, "down", 500)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: Start output drains oil through {face} only when EAST",
+                    (moved == 500 and info["output"] is None) if face == "east"
+                    else moved in (0, None) and info["output"] == ("buildcraftenergy:oil", 500),
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        game.bc("fluid", "set", *source, "oil_heat_1", 1000)
+        moved = move_fluid(game, source, "down", end, face, 1000)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: End input accepts oil_heat_1 through {face} only when WEST",
+                    (moved == 1000 and info["end_input"] == ("buildcraftenergy:oil_heat_1", 1000))
+                    if face == "west"
+                    else moved in (0, None) and info["end_input"] is None,
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        set_heat_tank(game, end, "input", "oil_heat_1", 500)
+        moved = move_fluid(game, end, face, sink, "down", 500)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: End input drains oil_heat_1 through {face} only when WEST",
+                    (moved == 500 and info["end_input"] is None) if face == "west"
+                    else moved in (0, None)
+                    and info["end_input"] == ("buildcraftenergy:oil_heat_1", 500),
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        game.bc("fluid", "set", *source, "oil_heat_1", 1000)
+        moved = move_fluid(game, source, "down", end, face, 1000)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: End output refuses insertion through {face}",
+                    moved in (0, None) and info["end_output"] is None,
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        set_heat_tank(game, end, "output", "oil_heat_1", 500)
+        moved = move_fluid(game, end, face, sink, "down", 500)
+        info = heat_info(game, start)
+        checks.that(f"heat faces: End output drains oil_heat_1 through {face} only when UP",
+                    (moved == 500 and info["end_output"] is None) if face == "up"
+                    else moved in (0, None)
+                    and info["end_output"] == ("buildcraftenergy:oil_heat_1", 500),
+                    {"face": face, "moved": moved, "info": info})
+
+        reset()
+        game.bc("fluid", "set", *source, "oil", 1000)
+        inserted = move_fluid(game, source, "down", middle, face, 1000)
+        checks.that(f"heat faces: middle refuses fluid through {face}",
+                    inserted in (0, None)
+                    and heat_info(game, start)["input"] is None
+                    and heat_info(game, start)["end_input"] is None,
+                    {"face": face, "moved": inserted})
+
+    # The input tanks keep BCCE's recipe filters.
+    for fluid, allowed in (("oil", True), ("water", True), ("oil_heat_1", True),
+                           ("oil_heat_2", False), ("lava", False)):
+        reset()
+        game.bc("fluid", "set", *source, fluid, 1000)
+        moved = move_fluid(game, source, "down", start, "down", 1000)
+        got = heat_info(game, start)["input"]
+        checks.that(f"heat faces: Start input filter {'accepts' if allowed else 'refuses'} {fluid}",
+                    (moved == 1000 and got is not None and got[0] == fluid_id(fluid)) if allowed
+                    else moved in (0, None) and got is None,
+                    {"fluid": fluid, "moved": moved, "tank": got})
+    for fluid, allowed in (("oil_heat_1", True), ("oil_heat_2", True), ("lava", True),
+                           ("oil", False), ("water", False)):
+        reset()
+        game.bc("fluid", "set", *source, fluid, 1000)
+        moved = move_fluid(game, source, "down", end, "west", 1000)
+        got = heat_info(game, start)["end_input"]
+        checks.that(f"heat faces: End input filter {'accepts' if allowed else 'refuses'} {fluid}",
+                    (moved == 1000 and got is not None and got[0] == fluid_id(fluid)) if allowed
+                    else moved in (0, None) and got is None,
+                    {"fluid": fluid, "moved": moved, "tank": got})
+
+
 RUN = {
     "split": split,
     "recipes": recipes,
@@ -1337,6 +1463,7 @@ RUN = {
     "heat_structure": heat_structure,
     "heat_flows": heat_flows,
     "heat_balance": heat_balance,
+    "heat_faces": heat_faces,
 }
 
 
