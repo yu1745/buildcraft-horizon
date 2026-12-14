@@ -494,6 +494,23 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 transport::fluid::abort_insert(host, level, pos, side, &fluid, amount)
                     .map(|(before, after, got)| format!("abort before={before} after={after} inserted={got}"))
             })(),
+            Some("save") => (|| -> Answer {
+                let on = matches!(word(argument("on"))?, "1" | "on" | "true");
+                transport::fluid::SAVE_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+                Ok(format!("save {}", if on { "on" } else { "off" }))
+            })(),
+            Some("client") => block_pos(argument("pos")).map(|pos| {
+                transport::fluid::client::known(pos).map_or_else(
+                    || "client unknown".to_owned(),
+                    |(fluid, amounts, offsets, now)| {
+                        let max = offsets.iter().flatten().fold(0.0f64, |max, value| max.max(value.abs()));
+                        format!("client fluid={fluid} amounts={amounts:?} offset_max={max:.9} now={now}")
+                    },
+                )
+            }),
+            Some("quads") => block_pos(argument("pos")).map(|pos| {
+                transport::fluid::render::cached_quads(pos).map_or_else(|| "quads unknown".to_owned(), |count| format!("quads {count}"))
+            }),
             Some("stats") => Ok(transport::fluid::stats()),
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
@@ -677,6 +694,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe push <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
         "bc fpipe drain <pos:block_pos> <side:word> <amount:integer>",
         "bc fpipe abort <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
+        "bc fpipe save <on:word>",
+        "bc fpipe client <pos:block_pos>",
+        "bc fpipe quads <pos:block_pos>",
         "bc fpipe stats",
         "bc trace",
         "bc engine <pos:block_pos>",

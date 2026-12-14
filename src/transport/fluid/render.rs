@@ -2,6 +2,9 @@
 //! cube, and the column a vertical pipe fills. The sprite is the fluid's still texture, tiled a
 //! block at a time and shifted by the client's texture offset (`client::FLOW_MULTIPLIER`).
 
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
+
 use mod_api::*;
 
 use crate::fluid::{geom, render as fluid_render, table};
@@ -10,6 +13,44 @@ use crate::transport::{kind_of_state, mask_of};
 
 /// The arm a connected face reaches (`Pipe.DEFAULT_CONNECTION_DISTANCE`).
 const CONNECTED: f64 = 0.25;
+
+/// One quad of a pipe's fluid geometry. The sprite and tint come from the fluid and alpha, which
+/// are part of the cache key, so a replay only re-submits the vertices.
+#[derive(Clone, Copy)]
+struct Quad {
+    corners: [[f32; 3]; 4],
+    uv: [f32; 4],
+}
+
+#[derive(Clone, PartialEq)]
+struct Key {
+    fluid: String,
+    alpha: u8,
+    mask: u8,
+    capacity: u64,
+    amounts: [u64; 7],
+    offsets: [[u64; 3]; 7],
+}
+
+static CACHE: LazyLock<Mutex<BTreeMap<[i32; 3], (Key, Vec<Quad>)>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+/// A chunk left the client: its pipes' cached geometry is not reusable.
+pub fn forget_chunk(chunk: (i32, i32)) {
+    CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
+}
+
+pub fn clear() {
+    CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+}
+
+/// The geometry a pipe last submitted, for the acceptance's server/client comparison.
+pub fn cached_quads(pos: [i32; 3]) -> Option<usize> {
+    CACHE.lock().ok()?.get(&pos).map(|(_, quads)| quads.len())
+}
 
 /// The axis of `Direction` number `face` (down/up are Y, north/south Z, west/east X).
 fn axis_of(face: usize) -> usize {
@@ -25,9 +66,7 @@ fn gas(id: &str) -> bool {
 }
 
 fn draw_face(
-    draw: &mut dyn BlockEntityDrawContext,
-    sprite: &str,
-    tint: u32,
+    out: &mut Vec<Quad>,
     face: usize,
     min: [f64; 3],
     max: [f64; 3],
@@ -90,9 +129,8 @@ fn draw_face(
             let frac = |value: f64, shift: f64| ((value + shift) / 16.0).rem_euclid(1.0) * 16.0;
             let uv = [frac(ua, shift_u) as f32, frac(va, shift_v) as f32, frac(ub, shift_u) as f32, frac(vb, shift_v) as f32];
             let corners = [point(ua, va), point(ua, vb), point(ub, vb), point(ub, va)];
-            if draw.quad(sprite, corners, uv, tint) {
-                drawn += 1;
-            }
+            out.push(Quad { corners, uv });
+            drawn += 1;
         }
     }
     drawn
@@ -100,15 +138,14 @@ fn draw_face(
 
 /// A box of fluid `min`..`max`, its height by `amount / capacity` (gas hangs from the ceiling).
 fn box_of(
-    draw: &mut dyn BlockEntityDrawContext,
-    sprite: &str,
-    tint: u32,
+    out: &mut Vec<Quad>,
     min: [f64; 3],
     max: [f64; 3],
     amount: f64,
     capacity: f64,
     offset: [f64; 3],
     is_gas: bool,
+    skip: u8,
 ) {
     if capacity <= 0.0 || amount <= 0.0 {
         return;
@@ -125,7 +162,10 @@ fn box_of(
         return;
     }
     for face in 0..6 {
-        draw_face(draw, sprite, tint, face, min, max, offset);
+        if skip & (1 << face) != 0 {
+            continue;
+        }
+        draw_face(out, face, min, max, offset);
     }
 }
 
@@ -135,10 +175,16 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     let Some(params) = sim::params_named(kind) else { return };
     let Some(render) = client::for_render(pos, draw.partial()) else { return };
     if render.amounts.iter().all(|amount| *amount <= 0.0) {
+        CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&pos);
         return;
     }
     let Some(look) = fluid_render::look(&render.fluid) else { return };
-    let sprite = match fluid_render::alpha() {
+    let alpha = fluid_render::alpha();
+    let alpha_index = match alpha {
+        fluid_render::Alpha::Full => 0,
+        fluid_render::Alpha::Half => 1,
+    };
+    let sprite = match alpha {
         fluid_render::Alpha::Full => look.sprite.as_str(),
         fluid_render::Alpha::Half => look.half.as_str(),
     };
@@ -146,6 +192,26 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     let capacity = f64::from(params.capacity);
     let states = host.block_states();
     let mask = mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned));
+    let key = Key {
+        fluid: render.fluid.clone(),
+        alpha: alpha_index,
+        mask,
+        capacity: capacity.to_bits(),
+        amounts: std::array::from_fn(|index| render.amounts[index].to_bits()),
+        offsets: std::array::from_fn(|index| std::array::from_fn(|axis| render.offsets[index][axis].to_bits())),
+    };
+    {
+        let cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((known, quads)) = cache.get(&pos)
+            && known == &key
+        {
+            for quad in quads {
+                draw.quad(sprite, quad.corners, quad.uv, look.rgb);
+            }
+            return;
+        }
+    }
+    let mut quads = Vec::new();
     let mut horizontal = false;
     let vertical = mask & (1 << if is_gas { 0 } else { 1 }) != 0;
     for face in 0..6usize {
@@ -169,14 +235,16 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         let min = std::array::from_fn(|axis| center[axis] - radius[axis]);
         let max = std::array::from_fn(|axis| center[axis] + radius[axis]);
         let (amount, capacity) = if axis == 1 { (1.0, 1.0) } else { (amount, capacity) };
-        box_of(draw, sprite, look.rgb, min, max, amount, capacity, render.offsets[face], is_gas);
+        // The cap toward the centre is hidden by the centre cube; the outer one is the visible
+        // end of a line (and of the topmost vertical pipe), so it stays.
+        box_of(&mut quads, min, max, amount, capacity, render.offsets[face], is_gas, 1 << (face ^ 1));
     }
     let amount = render.amounts[sim::CENTER];
     let mut horizontal_position = 0.26;
     if horizontal || !vertical {
         let min = [0.26, 0.26, 0.26];
         let max = [0.74, 0.74, 0.74];
-        box_of(draw, sprite, look.rgb, min, max, amount, capacity, render.offsets[sim::CENTER], is_gas);
+        box_of(&mut quads, min, max, amount, capacity, render.offsets[sim::CENTER], is_gas, 0);
         horizontal_position += (max[1] - min[1]) * (amount / capacity).clamp(0.0, 1.0);
     }
     if vertical && horizontal_position < 0.74 {
@@ -186,15 +254,21 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         let min_y = if is_gas { 0.26 } else { horizontal_position };
         let max_y = if is_gas { 1.0 - horizontal_position } else { 0.74 };
         box_of(
-            draw,
-            sprite,
-            look.rgb,
+            &mut quads,
             [min_xz, min_y, min_xz],
             [max_xz, max_y, max_xz],
             1.0,
             1.0,
             render.offsets[sim::CENTER],
             is_gas,
+            0,
         );
     }
+    for quad in &quads {
+        draw.quad(sprite, quad.corners, quad.uv, look.rgb);
+    }
+    CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(pos, (key, quads));
 }

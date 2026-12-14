@@ -110,11 +110,13 @@ fn lock() -> std::sync::MutexGuard<'static, Client> {
 pub fn reset() {
     let mut client = lock();
     *client = Client::default();
+    super::render::clear();
 }
 
 pub fn forget_chunk(chunk: (i32, i32)) {
     let mut client = lock();
     client.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
+    super::render::forget_chunk(chunk);
 }
 
 pub fn tick() {
@@ -147,7 +149,7 @@ pub fn received(host: &dyn ClientHost, message: &wire::Message) {
         known.fluid = entry.fluid.clone();
         for index in 0..7 {
             known.target[index] = entry.amounts[index];
-            if message.snapshot {
+            if message.snapshot || entry.reset {
                 known.this[index] = entry.amounts[index];
                 known.last[index] = entry.amounts[index];
             }
@@ -181,11 +183,13 @@ pub fn for_render(pos: Pos, partial: f32) -> Option<Render> {
     })
 }
 
-/// The pipes the client knows, for the acceptance script's client report.
-pub fn known(pos: Pos) -> Option<(String, [u32; 7])> {
+/// The pipes the client knows, for the acceptance script's client report. `now` is the client's
+/// own tick, which the texture animation follows; the acceptance uses it to compare two frames
+/// whose animated water sprite is in the same phase.
+pub fn known(pos: Pos) -> Option<(String, [u32; 7], [[f64; 3]; 7], i64)> {
     let client = lock();
     let pipe = client.pipes.get(&pos)?;
-    Some((pipe.fluid.clone()?, pipe.target))
+    Some((pipe.fluid.clone()?, pipe.target, pipe.offset, client.now))
 }
 
 /// Test aid: fill a client pipe with a message as the server would send it.

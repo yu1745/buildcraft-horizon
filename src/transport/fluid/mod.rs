@@ -15,6 +15,7 @@ pub mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use mod_api::*;
 
@@ -102,13 +103,23 @@ pub fn normalise(id: &str) -> String {
 }
 
 /// One section as the attachment saves it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SectionData {
     pub amount: u32,
     pub ticks: i32,
     pub current_time: u32,
-    pub incoming: Vec<u32>,
+    /// The delay ring; all fluid pipe delays are at most ten ticks.
+    pub incoming: [u32; MAX_DELAY],
+    pub incoming_len: u8,
 }
+
+impl Default for SectionData {
+    fn default() -> Self {
+        Self { amount: 0, ticks: 0, current_time: 0, incoming: [0; MAX_DELAY], incoming_len: 0 }
+    }
+}
+
+pub const MAX_DELAY: usize = 10;
 
 /// One pipe's sections as the attachment saves them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -127,16 +138,27 @@ impl Stored {
         if let Some(components) = &self.components {
             out.insert("components".into(), Tag::Compound(components.clone()));
         }
-        for (index, section) in self.sections.iter().enumerate() {
-            let mut saved = Compound::new();
-            saved.insert("amount".into(), Tag::Int(section.amount.min(i32::MAX as u32) as i32));
-            saved.insert("ticks".into(), Tag::Int(section.ticks));
-            saved.insert("time".into(), Tag::Int(section.current_time.min(i32::MAX as u32) as i32));
-            saved.insert(
-                "incoming".into(),
-                Tag::IntArray(section.incoming.iter().map(|amount| (*amount).min(i32::MAX as u32) as i32).collect()),
-            );
-            out.insert(format!("section{index}").as_str().into(), Tag::Compound(saved));
+        if self.sections.len() == 7 {
+            let delay = usize::from(self.sections[0].incoming_len);
+            let mut amounts = Vec::with_capacity(7);
+            let mut ticks = Vec::with_capacity(7);
+            let mut times = Vec::with_capacity(7);
+            let mut incoming = Vec::with_capacity(7 * delay);
+            for section in &self.sections {
+                amounts.push(section.amount.min(i32::MAX as u32) as i32);
+                ticks.push(section.ticks);
+                times.push(section.current_time.min(i32::MAX as u32) as i32);
+                incoming.extend(
+                    section.incoming[..usize::from(section.incoming_len)]
+                        .iter()
+                        .map(|amount| (*amount).min(i32::MAX as u32) as i32),
+                );
+            }
+            out.insert("delay".into(), Tag::Int(delay as i32));
+            out.insert("amount".into(), Tag::IntArray(amounts));
+            out.insert("ticks".into(), Tag::IntArray(ticks));
+            out.insert("time".into(), Tag::IntArray(times));
+            out.insert("incoming".into(), Tag::IntArray(incoming));
         }
         out
     }
@@ -151,6 +173,35 @@ impl Stored {
             _ => None,
         };
         let mut sections = Vec::new();
+        if let (Some(Tag::IntArray(amounts)), Some(Tag::IntArray(ticks)), Some(Tag::IntArray(times))) =
+            (data.get(&"amount".into()), data.get(&"ticks".into()), data.get(&"time".into()))
+        {
+            let delay = match data.get(&"delay".into()) {
+                Some(Tag::Int(delay)) => (*delay).clamp(0, MAX_DELAY as i32) as usize,
+                _ => 0,
+            };
+            let empty = Vec::new();
+            let incoming: &[i32] = match data.get(&"incoming".into()) {
+                Some(Tag::IntArray(values)) => values.as_slice(),
+                _ => empty.as_slice(),
+            };
+            for index in 0..7 {
+                let mut saved = SectionData {
+                    amount: amounts.get(index).copied().unwrap_or(0).max(0) as u32,
+                    ticks: ticks.get(index).copied().unwrap_or(0),
+                    current_time: times.get(index).copied().unwrap_or(0).max(0) as u32,
+                    ..SectionData::default()
+                };
+                let start = index * delay;
+                for slot in 0..delay {
+                    saved.incoming[slot] = incoming.get(start + slot).copied().unwrap_or(0).max(0) as u32;
+                }
+                saved.incoming_len = delay as u8;
+                sections.push(saved);
+            }
+            return Some(Self { fluid, components, sections });
+        }
+        // A save from before the flat layout: `sectionN` compounds.
         for index in 0..7 {
             if let Some(Tag::Compound(saved)) = data.get(&format!("section{index}").as_str().into()) {
                 let amount = match saved.get(&"amount".into()) {
@@ -169,7 +220,12 @@ impl Stored {
                     Some(Tag::IntArray(values)) => values.iter().map(|value| (*value).max(0) as u32).collect(),
                     _ => Vec::new(),
                 };
-                sections.push(SectionData { amount, ticks, current_time, incoming });
+                let mut section = SectionData { amount, ticks, current_time, ..SectionData::default() };
+                for (slot, value) in incoming.iter().take(MAX_DELAY).enumerate() {
+                    section.incoming[slot] = *value;
+                }
+                section.incoming_len = incoming.len().min(MAX_DELAY) as u8;
+                sections.push(section);
             }
         }
         Some(Self { fluid, components, sections })
@@ -192,11 +248,13 @@ struct Level {
     reload: BTreeSet<Pos>,
     /// What the attachment already holds, ignoring the ring's phase: a static pipe is not
     /// written again every tick just because its pointer moved.
-    last_saved: BTreeMap<Pos, sim::Snapshot<PipeFluid>>,
+    last_hash: BTreeMap<Pos, u64>,
     /// Diagnostics for the acceptance report.
     reloads: u64,
     reload_delta: i64,
     flushes: u64,
+    lights_on: u64,
+    lights_off: u64,
 }
 
 #[derive(Default)]
@@ -204,6 +262,11 @@ struct Server {
     levels: Vec<(String, Level)>,
     /// Pipes whose block went away (`block_changed` before `pre_remove_side_effects`), by level.
     gone: BTreeSet<(String, Pos)>,
+    /// Pipes whose block went away and whose clients must drop what they remember, by level.
+    removed: BTreeSet<(String, Pos)>,
+    /// Pipes placed by a block change (not loaded from disk): their old attachment, if a block
+    /// entity at the position was reused, is not theirs.
+    fresh: BTreeSet<(String, Pos)>,
     /// The last message's entries and bytes, for `bc fpipe` and the acceptance log.
     pub last_entries: usize,
     pub last_bytes: usize,
@@ -212,6 +275,9 @@ struct Server {
 
 static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::default()));
 static NEWS: OnceLock<ToClient<wire::Message>> = OnceLock::new();
+/// A diagnostic switch: `bc fpipe save 0` stops attachment writes so the acceptance can measure
+/// what they cost. Normal play always leaves it on.
+pub static SAVE_ENABLED: AtomicBool = AtomicBool::new(true);
 
 impl Server {
     fn level(&mut self, name: &str) -> &mut Level {
@@ -246,6 +312,34 @@ fn mask_of_state(host: &dyn Host, state: BlockState) -> u8 {
     crate::transport::mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned))
 }
 
+/// Reads the six faces a pipe joins into its cache: another fluid pipe (and its parameters), a
+/// fluid container, or nothing. Rebuilt on a block or connection change, never every tick.
+fn refresh_neighbours(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, pipe: &mut Pipe<PipeFluid>) {
+    for side in 0..6u8 {
+        pipe.neighbours[side as usize] = if pipe.connected & (1 << side) == 0 {
+            sim::Neighbour::None
+        } else {
+            let at = items_sim::offset(pos, side);
+            match level.block_state(&*host, at) {
+                None => sim::Neighbour::None,
+                Some(state) if state.block() == crate::transport::block_key() => {
+                    sim::params_named(kind_of_state(&*host, state))
+                        .map_or(sim::Neighbour::Other, sim::Neighbour::Pipe)
+                }
+                Some(_) => {
+                    let face = Some(fluid_util::direction((side ^ 1) as usize));
+                    if level.capability(&mut *host, &FLUIDS, at, face).is_some() {
+                        sim::Neighbour::Container
+                    } else {
+                        sim::Neighbour::Other
+                    }
+                }
+            }
+        };
+    }
+    pipe.neighbours_valid = true;
+}
+
 fn state_dir(state: &behaviour::State) -> i8 {
     state.dir
 }
@@ -276,7 +370,14 @@ fn stored_of(pipe: &Pipe<PipeFluid>) -> Stored {
                 amount: section.amount,
                 ticks: section.ticks,
                 current_time: section.current_time as u32,
-                incoming: section.incoming.clone(),
+                incoming: {
+                    let mut incoming = [0; MAX_DELAY];
+                    for (slot, amount) in section.incoming.iter().take(MAX_DELAY).enumerate() {
+                        incoming[slot] = *amount;
+                    }
+                    incoming
+                },
+                incoming_len: section.incoming.len().min(MAX_DELAY) as u8,
             })
             .collect(),
     }
@@ -290,8 +391,8 @@ fn load_sections(host: &mut dyn ServerHost, pos: Pos, pipe: &mut Pipe<PipeFluid>
         section.amount = saved.amount;
         section.ticks = saved.ticks;
         let delay = pipe.params.delay.max(1) as usize;
-        if saved.incoming.len() == delay {
-            section.incoming = saved.incoming.clone();
+        if usize::from(saved.incoming_len) == delay && delay <= MAX_DELAY {
+            section.incoming = saved.incoming[..delay].to_vec();
         } else {
             section.incoming = vec![0; delay];
         }
@@ -308,10 +409,12 @@ fn save_sections(host: &mut dyn ServerHost, pos: Pos, pipe: &Pipe<PipeFluid>) {
 /// flow changes the delay ring every tick (and is written); a full pipe whose ring has matured
 /// only moves `current_time` and is not (this is the static-pipe performance fix).
 fn flush(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, pipe: &Pipe<PipeFluid>) {
-    let now = pipe.snapshot();
-    if table.last_saved.get(&pos) != Some(&now) {
-        save_sections(host, pos, pipe);
-        table.last_saved.insert(pos, now);
+    let now = pipe.save_hash();
+    if table.last_hash.get(&pos) != Some(&now) {
+        if SAVE_ENABLED.load(Ordering::Relaxed) {
+            save_sections(host, pos, pipe);
+        }
+        table.last_hash.insert(pos, now);
         table.flushes += 1;
     }
 }
@@ -323,6 +426,7 @@ fn reload_pending(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, pipe: 
     if table.reload.remove(&pos) {
         let before = pipe.total();
         load_sections(host, pos, pipe);
+        table.last_hash.insert(pos, pipe.save_hash());
         table.reloads += 1;
         table.reload_delta += i64::from(pipe.total()) - i64::from(before);
         true
@@ -339,17 +443,53 @@ fn edit_pipe<R>(
     server: &mut Server,
     name: &str,
     pos: Pos,
+    watch: bool,
     edit: impl FnOnce(&mut Pipe<PipeFluid>) -> R,
 ) -> Option<R> {
+    // The common case is a neighbour pipe pushing into a pipe that has no handler write
+    // pending: it changes in place, and the attachment is written only when the saved hash
+    // moves.
+    if !server.level(name).reload.contains(&pos) {
+        let table = server.level(name);
+        let pipe = table.pipes.get_mut(&pos)?;
+        let before = pipe.save_hash();
+        let out = edit(pipe);
+        let now = pipe.save_hash();
+        if now != before {
+            pipe.active = true;
+            pipe.send_pending = true;
+            if watch {
+                if SAVE_ENABLED.load(Ordering::Relaxed) {
+                    save_sections(host, pos, pipe);
+                }
+                table.last_hash.insert(pos, now);
+                table.flushes += 1;
+                table.reload.insert(pos);
+            } else {
+                pipe.dirty_save = true;
+            }
+        }
+        return Some(out);
+    }
     let mut pipe = server.level(name).pipes.remove(&pos)?;
     let _ = reload_pending(host, server.level(name), pos, &mut pipe);
-    let before = pipe.snapshot();
+    let before = pipe.save_hash();
     let out = edit(&mut pipe);
-    if pipe.snapshot() != before {
-        save_sections(host, pos, &pipe);
-        let table = server.level(name);
-        table.last_saved.insert(pos, pipe.snapshot());
-        table.reload.insert(pos);
+    let now = pipe.save_hash();
+    if now != before {
+        pipe.active = true;
+        pipe.send_pending = true;
+        if watch {
+            if SAVE_ENABLED.load(Ordering::Relaxed) {
+                save_sections(host, pos, &pipe);
+            }
+            let table = server.level(name);
+            table.last_hash.insert(pos, now);
+            table.flushes += 1;
+            table.reload.insert(pos);
+        } else {
+            pipe.dirty_save = true;
+        }
     }
     server.level(name).pipes.insert(pos, pipe);
     Some(out)
@@ -397,13 +537,22 @@ fn make_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, params: Param
 /// A pipe's entry in its level's table, made from its block entity if it is not there yet.
 fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> Option<()> {
     let params = params_at(&*host, level, pos)?;
+    let (missing, fresh) = {
+        let mut server = lock();
+        let fresh = server.fresh.remove(&(name.to_owned(), pos));
+        (server.level(name).pipes.contains_key(&pos) == false, fresh)
+    };
+    if !missing {
+        return Some(());
+    }
+    if fresh {
+        let _ = SECTIONS.remove(host, holder(pos));
+    }
+    let pipe = make_pipe(host, level, pos, params);
     let mut server = lock();
     let table = server.level(name);
-    if !table.pipes.contains_key(&pos) {
-        let pipe = make_pipe(host, level, pos, params);
-        table.last_saved.insert(pos, pipe.snapshot());
-        table.pipes.insert(pos, pipe);
-    }
+    table.last_hash.insert(pos, pipe.save_hash());
+    table.pipes.insert(pos, pipe);
     Some(())
 }
 
@@ -412,6 +561,14 @@ fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> O
 pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     let Some(name) = level.dimension().id(&*host) else { return };
     let Some(params) = params_at(&*host, level, pos) else { return };
+    let fresh = {
+        let mut server = lock();
+        server.fresh.remove(&(name.clone(), pos))
+    };
+    if fresh {
+        // A new block entity at a position an old pipe stood at: its attachment is not ours.
+        let _ = SECTIONS.remove(host, holder(pos));
+    }
     let mut pipe = make_pipe(host, level, pos, params);
     // The pipes it joins decide a clay pipe's preference and a wooden pipe's facing.
     if let Some(mask) = level.block_state(&*host, pos).map(|state| mask_of_state(&*host, state)) {
@@ -421,8 +578,13 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     }
     let mut server = lock();
     let table = server.level(&name);
-    table.last_saved.insert(pos, pipe.snapshot());
+    table.last_hash.insert(pos, pipe.save_hash());
+    let mut entry = wire::Entry::of(pos, &pipe);
+    entry.reset = true;
     table.pipes.insert(pos, pipe);
+    drop(server);
+    // One pipe loaded: replace exactly that pipe's client copy, not the whole chunk.
+    send(host, level, &[entry], false);
 }
 
 /// A pipe's connections changed (the level's reconnect). `pipe_sides` is which of the joined
@@ -432,32 +594,50 @@ pub fn set_connections(name: &str, pos: Pos, mask: u8, pipe_sides: u8) {
     if let Some(pipe) = server.level(name).pipes.get_mut(&pos) {
         pipe.connected = mask;
         pipe.containers = mask & !pipe_sides;
+        pipe.neighbours_valid = false;
+        pipe.dirty = true;
+        pipe.active = true;
     }
 }
 
 /// The block at `pos` is a fluid pipe of material `kind`, or stopped being one.
 pub fn block_changed(name: &str, pos: Pos, kind: Option<u8>) {
     let mut server = lock();
+    // Every block at `pos` changes what its six neighbours see.
+    let table = server.level(name);
+    for at in std::iter::once(pos).chain((0..6u8).map(|side| items_sim::offset(pos, side))) {
+        if let Some(pipe) = table.pipes.get_mut(&at) {
+            pipe.neighbours_valid = false;
+            pipe.dirty = true;
+            pipe.active = true;
+        }
+    }
     match kind.and_then(sim::params_of) {
         Some(params) => {
-            let table = server.level(name);
-            match table.pipes.get(&pos) {
-                Some(pipe) if pipe.params.kind == params.kind => {}
-                Some(_) => {
-                    let pipe = Pipe::new(params);
-                    table.last_saved.insert(pos, pipe.snapshot());
-                    table.pipes.insert(pos, pipe);
+            // A pipe's own block state also changes when we write its `light` property (and the
+            // game may report a connection property change the same way). Replacing the pipe
+            // then would throw away the fluid the tick just put in it, so a change that keeps
+            // the same material leaves the existing pipe's sections alone.
+            let same = server.level(name).pipes.get(&pos).is_some_and(|pipe| pipe.params.name == params.name);
+            if same {
+                let table = server.level(name);
+                if let Some(pipe) = table.pipes.get_mut(&pos) {
+                    pipe.neighbours_valid = false;
+                    pipe.dirty = true;
+                    pipe.active = true;
                 }
-                None => {
-                    let pipe = Pipe::new(params);
-                    table.last_saved.insert(pos, pipe.snapshot());
-                    table.pipes.insert(pos, pipe);
-                }
+            } else {
+                server.fresh.insert((name.to_owned(), pos));
+                let table = server.level(name);
+                let pipe = Pipe::new(params);
+                table.last_hash.insert(pos, pipe.save_hash());
+                table.pipes.insert(pos, pipe);
             }
         }
         None => {
             // The removal's side effects come after this: keep the fluid until they take it.
             server.gone.insert((name.to_owned(), pos));
+            server.removed.insert((name.to_owned(), pos));
         }
     }
 }
@@ -467,7 +647,7 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     if let Some(table) = server.known(name) {
         table.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.reload.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
-        table.last_saved.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+        table.last_hash.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
 }
 
@@ -476,7 +656,7 @@ pub fn unloaded(name: &str, pos: Pos) {
     if let Some(table) = server.known(name) {
         table.pipes.remove(&pos);
         table.reload.remove(&pos);
-        table.last_saved.remove(&pos);
+        table.last_hash.remove(&pos);
     }
 }
 
@@ -489,6 +669,8 @@ pub fn stopped() {
     let mut server = lock();
     server.levels.clear();
     server.gone.clear();
+    server.removed.clear();
+    server.fresh.clear();
     server.last_entries = 0;
     server.last_bytes = 0;
     server.total_bytes = 0;
@@ -523,6 +705,7 @@ struct Push<'a> {
     /// The pipe's own joined sides: a face it does not join has no capability (BCCE's
     /// `getCapabilityFromPipe` also refuses a face with a blocking pluggable).
     connected: u8,
+    neighbours: [sim::Neighbour; 6],
 }
 
 impl sim::Push<PipeFluid> for Push<'_> {
@@ -531,21 +714,24 @@ impl sim::Push<PipeFluid> for Push<'_> {
             return false;
         }
         let pos = self.pos(side);
-        let Some(neighbour) = self.level.block_state(&*self.host, pos) else { return false };
-        if neighbour.block() == crate::transport::block_key() {
-            let states = self.host.block_states();
-            let other = kind_named(neighbour.property(&states, "kind").ok().flatten().unwrap_or_default());
-            if !items_sim::connects_kinds(self.source, other) {
-                return false;
+        match self.neighbours[side as usize] {
+            sim::Neighbour::Pipe(other) => {
+                items_sim::connects_kinds(self.source, other.name)
+                    && self
+                        .server
+                        .level(&self.name)
+                        .pipes
+                        .get_mut(&pos)
+                        .is_some_and(|pipe| pipe.face_accepts(side ^ 1, fluid))
             }
-            let Some(pipe) = self.server.level(&self.name).pipes.get_mut(&pos) else { return false };
-            pipe.face_accepts(side ^ 1, fluid)
-        } else {
-            self.to_container
-                && self
-                    .level
-                    .capability(&mut *self.host, &FLUIDS, pos, Some(fluid_util::direction((side ^ 1) as usize)))
-                    .is_some()
+            sim::Neighbour::Container => {
+                self.to_container
+                    && self
+                        .level
+                        .capability(&mut *self.host, &FLUIDS, pos, Some(fluid_util::direction((side ^ 1) as usize)))
+                        .is_some()
+            }
+            sim::Neighbour::Unknown | sim::Neighbour::None | sim::Neighbour::Other => false,
         }
     }
 
@@ -554,15 +740,15 @@ impl sim::Push<PipeFluid> for Push<'_> {
             return 0;
         }
         let pos = self.pos(side);
-        let Some(neighbour) = self.level.block_state(&*self.host, pos) else { return 0 };
-        if neighbour.block() == crate::transport::block_key() {
-            return edit_pipe(&mut *self.host, self.server, &self.name, pos, |pipe| {
-                pipe.fill_face(side ^ 1, fluid, amount, true)
-            })
-            .unwrap_or(0);
-        }
-        if !self.to_container {
-            return 0;
+        match self.neighbours[side as usize] {
+            sim::Neighbour::Pipe(_) => {
+                return edit_pipe(&mut *self.host, self.server, &self.name, pos, false, |pipe| {
+                    pipe.fill_face(side ^ 1, fluid, amount, true)
+                })
+                .unwrap_or(0);
+            }
+            sim::Neighbour::Container if self.to_container => {}
+            _ => return 0,
         }
         let Some(resource) = fluid.resource(&mut *self.host) else { return 0 };
         let face = Some(fluid_util::direction((side ^ 1) as usize));
@@ -589,6 +775,19 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let mut spill: Vec<(Pos, Vec<ItemStack>)> = Vec::new();
     {
         let mut server = lock();
+        let removed: Vec<Pos> = {
+            let mine: Vec<(String, Pos)> =
+                server.removed.iter().filter(|(level, _)| level == name).cloned().collect();
+            for entry in &mine {
+                server.removed.remove(entry);
+            }
+            mine.into_iter().map(|(_, pos)| pos).collect()
+        };
+        for pos in removed {
+            // A removed pipe has no later tick to say it is empty; this entry clears the client's
+            // remembered sections (and, with `fluid: None`, stops drawing it).
+            entries.push(wire::Entry { pos, fluid: None, reset: true, amounts: [0; 7], dirs: [0; 7] });
+        }
         let gone: Vec<Pos> = {
             let mine: Vec<(String, Pos)> =
                 server.gone.iter().filter(|(level, _)| level == name).cloned().collect();
@@ -605,17 +804,26 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 spill.push((pos, shards(&fluid.id, fluid.components.clone(), pipe.total())));
             }
         }
-        let positions: Vec<Pos> = server.level(name).pipes.keys().copied().collect();
+        let positions: Vec<Pos> = server
+            .level(name)
+            .pipes
+            .iter()
+            .filter(|(_, pipe)| pipe.active || pipe.dirty)
+            .map(|(pos, _)| *pos)
+            .collect();
         for pos in positions {
             let mut pipe = match server.level(name).pipes.remove(&pos) {
                 Some(pipe) => pipe,
                 None => continue,
             };
             if reload_pending(host, server.level(name), pos, &mut pipe) {
-                server.level(name).last_saved.insert(pos, pipe.snapshot());
+                server.level(name).last_hash.insert(pos, pipe.save_hash());
+            }
+            if !pipe.neighbours_valid {
+                refresh_neighbours(host, level, pos, &mut pipe);
             }
             // `PipeBehaviourDirectional.onTick`: a faced side that stopped joining advances.
-            if pipe.params.directional {
+            if pipe.dirty && pipe.params.directional {
                 let iron = pipe.params.router == sim::Router::Iron;
                 let connected = pipe.connected;
                 let containers = pipe.containers;
@@ -637,9 +845,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                     }
                 }
             }
+            pipe.dirty = false;
             let source = pipe.params.name;
             let to_container = pipe.params.to_container;
             let connected = pipe.connected;
+            let neighbours = pipe.neighbours;
             let step = {
                 let mut push = Push {
                     server: &mut server,
@@ -650,23 +860,76 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                     to_container,
                     current: pos,
                     connected,
+                    neighbours,
                 };
                 pipe.tick(&mut push)
             };
-            if step.changed && pipe.send_in <= 0 {
+            let moved = step.from_pipe + step.from_center + step.to_center;
+            if moved > 0 {
+                // A pipe that moved has room now: its connected pipe neighbours, which may have
+                // been asleep against it, are woken.
+                for side in 0..6u8 {
+                    if matches!(pipe.neighbours[side as usize], sim::Neighbour::Pipe(_)) {
+                        let at = items_sim::offset(pos, side);
+                        if let Some(other) = server.level(name).pipes.get_mut(&at) {
+                            other.active = true;
+                        }
+                    }
+                }
+            }
+            pipe.active = pipe.next_active(moved > 0);
+            if pipe.force_send {
+                pipe.force_send = false;
+                pipe.send_pending = false;
+                pipe.mark_sent();
+                pipe.send_in = 10 + (pipe.rng.rotate_left(7) % 4) as i32;
+                let mut entry = wire::Entry::of(pos, &pipe);
+                entry.reset = true;
+                entries.push(entry);
+            } else if (step.changed || pipe.send_pending) && pipe.send_in <= 0 {
+                pipe.send_pending = false;
                 pipe.mark_sent();
                 pipe.send_in = 10 + (pipe.rng.rotate_left(7) % 4) as i32;
                 entries.push(wire::Entry::of(pos, &pipe));
             } else if pipe.send_in > 0 {
+                if step.changed {
+                    pipe.send_pending = true;
+                }
                 pipe.send_in -= 1;
             }
             let lit = pipe.has_fluid() && pipe.fluid.as_ref().is_some_and(|fluid| fluid.id == "minecraft:lava");
-            lights.push((pos, lit));
+            if lit != pipe.lit {
+                pipe.lit = lit;
+                let table = server.level(name);
+                if lit {
+                    table.lights_on += 1;
+                } else {
+                    table.lights_off += 1;
+                }
+                lights.push((pos, lit));
+            }
             // Anything the attachment has to keep is written before the pipe goes back; a pipe
             // whose only change is the ring's phase is not written.
             let table = server.level(name);
             flush(host, table, pos, &pipe);
+            pipe.dirty_save = false;
             table.pipes.insert(pos, pipe);
+        }
+        // A neighbour may have written a pipe after its own turn; its one attachment write is
+        // owed now.
+        let owed: Vec<Pos> = server
+            .level(name)
+            .pipes
+            .iter()
+            .filter(|(_, pipe)| pipe.dirty_save)
+            .map(|(pos, _)| *pos)
+            .collect();
+        for pos in owed {
+            if let Some(mut pipe) = server.level(name).pipes.remove(&pos) {
+                flush(host, server.level(name), pos, &pipe);
+                pipe.dirty_save = false;
+                server.level(name).pipes.insert(pos, pipe);
+            }
         }
     }
     for (pos, dir) in dir_writes {
@@ -842,7 +1105,7 @@ impl ResourceHandler<FluidResource> for Face {
             return 0;
         }
         let mut server = lock();
-        edit_pipe(host, &mut server, &name, self.at.pos, |pipe| {
+        edit_pipe(host, &mut server, &name, self.at.pos, true, |pipe| {
             if side == sim::CENTER {
                 pipe.insert_force(&fluid, None, amount, true)
             } else {
@@ -957,7 +1220,7 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     }
     let mut server = lock();
     let next = probe.current;
-    let accepted = edit_pipe(host, &mut server, &name, pos, |pipe| {
+    let accepted = edit_pipe(host, &mut server, &name, pos, true, |pipe| {
         let accepted = pipe.fill_from_source(side, &fluid, amount, true);
         pipe.current = next;
         accepted
@@ -1027,7 +1290,7 @@ pub fn take_fluid(name: &str, pos: Pos) -> Option<(String, Option<Compound>, u32
     let table = server.known(name)?;
     let pipe = table.pipes.remove(&pos)?;
     table.reload.remove(&pos);
-    table.last_saved.remove(&pos);
+    table.last_hash.remove(&pos);
     let fluid = pipe.fluid.clone()?;
     (pipe.total() > 0).then_some((fluid.id, fluid.components, pipe.total()))
 }
@@ -1041,7 +1304,7 @@ pub fn take_fluid_any(pos: Pos) -> Vec<(String, Option<Compound>, u32)> {
     for (_, table) in &mut server.levels {
         if let Some(pipe) = table.pipes.remove(&pos) {
             table.reload.remove(&pos);
-            table.last_saved.remove(&pos);
+            table.last_hash.remove(&pos);
             if let Some(fluid) = pipe.fluid.clone()
                 && pipe.total() > 0
             {
@@ -1097,14 +1360,15 @@ pub fn probe(name: &str, pos: Pos) -> Option<String> {
         ));
     }
     Some(format!(
-        "kind={} fluid={fluid} total={} capacity={} transfer={} delay={} dir={} conn={:#08b} {sections}",
+        "kind={} fluid={fluid} total={} capacity={} transfer={} delay={} dir={} conn={:#08b} lit={} {sections}",
         pipe.params.name,
         pipe.total(),
         pipe.params.capacity,
         pipe.params.transfer,
         pipe.params.delay,
         pipe.dir,
-        pipe.connected
+        pipe.connected,
+        u8::from(pipe.lit)
     ))
 }
 
@@ -1114,7 +1378,7 @@ pub fn force_insert(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fluid:
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
     let fluid = PipeFluid::named(&*host, fluid);
     let mut server = lock();
-    let accepted = edit_pipe(host, &mut server, &name, pos, |pipe| pipe.insert_force(&fluid, None, amount, true))
+    let accepted = edit_pipe(host, &mut server, &name, pos, true, |pipe| pipe.insert_force(&fluid, None, amount, true))
         .unwrap_or(0);
     Ok(accepted)
 }
@@ -1126,7 +1390,10 @@ pub fn seed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fluid: &str, a
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
     let fluid = PipeFluid::named(&*host, fluid);
     let mut server = lock();
-    let accepted = edit_pipe(host, &mut server, &name, pos, |pipe| {
+    let accepted = edit_pipe(host, &mut server, &name, pos, true, |pipe| {
+        if pipe.total() == 0 && pipe.fluid.as_ref().is_some_and(|held| held != &fluid) {
+            pipe.set_fluid(None);
+        }
         if pipe.fluid.as_ref().is_some_and(|held| held != &fluid) {
             return 0;
         }
@@ -1146,7 +1413,7 @@ pub fn force_fill_face(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, sid
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
     let fluid = PipeFluid::named(&*host, fluid);
     let mut server = lock();
-    let accepted = edit_pipe(host, &mut server, &name, pos, |pipe| pipe.fill_face(side, &fluid, amount, true))
+    let accepted = edit_pipe(host, &mut server, &name, pos, true, |pipe| pipe.fill_face(side, &fluid, amount, true))
         .unwrap_or(0);
     Ok(accepted)
 }
@@ -1156,7 +1423,7 @@ pub fn force_drain(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: O
     let name = level.dimension().id(&*host).ok_or("no level")?;
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
     let mut server = lock();
-    let taken = edit_pipe(host, &mut server, &name, pos, |pipe| {
+    let taken = edit_pipe(host, &mut server, &name, pos, true, |pipe| {
         pipe.extract_force(0, amount, side, true).map_or(0, |(_, got)| got)
     })
     .unwrap_or(0);
@@ -1201,15 +1468,19 @@ pub fn stats() -> String {
     let mut reloads = 0u64;
     let mut reload_delta = 0i64;
     let mut flushes = 0u64;
+    let mut lights_on = 0u64;
+    let mut lights_off = 0u64;
     for (_, level) in &server.levels {
         pipes += level.pipes.len();
         fluid += level.pipes.values().map(|pipe| u64::from(pipe.total())).sum::<u64>();
         reloads += level.reloads;
         reload_delta += level.reload_delta;
         flushes += level.flushes;
+        lights_on += level.lights_on;
+        lights_off += level.lights_off;
     }
     format!(
-        "pipes={pipes} fluid={fluid}mB entries={} bytes={} total={} reloads={reloads} reload_delta={reload_delta} flushes={flushes}",
+        "pipes={pipes} fluid={fluid}mB entries={} bytes={} total={} reloads={reloads} reload_delta={reload_delta} flushes={flushes} lights_on={lights_on} lights_off={lights_off}",
         server.last_entries, server.last_bytes, server.total_bytes
     )
 }

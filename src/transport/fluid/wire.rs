@@ -15,6 +15,9 @@ pub struct Entry {
     pub pos: Pos,
     /// The fluid's id, none when the pipe is empty.
     pub fluid: Option<String>,
+    /// Replace this pipe's client copy without interpolating from its old one: a load, a removal,
+    /// or a new block at the same position.
+    pub reset: bool,
     pub amounts: [u32; 7],
     /// 1 sent (`OUT`), -1 received (`IN`), 0 free.
     pub dirs: [i8; 7],
@@ -22,7 +25,13 @@ pub struct Entry {
 
 impl Entry {
     pub fn of(pos: Pos, pipe: &Pipe<PipeFluid>) -> Self {
-        let mut entry = Self { pos, fluid: pipe.fluid.as_ref().map(|fluid| fluid.id.clone()), amounts: [0; 7], dirs: [0; 7] };
+        let mut entry = Self {
+            pos,
+            fluid: pipe.fluid.as_ref().map(|fluid| fluid.id.clone()),
+            reset: false,
+            amounts: [0; 7],
+            dirs: [0; 7],
+        };
         for (index, section) in pipe.sections.iter().enumerate() {
             entry.amounts[index] = section.amount;
             entry.dirs[index] = section.dir();
@@ -56,6 +65,7 @@ impl Message {
                 }
                 None => bytes.extend_from_slice(&0u16.to_le_bytes()),
             }
+            bytes.push(u8::from(entry.reset));
             for amount in entry.amounts {
                 bytes.extend_from_slice(&amount.to_le_bytes());
             }
@@ -113,11 +123,13 @@ impl Message {
             }
             let length = u16::from_le_bytes(bytes[at..at + 2].try_into().expect("two bytes")) as usize;
             at += 2;
-            if at + length + 28 + 7 > bytes.len() {
+            if at + length + 1 + 28 + 7 > bytes.len() {
                 return Err(PayloadDecodeError::UnexpectedEnd);
             }
             let fluid = (length > 0).then(|| String::from_utf8_lossy(&bytes[at..at + length]).into_owned());
             at += length;
+            let reset = bytes[at] != 0;
+            at += 1;
             let mut amounts = [0u32; 7];
             for amount in &mut amounts {
                 *amount = u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
@@ -128,7 +140,7 @@ impl Message {
                 *dir = bytes[at] as i8;
                 at += 1;
             }
-            entries.push(Entry { pos, fluid, amounts, dirs });
+            entries.push(Entry { pos, fluid, reset, amounts, dirs });
         }
         self.entries = entries;
         Ok(())

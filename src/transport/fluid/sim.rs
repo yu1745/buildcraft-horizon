@@ -360,9 +360,22 @@ impl Section {
 /// an amount or a direction differs from what was last sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Step {
+    pub from_pipe: u32,
     pub from_center: u32,
     pub to_center: u32,
     pub changed: bool,
+}
+
+/// What a pipe's six neighbours are, cached until a block or connection changes: an unloaded or
+/// unjoined face, another fluid pipe (with its parameters), a fluid container, or anything else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Neighbour {
+    #[default]
+    Unknown,
+    None,
+    Pipe(Params),
+    Container,
+    Other,
 }
 
 /// What a save must record: the fluid, each section's amount, cooldown and delay ring. The ring's
@@ -423,6 +436,22 @@ pub struct Pipe<F: Fluid> {
     pub rng: u64,
     /// Ticks until this pipe may send its amounts to the clients again (`SafeTimeTracker(10, 4)`).
     pub send_in: i32,
+    /// The six faces' kinds, read when the world changed rather than every tick.
+    pub neighbours: [Neighbour; 6],
+    pub neighbours_valid: bool,
+    /// Whether the next tick has anything to do; an empty or settled pipe sleeps.
+    pub active: bool,
+    /// A connection, neighbour or block changed: the facing and the neighbour cache are remade.
+    pub dirty: bool,
+    /// A neighbour wrote this pipe this tick; its one attachment write is still owed.
+    pub dirty_save: bool,
+    /// A newly placed pipe must tell its clients even when it is empty: they may remember an
+    /// older pipe at the position.
+    pub force_send: bool,
+    /// A change is waiting out the network tracker's delay; the pipe must stay awake to send it.
+    pub send_pending: bool,
+    /// Whether the block state's light is already on, so only a change writes it.
+    pub lit: bool,
 }
 
 impl<F: Fluid> Pipe<F> {
@@ -444,6 +473,14 @@ impl<F: Fluid> Pipe<F> {
             filters: vec![None; filters],
             rng: 0x9E37_79B9_7F4A_7C15 ^ u64::from(params.kind),
             send_in: 0,
+            neighbours: [Neighbour::Unknown; 6],
+            neighbours_valid: false,
+            active: false,
+            dirty: true,
+            dirty_save: false,
+            force_send: true,
+            send_pending: false,
+            lit: false,
         }
     }
 
@@ -476,6 +513,25 @@ impl<F: Fluid> Pipe<F> {
                 }
             }),
         }
+    }
+
+    /// A cheap, allocation-free fingerprint of the state a save keeps (the ring's phase is not
+    /// part of it). Only a difference builds the attachment.
+    pub fn save_hash(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        fn mix(hash: &mut u64, value: u64) {
+            *hash ^= value;
+            *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        for section in &self.sections {
+            mix(&mut hash, u64::from(section.amount));
+            mix(&mut hash, section.ticks as u32 as u64);
+            mix(&mut hash, section.incoming.len() as u64);
+            for amount in &section.incoming {
+                mix(&mut hash, u64::from(*amount));
+            }
+        }
+        hash
     }
 
     /// `setFluid`: the delay ring starts over, and every direction with it.
@@ -579,8 +635,9 @@ impl<F: Fluid> Pipe<F> {
     }
 
     /// Move fluid out of the face sections into their neighbours (`moveFromPipe`).
-    fn move_from_pipe(&mut self, push: &mut dyn Push<F>) {
-        let Some(fluid) = self.fluid.clone() else { return };
+    fn move_from_pipe(&mut self, push: &mut dyn Push<F>) -> u32 {
+        let Some(fluid) = self.fluid.clone() else { return 0 };
+        let mut moved = 0;
         for side in 0..6u8 {
             let transfer = self.params.transfer;
             let section = &mut self.sections[side as usize];
@@ -599,8 +656,10 @@ impl<F: Fluid> Pipe<F> {
                 let section = &mut self.sections[side as usize];
                 section.drain_internal(filled, transfer, true);
                 section.ticks = COOLDOWN_OUTPUT;
+                moved += filled;
             }
         }
+        moved
     }
 
     /// Move fluid from the centre into the face sections (`moveFromCenter`).
@@ -746,7 +805,7 @@ impl<F: Fluid> Pipe<F> {
             return step;
         }
         if can_output {
-            self.move_from_pipe(push);
+            step.from_pipe = self.move_from_pipe(push);
         }
         step.from_center = self.move_from_center(push);
         step.to_center = self.move_to_center();
@@ -767,6 +826,26 @@ impl<F: Fluid> Pipe<F> {
         step
     }
 
+    /// Whether the pipe needs another tick. An empty pipe does not; a full pipe whose delay ring
+    /// has matured, whose directions are back to zero and which moved nothing this tick sleeps
+    /// until a neighbour moves or it is written again. A face into a container is retried each
+    /// tick, because a container freeing space tells nobody.
+    pub fn next_active(&self, moved: bool) -> bool {
+        if self.send_pending || self.force_send {
+            return true;
+        }
+        if !self.has_fluid() {
+            return false;
+        }
+        moved
+            || self.sections.iter().any(|section| section.incoming_total > 0)
+            || self.send_pending
+            || (self.containers != 0
+                && (0..6u8).any(|side| {
+                    self.containers & (1 << side) != 0 && self.sections[side as usize].amount > 0
+                }))
+    }
+
     /// Marks the amounts as told to the clients (`writePayload`).
     pub fn mark_sent(&mut self) {
         for section in &mut self.sections {
@@ -784,13 +863,17 @@ impl<F: Fluid> Pipe<F> {
         if !self.sections[side as usize].can_input() {
             return false;
         }
-        self.fluid.as_ref().is_none_or(|held| held == fluid)
+        // A fluid name with no liquid left is not a held fluid.
+        (self.total() == 0 || self.fluid.as_ref().is_none_or(|held| held == fluid))
     }
 
     /// `Section.fill` from a foreign handler: 0 when the face refuses it.
     pub fn fill_face(&mut self, side: u8, fluid: &F, amount: u32, execute: bool) -> u32 {
         if !self.face_accepts(side, fluid) {
             return 0;
+        }
+        if execute && self.total() == 0 && self.fluid.as_ref().is_some_and(|held| held != fluid) {
+            self.set_fluid(Some(fluid.clone()));
         }
         if self.fluid.is_none() && execute {
             self.set_fluid(Some(fluid.clone()));
@@ -806,10 +889,14 @@ impl<F: Fluid> Pipe<F> {
 
     /// The centre as a machine fills it (`insertFluidsForce`): a different fluid is refused.
     pub fn insert_force(&mut self, fluid: &F, from: Option<u8>, amount: u32, execute: bool) -> u32 {
-        if let Some(held) = &self.fluid
+        if self.total() > 0
+            && let Some(held) = &self.fluid
             && held != fluid
         {
             return 0;
+        }
+        if execute && self.total() == 0 && self.fluid.as_ref().is_some_and(|held| held != fluid) {
+            self.set_fluid(Some(fluid.clone()));
         }
         if self.fluid.is_none() && execute {
             self.set_fluid(Some(fluid.clone()));
@@ -860,10 +947,14 @@ impl<F: Fluid> Pipe<F> {
         }
         if self.fluid.is_none() && execute {
             self.set_fluid(Some(fluid.clone()));
-        } else if let Some(held) = &self.fluid
+        } else if self.total() > 0
+            && let Some(held) = &self.fluid
             && held != fluid
         {
             return 0;
+        }
+        if execute && self.total() == 0 && self.fluid.as_ref().is_some_and(|held| held != fluid) {
+            self.set_fluid(Some(fluid.clone()));
         }
         let first = self.sections[side as usize].fill_internal(amount, capacity, execute);
         let rest = self.sections[CENTER].fill_internal(amount - first, capacity, execute);
