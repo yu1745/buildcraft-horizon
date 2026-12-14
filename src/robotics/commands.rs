@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use mod_api::*;
 
+use super::abilities::ROBOT_MJ;
 use super::core::{
     board_by_id, board_by_key, StationKey, StationState, BOARDS, CARGO_STACK_LIMIT,
     DEFAULT_CAPACITY, MOVE_SPEED, NULL_ROBOT_ID, ROBOT_HALF_SIZE,
@@ -37,6 +38,19 @@ pub fn usages() -> Vec<&'static str> {
         "bc robot battery <id:integer> <units:integer>",
         "bc robot sleep <id:integer> <value:integer>",
         "bc robot setboard <id:integer> <board:word>",
+        "bc robot cap items <id:integer>",
+        "bc robot cap items put <id:integer> <slot:integer> <item:item> <count:integer>",
+        "bc robot cap items take <id:integer> <slot:integer> <item:item> <count:integer>",
+        "bc robot cap items putany <id:integer> <item:item> <count:integer>",
+        "bc robot cap fluid <id:integer>",
+        "bc robot cap fluid put <id:integer> <fluid:word> <amount:integer>",
+        "bc robot cap fluid take <id:integer> <fluid:word> <amount:integer>",
+        "bc robot cap fe <id:integer>",
+        "bc robot cap fe put <id:integer> <amount:integer>",
+        "bc robot cap fe take <id:integer> <amount:integer>",
+        "bc robot cap mj <id:integer>",
+        "bc robot cap mj put <id:integer> <micro:integer>",
+        "bc robot cap mj take <id:integer> <micro:integer>",
         "bc robot clear",
     ]
 }
@@ -138,6 +152,199 @@ fn state_word(state: StationState) -> &'static str {
         StationState::Available => "available",
         StationState::Reserved => "reserved",
         StationState::Linked => "linked",
+    }
+}
+
+fn item_from(value: Option<&CommandArgumentValue>) -> Result<ItemStack, String> {
+    match value {
+        Some(CommandArgumentValue::Item(stack)) => Ok(stack.clone()),
+        _ => Err("an item is wanted".into()),
+    }
+}
+
+fn fluid_word(name: &str) -> String {
+    if name == "water" || name == "lava" {
+        format!("minecraft:{name}")
+    } else {
+        format!("{}:{name}", crate::fluid::table::NS)
+    }
+}
+
+fn fluid_resource(host: &dyn Host, name: &str) -> Result<(FluidResource, String), String> {
+    let id = fluid_word(name);
+    let key = host.fluid_key(&id).ok_or_else(|| format!("no fluid {id}"))?;
+    let stack = FluidStack::new(key, 1);
+    Ok((FluidResource::of(&stack), id))
+}
+
+fn cap_items(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    action: Option<&str>,
+    event: &RunModCommandEvent<'_>,
+) -> Answer {
+    let argument = |name: &str| event.command.argument(name);
+    let cap = entity
+        .capability(host, &ENTITY_ITEMS, ())
+        .ok_or("no entity items capability")?;
+    match action {
+        None => {
+            let size = cap.size(host);
+            let mut out = format!("cap items size={size} slots=");
+            for index in 0..size {
+                if index > 0 {
+                    out.push(',');
+                }
+                match cap.resource(host, index) {
+                    Some(resource) => {
+                        let name = resource.as_stack().item().id(&*host);
+                        let _ = write!(out, "{index}:{name}:{}", cap.amount(host, index));
+                    }
+                    None => {
+                        let _ = write!(out, "{index}:empty");
+                    }
+                }
+            }
+            Ok(out)
+        }
+        Some("put") => {
+            let slot = integer(argument("slot"))?.max(0) as usize;
+            let stack = item_from(argument("item"))?;
+            let amount = u32::try_from(integer(argument("count"))?.max(0)).unwrap_or(u32::MAX);
+            let resource = ItemResource::of(&stack);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.insert(host, tx, slot, &resource, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap items put slot={slot} offered={amount} inserted={moved}"))
+        }
+        Some("take") => {
+            let slot = integer(argument("slot"))?.max(0) as usize;
+            let stack = item_from(argument("item"))?;
+            let amount = u32::try_from(integer(argument("count"))?.max(0)).unwrap_or(u32::MAX);
+            let resource = ItemResource::of(&stack);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.extract(host, tx, slot, &resource, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap items take slot={slot} offered={amount} extracted={moved}"))
+        }
+        Some("putany") => {
+            let stack = item_from(argument("item"))?;
+            let amount = u32::try_from(integer(argument("count"))?.max(0)).unwrap_or(u32::MAX);
+            let resource = ItemResource::of(&stack);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.insert_any(host, tx, &resource, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap items putany offered={amount} inserted={moved}"))
+        }
+        Some(other) => Err(format!("unknown items action {other}")),
+    }
+}
+
+fn cap_fluid(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    action: Option<&str>,
+    event: &RunModCommandEvent<'_>,
+) -> Answer {
+    let argument = |name: &str| event.command.argument(name);
+    let cap = entity
+        .capability(host, &ENTITY_FLUIDS, None)
+        .ok_or("no entity fluid capability")?;
+    match action {
+        None => {
+            let size = cap.size(host);
+            let Some(resource) = cap.resource(host, 0) else {
+                return Ok(format!("cap fluid size={size} amount=0 held=empty"));
+            };
+            let held = crate::fluid::store::fluid_of(&*host, &resource)
+                .map(|id| id.0)
+                .unwrap_or_else(|| "unknown".to_owned());
+            let amount = cap.amount(host, 0);
+            Ok(format!("cap fluid size={size} amount={amount} held={held}"))
+        }
+        Some("put") => {
+            let (resource, id) = fluid_resource(&*host, word(argument("fluid"))?)?;
+            let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(u32::MAX);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.insert(host, tx, 0, &resource, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap fluid put fluid={id} offered={amount} inserted={moved}"))
+        }
+        Some("take") => {
+            let (resource, id) = fluid_resource(&*host, word(argument("fluid"))?)?;
+            let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(u32::MAX);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.extract(host, tx, 0, &resource, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap fluid take fluid={id} offered={amount} extracted={moved}"))
+        }
+        Some(other) => Err(format!("unknown fluid action {other}")),
+    }
+}
+
+fn cap_fe(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    action: Option<&str>,
+    event: &RunModCommandEvent<'_>,
+) -> Answer {
+    let argument = |name: &str| event.command.argument(name);
+    let cap = entity
+        .capability(host, &ENTITY_ENERGY, None)
+        .ok_or("no entity energy capability")?;
+    match action {
+        None => Ok(format!("cap fe amount={} capacity={}", cap.amount(host), cap.capacity(host))),
+        Some("put") => {
+            let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(u32::MAX);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.insert(host, tx, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap fe put offered={amount} inserted={moved}"))
+        }
+        Some("take") => {
+            let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(u32::MAX);
+            let moved = host
+                .transaction(|host, tx| Ok::<u32, ()>(cap.extract(host, tx, amount)))
+                .unwrap_or(0);
+            Ok(format!("cap fe take offered={amount} extracted={moved}"))
+        }
+        Some(other) => Err(format!("unknown fe action {other}")),
+    }
+}
+
+fn cap_mj(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    action: Option<&str>,
+    event: &RunModCommandEvent<'_>,
+) -> Answer {
+    let argument = |name: &str| event.command.argument(name);
+    let cap = entity
+        .capability(host, &ROBOT_MJ, ())
+        .ok_or("no robot MJ capability")?;
+    match action {
+        None => Ok(format!(
+            "cap mj amount={} capacity={} units={}/{}",
+            cap.amount(host),
+            cap.capacity(host),
+            cap.amount(host) / 10_000,
+            cap.capacity(host) / 10_000
+        )),
+        Some("put") => {
+            let micro = integer(argument("micro"))?.max(0);
+            let moved = host
+                .transaction(|host, tx| Ok::<i64, ()>(cap.insert(host, tx, micro)))
+                .unwrap_or(0);
+            Ok(format!("cap mj put offered={micro} inserted={moved}"))
+        }
+        Some("take") => {
+            let micro = integer(argument("micro"))?.max(0);
+            let moved = host
+                .transaction(|host, tx| Ok::<i64, ()>(cap.extract(host, tx, micro)))
+                .unwrap_or(0);
+            Ok(format!("cap mj take offered={micro} extracted={moved}"))
+        }
+        Some(other) => Err(format!("unknown mj action {other}")),
     }
 }
 
@@ -394,6 +601,18 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             }
             entity::with_state(host, entity, |state| state.board_id = chosen.id.to_owned());
             Ok(format!("board entity={} board={key}", entity.id()))
+        })(),
+        "cap" => (|| {
+            let kind = event.command.literals.get(3).map(String::as_str).unwrap_or("");
+            let action = event.command.literals.get(4).map(String::as_str);
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            match kind {
+                "items" => cap_items(host, entity, action, event),
+                "fluid" => cap_fluid(host, entity, action, event),
+                "fe" => cap_fe(host, entity, action, event),
+                "mj" => cap_mj(host, entity, action, event),
+                other => Err(format!("unknown capability {other}")),
+            }
         })(),
         "clear" => {
             let count = entity::robots_snapshot(host).len();

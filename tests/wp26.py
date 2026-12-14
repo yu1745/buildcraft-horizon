@@ -12,6 +12,8 @@
            consecutive screenshots
   power    pushing MJ into the station: the source's accepted µMJ equals the station's delta and
            the robot's stored-energy delta, with the 20 MJ/tick request cap
+  abilities  the entity's items, fluid, FE and MJ capabilities: four cargo slots at 64 a slot,
+           one 4000 mB fluid tank and the BCCE energy conversions
   cleanup  breaking a pipe, removing a station and killing a robot leave no reservations and
            drop exactly the robot, station, pipe and cargo
   damage   no-source, falling-block, enemy and docked hits are refused; player hits drain the
@@ -21,7 +23,7 @@
   perf     200 vanilla mobs with and without robots (entity_tick_pre extra <= 0.3 ms/tick), and
            20 moving robots (server <= 1.5 ms/tick plus the client frame time)
 
-  tests/wp26.py [--task wp26] [--only place,persist,chunk,move,power,cleanup,damage,look,perf]
+  tests/wp26.py [--task wp26] [--only place,persist,chunk,move,power,abilities,cleanup,damage,look,perf]
   BC_CLIENT_CPUS selects the client's cores (tests/wp09.py's convention); the client is started
   and stopped by its own pid, never by name. Evidence goes to evidence/wp26/.
 """
@@ -57,7 +59,7 @@ MICRO_PER_UNIT = 10_000
 CAPACITY = 100_000
 STEP = 0.15
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("place", "persist", "chunk", "move", "power", "cleanup", "damage", "look", "perf")
+PARTS = ("place", "persist", "chunk", "move", "power", "abilities", "cleanup", "damage", "look", "perf")
 WAYS = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
 
 
@@ -530,7 +532,16 @@ def place(game, checks):
     game.mode("survival") if hasattr(game, "mode") else game.command("gamemode survival")
     game.wait(4)
     station = (4, TOP, 4)
-    setup_station(game, station, "up")
+    # The station itself is placed with the real item on a pipe, not a debug command.
+    game.set(station, PIPE)
+    game.give(STATION_ITEM, 1, select=True)
+    before_station = game.inventory().get(STATION_ITEM, 0)
+    aim_and_click_station(game, station, "up", checks, "place-station")
+    game.wait(6)
+    checks.that("place: a real right click with the station item installed the station on the pipe",
+                station_info(game, station).get("state") == "available"
+                and game.inventory().get(STATION_ITEM, 0) == before_station - 1,
+                (station_info(game, station), before_station, game.inventory()))
     checks.that("place: pipe station is available before any robot",
                 station_info(game, station)["state"] == "available", station_info(game, station))
     make_robot_item(game, "miner", 50_000)
@@ -839,6 +850,134 @@ def power(game, checks):
                         for index, accepted in enumerate(steps)),
                 {"steps": steps, "room_micro": room * MICRO_PER_UNIT,
                  "total_accepted": total_accepted, "after": after3})
+
+
+def abilities(game, checks):
+    game.new_world("abilities")
+    game.command("gamemode survival")
+    game.wait(2)
+    rid = spawn(game, (4, TOP, 2), "miner", 50_000)
+    game.wait(4)
+
+    def cap(*words):
+        return fields(game.bc("robot", "cap", *words))
+
+    def energy():
+        info = world_robot(game, robot_id=rid)
+        return info["energy"] if info else None
+
+    # Four cargo slots, each capped at 64, merging same items before using an empty slot.
+    items = cap("items", rid)
+    checks.that("abilities: the robot exposes four empty cargo slots",
+                items.get("size") == "4"
+                and items.get("slots") == "0:empty,1:empty,2:empty,3:empty", items)
+    put = cap("items", "put", rid, 0, "minecraft:stone", 64)
+    checks.that("abilities: one cargo slot takes exactly 64 of an item", put.get("inserted") == "64", put)
+    put = cap("items", "put", rid, 0, "minecraft:stone", 1)
+    checks.that("abilities: a full cargo slot refuses a 65th item", put.get("inserted") == "0", put)
+    put = cap("items", "putany", rid, "minecraft:stone", 130)
+    items = cap("items", rid)
+    checks.that("abilities: inserting 130 more fills the remaining three slots (64+64+2)",
+                put.get("inserted") == "130"
+                and items.get("slots")
+                == "0:minecraft:stone:64,1:minecraft:stone:64,2:minecraft:stone:64,3:minecraft:stone:2",
+                (put, items))
+    put = cap("items", "putany", rid, "minecraft:cobblestone", 1)
+    checks.that("abilities: no cargo slot takes another item once all four hold stone",
+                put.get("inserted") == "0", put)
+    put = cap("items", "put", rid, 3, "minecraft:cobblestone", 1)
+    checks.that("abilities: an occupied slot refuses a different item", put.get("inserted") == "0", put)
+    take = cap("items", "take", rid, 3, "minecraft:stone", 2)
+    put = cap("items", "put", rid, 3, "minecraft:cobblestone", 64)
+    checks.that("abilities: an emptied slot takes a different item",
+                take.get("extracted") == "2" and put.get("inserted") == "64", (take, put))
+    take = cap("items", "take", rid, 2, "minecraft:stone", 10)
+    put = cap("items", "put", rid, 2, "minecraft:stone", 10)
+    items = cap("items", rid)
+    take_missing = cap("items", "take", rid, 0, "minecraft:diamond", 1)
+    checks.that("abilities: taking and topping up a slot keeps the 64 limit and rejects a wrong item",
+                take.get("extracted") == "10" and put.get("inserted") == "10"
+                and take_missing.get("extracted") == "0"
+                and items.get("slots")
+                == "0:minecraft:stone:64,1:minecraft:stone:64,2:minecraft:stone:64,3:minecraft:cobblestone:64",
+                (take, put, take_missing, items))
+
+    # One 4000 mB tank, same fluid only, with fill/merge/drain.
+    fluid = cap("fluid", rid)
+    checks.that("abilities: the robot exposes one empty fluid tank",
+                fluid.get("size") == "1" and fluid.get("amount") == "0" and fluid.get("held") == "empty",
+                fluid)
+    put = cap("fluid", "put", rid, "water", 3000)
+    checks.that("abilities: the fluid tank takes 3000 mB of water", put.get("inserted") == "3000", put)
+    put = cap("fluid", "put", rid, "water", 2000)
+    checks.that("abilities: the 4000 mB tank takes only the remaining 1000 mB of water",
+                put.get("inserted") == "1000", put)
+    fluid = cap("fluid", rid)
+    checks.that("abilities: the tank shows the full 4000 mB of water",
+                fluid.get("amount") == "4000" and fluid.get("held") == "minecraft:water", fluid)
+    put = cap("fluid", "put", rid, "lava", 100)
+    take = cap("fluid", "take", rid, "lava", 100)
+    checks.that("abilities: a full water tank refuses lava and will not drain lava",
+                put.get("inserted") == "0" and take.get("extracted") == "0", (put, take))
+    take = cap("fluid", "take", rid, "water", 1500)
+    fluid = cap("fluid", rid)
+    checks.that("abilities: draining 1500 mB leaves 2500 mB of water",
+                take.get("extracted") == "1500" and fluid.get("amount") == "2500"
+                and fluid.get("held") == "minecraft:water", (take, fluid))
+    take = cap("fluid", "take", rid, "water", 99_999)
+    fluid = cap("fluid", rid)
+    checks.that("abilities: draining the rest empties the tank",
+                take.get("extracted") == "2500" and fluid.get("amount") == "0"
+                and fluid.get("held") == "empty", (take, fluid))
+    put = cap("fluid", "put", rid, "lava", 4000)
+    put_other = cap("fluid", "put", rid, "water", 10)
+    take = cap("fluid", "take", rid, "lava", 4000)
+    checks.that("abilities: an empty tank takes lava, refuses water and drains it again",
+                put.get("inserted") == "4000" and put_other.get("inserted") == "0"
+                and take.get("extracted") == "4000", (put, put_other, take))
+
+    # FE: 1 MJ = 10 FE, 100 robot units = 1 MJ, capacity 1000 MJ = 10 000 FE.
+    game.bc("robot", "battery", rid, 50_000)
+    game.wait(2)
+    fe = cap("fe", rid)
+    checks.that("abilities: 50 000 robot units read as 5 000 of 10 000 FE",
+                fe.get("amount") == "5000" and fe.get("capacity") == "10000", fe)
+    put = cap("fe", "put", rid, 1000)
+    checks.that("abilities: 1 000 FE becomes 10 000 robot units",
+                put.get("inserted") == "1000" and energy() == 60_000, (put, energy()))
+    put = cap("fe", "put", rid, 5000)
+    checks.that("abilities: the FE insert is capped at the remaining 4 000 FE",
+                put.get("inserted") == "4000" and energy() == 100_000, (put, energy()))
+    put = cap("fe", "put", rid, 1)
+    checks.that("abilities: a full robot refuses more FE", put.get("inserted") == "0", put)
+    take = cap("fe", "take", rid, 200)
+    checks.that("abilities: taking 200 FE removes 2 000 robot units",
+                take.get("extracted") == "200" and energy() == 98_000, (take, energy()))
+    take = cap("fe", "take", rid, 99_999)
+    checks.that("abilities: taking more FE than stored stops at empty",
+                take.get("extracted") == "9800" and energy() == 0, (take, energy()))
+
+    # MJ: microMJ in and out, with the 1 unit = 10 000 microMJ granularity and BCCE remainder.
+    mj = cap("mj", rid)
+    checks.that("abilities: the robot's MJ capability starts at 0 / 1 000 MJ",
+                mj.get("amount") == "0" and mj.get("capacity") == "1000000000"
+                and mj.get("units") == "0/100000", mj)
+    put = cap("mj", "put", rid, 1_234_567)
+    mj = cap("mj", rid)
+    checks.that("abilities: a fractional microMJ insert keeps BCCE's 123 units and remainder",
+                put.get("inserted") == "1234567" and mj.get("units") == "123/100000", (put, mj))
+    put = cap("mj", "put", rid, 100_000_000)
+    mj = cap("mj", rid)
+    checks.that("abilities: the next 100 MJ insert adds exactly 10 000 units",
+                put.get("inserted") == "100000000" and mj.get("units") == "10123/100000", (put, mj))
+    take = cap("mj", "take", rid, 1_000_000)
+    mj = cap("mj", rid)
+    checks.that("abilities: extracting 1 MJ removes 100 units",
+                take.get("extracted") == "1000000" and mj.get("units") == "10023/100000", (take, mj))
+    take = cap("mj", "take", rid, 999_999)
+    mj = cap("mj", rid)
+    checks.that("abilities: a microMJ extract rounds down to whole robot units",
+                take.get("extracted") == "990000" and mj.get("units") == "9924/100000", (take, mj))
 
 
 def cleanup(game, checks):
@@ -1256,8 +1395,8 @@ def main():
             if part == "persist" and args.skip_reenter:
                 continue
             {"place": place, "persist": persist, "chunk": chunk, "move": move,
-             "power": power, "cleanup": cleanup, "damage": damage, "look": look,
-             "perf": perf}[part](game, checks)
+             "power": power, "abilities": abilities, "cleanup": cleanup, "damage": damage,
+             "look": look, "perf": perf}[part](game, checks)
     finally:
         try:
             game.delete_worlds()
