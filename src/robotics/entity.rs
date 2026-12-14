@@ -7,6 +7,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
@@ -44,6 +45,8 @@ static HOSTILE: LazyLock<Mutex<BTreeMap<(String, u32), Hostile>>> = LazyLock::ne
 /// Robots whose battery could not absorb a hit; converted to drops on their next tick (the damage
 /// hook's level host cannot spawn or discard).
 static CONVERT: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// Rotates which robot's entity NBT is compared with the state, at most one per 20 ticks.
+static POLL_CURSOR: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hostile {
@@ -539,6 +542,57 @@ pub fn forget_book(dimension: &str) {
     }
 }
 
+/// Compares one robot's entity NBT with the last seen BCCE keys, at most once every 20 ticks per
+/// level (rotating through the loaded robots). `/data merge entity` writes into entity NBT while
+/// the attachment stays the truth; any change made there is folded into the state, rebroadcast in
+/// the view and saved to the attachment, so the three layers stay consistent.
+pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
+    let tick = host
+        .level(dimension)
+        .and_then(|level| level.game_time(&*host))
+        .unwrap_or(0);
+    if tick < 0 || tick % 20 != 0 {
+        return;
+    }
+    let ids: Vec<u32> = robots()
+        .lock()
+        .map(|table| {
+            table
+                .values()
+                .filter(|hot| hot.dimension == dimension)
+                .map(|hot| hot.entity.id())
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return;
+    }
+    let cursor = POLL_CURSOR.fetch_add(1, Ordering::Relaxed) as usize;
+    let entity_id = ids[cursor % ids.len()];
+    let Some(mut hot) = take_hot(entity_id) else { return };
+    if hot.dimension != dimension {
+        put_hot(hot);
+        return;
+    }
+    if let Some(entity) = host.entity(entity_id) {
+        let now = bbce_nbt(host, entity);
+        if hot.nbt_seen.as_ref() != Some(&now) {
+            let seen = hot.nbt_seen.clone().unwrap_or_default();
+            let mut base = encode_state(&*host, &hot.state);
+            apply_nbt_diff(&mut base, &seen, &now);
+            let state = decode_state(&*host, &base);
+            if encode_state(&*host, &state) != encode_state(&*host, &hot.state) {
+                hot.state = state;
+                hot.wearables = wearables_meta(&*host, &hot.state);
+                sync_view(host, &mut hot);
+                save_state(host, hot.entity, &hot.state);
+            }
+            hot.nbt_seen = Some(now);
+        }
+    }
+    put_hot(hot);
+}
+
 pub fn mark_touched(entity: EntityRef) {
     if let Ok(mut touched) = TOUCHED.lock() {
         touched.insert(entity.id());
@@ -567,7 +621,85 @@ struct LiveRobot {
     state: RobotState,
     view: Option<RobotView>,
     wearables: Vec<Wearable>,
+    /// The BCCE keys last seen in the entity's own NBT (`/data merge` writes there).
+    nbt_seen: Option<Compound>,
     dirty: bool,
+}
+
+/// The BCCE robot keys in an entity's save NBT. `/data merge entity` changes these; `/data get`
+/// and `/data remove` work on them too.
+const NBT_KEYS: &[&str] = &[
+    "boardId",
+    "robotId",
+    "battery",
+    "itemActive",
+    "asleep",
+    "ticksCharging",
+    "chargeRemainder",
+    "owner",
+    "mainStationReleasedManually",
+    "aimYaw",
+    "aimPitch",
+    "itemInUse",
+    "Items",
+    "linkedStation",
+    "lastMainStation",
+    "currentStation",
+    "wearables",
+    "tank",
+    "bcTarget",
+    "bcSpeed",
+    "bcStalled",
+];
+
+fn bbce_nbt(host: &mut dyn ServerHost, entity: EntityRef) -> Compound {
+    let mut out = Compound::new();
+    let Some(raw) = entity.nbt(host) else { return out };
+    for key in NBT_KEYS {
+        if let Some(tag) = raw.get(&(*key).into()) {
+            out.insert((*key).into(), tag.clone());
+        }
+    }
+    out
+}
+
+/// Applies the difference between `seen` and `now` onto `base` as `/data merge` does: compounds
+/// merge recursively (so `{battery:{stored:5}}` keeps the capacity already in `base`), scalars and
+/// lists replace, and a key removed from the entity NBT is removed from `base`.
+fn apply_nbt_diff(base: &mut Compound, seen: &Compound, now: &Compound) {
+    let mut keys: Vec<String> = seen.keys().map(|key| key.to_string_lossy()).collect();
+    for key in now.keys() {
+        let name = key.to_string_lossy();
+        if !keys.contains(&name) {
+            keys.push(name);
+        }
+    }
+    for name in keys {
+        let key = name.as_str().into();
+        match (seen.get(&key), now.get(&key)) {
+            (Some(left), Some(right)) if left == right => {}
+            (Some(Tag::Compound(left)), Some(Tag::Compound(right))) => {
+                if let Some(Tag::Compound(map)) = base.get_mut(&key) {
+                    apply_nbt_diff(map, left, right);
+                } else {
+                    base.insert(key, Tag::Compound(right.clone()));
+                }
+            }
+            (None, Some(Tag::Compound(right))) => {
+                if let Some(Tag::Compound(map)) = base.get_mut(&key) {
+                    apply_nbt_diff(map, &Compound::new(), right);
+                } else {
+                    base.insert(key, Tag::Compound(right.clone()));
+                }
+            }
+            (_, Some(right)) => {
+                base.insert(key, right.clone());
+            }
+            (_, None) => {
+                base.remove(&key);
+            }
+        }
+    }
 }
 
 /// BCCE `ArmorItem.getDefense()`: the `minecraft:armor` add-value attribute of an armor stack.
@@ -687,6 +819,7 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
         state,
         view: None,
         wearables: Vec::new(),
+        nbt_seen: Some(bbce_nbt(host, entity)),
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1225,6 +1358,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
         state,
         view: None,
         wearables: Vec::new(),
+        nbt_seen: Some(bbce_nbt(host, entity)),
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);

@@ -6,6 +6,8 @@
            cargo, board, energy and name survive the round trip
   persist  quit and reopen: a moving, a docked and a zero-energy robot come back with their
            cargo, energy, station binding and ids intact, without duplicates
+  nbt      a real /data merge of a vanilla key and then of BCCE keys leaves the robot alive and
+           folds the merged board, energy, sleep and active flags into the state and view
   chunk    walking far enough to unload the chunks and returning keeps the moving and docked
            robots' inventory, energy and station binding intact
   move     server steps are 0.15 blocks a tick and the client's drawn copy moves smoothly in
@@ -23,7 +25,7 @@
   perf     200 vanilla mobs with and without robots (entity_tick_pre extra <= 0.3 ms/tick), and
            20 moving robots (server <= 1.5 ms/tick plus the client frame time)
 
-  tests/wp26.py [--task wp26] [--only place,persist,chunk,move,power,abilities,cleanup,damage,look,perf]
+  tests/wp26.py [--task wp26] [--only place,persist,chunk,nbt,move,power,abilities,cleanup,damage,look,perf]
   BC_CLIENT_CPUS selects the client's cores (tests/wp09.py's convention); the client is started
   and stopped by its own pid, never by name. Evidence goes to evidence/wp26/.
 """
@@ -59,7 +61,7 @@ MICRO_PER_UNIT = 10_000
 CAPACITY = 100_000
 STEP = 0.15
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("place", "persist", "chunk", "move", "power", "abilities", "cleanup", "damage", "look", "perf")
+PARTS = ("place", "persist", "chunk", "nbt", "move", "power", "abilities", "cleanup", "damage", "look", "perf")
 WAYS = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
 
 
@@ -677,6 +679,68 @@ def persist(game, checks):
                 zero_after.get("energy") == 0 and zero_after.get("asleep") == "1"
                 and zero_after.get("board") == "picker" and cargo_of(game, zero_id).get("dirt") == "1",
                 zero_after)
+
+
+def nbt(game, checks):
+    game.new_world("nbt")
+    game.command("gamemode creative")
+    game.wait(2)
+    game.raw("fill", -8, TOP - 1, -8, 24, TOP - 1, 24, "minecraft:white_concrete", timeout=60)
+    game.raw("fill", -8, TOP, -8, 24, TOP + 12, 24, "minecraft:air", timeout=60)
+    game.raw("fill", -8, TOP, -8, 24, TOP + 8, -7, "minecraft:black_concrete", timeout=60)
+    game.raw("time", 18000)
+    game.stand(4.5, TOP, 9.5)
+    game.raw("camera", "pose", 4.5, TOP + 0.5, 9.5, 180, 10, timeout=30)
+    game.wait(4)
+    rid = spawn(game, (4, TOP, 2), "miner", CAPACITY)
+    game.bc("robot", "sleep", rid, 1)
+    game.bc("robot", "give", rid, "minecraft:cobblestone", 5)
+    game.wait(4)
+    target = f"@e[type={ROBOT_KIND},limit=1]"
+    asleep_shot = game.shot("wp26-nbt-asleep.png")
+    asleep_red = red_pixels(asleep_shot)
+
+    # A vanilla key through the real command: the robot and all its BCCE state must survive.
+    reply = game.command(f"data merge entity {target} {{NoGravity:1b}}")
+    game.wait(45)
+    after_vanilla = robot_by_id(game, rid)
+    checks.that("nbt: a vanilla /data merge leaves the robot, board, energy and cargo intact",
+                after_vanilla is not None and after_vanilla["board"] == "miner"
+                and after_vanilla["energy"] == CAPACITY and after_vanilla["asleep"] == "1"
+                and cargo_of(game, rid).get("cobblestone") == "5",
+                (reply, after_vanilla, cargo_of(game, rid)))
+
+    # BCCE keys through the same command: board, battery and sleepy flag change; cargo and the
+    # custom capacity stay, the synced view re-enables the red overlay.
+    reply = game.command(
+        f'data merge entity {target} '
+        '{boardId:"buildcraft:boardRobotCarrier",asleep:0b,battery:{stored:50000},itemActive:1b}')
+    game.wait(45)
+    merged = robot_by_id(game, rid)
+    awake_shot = game.shot("wp26-nbt-merged-awake.png")
+    awake_red = red_pixels(awake_shot)
+    checks.that("nbt: /data merge of BCCE keys changes board, energy, sleep and active flags, keeps cargo and capacity",
+                merged is not None and merged["board"] == "carrier"
+                and merged["energy"] == 50_000 and merged["capacity"] == CAPACITY
+                and merged["asleep"] == "0" and merged["itemActive"] == "1"
+                and cargo_of(game, rid).get("cobblestone") == "5",
+                (reply, merged, cargo_of(game, rid)))
+    checks.that("nbt: the synced view follows the merged sleep and energy (overlay appears)",
+                asleep_red[0] == 0 and awake_red[0] > 0, (asleep_red, awake_red))
+
+    # A partial merge of just the sleep flag keeps the board, energy, cargo and itemActive.
+    reply = game.command(f"data merge entity {target} {{asleep:1b}}")
+    game.wait(45)
+    partial = robot_by_id(game, rid)
+    sleep_shot = game.shot("wp26-nbt-partial-sleep.png")
+    sleep_red = red_pixels(sleep_shot)
+    checks.that("nbt: merging only asleep keeps the rest and hides the overlay",
+                partial is not None and partial["asleep"] == "1" and partial["board"] == "carrier"
+                and partial["energy"] == 50_000 and partial["itemActive"] == "1"
+                and cargo_of(game, rid).get("cobblestone") == "5" and sleep_red[0] == 0,
+                (reply, partial, cargo_of(game, rid), sleep_red))
+    game.raw("camera", "off", timeout=30)
+    game.wait(2)
 
 
 def chunk(game, checks):
@@ -1394,7 +1458,7 @@ def main():
         for part in wanted:
             if part == "persist" and args.skip_reenter:
                 continue
-            {"place": place, "persist": persist, "chunk": chunk, "move": move,
+            {"place": place, "persist": persist, "chunk": chunk, "nbt": nbt, "move": move,
              "power": power, "abilities": abilities, "cleanup": cleanup, "damage": damage,
              "look": look, "perf": perf}[part](game, checks)
     finally:

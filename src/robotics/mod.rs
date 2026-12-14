@@ -95,6 +95,7 @@ pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     station::tick_level(host, level, name);
+    entity::poll_external_nbt(host, name);
 }
 
 pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
