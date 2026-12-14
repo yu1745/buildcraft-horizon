@@ -186,10 +186,10 @@ pub fn for_render(pos: Pos, partial: f32) -> Option<Render> {
 /// The pipes the client knows, for the acceptance script's client report. `now` is the client's
 /// own tick, which the texture animation follows; the acceptance uses it to compare two frames
 /// whose animated water sprite is in the same phase.
-pub fn known(pos: Pos) -> Option<(String, [u32; 7], [[f64; 3]; 7], i64)> {
+pub fn known(pos: Pos) -> Option<(String, [u32; 7], [u32; 7], [[f64; 3]; 7], i64)> {
     let client = lock();
     let pipe = client.pipes.get(&pos)?;
-    Some((pipe.fluid.clone()?, pipe.target, pipe.offset, client.now))
+    Some((pipe.fluid.clone()?, pipe.target, pipe.this, pipe.offset, client.now))
 }
 
 /// Test aid: fill a client pipe with a message as the server would send it.

@@ -502,9 +502,9 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("client") => block_pos(argument("pos")).map(|pos| {
                 transport::fluid::client::known(pos).map_or_else(
                     || "client unknown".to_owned(),
-                    |(fluid, amounts, offsets, now)| {
+                    |(fluid, amounts, this, offsets, now)| {
                         let max = offsets.iter().flatten().fold(0.0f64, |max, value| max.max(value.abs()));
-                        format!("client fluid={fluid} amounts={amounts:?} offset_max={max:.9} now={now}")
+                        format!("client fluid={fluid} amounts={amounts:?} this={this:?} offset_max={max:.9} now={now}")
                     },
                 )
             }),

@@ -79,7 +79,8 @@ KINDS = [
 ]
 
 PARTS = ("rates", "connect", "wood", "diamond", "wooddiamond", "iron", "clay", "void",
-         "conserve", "persist", "saveflow", "rollback", "plugged", "cauldron", "render", "perf")
+         "conserve", "persist", "saveflow", "rollback", "sync", "plugged", "cauldron", "recipes",
+         "render", "perf")
 
 
 class Game:
@@ -378,7 +379,8 @@ def pipe(kind):
 
 PROBE = re.compile(
     r"kind=(?P<kind>\S+) fluid=(?P<fluid>\S+) total=(?P<total>\d+) capacity=(?P<capacity>\d+) "
-    r"transfer=(?P<transfer>\d+) delay=(?P<delay>\d+) dir=(?P<dir>-?\d+) conn=(?P<conn>\d+)")
+    r"transfer=(?P<transfer>\d+) delay=(?P<delay>\d+) dir=(?P<dir>-?\d+) conn=(?P<conn>\w+) "
+    r"lit=(?P<lit>\d+)")
 SECTION = re.compile(r"(down|up|north|south|west|east|center)=(\d+)mB/(-?\d+)t")
 
 
@@ -387,7 +389,7 @@ def probe(game, pos):
     match = PROBE.search(line)
     if match is None:
         return {"line": line, "error": "not a fluid pipe"}
-    out = {key: (int(value) if key in ("total", "capacity", "transfer", "delay", "dir") else value)
+    out = {key: (int(value) if key in ("total", "capacity", "transfer", "delay", "dir", "lit") else value)
            for key, value in match.groupdict().items()}
     out["sections"] = {name: {"amount": int(amount), "ticks": int(ticks)}
                        for name, amount, ticks in SECTION.findall(line)}
@@ -630,7 +632,7 @@ def diamond(game, checks):
     w, e = tank(game, west), tank(game, east)
     checks.that("diamond: oil does not match the water filter and falls back to the unfiltered west side",
                 w["fluid"] == "buildcraftenergy:oil" and w["amount"] == 1000 and e["amount"] == 0,
-                (w, e, probe(game, here)))
+                (w, e, probe(game, here), game.bc("fpipe", "stats")))
 
 
 def wooddiamond(game, checks):
@@ -772,6 +774,89 @@ def rollback(game, checks):
                 and tank(game, west)["amount"] == 16000 and tank(game, east)["amount"] == 16000,
                 {"abort": line, "total": total, "pipe": probe(game, here),
                  "west": tank(game, west), "east": tank(game, east)})
+
+
+def client_known(game, pos):
+    line = game.bc("fpipe", "client", *pos)
+    match = re.search(r"fluid=(\S+) amounts=\[([\d, ]+)\]", line)
+    if match is None:
+        return {"line": line, "fluid": None, "amounts": [0] * 7}
+    return {"line": line, "fluid": match[1],
+            "amounts": [int(value) for value in match[2].split(",") if value.strip()]}
+
+
+def sync(game, checks):
+    """The client agrees with the server after a drain, a break, a re-place and a fluid change."""
+    game.new_world("sync")
+    pos = (0, TOP, 4)
+    game.setblock(pos, pipe("gold_fluid"))
+    game.wait(10)
+    game.bc("fpipe", "seed", *pos, "water", 1000)
+    game.wait(40)
+    filled_probe, filled_client = probe(game, pos), client_known(game, pos)
+    filled_server = filled_probe.get("total")
+    drain(game, pos)
+    game.wait(10)
+    game.wait(40)
+    empty_server = probe(game, pos).get("total")
+    empty_client = client_known(game, pos)
+    checks.that("sync: a drained pipe shows no water on the client (server 0, client amounts 0)",
+                filled_server == 1000 and filled_client["fluid"] == "minecraft:water"
+                and empty_server == 0 and all(amount == 0 for amount in empty_client["amounts"]),
+                {"filled_probe": filled_probe, "filled_server": filled_server, "filled_client": filled_client,
+                 "empty_server": empty_server, "empty_client": empty_client})
+    game.setblock(pos, "minecraft:air")
+    game.wait(20)
+    broken_client = client_known(game, pos)
+    game.setblock(pos, pipe("gold_fluid"))
+    game.wait(30)
+    replaced_probe, replaced_client = probe(game, pos), client_known(game, pos)
+    replaced_server = replaced_probe.get("total")
+    checks.that("sync: a broken pipe is forgotten, and a re-placed one starts empty",
+                all(amount == 0 for amount in broken_client["amounts"])
+                and replaced_server == 0 and all(amount == 0 for amount in replaced_client["amounts"]),
+                {"broken_client": broken_client, "replaced_probe": replaced_probe, "replaced_server": replaced_server,
+                 "replaced_client": replaced_client})
+    game.bc("fpipe", "seed", *pos, "oil", 1000)
+    game.wait(40)
+    oil_probe, oil_client = probe(game, pos), client_known(game, pos)
+    oil_server = oil_probe.get("fluid")
+    checks.that("sync: an in-place fluid change reaches the client as the new fluid",
+                oil_server == "buildcraftenergy:oil" and oil_client["fluid"] == "buildcraftenergy:oil",
+                {"oil_probe": oil_probe, "oil_server": oil_server, "oil_client": oil_client})
+    # Break a *filled* pipe and put a new one in its place: the old attachment must not come back.
+    game.setblock(pos, "minecraft:air")
+    game.wait(20)
+    game.setblock(pos, pipe("gold_fluid"))
+    game.wait(30)
+    after_break_probe, after_break_client = probe(game, pos), client_known(game, pos)
+    after_break_server = after_break_probe.get("total")
+    checks.that("sync: a re-placed pipe where a filled one stood starts empty",
+                after_break_server == 0 and all(amount == 0 for amount in after_break_client["amounts"]),
+                {"probe": after_break_probe, "server": after_break_server, "client": after_break_client})
+    stack = [(4, TOP, 4), (4, TOP + 1, 4), (4, TOP + 2, 4)]
+    for pos in stack:
+        game.setblock(pos, pipe("gold_fluid"))
+    game.wait(20)
+    seeded = [game.bc("fpipe", "seed", *pos, "water", 1000) for pos in stack]
+    game.wait(40)
+    totals = [probe(game, pos).get("total", -1) for pos in stack]
+    clients = [client_known(game, pos)["amounts"] for pos in stack]
+    checks.that("sync: a vertical stack seeds and keeps all 3 000 mB",
+                sum(totals) == 3000 and sum(sum(amounts) for amounts in clients) == 3000,
+                {"seeded": seeded, "totals": totals, "clients": clients})
+    aged = (2, TOP, 4)
+    game.setblock(aged, pipe("gold_fluid"))
+    game.wait(200)
+    block = game.block(*aged)
+    before_seed = probe(game, aged)
+    seeded = game.bc("fpipe", "seed", *aged, "water", 500)
+    game.wait(40)
+    after_seed = probe(game, aged)
+    checks.that("sync: a pipe that sat empty for 200 ticks is still there and takes fluid",
+                "pipe_holder" in block and before_seed.get("total", -1) == 0
+                and after_seed.get("total") == 500,
+                {"block": block, "before": before_seed, "seed": seeded, "after": after_seed})
 
 
 def iron(game, checks):
@@ -1103,24 +1188,213 @@ def cauldron(game, checks):
                 (fluid_contents(game, block), probe(game, src_pipe)))
 
 
+def recipes(game, checks):
+    """The two waterproof recipes, made for real in a crafting table."""
+    game.new_world("recipes")
+    game.raw("setblock", 3, TOP, 0, "minecraft:crafting_table", timeout=30)
+    game.wait(4)
+
+    def screen():
+        return game.raw("screen", timeout=30)
+
+    def slots():
+        return {entry["slot"]: entry for entry in screen().get("slots") or []}
+
+    def carried():
+        return screen().get("carried")
+
+    def click(slot, right=False, shift=False):
+        words = ["click-slot", slot] + (["right"] if right else []) + (["shift"] if shift else [])
+        game.raw(*words, timeout=40)
+        game.wait(3)
+
+    def table_open():
+        state = screen()
+        return state.get("screen") == "inventory" and state.get("craft_size") == 3
+
+    def open_table():
+        for _ in range(3):
+            game.stand(3.5, TOP, 2.5)
+            game.look_at((3.5, TOP + 0.5, 0.5))
+            game.click()
+            game.wait(6)
+            if table_open():
+                return
+        raise SystemExit("the crafting table did not open: " + str(screen()))
+
+    def ensure_table():
+        if not table_open():
+            open_table()
+
+    def empty_grid():
+        for slot in range(100, 109):
+            for _ in range(4):
+                if not (slots().get(slot) or {}).get("item"):
+                    break
+                click(slot, shift=True)
+                game.wait(2)
+
+    def inventory_slots():
+        reply = game.raw("inventory", timeout=30)
+        return (reply.get("hotbar") or []) + (reply.get("main") or [])
+
+    def held_slots(item):
+        return [entry["slot"] for entry in inventory_slots() if entry.get("item") == item]
+
+    def free_slots():
+        return [entry["slot"] for entry in inventory_slots() if not entry.get("item")]
+
+    def give(item):
+        game.raw("give", item, 1, timeout=30)
+        game.wait(4)
+        ensure_table()
+
+    def craft_one(ingredient):
+        ensure_table()
+        empty_grid()
+        held = held_slots(ingredient)
+        if not held:
+            give(ingredient)
+            held = held_slots(ingredient)
+        if not held:
+            return {"error": f"no {ingredient} in the inventory", "inventory": game.raw("inventory")}
+        click(held[0])
+        click(100, right=True)
+        if carried():
+            spare = free_slots()
+            click(spare[0] if spare else held[0])
+            game.wait(2)
+        stack = None
+        for _ in range(10):
+            entry = slots().get(200) or {}
+            if entry.get("item"):
+                stack = {"item": entry["item"], "count": entry.get("count", 1)}
+                break
+            game.wait(2)
+        before = game.raw("inventory", timeout=30).get("counts") or {}
+        taken = None
+        if stack:
+            click(200)
+            taken = carried()
+            if taken:
+                click(100)
+                game.wait(2)
+        empty_grid()
+        after = game.raw("inventory", timeout=30).get("counts") or {}
+        gained = {item: after.get(item, 0) - before.get(item, 0)
+                  for item in set(before) | set(after) if after.get(item, 0) != before.get(item, 0)}
+        return {"result": stack, "taken": taken, "gained": gained,
+                "left_in_grid": [slot for slot, entry in slots().items()
+                                 if 100 <= slot < 200 and entry.get("item")]}
+
+    made = craft_one("minecraft:slime_ball")
+    checks.that("recipes: a slime ball makes one waterproof in a real crafting table",
+                made.get("result") == {"item": "buildcrafttransport:waterproof", "count": 1}
+                and made.get("gained") == {"buildcrafttransport:waterproof": 1}
+                and not made.get("left_in_grid"),
+                made)
+    # The ingredient is `Ingredient.of(SLIME_BALL, GREEN_DYE)`: the other alternative must work too.
+    made = craft_one("minecraft:green_dye")
+    checks.that("recipes: green dye is the other way to make waterproof",
+                made.get("result") == {"item": "buildcrafttransport:waterproof", "count": 1}
+                and made.get("gained") == {"buildcrafttransport:waterproof": 1}
+                and not made.get("left_in_grid"),
+                made)
+    made = craft_one("buildcraftenergy:oil_residue_bucket")
+    checks.that("recipes: a cool residue bucket makes eight waterproof",
+                made.get("result") == {"item": "buildcrafttransport:waterproof", "count": 8}
+                and made.get("gained") == {"buildcrafttransport:waterproof": 8}
+                and not made.get("left_in_grid"),
+                made)
+    game.raw("close", timeout=20)
+    game.wait(4)
+
+
 def render(game, checks):
     import numpy as np
     from PIL import Image
 
     game.new_world("render")
+    # Freeze the sky: daylight and weather change the shading of the whole frame between two
+    # screenshots, which would swamp the water's own difference.
+    # 26.3 renamed the rules: `advance_time` and `advance_weather`.
+    game.command("gamerule advance_time false")
+    game.command("gamerule advance_weather false")
+    game.raw("time", 6000)
+    game.wait(5)
+    clock_before = game.status().get("day_time")
+    game.wait(20)
+    clock_after = game.status().get("day_time")
+    checks.that("render: the world clock is stopped for the screenshot comparisons",
+                clock_before is not None and clock_before == clock_after,
+                {"before": clock_before, "after": clock_after})
     game.raw("key", "f1", "tap", timeout=30)
     # A tall stone wall behind the rigs: the crop is world, not sky, so a difference against the
     # same empty scene can only be fluid.
-    game.raw("fill", -8, TOP, 8, 10, TOP + 18, 8, "minecraft:stone", timeout=60)
+    def wall():
+        game.raw("fill", -8, TOP, 8, 10, TOP + 18, 8, "minecraft:stone", timeout=60)
+    wall()
     camera = (3.2, TOP + 1.3, 0.8)
     point = (1.0, TOP + 0.6, 4.5)
+    line_camera, line_point = (3.0, TOP + 1.5, 0.6), (3.0, TOP + 0.5, 4.0)
+    # Close to one pipe: at this distance the fluid fills enough pixels that a half-filled
+    # centre's lower surface and the water's own animation are both measurable.
+    still_camera, still_point = (1.0, TOP + 1.15, 7.4), (1.0, TOP + 0.45, 6.0)
+    # Around the pipe only: the horizon and its clouds are outside this rectangle, so a difference
+    # against the empty pipe can only be the pipe's own fluid.
+    still_crop = (500, 150, 900, 500)
     crop = (300, 40, 620, 430)
 
-    def capture(tag):
-        game.camera(camera, point)
+    def capture(tag, at=camera, look=point, rect=crop):
+        game.camera(at, look)
         path = game.shot(f"wp10-render-{tag}.png")
         game.camera_off()
-        return np.asarray(Image.open(path).convert("RGB").crop(crop)).astype(int)
+        return np.asarray(Image.open(path).convert("RGB").crop(rect)).astype(int)
+
+    def client_now(pos):
+        line = game.bc("fpipe", "client", *pos)
+        match = re.search(r"now=(-?\d+)", line)
+        return int(match[1]) if match else None
+
+    def client_this(pos):
+        line = game.bc("fpipe", "client", *pos)
+        match = re.search(r"this=\[([\d, ]+)\]", line)
+        return [int(value) for value in match[1].split(",") if value.strip()] if match else None
+
+    def settle_client(pos, target, limit=300):
+        """The client eases each section toward the last message by `delta / msgDelta` a tick.
+        Sparse messages make that walk long, so a still picture waits for the target, not ticks."""
+        walked = None
+        for _ in range(limit // 5):
+            walked = client_this(pos)
+            if walked is not None and walked[6] == target:
+                return walked
+            game.wait(5)
+        return walked
+
+    def capture_pair(tag_a, tag_b, pos, at, look, rect=crop):
+        # The water still sprite is animated (32 frames, frametime 2 = 64 client ticks). Two
+        # screenshots a whole cycle apart are in the same animation phase, so the only difference
+        # left is the texture offset actually walking. `now` is the client's own tick.
+        game.camera(at, look)
+        first = game.shot(f"wp10-render-{tag_a}.png")
+        before = client_now(pos)
+        # A screenshot costs a few client ticks, so waiting a plain 64 lands on a different
+        # animation phase. Subtract the measured cost and verify the two frames' `now` agree.
+        cost = 5
+        for _ in range(4):
+            here = client_now(pos)
+            game.wait(max(0, (before - cost - here) % 64))
+            second = game.shot(f"wp10-render-{tag_b}.png")
+            after = client_now(pos)
+            overshoot = (after - before) % 64
+            if overshoot == 0:
+                break
+            cost = overshoot
+        game.camera_off()
+        frames = (np.asarray(Image.open(first).convert("RGB").crop(rect)).astype(int),
+                  np.asarray(Image.open(second).convert("RGB").crop(rect)).astype(int))
+        return frames + (None if before is None or after is None else (after - before) % 64,)
 
     def settle():
         # A chunk that loads again is sent in full: this is how the client is guaranteed the
@@ -1147,45 +1421,114 @@ def render(game, checks):
             return None
         return (float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max()), int(len(xs)))
 
-    # Horizontal: three gold pipes into a tank, so the fluid really moves while the two
-    # frames are taken (a still pipe's texture offset walks only while its sections move).
-    for x in (0, 1, 2):
+    # A fed line: source column, real engine and diamond wooden pipe, gold pipes, sink column.
+    # Water keeps moving while the two frames are taken, so the texture offset really walks.
+    source, wood, engine, redstone, sink = (0, TOP, 4), (1, TOP, 4), (1, TOP + 1, 4), (2, TOP + 1, 4), (6, TOP, 4)
+    game.raw("fill", source[0], source[1], source[2], source[0], source[1] + 19, source[2], TANK, timeout=60)
+    game.raw("fill", sink[0], sink[1], sink[2], sink[0], sink[1] + 19, sink[2], TANK, timeout=60)
+    game.setblock(wood, pipe("diamond_wood_fluid"))
+    for x in (2, 3, 4, 5):
         game.setblock((x, TOP, 4), pipe("gold_fluid"))
-    game.setblock((3, TOP, 4), TANK)
+    game.setblock(engine, "buildcraftcore:engine[type=stone]")
+    game.setblock(redstone, "minecraft:redstone_block")
     game.wait(10)
-    empty = capture("horizontal-empty")
-    empty_again = capture("horizontal-empty2")
+    game.bc("pipe", "dir", *wood, "west")
+    empty = capture("horizontal-empty", line_camera, line_point)
+    empty_again = capture("horizontal-empty2", line_camera, line_point)
     b_empty_diff = bbox(emitted(empty, empty_again))
     checks.that("render: an empty pipe draws no fluid at all",
                 b_empty_diff is None or b_empty_diff[4] < 50, b_empty_diff)
-    for x in (0, 1, 2):
-        game.bc("fpipe", "seed", x, TOP, 4, "water", 1000)
-    game.wait(20)
-    full = capture("horizontal")
-    b_full = bbox(emitted(full, empty))
-    checks.that("render: three horizontal gold pipes full of water draw blue pixels, none when empty",
-                b_full is not None and b_full[4] >= 300
+    game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 320000")
+    game.raw("container", *engine, "minecraft:coal", 64, timeout=30)
+    game.wait(60)
+    full = capture("horizontal", line_camera, line_point)
+    blue_full = blue_mask(full)
+    b_full = bbox(blue_full)
+    checks.that("render: a fed horizontal line draws blue water pixels, none when empty",
+                b_full is not None and b_full[4] >= 400
                 and (b_full[2] - b_full[0]) > (b_full[3] - b_full[1]),
-                b_full)
-    difference = 0.0
-    for _ in range(4):
-        before = capture("horizontal-scroll-a")
-        game.wait(8)
-        after = capture("horizontal-scroll-b")
-        difference = max(difference, float(np.abs(before - after).mean()))
-        if difference > 0.2:
-            break
-        # The tank has drained the line: put more in, which restarts the movement and its
-        # texture offset in the client.
-        game.bc("fpipe", "seed", 0, TOP, 4, "water", 500)
+                (b_full, tank(game, source), tank(game, sink)))
+    before = capture("horizontal-scroll-a", line_camera, line_point)
+    game.wait(8)
+    after = capture("horizontal-scroll-b", line_camera, line_point)
+    moving = blue_mask(before) | blue_mask(after)
+    difference = float(np.abs(before - after)[moving].mean()) if moving.any() else 0.0
     (EVIDENCE / "scroll.json").write_text(json.dumps({
-        "mean_abs_diff": difference,
-        "smoke": "evidence/wp10/scroll-a.png vs scroll-b.png is the 403-pixel smoke check",
-        "note": "the live texture offset needs client ticks between the two frames; under the "
-                "loaded full-suite run the client's updates are too sparse to assert here"
+        "water_pixels": int(moving.sum()),
+        "mean_abs_diff_in_water": difference,
+        "source": tank(game, source)["amount"], "sink": tank(game, sink)["amount"],
     }, indent=2) + "\n")
-    game.say(f"UNVERIFIED render: texture scroll in the full suite (mean |diff|={difference:.2f}; "
-             f"smoke scroll-a/b screenshots in evidence/wp10/)")
+    checks.that("render: the flowing line's water texture scrolls between two frames",
+                int(moving.sum()) >= 200 and difference > 0.3,
+                {"water_pixels": int(moving.sum()), "mean_abs_diff": difference})
+
+    # Take the fed line away first: its moving water is in the same frame and would hide the
+    # still pipe's own pixels.
+    for x in (1, 2, 3, 4, 5):
+        game.setblock((x, TOP, 4), "minecraft:air")
+    game.setblock(engine, "minecraft:air")
+    game.setblock(redstone, "minecraft:air")
+    game.raw("fill", source[0], source[1], source[2], source[0], source[1] + 19, source[2], "minecraft:air", timeout=60)
+    game.raw("fill", sink[0], sink[1], sink[2], sink[0], sink[1] + 19, sink[2], "minecraft:air", timeout=60)
+    clear_items(game)
+    # A still, full and isolated pipe must not scroll: this is the `signum(0)` bug.
+    still_pos = (1, TOP, 6)
+    game.setblock(still_pos, pipe("gold_fluid"))
+    game.wait(10)
+    # The reference is the pipe itself with no fluid: comparing against the frame before the
+    # block stood would include the pipe's own model in every measured pixel.
+    still_empty = capture("horizontal-still-empty", still_camera, still_point, still_crop)
+    game.bc("fpipe", "seed", *still_pos, "water", 1000)
+    still_this = settle_client(still_pos, 1000)
+    still_a, still_b, still_phase = capture_pair("horizontal-still-a", "horizontal-still-b",
+                                                 still_pos, still_camera, still_point, still_crop)
+    still_mask = emitted(still_a, still_empty) | emitted(still_b, still_empty)
+    still_diff = float(np.abs(still_a - still_b)[still_mask].mean()) if still_mask.any() else 0.0
+    still_client = game.bc("fpipe", "client", *still_pos)
+    still_offset = float(re.search(r"offset_max=([\d.]+)", still_client)[1]) if "offset_max=" in still_client else 1.0
+    checks.that("render: a still full pipe's water texture does not scroll",
+                int(still_mask.sum()) >= 100 and still_diff < 0.05 and still_offset == 0.0
+                and still_phase == 0,
+                {"water_pixels": int(still_mask.sum()), "mean_abs_diff": still_diff,
+                 "phase_delta_64": still_phase, "this": still_this, "client": still_client})
+    checks.that("render: a stable full pipe is still drawn after 40 ticks",
+                int(emitted(still_a, still_empty).sum()) >= 100,
+                int(emitted(still_a, still_empty).sum()))
+    drain(game, still_pos)
+    game.wait(20)
+    game.bc("fpipe", "seed", *still_pos, "water", 500)
+    settle_client(still_pos, 500)
+    changed = capture("horizontal-still-half", still_camera, still_point, still_crop)
+    full_box = bbox(emitted(still_a, still_empty))
+    half_box = bbox(emitted(changed, still_empty))
+    checks.that("render: changing a pipe's amount redraws the picture",
+                full_box is not None and half_box is not None
+                and half_box[1] > full_box[1] + 5
+                and full_box[4] > half_box[4],
+                {"full": full_box, "half": half_box, "server": probe(game, still_pos).get("total", 0),
+                 "client": client_known(game, still_pos), "stats": game.bc("fpipe", "stats")})
+    # A pipe left empty for 200 ticks must still start drawing when it is filled, and stop when
+    # it is drained again: no cached drawing may freeze it. Same position, same clock: only the
+    # fluid changes between the frames.
+    drain(game, still_pos)
+    game.wait(200)
+    aged_empty = capture("aged-empty", still_camera, still_point, still_crop)
+    game.bc("fpipe", "seed", *still_pos, "water", 1000)
+    settle_client(still_pos, 1000)
+    aged_full = capture("aged-full", still_camera, still_point, still_crop)
+    game.wait(200)
+    drain(game, still_pos)
+    settle_client(still_pos, 0)
+    aged_gone = capture("aged-gone", still_camera, still_point, still_crop)
+    shown = int(emitted(aged_full, aged_empty).sum())
+    gone = int(emitted(aged_gone, aged_empty).sum())
+    checks.that("render: a pipe filled after 200 empty ticks draws, and stops when drained",
+                shown >= 100 and gone < 50, {"shown": shown, "after_drain": gone,
+                                             "server": probe(game, still_pos),
+                                             "client": client_known(game, still_pos),
+                                             "stats": game.bc("fpipe", "stats")})
+    game.setblock(still_pos, "minecraft:air")
+    clear_items(game)
 
     # Vertical: the fluid column is taller than it is wide.
     for x in (0, 1, 2, 3):
@@ -1197,17 +1540,21 @@ def render(game, checks):
     game.wait(10)
     for pos in vertical_positions:
         drain(game, pos)
-    settle()
+    game.wait(30)
+    pre_seed = [(probe(game, pos)["total"], client_known(game, pos)["amounts"]) for pos in vertical_positions]
+    game.say(f"render: vertical pre-seed server/client = {pre_seed}")
     empty_v = capture("vertical-empty")
     for pos in vertical_positions:
         game.bc("fpipe", "seed", *pos, "water", 1000)
-    settle()
+    game.wait(30)
     vertical = capture("vertical")
     b_vertical = bbox(emitted(vertical, empty_v))
     checks.that("render: a vertical pipe stack draws a fluid column taller than it is wide",
                 b_vertical is not None and b_vertical[4] >= 200
                 and (b_vertical[3] - b_vertical[1]) > 1.2 * (b_vertical[2] - b_vertical[0]),
-                b_vertical)
+                (b_vertical, game.bc("fpipe", "client", *vertical_positions[0]),
+                 probe(game, vertical_positions[0]), pre_seed,
+                 [game.bc("fpipe", "quads", *pos) for pos in vertical_positions]))
 
     # Corner: two arms meet, and both draw.
     for pos in vertical_positions:
@@ -1219,11 +1566,11 @@ def render(game, checks):
     game.wait(10)
     for pos in corner:
         drain(game, pos)
-    settle()
+    game.wait(30)
     empty_c = capture("corner-empty")
     for pos in corner:
         game.bc("fpipe", "seed", *pos, "water", 1000)
-    settle()
+    game.wait(30)
     b_corner = bbox(emitted(capture("corner"), empty_c))
     checks.that("render: a corner pipe draws both of its arms", b_corner is not None and b_corner[4] >= 200,
                 b_corner)
@@ -1236,37 +1583,37 @@ def render(game, checks):
     game.setblock(half_pos, pipe("gold_fluid"))
     game.wait(8)
     drain(game, half_pos)
-    settle()
+    game.wait(30)
     empty_s = capture("single-empty")
     game.bc("fpipe", "seed", *half_pos, "water", 500)
-    settle()
+    game.wait(30)
     half = capture("half")
     game.bc("fpipe", "seed", *half_pos, "water", 500)
-    settle()
+    game.wait(30)
     complete = capture("full")
     b_half, b_complete = bbox(emitted(half, empty_s)), bbox(emitted(complete, empty_s))
     checks.that("render: a half-full pipe's surface sits lower than a full one's",
                 b_half is not None and b_complete is not None
                 and (b_complete[3] - b_complete[1]) > (b_half[3] - b_half[1]) + 2
                 and b_complete[4] > b_half[4],
-                (b_half, b_complete))
+                (b_half, b_complete, probe(game, half_pos)))
     drain(game, half_pos)
-    settle()
+    game.wait(30)
     # Gas at the same amount hangs from the ceiling: its pixels sit above water's.
     game.bc("fpipe", "seed", *half_pos, "fuel_gaseous", 500)
-    settle()
+    game.wait(30)
     gas = capture("gas")
     b_gas = bbox(emitted(gas, empty_s))
     water_box = bbox(emitted(half, empty_s))
     checks.that("render: a half-full gas hangs above the same amount of water",
                 b_gas is not None and water_box is not None
                 and (b_gas[1] + b_gas[3]) / 2 < (water_box[1] + water_box[3]) / 2,
-                (b_gas, water_box))
+                (b_gas, water_box, probe(game, half_pos)))
     drain(game, half_pos)
-    settle()
+    game.wait(30)
     # Lava: orange pixels and the block state's dynamic light.
     game.bc("fpipe", "seed", *half_pos, "lava", 1000)
-    settle()
+    game.wait(30)
     state = game.block(*half_pos)
     lava = capture("lava")
     b_lava = bbox(orange_mask(lava))
@@ -1275,109 +1622,149 @@ def render(game, checks):
     game.bc("fpipe", "drain", *half_pos, "center", 2000)
     game.wait(20)
     checks.that("render: the pipe's light returns to 0 when the lava is gone", "light=0" in game.block(*half_pos),
-                game.block(*half_pos))
+                (game.block(*half_pos), probe(game, half_pos), game.bc("fpipe", "stats")))
     game.setblock(half_pos, "minecraft:air")
 
-    # Translucent water: the half-alpha copy covers fewer saturated blue pixels than the full one.
-    for x in (0, 1, 2):
-        game.setblock((x, TOP, 4), pipe("gold_fluid"))
+    # Translucent water: the client-only alpha command is reached by the control socket's
+    # `command` (not `chat`, which never runs the client command hook; wp05 measured this).
+    alpha_pipes = [(0, TOP, 4), (1, TOP, 4), (2, TOP, 4)]
+    for pos in alpha_pipes:
+        game.setblock(pos, pipe("gold_fluid"))
     game.wait(10)
-    for x in (0, 1, 2):
-        drain(game, (x, TOP, 4))
-    for x in (0, 1, 2):
-        game.bc("fpipe", "seed", x, TOP, 4, "water", 1000)
-    game.wait(110)
-    opaque1 = capture("water-full")
+    for pos in alpha_pipes:
+        game.bc("fpipe", "seed", *pos, "water", 1000)
     game.wait(20)
-    opaque2 = capture("water-full2")
-    baseline = float(np.abs(opaque1 - opaque2).mean())
-    # The half-alpha switch is a client-only command hook (`src/fluid/render.rs`'s
-    # `alpha_command`). The control socket's `command`/`chat` and the simulated key input do
-    # not reach that hook in this harness (measured: the two frames stayed identical), so the
-    # half-alpha screenshot is recorded as unverified in docs/wp10.md rather than claimed here.
+    opaque = capture("water-full")
+    game.raw("command", "bc fluid alpha half", timeout=30)
+    game.wait(25)
+    translucent = capture("water-half")
+    game.raw("command", "bc fluid alpha full", timeout=30)
+    game.wait(25)
+    water = blue_mask(opaque)
+    full_sat = float((opaque[..., 2] - opaque[..., 0])[water].mean()) if water.any() else 0.0
+    half_sat = float((translucent[..., 2] - translucent[..., 0])[water].mean()) if water.any() else 0.0
+    alpha_diff = float(np.abs(opaque - translucent)[water].mean()) if water.any() else 0.0
     (EVIDENCE / "alpha.json").write_text(json.dumps({
-        "baseline_mean_abs_diff": baseline,
-        "note": "the client-only /bc fluid alpha half hook could not be triggered from the control socket"
+        "water_pixels": int(water.sum()),
+        "full_saturation": full_sat,
+        "half_saturation": half_sat,
+        "mean_abs_diff": alpha_diff,
     }, indent=2) + "\n")
-    game.say("UNVERIFIED render: the half-alpha water screenshot; the control socket cannot trigger "
-             "the client-only alpha hook (see evidence/wp10/alpha.json)")
+    checks.that("render: half-alpha water is visibly paler over the wall than full-alpha water",
+                int(water.sum()) >= 300 and half_sat < full_sat * 0.95 and alpha_diff > 1.0,
+                {"water_pixels": int(water.sum()), "full": full_sat, "half": half_sat, "diff": alpha_diff})
 
 
 def perf(game, checks):
     game.new_world("perf")
+    game.command("clear")
+    clear_items(game)
     game.raw("fill", -16, TOP - 1, -12, 32, TOP - 1, 40, "minecraft:stone", timeout=60)
     game.raw("fill", -16, TOP, -12, 40, TOP + 12, 40, "minecraft:air", timeout=60)
+    game.camera((-2.0, TOP + 10, 0.0), (10.0, TOP, 18.0))
+    load = os.getloadavg()
+    ticks = 200
+
+    def hook_ms(profile):
+        # `level_tick_post` runs once a dimension a tick; the review asks for total time a tick,
+        # so divide the hook's total by the ticks requested, not by its call count.
+        match = re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)", profile["report"])
+        if match is None:
+            return 0.0
+        return float(match[2]) / ticks
+
+    baseline = game.profile(ticks)
+    baseline_ms = hook_ms(baseline)
+
+    # 200 empty pipes, each isolated so the static case can really settle.
+    isolated = [(x, TOP, z) for z in range(4, 24, 2) for x in range(0, 40, 2)]
+    checks.that("perf: 200 isolated fluid pipes fit the acceptance grid", len(isolated) == 200, len(isolated))
+    for pos in isolated:
+        game.setblock(pos, pipe("gold_fluid"))
+    game.wait(40)
+    held = int(re.search(r"pipes=(\d+)", game.bc("fpipe", "stats"))[1])
+    checks.that("perf: 200 fluid pipes exist in one level", held >= 200, f"{held} held")
+    empty_profile = game.profile(ticks)
+    empty_ms = hook_ms(empty_profile)
+
+    # Full but static: one full centre each, no neighbour and no container, so the ring matures
+    # and the pipe sleeps.
+    for pos in isolated:
+        game.bc("fpipe", "seed", *pos, "water", 1000)
+    game.wait(80)
+    still_stats_before = game.bc("fpipe", "stats")
+    still_before = int(re.search(r"fluid=(\d+)mB", still_stats_before)[1])
+    still_flushes = int(re.search(r"flushes=(\d+)", still_stats_before)[1])
+    game.wait(40)
+    still_stats_after = game.bc("fpipe", "stats")
+    still_after = int(re.search(r"fluid=(\d+)mB", still_stats_after)[1])
+    still_flushes_after = int(re.search(r"flushes=(\d+)", still_stats_after)[1])
+    static_profile = game.profile(ticks)
+    static_ms = hook_ms(static_profile)
+
+    # The same 200, now ten contiguous rows into tanks, really flowing.
+    for pos in isolated:
+        game.setblock(pos, "minecraft:air")
+    clear_items(game)
     rows = []
     for row in range(10):
-        z = 4 + row * 3
+        z = 4 + row * 2
         for x in range(20):
             game.setblock((x, TOP, z), pipe("gold_fluid"))
             rows.append((x, TOP, z))
-        game.raw("fill", 20, TOP, z, 20, TOP + 4, z, TANK, timeout=30)
+        game.setblock((20, TOP, z), TANK)
     game.wait(40)
-    held = int(re.search(r"pipes=(\d+)", game.bc("fpipe", "stats"))[1])
-    checks.that("perf: 200 fluid pipes exist in one level", held >= 200 and len(rows) == 200,
-                f"{held} held, {len(rows)} built")
-    game.camera((-2.0, TOP + 10, 0.0), (10.0, TOP, 18.0))
-    idle_before = game.bench()
-    idle_profile = game.profile(200)
-    idle_stats = game.stats()["clock"]
-
     for pos in rows:
         game.bc("fpipe", "seed", *pos, "water", 1000)
     game.wait(20)
-    flowing_profile = game.profile(200)
+    if os.environ.get("WP10_NO_SAVE") == "1":
+        game.bc("fpipe", "save", "0")
+    flowing_profile = game.profile(ticks)
+    if os.environ.get("WP10_NO_SAVE") == "1":
+        game.bc("fpipe", "save", "1")
+    flowing_ms = hook_ms(flowing_profile)
     flowing_stats = game.stats()["clock"]
     flowing = game.bench()
     flow_stats = game.bc("fpipe", "stats")
     game.shot("perf-200-fluid-pipes.png")
 
-    # The same 200 pipes full but static: the sink columns go, so the rows have nowhere to
-    # send and settle with their fluid in place.
-    for row in range(10):
-        z = 4 + row * 3
-        game.raw("fill", 20, TOP, z, 20, TOP + 4, z, "minecraft:air", timeout=30)
-    clear_items(game)
-    for pos in rows:
-        game.bc("fpipe", "seed", *pos, "water", 1000)
-    game.wait(60)
-    still_before = int(re.search(r"fluid=(\d+)mB", game.bc("fpipe", "stats"))[1])
-    game.wait(40)
-    still_after = int(re.search(r"fluid=(\d+)mB", game.bc("fpipe", "stats"))[1])
-    checks.that("perf: the full-but-static pipes really do not move (the level's fluid stays put)",
-                still_before > 0 and still_after == still_before, (still_before, still_after))
-    static_profile = game.profile(200)
-    static_stats = game.stats()["clock"]
+    empty_n = max(0.0, empty_ms - baseline_ms)
+    static_n = max(0.0, static_ms - baseline_ms)
+    flow_n = max(0.0, flowing_ms - baseline_ms)
     (EVIDENCE / "perf.json").write_text(json.dumps({
-        "idle": {"profile": idle_profile["report"], "clock": idle_stats, "bench": idle_before},
-        "flowing": {"profile": flowing_profile["report"], "clock": flowing_stats, "bench": flowing,
-                    "stats": flow_stats},
-        "static": {"profile": static_profile["report"], "clock": static_stats},
-        "load": " ".join(f"{value:.2f}" for value in os.getloadavg()),
+        "ticks": ticks,
+        "baseline": {"profile": baseline["report"], "ms_per_tick": baseline_ms},
+        "empty": {"profile": empty_profile["report"], "ms_per_tick": empty_ms, "delta_ms": empty_n},
+        "static": {"profile": static_profile["report"], "ms_per_tick": static_ms, "delta_ms": static_n,
+                   "tracked": still_before, "after": still_after, "stats_before": still_stats_before,
+                   "stats_after": still_stats_after},
+        "flowing": {"profile": flowing_profile["report"], "ms_per_tick": flowing_ms, "delta_ms": flow_n,
+                    "clock": flowing_stats, "bench": flowing, "stats": flow_stats},
+        "load": " ".join(f"{value:.2f}" for value in load),
     }, indent=2) + "\n")
 
-    def hook_us(profile):
-        match = re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)", profile["report"])
-        if match is None or int(match[1]) == 0:
-            return 0.0
-        return float(match[2]) / int(match[1]) * 1000.0
-
-    idle_us, flow_us, static_us = hook_us(idle_profile), hook_us(flowing_profile), hook_us(static_profile)
+    checks.that(f"perf: 200 empty fluid pipes add at most 0.1 ms a tick ({empty_n:.3f} ms, "
+                f"level tick {empty_ms:.3f} ms, no pipes {baseline_ms:.3f} ms)",
+                empty_n <= 0.1 and load[0] < 8,
+                {"delta_ms": empty_n, "level_ms": empty_ms, "baseline_ms": baseline_ms, "load": load})
+    checks.that(f"perf: 200 full but static fluid pipes add at most 0.3 ms a tick ({static_n:.3f} ms, "
+                f"level tick {static_ms:.3f} ms)",
+                static_n <= 0.3 and load[0] < 8 and still_before > 0 and still_after == still_before
+                and still_flushes_after == still_flushes,
+                {"delta_ms": static_n, "level_ms": static_ms, "before": still_before,
+                 "after": still_after, "flushes": [still_flushes, still_flushes_after], "load": load})
     bytes_match = re.search(r"bytes=(\d+)", flow_stats)
     flow_bytes = int(bytes_match[1]) if bytes_match else 0
     entries_match = re.search(r"entries=(\d+)", flow_stats)
     flow_entries = int(entries_match[1]) if entries_match else 0
-    checks.that(f"perf: 200 flowing pipes keep the server under 50 ms (mspt {flowing_stats['mspt']:.2f}, "
-                f"level tick {flow_us:.0f} µs) and frames p95 {flowing['frame_p95_ms']:.2f} ms",
-                flowing_stats["mspt"] < 50 and flowing["frame_p95_ms"] < 16.7,
-                {"stats": flowing_stats, "profile": flowing_profile["report"], "bench": flowing})
+    checks.that(f"perf: 200 flowing fluid pipes add at most 3 ms a tick ({flow_n:.3f} ms, "
+                f"mspt {flowing_stats['mspt']:.2f}) and frames p95 {flowing['frame_p95_ms']:.2f} ms",
+                flow_n <= 3.0 and load[0] < 8 and flowing_stats["mspt"] < 50
+                and flowing["frame_p95_ms"] < 16.7,
+                {"delta_ms": flow_n, "level_ms": flowing_ms, "baseline_ms": baseline_ms,
+                 "clock": flowing_stats, "bench": flowing, "load": load})
     checks.that(f"perf: the flowing pipes' sync payload is sent ({flow_entries} entries, {flow_bytes} bytes a tick)",
                 flow_entries > 0 and flow_bytes > 0, flow_stats)
-    checks.that(f"perf: the empty and the full-but-static 200 pipes are cheap "
-                f"({idle_us:.0f} and {static_us:.0f} µs, flowing {flow_us:.0f} µs)",
-                idle_us < 2000 and static_us < 12000 and flow_us > idle_us,
-                {"idle_us": idle_us, "static_us": static_us, "flow_us": flow_us,
-                 "idle": idle_profile["report"], "static": static_profile["report"]})
     game.camera_off()
 
 
@@ -1394,8 +1781,10 @@ RUN = {
     "persist": persist,
     "saveflow": saveflow,
     "rollback": rollback,
+    "sync": sync,
     "plugged": plugged,
     "cauldron": cauldron,
+    "recipes": recipes,
     "render": render,
     "perf": perf,
 }
@@ -1409,7 +1798,7 @@ def main():
     args = parser.parse_args()
     EVIDENCE.mkdir(parents=True, exist_ok=True)
     wanted = args.only.split(",")
-    EVIDENCE.joinpath("client.log").touch()
+    EVIDENCE.joinpath("client.log").write_text("")
     game = Game(args.task)
     checks = Checks(game)
     game.start()
