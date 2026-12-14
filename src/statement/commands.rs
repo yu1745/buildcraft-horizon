@@ -4,6 +4,7 @@
 
 use mod_api::*;
 
+use crate::energy;
 use crate::statement::core::{self, FullStatement, Parameter, Rule, StackParam, StatementClass, Wrapper};
 use crate::statement::host;
 use crate::statement::manager::{self, Gate};
@@ -21,6 +22,7 @@ pub fn usages() -> Vec<&'static str> {
         "bc statement paramnone <pos:block_pos> <which:word> <slot:integer> <index:integer>",
         "bc statement paramside <pos:block_pos> <which:word> <slot:integer> <index:integer> <on:word>",
         "bc statement menu <player:player> <pos:block_pos>",
+        "bc statement sources <pos:block_pos>",
         "bc statement stress <pos:block_pos> <count:integer>",
         "bc statement stress clear",
     ]
@@ -138,6 +140,23 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             crate::statement::menu::open_for(host, *player, pos)
                 .map(|()| "statement menu opened".to_owned())
         })(),
+        "sources" => (|| {
+            let pos = block_pos(argument("pos"))?;
+            let name = host.dimension().to_owned();
+            let level = host.level(&name).ok_or("no level")?;
+            let (triggers, actions) = crate::statement::menu::sources(host, level, pos);
+            let list = |wrappers: &[Wrapper]| {
+                wrappers
+                    .iter()
+                    .map(|wrapper| {
+                        let side = if wrapper.part < core::CENTER { util::SIDES[usize::from(wrapper.part)] } else { "center" };
+                        format!("{}@{}", wrapper.id(), side)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            Ok(format!("triggers=[{}] actions=[{}]", list(&triggers), list(&actions)))
+        })(),
         "stress" => match event.command.literals.get(3).map(String::as_str) {
             Some("clear") if argument("pos").is_none() => {
                 manager::reset();
@@ -245,31 +264,77 @@ fn param_set(host: &mut dyn ServerHost, pos: Pos, which: &str, slot: i32, index:
 fn stress(host: &mut dyn ServerHost, pos: Pos, count: usize) -> Answer {
     let name = host.dimension().to_owned();
     let level = host.level(&name).ok_or("no level")?;
-    // The chest the triggers read: the command's position, reached from one block above it.
-    if level.block_state(host, pos).is_none() {
-        return Err("no block at the stress position".into());
-    }
-    if level.capability(host, &ITEMS, pos, None).is_none() {
-        return Err("the stress position has no ITEMS capability (put a chest there)".into());
-    }
     let stone = host.item_key(&Identifier::parse_namespaced("minecraft:stone").unwrap());
     let stone = stone.and_then(|key| ItemStack::new(key, 1)).map(|stack| stack_of(host, &stack));
-    let target = [pos[0], pos[1] + 1, pos[2]];
+    let oil = host.item_key(&Identifier::parse_namespaced("buildcraftenergy:oil_bucket").unwrap());
+    let oil = oil.and_then(|key| ItemStack::new(key, 1)).map(|stack| stack_of(host, &stack));
     for index in 0..count {
-        let key = [pos[0] + index as i32, pos[1] + 200, pos[2]];
-        let mut gate = Gate::new(&name, key, Some(0), false);
-        gate.target = Some(target);
-        gate.rules = vec![
-            rule("buildcraftcore:trigger.true", None, None),
-            rule("buildcraft:inventory.empty", Some(0), None),
-            rule("buildcraft:inventory.contains", Some(0), stone.clone()),
-            rule("buildcraft:inventory.space", Some(0), stone.clone()),
-            rule("buildcraft:inventory.full", Some(0), stone.clone()),
-            rule("buildcraft:inventorylevel.below25", Some(0), stone.clone()),
-            rule("buildcraft:inventorylevel.below50", Some(0), stone.clone()),
-            rule("buildcraft:inventorylevel.below75", Some(0), stone.clone()),
-        ];
+        // A compact 8×8 field: every gate reaches a different block, so the tick's read cache
+        // cannot hide all but the first evaluation.
+        let target = [pos[0] + (index as i32 % 8) * 2, pos[1], pos[2] + (index as i32 / 8) * 2];
+        if level.block_state(host, target).is_none() {
+            return Err(format!("no block at stress target {target:?}"));
+        }
+        let kind = index % 4;
+        let has = match kind {
+            0 | 3 => level.capability(host, &ITEMS, target, None).is_some(),
+            1 => level.capability(host, &FLUIDS, target, None).is_some(),
+            _ => level.capability(host, &energy::MJ, target, None).is_some(),
+        };
+        if !has {
+            return Err(format!("stress target {target:?} has no capability for gate {index}"));
+        }
+        let key = [target[0], target[1] + 100, target[2]];
+        let mut gate = Gate::new(&name, key, Some(0), true);
+        gate.target = Some([target[0], target[1] + 1, target[2]]);
+        gate.rules = match kind {
+            0 => vec![
+                rule("buildcraftcore:trigger.true", None, None),
+                rule("buildcraft:inventory.empty", Some(0), None),
+                rule("buildcraft:inventory.contains", Some(0), None),
+                rule("buildcraft:inventory.space", Some(0), None),
+                rule("buildcraft:inventory.full", Some(0), None),
+                rule("buildcraft:inventorylevel.below25", Some(0), None),
+                rule("buildcraft:inventorylevel.below50", Some(0), None),
+                rule("buildcraft:inventorylevel.below75", Some(0), None),
+            ],
+            1 => vec![
+                rule("buildcraftcore:trigger.true", None, None),
+                rule("buildcraft:fluid.empty", Some(0), None),
+                rule("buildcraft:fluid.contains", Some(0), oil.clone()),
+                rule("buildcraft:fluid.space", Some(0), None),
+                rule("buildcraft:fluid.full", Some(0), None),
+                rule("buildcraft:fluid.below25", Some(0), None),
+                rule("buildcraft:fluid.below50", Some(0), None),
+                rule("buildcraft:fluid.below75", Some(0), None),
+            ],
+            2 => vec![
+                rule("buildcraftcore:trigger.true", None, None),
+                rule("buildcraft:energyStoredlow", Some(0), None),
+                rule("buildcraft:energyStoredhigh", Some(0), None),
+                rule("buildcraft:redstone.input.active", None, None),
+                rule("buildcraft:redstone.input.inactive", None, None),
+                rule("buildcraft:engine.stage.blue", Some(0), None),
+                rule("buildcraft:engine.stage.yellow", Some(0), None),
+                rule("buildcraft:engine.stage.red", Some(0), None),
+            ],
+            _ => {
+                // Exactly one gate carries a filtered SPACE: the insert probe runs in a
+                // transaction, and 64 of them would measure 64 transactions, not 64 gates.
+                let filter = if index == 3 { stone.clone() } else { None };
+                vec![
+                    rule("buildcraftcore:trigger.true", None, None),
+                    rule("buildcraft:inventory.space", Some(0), filter.clone()),
+                    rule("buildcraft:inventory.empty", Some(0), None),
+                    rule("buildcraft:inventory.full", Some(0), None),
+                    rule("buildcraft:inventory.contains", Some(0), filter.clone()),
+                    rule("buildcraft:inventorylevel.below25", Some(0), filter.clone()),
+                    rule("buildcraft:inventorylevel.below50", Some(0), filter.clone()),
+                    rule("buildcraft:inventorylevel.below75", Some(0), filter),
+                ]
+            }
+        };
         manager::register_gate(gate);
     }
-    Ok(format!("{count} statement gates registered against {pos:?}"))
+    Ok(format!("{count} statement gates registered over the field at {pos:?}"))
 }

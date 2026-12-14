@@ -79,7 +79,7 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let mut cache = crate::statement::host::Cache::default();
     let mut processed = Vec::with_capacity(snapshot.len());
     for mut gate in snapshot {
-        let before = gate.clone();
+        let (pos, side, revision) = (gate.pos, gate.side, gate.revision());
         let previous = gate.outputs;
         gate.outputs = [0; 7];
         let mut container = ManagerContainer {
@@ -96,7 +96,7 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         {
             let _ = level.update_neighbors(host, gate.pos, state, mod_api::NeighbourUpdate::Neighbours);
         }
-        processed.push((before, gate));
+        processed.push((pos, side, revision, gate));
     }
     GATES.lock().unwrap().merge(name, processed);
 }

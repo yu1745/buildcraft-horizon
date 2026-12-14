@@ -51,6 +51,10 @@ impl Gate {
     fn key(&self) -> (core::Pos, Option<u8>) {
         (self.pos, self.side)
     }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
 }
 
 /// Every registered gate, by dimension and then by position and face.
@@ -117,12 +121,12 @@ impl Gates {
     }
 
     /// Writes a resolved snapshot back, leaving anything the hooks changed during the tick:
-    /// `(before, after)` is each gate as it was taken and as it resolved.
-    pub fn merge(&mut self, level: &str, processed: Vec<(Gate, Gate)>) {
+    /// `(pos, side, revision, after)` is each gate as it resolved and the version it was taken at.
+    pub fn merge(&mut self, level: &str, processed: Vec<(core::Pos, Option<u8>, u64, Gate)>) {
         let Some(gates) = self.levels.get_mut(level) else { return };
-        for (before, after) in processed {
-            let Some(live) = gates.get_mut(&(before.pos, before.side)) else { continue };
-            if live.revision != before.revision {
+        for (pos, side, revision, after) in processed {
+            let Some(live) = gates.get_mut(&(pos, side)) else { continue };
+            if live.revision != revision {
                 continue;
             }
             live.rules = after.rules;
