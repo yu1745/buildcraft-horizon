@@ -24,6 +24,22 @@ pub const MAX_PALETTE: usize = 16_384;
 pub const MAX_ENTITIES: usize = 4_096;
 pub const MAX_TILE_NBT: usize = 16 * 1024;
 
+/// Who may receive a snapshot's contents: an operator (permission 2), its owner, or anyone
+/// holding a used item with the same content key (a ghost preview needs the blocks it shows).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FetchAccess {
+    pub permission: u8,
+    pub owner: Option<u128>,
+    pub player: u128,
+    pub holds_key: bool,
+}
+
+impl FetchAccess {
+    pub fn allows(&self) -> bool {
+        self.permission >= 2 || self.owner == Some(self.player) || self.holds_key
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Template = 0,

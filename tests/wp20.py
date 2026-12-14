@@ -60,6 +60,7 @@ PARTS = {
     "dimensions": ("dimensions:", ("wp20-dimensions-",)),
     "fluid": ("fluid:", ("wp20-fluid-",)),
     "slots": ("slots:", ("wp20-slots-",)),
+    "beam": ("beam:", ("wp20-beam-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -1025,6 +1026,59 @@ def slots(game, checks):
     game.command("forceload remove 0 0")
 
 
+def beam(game, checks):
+    """A running scan draws green cubes and its box outline; once it ends nothing is drawn."""
+    game.new_world("beam")
+    game.command(f"fill -1 {TOP - 1} -1 32 {TOP - 1} 46 minecraft:stone")
+    game.command(f"fill -1 {TOP} -1 32 {TOP + 10} 46 minecraft:air")
+    game.command(f"fill 0 {TOP} 0 31 {TOP} 31 minecraft:stone")
+    make_architect(game, (0, TOP, 32))
+    game.command(f"data merge block 0 {TOP} 32 {{Min:[I;0,{TOP},0],Max:[I;31,{TOP + 7},31],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    game.give(BLUEPRINT)
+    game.stand(0.5, TOP, 34.5)
+    game.raw("look-at", "block", 0, TOP, 32, "south", timeout=30)
+    game.raw("interact", 0, TOP, 32, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    ui = game.ui()
+    game.raw("click-at", *[round(ui["slot-0"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(2)
+    game.raw("click-at", *[round(ui["slot-300"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(2)
+    game.raw("close", timeout=30)
+    game.wait(4)
+    game.stand(4.5, TOP, 40.5)
+    game.look_at((12.0, TOP + 3.0, 16.0))
+    game.wait(1)
+    game.shot("wp20-scan-beam.png")
+    for _ in range(120):
+        game.wait(2)
+        if game.slots((0, TOP, 32))[1]:
+            break
+    game.wait(10)
+    game.shot("wp20-scan-idle.png")
+
+    def green_pixels(path):
+        image = Image.open(path).convert("RGB")
+        width, height = image.size
+        pixels = image.load()
+        count = 0
+        for y in range(0, height, 2):
+            for x in range(0, width, 2):
+                r, g, b = pixels[x, y]
+                if g > 90 and g > r + 25 and g > b + 25:
+                    count += 1
+        return count
+
+    during = green_pixels(EVIDENCE / "wp20-scan-beam.png")
+    idle = green_pixels(EVIDENCE / "wp20-scan-idle.png")
+    checks.that("beam: the running scan draws green cubes and the box outline",
+                during > idle + 200, f"green during={during} idle={idle}")
+    checks.that("beam: the scan finished and its animation stopped",
+                game.slots((0, TOP, 32))[1] is not None and " 32x8x32 " in game.bc("snapshot"),
+                game.bc("snapshot"))
+
+
 def copy(game, checks):
     game.new_world("copy")
     # A tiny 1x1x1 blueprint to move through the library.
@@ -1266,6 +1320,27 @@ def perf(game, checks):
     checks.that("perf: the 16,384 cell blueprint is scanned", used is not None, used)
     line = game.bc("snapshot")
     checks.that("perf: the library holds a 16x64x16 blueprint", " 16x64x16 " in line, line)
+    hsh = snapshot_hash(game)
+    # Hand the used blueprint to the player: the client asks for its snapshot on demand.
+    ui = game.ui()
+    game.raw("click-at", *[round(ui["slot-301"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(3)
+    game.raw("click-at", *[round(ui["slot-0"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(3)
+    game.raw("close", timeout=30)
+    game.wait(2)
+    game.raw("select", BLUEPRINT, timeout=30)
+    ack = ""
+    for _ in range(80):
+        game.wait(2)
+        ack = game.bc("snapshot", "client")
+        if hsh in ack:
+            break
+    checks.that("perf: the client fetched and decoded the 16,384-cell snapshot on demand",
+                hsh is not None and hsh in ack and "cells=16384" in ack and "ok=1" in ack, ack)
+    access = game.bc("snapshot", "access", hsh)
+    checks.that("perf: snapshot access is granted to its holder but not to an unrelated player",
+                "real=true" in access and "fake=false" in access, access)
     match = re.search(r"tick_max_ms=([0-9.]+)", after)
     worst = float(match.group(1)) if match else 999.0
     checks.that("perf: the server's worst tick during the scan stays under 100 ms", worst < 100.0, after)

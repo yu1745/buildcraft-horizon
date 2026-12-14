@@ -2,11 +2,13 @@
 
 pub mod architect;
 pub mod architect_gui;
+pub mod client_snapshots;
 pub mod items;
 pub mod library;
 pub mod library_gui;
 pub mod nbt_convert;
 pub mod rules;
+pub mod scan_visual;
 pub mod snapshot;
 pub mod storage;
 
@@ -16,6 +18,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     items::register(r)?;
     architect::register(r)?;
     library::register(r)?;
+    client_snapshots::register_payloads(r);
+    scan_visual::register_payloads(r);
     Ok(())
 }
 
@@ -25,6 +29,11 @@ pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str) {
 
 pub fn tick(host: &mut dyn ServerHost) {
     storage::tick(host);
+}
+
+pub fn client_tick(host: &mut dyn ClientHost) {
+    client_snapshots::client_tick(host);
+    scan_visual::client_tick();
 }
 
 pub fn flush(host: &mut dyn ServerHost) {
@@ -53,5 +62,7 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
 pub fn reset() {
     architect::reset();
     library::reset();
+    client_snapshots::reset();
+    scan_visual::reset();
     storage::reset();
 }

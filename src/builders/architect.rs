@@ -438,6 +438,23 @@ impl BlockEntityPart for ArchitectEntity {
         (event.slot == 0).then(|| items::is_snapshot_item(event.stack))
     }
 
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        super::scan_visual::render_cells(host, event.draw, event.pos);
+    }
+
+    fn block_entity_render_bounding_box(&self, _: &dyn ClientHost, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+        if let Some(bounds) = super::scan_visual::bounds_for(event.pos) {
+            for axis in 0..3 {
+                event.bounds[axis] = bounds[axis];
+                event.bounds[axis + 3] = bounds[axis + 3];
+            }
+        }
+    }
+
+    fn block_entity_view_distance(&self, _: &dyn ClientHost, event: &mut BlockEntityViewDistanceEvent<'_>) {
+        event.distance = 256.0;
+    }
+
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         let at = event.pos;
@@ -501,6 +518,7 @@ impl BlockEntityPart for ArchitectEntity {
         // One bounded slice of the scan.
         let mut finished = false;
         let mut failed_scan = false;
+        let mut scanned: Vec<Pos> = Vec::new();
         if let Ok(mut jobs) = JOBS.lock()
             && let Some(job) = jobs.get_mut(&key)
         {
@@ -518,7 +536,10 @@ impl BlockEntityPart for ArchitectEntity {
                 let z = ((cursor / sx as usize) % sz as usize) as i32;
                 let y = (cursor / (sx as usize * sz as usize)) as i32;
                 match scan_cell(host, level, job, min, [x, y, z]) {
-                    CellResult::Scanned => job.cursor += 1,
+                    CellResult::Scanned => {
+                        job.cursor += 1;
+                        scanned.push([min[0] + x, min[1] + y, min[2] + z]);
+                    }
                     CellResult::Waiting => break,
                     CellResult::Failed => {
                         job.failed = true;
@@ -536,6 +557,11 @@ impl BlockEntityPart for ArchitectEntity {
                     finished = true;
                 }
             }
+        }
+        if !scanned.is_empty()
+            && let (Some(min), Some(max)) = (position(&nbt, MIN), position(&nbt, MAX))
+        {
+            super::scan_visual::send(host, level, at, min, max, &scanned);
         }
         if failed_scan {
             if let Ok(mut jobs) = JOBS.lock() {

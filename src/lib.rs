@@ -294,6 +294,7 @@ impl Hooks for BuildCraft {
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+        builders::client_tick(host);
     }
 
     /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a
@@ -344,6 +345,7 @@ impl Hooks for BuildCraft {
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {
             core::marker::client::render_boxes(host, event.draw);
+            builders::scan_visual::render_boxes(host, event.draw);
         }
     }
 

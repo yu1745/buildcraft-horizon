@@ -574,6 +574,24 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 snapshot_entities(host, hash)
             })(),
             Some("tells") => Ok(format!("save_failed_tells={}", crate::builders::architect::save_failed_tells())),
+            Some("client") => Ok(crate::builders::client_snapshots::last_ack()),
+            Some("access") => (|| -> Answer {
+                let hash = crate::builders::snapshot::sha256::from_hex(word(argument("hash"))?)
+                    .ok_or("a 64 digit hex hash is wanted")?;
+                let snapshot = crate::builders::storage::get(
+                    host,
+                    &crate::builders::snapshot::snap::Key { hash, header: None },
+                )
+                .ok_or("no snapshot with that key")?;
+                let real = host
+                    .players()
+                    .acting_player()
+                    .is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &snapshot));
+                let level = level(host)?;
+                let fake = host.fake_player(level, 0xdead_beef_dead_beef_dead_beef_dead_beef, "snapshot_guest");
+                let fake = fake.is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &snapshot));
+                Ok(format!("real={real} fake={fake}"))
+            })(),
             _ => snapshots(host),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
@@ -787,6 +805,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot turn <hash:word> <turns:integer>",
         "bc snapshot entities <hash:word>",
         "bc snapshot tells",
+        "bc snapshot client",
+        "bc snapshot access <hash:word>",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

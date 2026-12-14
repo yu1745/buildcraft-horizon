@@ -95,6 +95,16 @@ fn a_blueprint_starts_with_air_at_palette_zero() {
 }
 
 #[test]
+fn snapshot_fetch_access_is_operator_owner_or_item_holder() {
+    let base = snap::FetchAccess { permission: 0, owner: Some(10), player: 20, holds_key: false };
+    assert!(!base.allows());
+    assert!(snap::FetchAccess { permission: 2, ..base }.allows());
+    assert!(snap::FetchAccess { owner: Some(20), ..base }.allows());
+    assert!(snap::FetchAccess { holds_key: true, ..base }.allows());
+    assert!(!snap::FetchAccess { permission: 1, owner: None, ..base }.allows());
+}
+
+#[test]
 fn rotation_keeps_the_properties_vanilla_keeps() {
     use snapshot::rotate::rotate_state;
 
