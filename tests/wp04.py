@@ -1073,7 +1073,11 @@ def perf(game, checks):
                  "idle": calm, "control": control_hook})
     (EVIDENCE / "perf.json").write_text(json.dumps(
         {"busy": busy, "idle": idle, "control": control, "ms_per_tick": per_tick,
-         "idle_ms_per_tick": calm_tick, "control_ms_per_tick": control_tick}, indent=2) + "\n")
+         "idle_ms_per_tick": calm_tick, "control_ms_per_tick": control_tick,
+         "statement_ms_per_tick": per_tick - control_tick,
+         "per_gate_us": (per_tick - control_tick) * 1000.0 / 64.0,
+         "targets": {"chest": 32, "fluid_tank": 16, "dynamo": 16},
+         "filtered_space_transactions_per_tick": 1}, indent=2) + "\n")
 
 
 def build():
