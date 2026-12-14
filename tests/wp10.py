@@ -795,7 +795,9 @@ def rollback(game, checks):
         answer = game.bc("fpipe", "abort", *line_pipes[turn % 6], "center", "water", 80)
         taken.append(int(re.search(r"inserted=(\d+)", answer)[1]))
         game.wait(3)
-        totals.append(sum(probe(game, pos)["total"] for pos in line_pipes))
+        # One command reads every pipe of the world in one tick; probing them in turn would count
+        # the fluid that moves along with the probes twice.
+        totals.append(int(re.search(r"fluid=(\d+)mB", game.bc("fpipe", "stats"))[1]) - total)
     moved = probe(game, line_pipes[0])["total"]
     checks.that("rollback: 24 aborted inserts into a line in motion leave exactly its 1000 mB",
                 sum(1 for amount in taken if amount > 0) >= 6 and set(totals) == {1000} and moved < 1000,
@@ -954,9 +956,12 @@ def iron(game, checks):
     game.wait(20)
     game.bc("pipe", "dir", *first, "west")
     game.bc("pipe", "dir", *second, "east")
-    game.bc("fpipe", "seed", *first, "water", 1000)
-    game.bc("fpipe", "seed", *second, "water", 1000)
-    stats = ""
+    # Each pushes into the other until neither has room: every section on the way has to be full.
+    for _ in range(20):
+        for pos in (first, second):
+            game.bc("fpipe", "seed", *pos, "water", 1000)
+        game.wait(15)
+    stats, held = "", probe(game, first)["total"]
     for _ in range(60):
         game.wait(10)
         stats = game.bc("fpipe", "stats")
@@ -967,8 +972,8 @@ def iron(game, checks):
     game.wait(60)
     flowed = tank(game, sink)["amount"]
     checks.that("iron: a pipe asleep starts again when its facing turns to a tank",
-                " awake=0 " in stats and rested == 0 and flowed > 0,
-                {"stats": stats, "rested": rested, "flowed": flowed, "pipe": probe(game, first)})
+                " awake=0 " in stats and held > 0 and rested == 0 and flowed > 0,
+                {"stats": stats, "held": held, "rested": rested, "flowed": flowed, "pipe": probe(game, first)})
 
 
 def clay(game, checks):
@@ -1003,8 +1008,13 @@ def void(game, checks):
     game.bc("pipe", "dir", *pipe_at, "west")
     game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 2000")
     game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
-    game.wait(120)
-    left = tank(game, source)["amount"]
+    # A wooden pipe is an `IMjRedstoneReceiver`: one push a piston stroke, and a cold Stirling
+    # engine's stroke takes about a hundred ticks.
+    for _ in range(120):
+        game.wait(10)
+        left = tank(game, source)["amount"]
+        if left <= 200 and all(probe(game, pos)["total"] == 0 for pos in (pipe_at, gold, sink)):
+            break
     shards = game.shards()
     checks.that("void: the source looses the water and the void pipe holds none",
                 left <= 200 and probe(game, sink).get("total", 0) == 0 and not shards,
@@ -1540,7 +1550,11 @@ def render(game, checks):
                 b_empty_diff is None or b_empty_diff[4] < 50, b_empty_diff)
     game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 320000")
     game.raw("container", *engine, "minecraft:coal", 64, timeout=30)
-    game.wait(60)
+    # One push a piston stroke, and a cold Stirling engine's first one takes about a hundred ticks.
+    for _ in range(120):
+        game.wait(5)
+        if all(probe(game, (x, TOP, 4))["total"] > 0 for x in (2, 3, 4, 5)):
+            break
     full = capture("horizontal", line_camera, line_point)
     blue_full = blue_mask(full)
     b_full = bbox(blue_full)
