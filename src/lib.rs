@@ -14,6 +14,7 @@ pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
+pub mod robotics;
 pub mod statement;
 pub mod transport;
 pub mod util;
@@ -35,7 +36,40 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
         let ready = ready.and_then(|()| compat::register(r));
+        let ready = ready.and_then(|()| robotics::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
+    }
+
+    fn entity_tick_listened(&self, _: &mut dyn ServerHost, event: &mut EntityTickListenedEvent) {
+        robotics::tick_listened(event);
+    }
+
+    fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
+        robotics::tick_pre(host, event)
+    }
+
+    fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        robotics::joined(host, event)
+    }
+
+    fn entity_leave_level(&self, host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
+        robotics::left(host, event);
+    }
+
+    fn entity_size(&self, host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+        robotics::size(host, event);
+    }
+
+    fn mob_despawn(&self, _: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+        robotics::despawn(event);
+    }
+
+    fn entity_interact(&self, host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        robotics::interact(host, event)
+    }
+
+    fn register_entity_renderers(&self, _: &RegistrationContext, event: &mut RegisterEntityRenderersEvent<'_>) {
+        event.renderers.register(robotics::entity::KIND.to_owned(), robotics::render::renderer());
     }
 
     /// The item component a fluid container keeps its fluid in (`fluid::items`).
@@ -171,11 +205,17 @@ impl Hooks for BuildCraft {
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
+        robotics::level_unloaded(&event.dimension);
+    }
+
+    fn level_save(&self, host: &mut dyn ServerHost, _: &mut LevelSaveEvent<'_>) {
+        robotics::level_save(host);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         transport::stopping(host);
+        robotics::server_stopping(host);
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
@@ -187,6 +227,7 @@ impl Hooks for BuildCraft {
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
+        robotics::server_stopped();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -199,6 +240,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
+        robotics::client_reset();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -220,6 +262,7 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
+        robotics::client_reset();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -281,6 +324,7 @@ impl Hooks for BuildCraft {
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+        robotics::client_tick(host);
     }
 
     /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a

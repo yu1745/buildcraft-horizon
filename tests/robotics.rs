@@ -259,5 +259,5 @@ fn render_look_is_continuous_and_hidden_when_asleep_or_empty() {
     assert_eq!(quarter.red, 64);
     // Continuous: neighbouring values differ by at most one.
     assert!(render_look(50_100, 100_000, false).red - half.red <= 1);
-    assert_eq!(red_overlay_tint(128), 0x800000);
+    assert_eq!(red_overlay_tint(128), 0x808080);
 }

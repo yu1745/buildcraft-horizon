@@ -635,13 +635,6 @@ impl StationBook {
         let robot_id = station.robot_id;
         let was_main = station.is_main;
         self.resources.remove(&station_resource_key(key));
-        if robot_id != NULL_ROBOT_ID {
-            // Other stations of the same robot that claimed main must not remain linked to a
-            // dead station; keep the generic resource cleanup consistent.
-            self.resources.retain(|resource, owner| {
-                *owner != robot_id || resource == &station_resource_key(key)
-            });
-        }
         Some((robot_id, was_main))
     }
 
@@ -1061,7 +1054,8 @@ pub fn render_look(energy: i64, capacity: i64, asleep: bool) -> RenderLook {
 
 /// The tint passed to `BlockEntityDrawContext::quad` for the red side overlay.
 pub fn red_overlay_tint(red: u8) -> u32 {
-    u32::from(red) << 16
+    let red = u32::from(red);
+    red | (red << 8) | (red << 16)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1077,7 +1071,59 @@ pub struct RobotView {
     pub aim_pitch: f32,
 }
 
+impl Default for RobotView {
+    fn default() -> Self {
+        Self {
+            board_index: 0,
+            energy: 0,
+            capacity: DEFAULT_CAPACITY,
+            asleep: false,
+            docked: false,
+            dock_pos: [0; 3],
+            dock_side: -1,
+            aim_yaw: 0.0,
+            aim_pitch: 0.0,
+        }
+    }
+}
+
 impl RobotView {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(40);
+        out.push(self.board_index);
+        out.extend_from_slice(&self.energy.to_le_bytes());
+        out.extend_from_slice(&self.capacity.to_le_bytes());
+        out.push(u8::from(self.asleep));
+        out.push(u8::from(self.docked));
+        for value in self.dock_pos {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.push(self.dock_side as u8);
+        out.extend_from_slice(&self.aim_yaw.to_bits().to_le_bytes());
+        out.extend_from_slice(&self.aim_pitch.to_bits().to_le_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != 40 {
+            return None;
+        }
+        let i64_at = |at: usize| i64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        let i32_at = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let f32_at = |at: usize| f32::from_bits(u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()));
+        Some(Self {
+            board_index: bytes[0],
+            energy: i64_at(1),
+            capacity: i64_at(9),
+            asleep: bytes[17] != 0,
+            docked: bytes[18] != 0,
+            dock_pos: [i32_at(19), i32_at(23), i32_at(27)],
+            dock_side: bytes[31] as i8,
+            aim_yaw: f32_at(32),
+            aim_pitch: f32_at(36),
+        })
+    }
+
     pub fn look(&self) -> RenderLook {
         render_look(self.energy, self.capacity, self.asleep)
     }
