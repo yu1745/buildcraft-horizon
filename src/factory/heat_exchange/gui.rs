@@ -354,16 +354,9 @@ fn draw_tank_into(
     .ok()
 }
 
-fn is_fluid_container(host: &dyn Host, stack: &ItemStack) -> bool {
-    if crate::fluid::items::contents(stack).is_some() || crate::core::fragile::fluid(stack).is_some() {
-        return true;
-    }
-    let id = stack.item().id(host);
-    id == "minecraft:bucket" || id.ends_with("_bucket")
-}
-
-/// `BCMenuUtil.quickMoveStack`: machine slots go to the player, fluid containers from the player
-/// fill the first empty machine slot, one item at a time.
+/// `BCMenuUtil.quickMoveStack`: machine slots go to the player; a stack in the player's inventory
+/// moves up to one item into the first empty machine slot (BCCE's `ItemHandlerSimple` takes any
+/// single item). Only fluid containers are consumed by the exchanger's own slot automation.
 pub fn quick_move(host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
     let player = host.players().acting_player();
     if event.slot < event.container_slots {
@@ -379,13 +372,13 @@ pub fn quick_move(host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>)
     if event.entity.items.len() < 4 {
         event.entity.items.resize(4, None);
     }
-    if !is_fluid_container(&*host, event.stack) {
+    if event.stack.count() == 0 {
         return Flow::Cancel;
     }
+    let mut one = event.stack.clone();
+    let _ = one.set_count(1);
     for slot in 0..4usize {
         if event.entity.items[slot].is_none() {
-            let mut one = event.stack.clone();
-            let _ = one.set_count(1);
             event.entity.items[slot] = Some(one);
             if event.stack.count() == 1 {
                 if let Some(player) = player {
@@ -410,12 +403,9 @@ pub struct HeatSlots;
 
 #[mod_api::horizon_part]
 impl MenuPart for HeatSlots {
-    fn menu_slot_rules(&self, host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+    fn menu_slot_rules(&self, _: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
         if event.container == MenuContainer::Main && event.slot < 4 {
             event.max_stack = 1;
-            if !is_fluid_container(host, event.stack) {
-                event.may_place = false;
-            }
         }
     }
 }

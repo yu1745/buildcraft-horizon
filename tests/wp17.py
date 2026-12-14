@@ -364,6 +364,11 @@ def heat_info(game, pos):
     }
 
 
+def heat_slots(game, pos):
+    line = game.command(f"bc heat slots {pos[0]} {pos[1]} {pos[2]}")[0]
+    return {key: int(value) for key, value in re.findall(r"(\w+)=(-?\d+)", line)}
+
+
 def set_heat_tank(game, pos, which, fluid, amount):
     game.command(f"bc heat tank {pos[0]} {pos[1]} {pos[2]} {which} {fluid} {amount}")
 
@@ -393,6 +398,33 @@ def make_heat_chain(game, start, facing, length):
 def heat_state_string(state):
     return (state["input"][1] if state["input"] else 0,
             state["output"][1] if state["output"] else 0)
+
+
+def ui_widgets(game):
+    return {widget["id"]: widget for widget in game.raw("ui", timeout=30)["widgets"]}
+
+
+def carried_item(game):
+    carried = game.raw("menu", timeout=30).get("carried")
+    if not carried:
+        return None
+    return carried.get("item"), carried.get("count", 0)
+
+
+def slot_of(game, item):
+    inventory = game.raw("inventory", timeout=30)
+    for entry in inventory["hotbar"] + inventory["main"]:
+        if entry.get("item") == item:
+            return entry["slot"]
+    raise SystemExit(f"{item} is not in the inventory: {inventory.get('counts')}")
+
+
+def empty_slot_of(game):
+    inventory = game.raw("inventory", timeout=30)
+    for entry in inventory["hotbar"] + inventory["main"]:
+        if not entry.get("item"):
+            return entry["slot"]
+    raise SystemExit(f"no empty inventory slot: {inventory.get('counts')}")
 
 
 def clear_distiller(game, pos):
@@ -1368,8 +1400,10 @@ def heat_faces(game, checks):
         game.bc("fluid", "set", *source, "oil", 1000)
         moved = move_fluid(game, source, "down", start, face, 1000)
         info = heat_info(game, start)
-        checks.that(f"heat faces: Start output refuses insertion through {face}",
-                    moved in (0, None) and info["output"] is None,
+        checks.that(f"heat faces: Start output never takes oil through {face}",
+                    ((moved == 1000 and info["input"] == ("buildcraftenergy:oil", 1000))
+                     if face == "down" else moved in (0, None))
+                    and info["output"] is None,
                     {"face": face, "moved": moved, "info": info})
 
         reset()
@@ -1405,8 +1439,10 @@ def heat_faces(game, checks):
         game.bc("fluid", "set", *source, "oil_heat_1", 1000)
         moved = move_fluid(game, source, "down", end, face, 1000)
         info = heat_info(game, start)
-        checks.that(f"heat faces: End output refuses insertion through {face}",
-                    moved in (0, None) and info["end_output"] is None,
+        checks.that(f"heat faces: End output never takes oil_heat_1 through {face}",
+                    ((moved == 1000 and info["end_input"] == ("buildcraftenergy:oil_heat_1", 1000))
+                     if face == "west" else moved in (0, None))
+                    and info["end_output"] is None,
                     {"face": face, "moved": moved, "info": info})
 
         reset()
@@ -1451,6 +1487,424 @@ def heat_faces(game, checks):
                     {"fluid": fluid, "moved": moved, "tank": got})
 
 
+def heat_hand(game, checks):
+    game.new_world("heathand")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    game.raw("command", "gamemode survival", timeout=30)
+    game.command("clear")
+    game.wait(4)
+
+    def clear_tanks():
+        for pos in (start, end):
+            set_heat_tank(game, pos, "input", "empty", 0)
+            set_heat_tank(game, pos, "output", "empty", 0)
+
+    def held():
+        return (game.raw("inventory", timeout=30).get("held") or {}).get("item")
+
+    def give(item):
+        game.command("clear")
+        game.wait(2)
+        game.give(item, 1)
+        game.wait(3)
+
+    def close_menu():
+        if screen(game) == "container":
+            game.raw("close", timeout=20)
+            game.wait(3)
+
+    def south(pos):
+        game.stand(pos[0], TOP, pos[2] + 2)
+
+    # A full bucket fills the start input on a real right click and leaves an empty bucket.
+    clear_tanks()
+    give("buildcraftenergy:oil_bucket")
+    south(start)
+    checks.aimed("heat hand: crosshair on the start section with an oil bucket", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(6)
+    info = heat_info(game, start)
+    checks.that("heat hand: an oil bucket fills the start input and becomes empty",
+                info["input"] == ("buildcraftenergy:oil", 1000) and info["output"] is None
+                and held() == "minecraft:bucket" and screen(game) not in ("container",),
+                {"info": info, "held": held(), "screen": screen(game)})
+
+    # An empty bucket takes the start input back out (TankManager includes the input tank).
+    give("minecraft:bucket")
+    checks.aimed("heat hand: crosshair on the start section with an empty bucket", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(6)
+    info = heat_info(game, start)
+    checks.that("heat hand: an empty bucket drains the start input",
+                info["input"] is None and held() == "buildcraftenergy:oil_bucket",
+                {"info": info, "held": held()})
+
+    # With both tanks non-empty, an empty bucket takes the output tank first (TankManager order).
+    clear_tanks()
+    set_heat_tank(game, start, "input", "oil", 1000)
+    set_heat_tank(game, start, "output", "oil_heat_1", 1000)
+    give("minecraft:bucket")
+    checks.aimed("heat hand: crosshair on a start section with both tanks filled", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(6)
+    info = heat_info(game, start)
+    checks.that("heat hand: an empty bucket drains the cooled output before the input",
+                info["output"] is None and info["input"] == ("buildcraftenergy:oil", 1000)
+                and held() == "buildcraftenergy:oil_heat_1_bucket",
+                {"info": info, "held": held()})
+
+    # A fluid the input filter refuses neither fills the tank nor pours into the world.
+    clear_tanks()
+    game.set((start[0], TOP, start[2] + 1), "minecraft:air")
+    give("buildcraftenergy:oil_heat_2_bucket")
+    checks.aimed("heat hand: crosshair on the start section with a refused bucket", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(6)
+    info = heat_info(game, start)
+    spilled = game.block((start[0], TOP, start[2] + 1))
+    checks.that("heat hand: a refused bucket is claimed, changes nothing and does not pour",
+                info["input"] is None and info["end_input"] is None
+                and held() == "buildcraftenergy:oil_heat_2_bucket"
+                and "air" in spilled,
+                {"info": info, "held": held(), "spilled": spilled, "click": game.bc("heat", "click")})
+
+    # The end section accepts a cooling fluid on its counter-clockwise face.
+    clear_tanks()
+    give("buildcraftenergy:oil_heat_2_bucket")
+    south(end)
+    checks.aimed("heat hand: crosshair on the end section with an oil_heat_2 bucket", end)
+    game.raw("interact", *end, "south", timeout=60)
+    game.wait(6)
+    info = heat_info(game, start)
+    checks.that("heat hand: an oil_heat_2 bucket fills the end input",
+                info["end_input"] == ("buildcraftenergy:oil_heat_2", 1000)
+                and held() == "minecraft:bucket",
+                {"info": info, "held": held()})
+
+    # Sneaking with a bucket lets the click through; nothing goes into the exchanger.
+    clear_tanks()
+    game.set((start[0], TOP, start[2] + 1), "minecraft:air")
+    game.wait(2)
+    give("buildcraftenergy:oil_bucket")
+    south(start)
+    game.raw("key", "shift", "down", timeout=20)
+    game.wait(5)
+    checks.aimed("heat hand: crosshair on the start section while sneaking with a bucket", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(2)
+    game.raw("key", "shift", "up", timeout=20)
+    game.wait(6)
+    info = heat_info(game, start)
+    spilled = game.block((start[0], TOP, start[2] + 1))
+    checks.that("heat hand: sneaking with a bucket passes the exchanger and pours into the world",
+                info["input"] is None and "oil" in spilled,
+                {"info": info, "spilled": spilled, "held": held(), "click": game.bc("heat", "click")})
+    game.set((start[0], TOP, start[2] + 1), "minecraft:air")
+    game.wait(2)
+
+    # Clicking the middle with a bucket opens the start menu instead of moving fluid.
+    clear_tanks()
+    give("buildcraftenergy:oil_bucket")
+    south(middle)
+    checks.aimed("heat hand: crosshair on the middle section with a bucket", middle)
+    game.raw("interact", *middle, "south", timeout=60)
+    game.wait(10)
+    info = heat_info(game, start)
+    menu = screen(game)
+    checks.that("heat hand: clicking the middle with a bucket opens the start menu and moves no fluid",
+                menu == "container" and info["input"] is None and info["end_input"] is None
+                and held() == "buildcraftenergy:oil_bucket",
+                {"screen": menu, "info": info, "held": held()})
+    close_menu()
+
+    # An empty hand on the start opens the menu with BCCE's four one-item slots.
+    give("minecraft:stick")
+    game.command("clear")
+    game.wait(2)
+    south(start)
+    checks.aimed("heat hand: crosshair on the start section with an empty hand", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(10)
+    widgets = ui_widgets(game)
+    slot_bounds = [widgets.get(f"slot-{300 + index}", {}).get("bounds") for index in range(4)]
+    expected = [(8, 23), (8, 64), (152, 12), (152, 54)]
+    layout_ok = all(bounds is not None and len(bounds) >= 4 for bounds in slot_bounds)
+    if layout_ok:
+        origin = [slot_bounds[0][0] - 8, slot_bounds[0][1] - 23]
+        layout_ok = all(
+            round(bounds[0] - origin[0]) == ex and round(bounds[1] - origin[1]) == ey
+            and round(bounds[2]) == 16 and round(bounds[3]) == 16
+            for bounds, (ex, ey) in zip(slot_bounds, expected)
+        )
+    checks.that("heat hand: the menu has the four one-item slots at BCCE's positions",
+                screen(game) == "container" and layout_ok,
+                {"screen": screen(game), "slots": slot_bounds})
+
+    # Open from the middle, then change a tank: the server keeps pushing the menu's 57 data slots.
+    close_menu()
+    clear_tanks()
+    set_heat_tank(game, start, "input", "oil", 1234)
+    game.command("clear")
+    game.wait(2)
+    south(middle)
+    checks.aimed("heat hand: crosshair on the middle section with an empty hand", middle)
+    game.raw("interact", *middle, "south", timeout=60)
+    game.wait(10)
+    opened = heat_slots(game, start)
+    set_heat_tank(game, start, "input", "oil", 4321)
+    game.wait(16)
+    updated = heat_slots(game, start)
+    checks.that("heat hand: a menu opened on the middle receives 57 slots of synced tank data",
+                screen(game) == "container" and opened["slots"] == 57
+                and opened["input_amount"] == 1234 and opened["input_code"] != 0
+                and updated["slots"] == 57 and updated["input_amount"] == 4321,
+                {"opened": opened, "updated": updated})
+    close_menu()
+
+
+def heat_slots_menu(game, checks):
+    game.new_world("heatslots")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    game.raw("command", "gamemode survival", timeout=30)
+    game.command("clear")
+    game.wait(4)
+    game.stand(start[0], TOP, start[2] + 2)
+
+    def clear_tanks():
+        for pos in (start, end):
+            set_heat_tank(game, pos, "input", "empty", 0)
+            set_heat_tank(game, pos, "output", "empty", 0)
+
+    def close_menu():
+        if screen(game) == "container":
+            game.raw("close", timeout=20)
+            game.wait(3)
+
+    def open_menu():
+        close_menu()
+        game.command("clear")
+        game.wait(2)
+        game.stand(start[0], TOP, start[2] + 2)
+        checks.aimed("heat slots: crosshair on the start section to open its menu", start)
+        game.raw("interact", *start, "south", timeout=60)
+        game.wait(10)
+        widgets = ui_widgets(game)
+        bounds = widgets["slot-300"]["bounds"]
+        return [bounds[0] - 8.0, bounds[1] - 23.0], widgets
+
+    origin, widgets = open_menu()
+    # Ghost tank gauges: cursor clicks transfer against the one tank the widget stands for.
+    def tank_center(x, y, w, h):
+        return round(origin[0] + x + w / 2), round(origin[1] + y + h / 2)
+
+    cold_in = tank_center(44, 64, 34, 17)
+    cooled_out = tank_center(116, 43, 16, 38)
+    hot_in = tank_center(44, 12, 16, 38)
+    heated_out = tank_center(98, 12, 34, 17)
+
+    def pick(item):
+        game.command("clear")
+        game.wait(2)
+        game.give(item, 1, select=False)
+        game.wait(4)
+        slot = slot_of(game, item)
+        game.raw("click-slot", slot, timeout=30)
+        game.wait(2)
+        return slot
+
+    def click_at(point):
+        game.raw("click-at", point[0], point[1], timeout=30)
+        game.wait(3)
+
+    def return_cursor(slot):
+        game.raw("click-slot", slot, timeout=30)
+        game.wait(2)
+
+    clear_tanks()
+    slot = pick("buildcraftenergy:oil_bucket")
+    click_at(cold_in)
+    info = heat_info(game, start)
+    carried = carried_item(game)
+    checks.that("heat slots: clicking the cold input gauge empties an oil bucket into the start input",
+                info["input"] == ("buildcraftenergy:oil", 1000) and info["end_input"] is None
+                and carried == ("minecraft:bucket", 1),
+                {"info": info, "carried": carried})
+    click_at(cold_in)
+    info = heat_info(game, start)
+    carried = carried_item(game)
+    checks.that("heat slots: clicking the cold input gauge again fills the empty bucket",
+                info["input"] is None and carried == ("buildcraftenergy:oil_bucket", 1),
+                {"info": info, "carried": carried})
+    return_cursor(slot)
+
+    clear_tanks()
+    slot = pick("buildcraftenergy:oil_heat_1_bucket")
+    click_at(hot_in)
+    info = heat_info(game, start)
+    checks.that("heat slots: a cooling bucket fills the end input through the hot gauge",
+                info["end_input"] == ("buildcraftenergy:oil_heat_1", 1000)
+                and carried_item(game) == ("minecraft:bucket", 1),
+                {"info": info, "carried": carried_item(game)})
+    click_at(hot_in)
+    info = heat_info(game, start)
+    checks.that("heat slots: clicking the hot gauge again drains the end input into the bucket",
+                info["end_input"] is None
+                and carried_item(game) == ("buildcraftenergy:oil_heat_1_bucket", 1),
+                {"info": info, "carried": carried_item(game)})
+    return_cursor(slot)
+
+    clear_tanks()
+    set_heat_tank(game, start, "output", "oil", 1000)
+    slot = pick("minecraft:bucket")
+    click_at(cooled_out)
+    info = heat_info(game, start)
+    checks.that("heat slots: an empty bucket fills from the cooled output gauge",
+                info["output"] is None
+                and carried_item(game) == ("buildcraftenergy:oil_bucket", 1),
+                {"info": info, "carried": carried_item(game)})
+    return_cursor(slot)
+
+    clear_tanks()
+    set_heat_tank(game, end, "output", "oil_heat_1", 1000)
+    slot = pick("minecraft:bucket")
+    click_at(heated_out)
+    info = heat_info(game, start)
+    checks.that("heat slots: an empty bucket fills from the heated output gauge",
+                info["end_output"] is None
+                and carried_item(game) == ("buildcraftenergy:oil_heat_1_bucket", 1),
+                {"info": info, "carried": carried_item(game)})
+    return_cursor(slot)
+
+    # A heating-only bucket on the hot gauge is refused; the cursor keeps it.
+    clear_tanks()
+    slot = pick("buildcraftenergy:oil_bucket")
+    click_at(hot_in)
+    checks.that("heat slots: the hot gauge refuses an oil bucket (not a cooling fluid)",
+                heat_info(game, start)["end_input"] is None
+                and carried_item(game) == ("buildcraftenergy:oil_bucket", 1),
+                {"info": heat_info(game, start), "carried": carried_item(game)})
+    return_cursor(slot)
+    close_menu()
+
+    # The four container slots: real cursor clicks place one bucket each; automation (every fifth
+    # tick) moves it against slot 0 end input, slot 1 start input, slot 2 end output, slot 3 start
+    # output.
+    origin, widgets = open_menu()
+    centers = []
+    for index in range(4):
+        bounds = widgets[f"slot-{300 + index}"]["bounds"]
+        centers.append((round(bounds[0] + 8), round(bounds[1] + 8)))
+
+    def click_machine_slot(index):
+        game.raw("click-at", centers[index][0], centers[index][1], timeout=30)
+        game.wait(1)
+
+    def container_slots():
+        return game.raw("container", *start, timeout=30)["slots"]
+
+    cases = [
+        ("slot 0 (end input)", 0, "buildcraftenergy:oil_heat_1_bucket",
+         lambda: (heat_info(game, start)["end_input"] == ("buildcraftenergy:oil_heat_1", 1000),
+                  heat_info(game, start)), None),
+        ("slot 1 (start input)", 1, "buildcraftenergy:oil_bucket",
+         lambda: (heat_info(game, start)["input"] == ("buildcraftenergy:oil", 1000),
+                  heat_info(game, start)), None),
+        ("slot 2 (end output)", 2, "minecraft:bucket",
+         lambda: (heat_info(game, start)["end_output"] is None, heat_info(game, start)),
+         ("end", "output", "oil_heat_1", 1000)),
+        ("slot 3 (start output)", 3, "minecraft:bucket",
+         lambda: (heat_info(game, start)["output"] is None, heat_info(game, start)),
+         ("start", "output", "oil", 1000)),
+    ]
+    for label, index, item, verify, prefill in cases:
+        clear_tanks()
+        if prefill:
+            where, tank, fluid, amount = prefill
+            set_heat_tank(game, start if where == "start" else end, tank, fluid, amount)
+        slot = pick(item)
+        click_machine_slot(index)
+        placed = container_slots()
+        expected_item = {
+            0: "minecraft:bucket",
+            1: "minecraft:bucket",
+            2: "buildcraftenergy:oil_heat_1_bucket",
+            3: "buildcraftenergy:oil_bucket",
+        }[index]
+        ok_before = len(placed) >= 4 and placed[index] is not None and placed[index].get("item") in (item, expected_item)
+        game.wait(10)
+        ok_after, info = verify()
+        after = container_slots()
+        checks.that(f"heat slots: container {label} processes {item} into {expected_item}",
+                    ok_before and ok_after and len(after) >= 4
+                    and after[index] is not None and after[index].get("item") == expected_item,
+                    {"before": placed, "after": after, "info": info})
+        # Take the resulting container out of the machine slot and put it in the player slot.
+        click_machine_slot(index)
+        return_cursor(slot)
+        game.command("clear")
+        game.wait(2)
+
+    # Shift-click from the player's inventory moves one item into the first empty machine slot
+    # (BCCE's generic BCMenuUtil.quickMoveStack); automation ignores ordinary items.
+    clear_tanks()
+    game.command("clear")
+    game.wait(2)
+    game.give("buildcraftenergy:oil_bucket", 1, select=False)
+    game.wait(4)
+    bucket_slot = slot_of(game, "buildcraftenergy:oil_bucket")
+    game.raw("click-slot", bucket_slot, "shift", timeout=30)
+    game.wait(4)
+    slots = container_slots()
+    checks.that("heat slots: shift-clicking a bucket moves it into the first empty machine slot",
+                slots[0] is not None and slots[0].get("item") == "buildcraftenergy:oil_bucket"
+                and slots[0].get("count") == 1 and carried_item(game) is None,
+                {"slots": slots, "carried": carried_item(game)})
+    game.command("clear")
+    game.wait(2)
+    game.give("minecraft:stone", 1, select=False)
+    game.wait(4)
+    stone_slot = slot_of(game, "minecraft:stone")
+    game.raw("click-slot", stone_slot, "shift", timeout=30)
+    game.wait(4)
+    slots = container_slots()
+    game.wait(10)
+    later = container_slots()
+    checks.that("heat slots: shift-clicking a single stone puts it in a slot and automation leaves it",
+                slots[1] is not None and slots[1].get("item") == "minecraft:stone"
+                and later[1] is not None and later[1].get("item") == "minecraft:stone"
+                and later[0] is not None and later[0].get("item") == "buildcraftenergy:oil_bucket",
+                {"slots": slots, "later": later})
+    close_menu()
+    game.command("clear")
+    game.wait(2)
+
+    # Hoppers have no item capability on the heat exchanger (BCCE registers none).
+    side = make_heat_chain(game, (3, TOP, 10), "north", 3)
+    side_start = side[0]
+    above = (side_start[0], TOP + 1, side_start[2])
+    below = (side_start[0], TOP - 1, side_start[2])
+    game.set(above, "minecraft:hopper[facing=down]")
+    game.set(below, "minecraft:hopper[facing=down]")
+    game.command(f"item replace block {above[0]} {above[1]} {above[2]} container.0 with minecraft:stone")
+    game.wait(25)
+    exchanger_slots = game.raw("container", *side_start, timeout=30)["slots"]
+    hopper_slots = game.raw("container", *above, timeout=30)["slots"]
+    checks.that("heat slots: a hopper above cannot insert its stone into the exchanger",
+                all(slot is None or slot.get("item") != "minecraft:stone" for slot in exchanger_slots)
+                and any(slot and slot.get("item") == "minecraft:stone" for slot in hopper_slots),
+                {"exchanger": exchanger_slots, "hopper": hopper_slots})
+    game.raw("container", *side_start, "buildcraftenergy:oil_bucket", 1, timeout=30)
+    game.wait(25)
+    exchanger_slots = game.raw("container", *side_start, timeout=30)["slots"]
+    hopper_slots = game.raw("container", *below, timeout=30)["slots"]
+    checks.that("heat slots: a hopper below cannot pull the exchanger's bucket out",
+                all(slot is None or slot.get("item") != "buildcraftenergy:oil_bucket" for slot in hopper_slots)
+                and any(slot and slot.get("item") == "buildcraftenergy:oil_bucket" for slot in exchanger_slots),
+                {"exchanger": exchanger_slots, "hopper": hopper_slots})
+
+
 RUN = {
     "split": split,
     "recipes": recipes,
@@ -1464,6 +1918,8 @@ RUN = {
     "heat_flows": heat_flows,
     "heat_balance": heat_balance,
     "heat_faces": heat_faces,
+    "heat_hand": heat_hand,
+    "heat_slots_menu": heat_slots_menu,
 }
 
 

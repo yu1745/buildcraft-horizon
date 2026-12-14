@@ -815,6 +815,11 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let pos = block_pos(argument("pos"))?;
                 Ok(format!("unloads={}", crate::factory::heat_exchange::debug_unloads(&*host, pos)))
             })(),
+            Some("slots") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                crate::factory::heat_exchange::debug_slots(host, pos)
+                    .ok_or_else(|| "no heat exchanger there".to_owned())
+            })(),
             Some("click") => Ok(crate::factory::heat_exchange::debug_last_click()),
             _ => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
@@ -1049,6 +1054,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc heat tank <pos:block_pos> <which:word> <fluid:word> <amount:integer>",
         "bc heat progress <pos:block_pos> <progress:integer> <state:integer>",
         "bc heat unloads <pos:block_pos>",
+        "bc heat slots <pos:block_pos>",
         "bc heat click",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",

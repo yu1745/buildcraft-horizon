@@ -987,6 +987,28 @@ pub fn debug_unloads(host: &dyn Host, pos: Pos) -> u64 {
         .unwrap_or(0)
 }
 
+pub fn debug_slots(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let entity = host.block_entity(level, pos)?;
+    let data = entity.data_slots(&*host).unwrap_or_default();
+    Some(format!(
+        "slots={} input_code={} input_amount={} output_code={} output_amount={} end_input_code={} end_input_amount={} end_output_code={} end_output_amount={} progress={}",
+        data.len(),
+        unpack_i32(&data, 0),
+        unpack_i32(&data, 2),
+        unpack_i32(&data, 14),
+        unpack_i32(&data, 16),
+        unpack_i32(&data, 28),
+        unpack_i32(&data, 30),
+        unpack_i32(&data, 42),
+        unpack_i32(&data, 44),
+        unpack_i32(&data, 56),
+    ))
+}
+
 pub fn debug_last_click() -> String {
     lock(&LAST_CLICK).clone()
 }
