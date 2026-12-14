@@ -847,7 +847,13 @@ def unknown(game, checks):
 
 
 def persist(game, checks):
+    # `variants` ends with the trigger slot cleared: something with a side and a parameter has to
+    # be there for the new client to bring back.
+    game.trigger("buildcraft:redstone.input.active", params=(("side", True),))
+    game.wait(4)
     before = game.show()
+    checks.that("persist: there is a trigger, its parameter and an action to bring back",
+                before["trigger"][0] == "buildcraft:redstone.input.active" and before["action"][0] != "none", before)
     game.quit()
     game.start()
     game.open_world()
