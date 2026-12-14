@@ -1,5 +1,5 @@
 //! The operator-only statement test menu: `buildcraftlib:statement_demo`. It is in no creative
-//! tab, has no item and no recipe; `/bc statement menu <player> <pos>` opens it, and a player of
+//! tab and has no recipe; `/bc statement menu <player> <pos>` opens it, and a player of
 //! permission 2 or more may also open it with an empty hand. It shows every statement control
 //! (slots, parameters, both source lists, the value popup and the drag), one trigger/action rule,
 //! and the machine controls (`Control`, `Work`) the packages after 04 use.

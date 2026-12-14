@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Imports what the statement system (work package 04) needs from BCCE:
+
+ - the thirty statement icons under `buildcraftcore:textures/triggers`, copied to
+   `assets/buildcraftcore/textures/gui/triggers` under the names the core statements draw;
+ - `buildcraftlib:gui/misc_slots` (the statement slot sheet) with its `.mcmeta`, copied as it is;
+ - every `gate.*` name BCCE has, in English and in Chinese (the latter from the pinned
+   BCCE-team/Localizations commit), appended to the language files without replacing a key;
+ - the operator-only test block `buildcraftlib:statement_demo`: its blockstate, block and item
+   models, block, item and menu declarations and a loot table.
+
+The block is in no creative tab and has no recipe. `tools/import-slice1` writes the first language
+files, so run that before this, as with every package importer. Files this tool wrote are listed in
+.bc-generated-wp04.json: a file no longer made is removed on the next run.
+
+  tools/import-wp04 [--output DIR]
+"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from import_resources import json_bytes, load_json, write  # noqa: E402
+
+GENERATED = ".bc-generated-wp04.json"
+BLOCK = "buildcraftlib:statement_demo"
+DATA_SLOTS = 512
+ICONS = (
+    "action_machinecontrol_loop", "action_machinecontrol_off", "action_machinecontrol_on",
+    "action_redstoneoutput", "redstone_gate_side_only", "trigger_energy_storage_high",
+    "trigger_energy_storage_low", "trigger_engineheat_blue", "trigger_engineheat_green",
+    "trigger_engineheat_overheat", "trigger_engineheat_red", "trigger_engineheat_yellow",
+    "trigger_inventory_below25", "trigger_inventory_below50", "trigger_inventory_below75",
+    "trigger_inventory_contains", "trigger_inventory_empty", "trigger_inventory_full",
+    "trigger_inventory_space", "trigger_liquidcontainer_below25", "trigger_liquidcontainer_below50",
+    "trigger_liquidcontainer_below75", "trigger_liquidcontainer_contains",
+    "trigger_liquidcontainer_empty", "trigger_liquidcontainer_full", "trigger_liquidcontainer_space",
+    "trigger_machine_active", "trigger_machine_inactive", "trigger_redstoneinput_active",
+    "trigger_redstoneinput_inactive", "trigger_true",
+)
+
+
+def localizations():
+    """zh_cn as tools/import-bcce fetches it: the pinned commit of BCCE-team/Localizations."""
+    folder = ROOT / ".build-localizations"
+    commit = (ROOT.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+    if not (folder / "buildcraft/lang/zh_cn.json").is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / ".git").is_dir():
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        subprocess.run(["git", "-C", str(folder), "fetch", "-q", "--depth=1",
+                        "https://github.com/BCCE-team/Localizations.git", commit], check=True)
+        subprocess.run(["git", "-C", str(folder), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+    return load_json((folder / "buildcraft/lang/zh_cn.json").read_bytes())
+
+
+def generated():
+    """The test block's declarations, by path from the project root."""
+    namespace, name = BLOCK.split(":")
+    return {
+        Path("assets", namespace, "blockstates/statement_demo.json"): json_bytes(
+            {"variants": {"": {"model": f"{namespace}:block/{name}"}}}),
+        Path("assets", namespace, "models/block/statement_demo.json"): json_bytes(
+            {"parent": "minecraft:block/cube_all",
+             "textures": {"all": "minecraft:block/iron_block"}}),
+        Path("assets", namespace, "items/statement_demo.json"): json_bytes(
+            {"model": {"type": "minecraft:model", "model": f"{namespace}:block/{name}"}}),
+        Path("data", namespace, "horizon/block/statement_demo.json"): json_bytes(
+            {"template": "minecraft:iron_block", "item": False,
+             "properties": {"hardness": 1.0, "explosion_resistance": 6.0}}),
+        Path("data", namespace, "horizon/item/statement_demo.json"): json_bytes(
+            {"template": "minecraft:iron_ingot", "block": BLOCK,
+             "components": {"minecraft:item_name": {"text": "Statement control demo (debug)"}}}),
+        Path("data", namespace, "horizon/menu/statement_demo.json"): json_bytes(
+            {"slots": 0, "data_slots": DATA_SLOTS}),
+        Path("data", namespace, "loot_table/blocks/statement_demo.json"): json_bytes(
+            {"type": "minecraft:block", "pools": [{
+                "rolls": 1, "condition": {"type": "minecraft:survives_explosion"},
+                "entries": [{"type": "minecraft:item", "name": BLOCK}]}]}),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--output", type=Path, default=ROOT, help="project root")
+    args = parser.parse_args()
+    root = args.output.resolve()
+    source = Path(subprocess.check_output([sys.executable, "-B", str(ROOT / "tools/bcce_source.py")],
+                                          text=True).strip()) / "src/main/resources"
+    files = generated()
+    for icon in ICONS:
+        files[Path("assets/buildcraftcore/textures/gui/triggers", f"{icon}.png")] = (
+            source / "assets/buildcraftcore/textures/triggers" / f"{icon}.png").read_bytes()
+    for suffix in ("", ".mcmeta"):
+        files[Path("assets/buildcraftlib/textures/gui", f"misc_slots.png{suffix}")] = (
+            source / "assets/buildcraftlib/textures/gui" / f"misc_slots.png{suffix}").read_bytes()
+
+    english = load_json((source / "assets/buildcraft/lang/en_us.json").read_bytes())
+    chinese = localizations()
+    keys = sorted(key for key in english if key.startswith("gate."))
+    for language, table in (("en_us", english), ("zh_cn", chinese)):
+        path = Path("assets/buildcraft/lang", f"{language}.json")
+        merged = dict(load_json((root / path).read_bytes())) if (root / path).is_file() else {}
+        for key in keys:
+            if key in table:
+                merged.setdefault(key, table[key])
+        files[path] = json_bytes(dict(sorted(merged.items())))
+
+    manifest = root / GENERATED
+    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    for path in previous - {path.as_posix() for path in files}:
+        (root / path).unlink(missing_ok=True)
+        folder = (root / path).parent
+        while folder != root and folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+            folder = folder.parent
+    for path, content in sorted(files.items()):
+        write(root / path, content)
+    write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
+    print(json.dumps({"files": len(files), "icons": len(ICONS), "lang_keys": len(keys),
+                      "manifest": GENERATED}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

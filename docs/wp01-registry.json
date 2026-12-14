@@ -7582,7 +7582,8 @@
    "buildcraftlib:fluid_tank",
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
-   "buildcraftlib:inv_test"
+   "buildcraftlib:inv_test",
+   "buildcraftlib:statement_demo"
   ],
   "blocks": [
    "buildcraftcompat:mj_converter",
@@ -7594,7 +7595,8 @@
    "buildcraftlib:fluid_tank",
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
-   "buildcraftlib:inv_test"
+   "buildcraftlib:inv_test",
+   "buildcraftlib:statement_demo"
   ]
  },
  "pipe_kinds": {
@@ -7758,6 +7760,7 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
+   "buildcraftlib:statement_demo",
    "buildcrafttransport:clay_fluid",
    "buildcrafttransport:clay_item",
    "buildcrafttransport:cobblestone_fluid",
@@ -7833,6 +7836,7 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
+   "buildcraftlib:statement_demo",
    "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],
@@ -8016,6 +8020,7 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
+   "buildcraftlib:statement_demo",
    "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],
