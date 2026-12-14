@@ -69,7 +69,8 @@ fn board(value: Option<&CommandArgumentValue>) -> Result<&'static str, String> {
 }
 
 fn center(host: &dyn ServerHost, entity: EntityRef) -> [f64; 3] {
-    host.entity_position(entity)
+    entity
+        .position(host)
         .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]])
         .unwrap_or([0.0; 3])
 }

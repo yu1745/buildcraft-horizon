@@ -11,7 +11,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use mod_api::*;
 
 use super::core::{red_overlay_tint, RobotView};
-use super::entity::VIEW;
+use super::entity::{MOD, VIEW};
 
 const MIN: f32 = -0.25;
 const MAX: f32 = 0.25;

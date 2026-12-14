@@ -41,7 +41,7 @@ pub fn set_key(key: EntityTypeKey) {
 }
 
 pub fn is_robot(host: &dyn Host, entity: EntityRef) -> bool {
-    KEY.with(|key| key.get().is_some_and(|key| host.entity_kind(entity) == Some(key)))
+    KEY.with(|key| key.get().is_some_and(|key| entity.kind(host) == Some(key)))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -497,7 +497,7 @@ fn load_saved(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
         return decode_state(&*host, &data);
     }
     // A `/summon` may carry BCCE's saved keys directly in the entity's NBT.
-    if let Some(nbt) = host.entity_nbt(entity)
+    if let Some(nbt) = entity.nbt(host)
         && nbt.get(&"boardId".into()).is_some()
     {
         return decode_state(&*host, &nbt);
@@ -565,7 +565,7 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
     for (id, entity, dimension) in entries {
         if let Some(hot) = take_hot(id) {
             let mut hot = hot;
-            let pos = host.entity_position(hot.entity).unwrap_or([0.0; 3]);
+            let pos = hot.entity.position(&*host).unwrap_or([0.0; 3]);
             let _ = dimension;
             out.push((id, hot.entity, hot.state.clone(), pos));
             if hot.dirty {
@@ -681,7 +681,7 @@ pub fn clear_all(host: &mut dyn ServerHost) {
         .unwrap_or_default();
     for id in ids {
         if let Some(entity) = host.entity(id) {
-            let _ = host.entity_discard(entity);
+            let _ = entity.discard(host);
         }
     }
     if let Ok(mut table) = robots().lock() {
@@ -698,10 +698,10 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
-    let _ = host.entity_set_no_gravity(entity, true);
-    let _ = host.entity_set_no_physics(entity, true);
-    let _ = host.entity_set_targetable(entity, false);
-    let _ = host.entity_set_silent(entity, true);
+    let _ = entity.set_no_gravity(host, true);
+    let _ = entity.set_no_physics(host, true);
+    let _ = entity.set_targetable(host, false);
+    let _ = entity.set_silent(host, true);
     if let Some(mob) = host.mob(entity) {
         let _ = mob.set_persistence_required(host);
         let _ = mob.set_no_ai(host, true);
@@ -709,7 +709,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     let dimension = event.dimension.to_owned();
     let mut state = load_saved(host, entity);
     ensure_robot_id(host, &mut state);
-    let _ = host.entity_set_rotation(entity, state.aim_yaw, state.aim_pitch);
+    let _ = entity.set_rotation(host, state.aim_yaw, state.aim_pitch);
     let mut hot = LiveRobot {
         entity,
         dimension,
@@ -768,7 +768,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         && hot.state.current_station.is_none()
         && let Some(target) = hot.state.target
     {
-        if let Some(pos) = host.entity_position(entity) {
+        if let Some(pos) = entity.position(&*host) {
             let center = [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]];
             let delta: [f64; 3] = std::array::from_fn(|axis| target[axis] - center[axis]);
             let distance = delta.iter().map(|value| value * value).sum::<f64>().sqrt();
@@ -807,11 +807,11 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
                 || (center[1] - next_center[1]).abs() > 1.0e-9
                 || (center[2] - next_center[2]).abs() > 1.0e-9
             {
-                let _ = host.entity_teleport_to(entity, feet, None);
+                let _ = entity.teleport_to(host, feet, None);
             }
             if aim_changed {
-                let _ = host.entity_set_rotation(entity, aim_yaw, aim_pitch);
-                let _ = host.entity_set_head_yaw(entity, aim_yaw);
+                let _ = entity.set_rotation(host, aim_yaw, aim_pitch);
+                let _ = entity.set_head_yaw(host, aim_yaw);
             }
             if arrived {
                 hot.state.target = None;
