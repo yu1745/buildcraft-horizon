@@ -61,6 +61,11 @@ PARTS = {
     "fluid": ("fluid:", ("wp20-fluid-",)),
     "slots": ("slots:", ("wp20-slots-",)),
     "beam": ("beam:", ("wp20-beam-",)),
+    "naming": ("naming:", ("wp20-naming-",)),
+    "midscan": ("midscan:", ("wp20-midscan-",)),
+    "resume": ("resume:", ("wp20-resume-",)),
+    "scroll": ("scroll:", ("wp20-scroll-",)),
+    "shift": ("shift:", ("wp20-shift-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -177,7 +182,13 @@ class Game:
         try:
             self.raw("close", timeout=20)
             self.raw("pause", timeout=20)
-            self.raw("click-button", "Save and Quit to Title", timeout=120)
+            # The pause screen can answer `paused` a frame before its buttons exist.
+            for _ in range(60):
+                try:
+                    self.raw("click-button", "Save and Quit to Title", timeout=10)
+                    break
+                except ControlError:
+                    time.sleep(0.2)
         except SOCKET_ERRORS:
             pass
         for _ in range(60):
@@ -543,9 +554,14 @@ def scan(game, checks):
                 "state=buildcrafttransport:pipe_holder" in blocks[(2, 0, 1)]
                 and "state=buildcraftcore:engine" in blocks[(1, 0, 1)], (blocks[(2, 0, 1)], blocks[(1, 0, 1)]))
     checks.that("scan: the water is a fluid cell", "minecraft:water[level=" in blocks[(2, 1, 1)], blocks[(2, 1, 1)])
-    checks.that("scan: the chest's items are stripped from the blueprint",
-                "tile=" in blocks[(2, 0, 0)] and "minecraft:stone" not in blocks[(2, 0, 0)]
-                and "minecraft:diamond" not in blocks[(2, 0, 0)], blocks[(2, 0, 0)])
+    chest = blocks[(2, 0, 0)]
+    tile = chest.split(" tile=", 1)[1].split(" deferred=", 1)[0] if " tile=" in chest else chest
+    checks.that("scan: the chest's items are stripped from the tile data",
+                "tile=" in chest and "minecraft:stone" not in tile and "minecraft:diamond" not in tile,
+                chest)
+    checks.that("scan: the chest's deferred contents keep the items and their slots",
+                "deferred=[slot=0 item=minecraft:stone count=5;slot=1 item=minecraft:diamond count=2]" in chest,
+                chest)
     entities = game.command(f"bc snapshot entities {hsh}")
     checks.that("scan: the item frame and the painting are kept",
                 any("minecraft:item_frame" in line for line in entities) and any("minecraft:painting" in line for line in entities),
@@ -1079,6 +1095,408 @@ def beam(game, checks):
                 game.bc("snapshot"))
 
 
+def naming(game, checks):
+    """The name field names the snapshot, its item and the library; search filters by name."""
+    game.new_world("naming")
+    world = game.worlds[-1]
+    game.command("forceload add 0 0")
+    game.wait(4)
+
+    def name_table(table, name, block):
+        front = (table[0], TOP, table[2] - 1)
+        game.set(*front, block)
+        make_architect(game, table)
+        game.command(f"data merge block {table[0]} {TOP} {table[2]} "
+                     f"{{Min:[I;{front[0]},{front[1]},{front[2]}],Max:[I;{front[0]},{front[1]},{front[2]}],Valid:1b,MarkerBox:0b}}")
+        game.stand(table[0] + 0.5, TOP, table[2] + 2.5)
+        game.raw("look-at", "block", *table, "south", timeout=30)
+        game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+        game.wait(4)
+        ui = game.ui()
+        bounds = ui["field-0"]["bounds"]
+        game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
+        game.wait(2)
+        game.raw("type", name, timeout=20)
+        game.wait(2)
+        game.raw("key", "enter", "tap", timeout=20)
+        game.wait(8)
+        data = architect_data(game, table)
+        checks.that(f"naming: the table keeps the typed name {name}", f'Name: "{name}"' in data, data)
+
+    def scan_into(table, hotbar):
+        game.give(BLUEPRINT)
+        game.wait(2)
+        selected = game.raw("select", BLUEPRINT, timeout=30).get("selected") - 1
+        ui = game.ui()
+        game.raw("click-at", *[round(ui[f"slot-{selected}"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+        game.wait(2)
+        game.raw("click-at", *[round(ui["slot-300"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+        for _ in range(60):
+            game.wait(2)
+            if game.slots(table)[1]:
+                break
+        used = game.slots(table)[1]
+        checks.that(f"naming: the table at {table[0]},{table[2]} scans", used is not None, used)
+        ui = game.ui()
+        game.raw("click-at", *[round(ui["slot-301"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+        game.wait(2)
+        game.raw("click-at", *[round(ui[f"slot-{selected}"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+        game.wait(2)
+        game.raw("close", timeout=30)
+        game.wait(2)
+
+    game.empty_hand()
+    name_table((0, TOP, 0), "tower", "minecraft:stone")
+    game.raw("close", timeout=30)
+    game.wait(2)
+    game.stand(0.5, TOP, 2.5)
+    game.raw("look-at", "block", 0, TOP, 0, "south", timeout=30)
+    game.raw("interact", 0, TOP, 0, "south", "--hold", 0.3, timeout=30)
+    game.wait(3)
+    scan_into((0, TOP, 0), 0)
+
+    name_table((3, TOP, 0), "castle", "minecraft:oak_log")
+    game.wait(2)
+    scan_into((3, TOP, 0), 1)
+
+    lines = "\n".join(game.command("bc snapshot"))
+    checks.that("naming: the library lists both names", '"tower"' in lines and '"castle"' in lines, lines)
+    held = game.raw("select", BLUEPRINT, timeout=30).get("held") or {}
+    checks.that("naming: the used blueprint item carries a name",
+                'name:"tower"' in str(held.get("components", "")) or 'name:"castle"' in str(held.get("components", "")), held)
+
+    # The library's search filters rows; clicking the only visible row selects that snapshot's key.
+    game.set(6, TOP - 1, 0, "minecraft:stone")
+    game.set(6, TOP, 0, LIBRARY)
+    hashes = {}
+    for line in lines.splitlines():
+        match = re.match(r'([0-9a-f]{64}).*name="([^"]+)"', line)
+        if match:
+            hashes[match.group(2)] = match.group(1)
+    for query, name in (("tow", "tower"), ("cas", "castle")):
+        game.stand(6.5, TOP, 2.5)
+        game.raw("look-at", "block", 6, TOP, 0, "south", timeout=30)
+        game.raw("interact", 6, TOP, 0, "south", "--hold", 0.3, timeout=30)
+        game.wait(5)
+        ui = game.ui()
+        bounds = ui["field-0"]["bounds"]
+        game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
+        game.wait(2)
+        game.raw("type", query, timeout=20)
+        game.wait(4)
+        ui = game.ui()
+        origin = (ui["slot-300"]["bounds"][0] - 175, ui["slot-300"]["bounds"][1] - 67)
+        game.raw("click-at", round(origin[0] + 80), round(origin[1] + 42), timeout=30)
+        game.wait(4)
+        selected = " ".join(game.command(f"data get block 6 {TOP} 0 Selected"))
+        game.raw("close", timeout=30)
+        game.wait(3)
+        checks.that(f"naming: searching {query!r} selects {name}",
+                    hashes.get(name, "missing") in selected, f"want={hashes.get(name)} selected={selected}")
+
+    # Everything survives a new process: the library rows and the used items.
+    game.quit()
+    game.start()
+    game.open_world(world)
+    lines = "\n".join(game.command("bc snapshot"))
+    counts = game.raw("inventory", timeout=30)["counts"]
+    checks.that("naming: both names and the used items survive a restart",
+                '"tower"' in lines and '"castle"' in lines and counts.get(BLUEPRINT, 0) >= 2,
+                f"{lines} counts={counts}")
+
+
+def library_lines(game):
+    """The library rows, one content hash and its metadata per line."""
+    return [line for text in game.command("bc snapshot") for line in text.splitlines()
+            if re.match(r"^[0-9a-f]{64} ", line)]
+
+
+def progress_of(game, table):
+    data = architect_data(game, table)
+    match = re.search(r"Progress: (\d+)", data)
+    return (int(match.group(1)) if match else None), data
+
+
+def click_widget(game, widget, target=None):
+    ui = game.ui()
+    bounds = ui[widget]["bounds"]
+    game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
+    game.wait(2)
+    if target:
+        bounds = ui[target]["bounds"]
+        game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
+        game.wait(2)
+
+
+def midscan(game, checks):
+    """Input removed, table broken and a block changed while a scan runs."""
+    game.new_world("midscan")
+    game.command("forceload add 0 0")
+    game.command("forceload add 1 0")
+    game.command(f"fill 0 {TOP} 0 31 {TOP + 15} 15 minecraft:stone")
+    table = (0, TOP, 16)
+    game.set(0, TOP - 1, 16, "minecraft:stone")
+    make_architect(game, table)
+    game.command(f"data merge block 0 {TOP} 16 "
+                 f"{{Min:[I;0,{TOP},0],Max:[I;31,{TOP + 15},15],Valid:1b,MarkerBox:0b}}")
+    game.wait(3)
+
+    def begin():
+        game.empty_hand()
+        game.stand(0.5, TOP, 18.5)
+        game.raw("look-at", "block", *table, "south", timeout=30)
+        game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+        game.wait(4)
+        game.give(BLUEPRINT)
+        click_widget(game, "slot-0", "slot-300")
+
+    def wait_progress(limit=900):
+        value = None
+        for _ in range(60):
+            value, _ = progress_of(game, table)
+            if value is not None and 0 < value < limit:
+                break
+            game.wait(1)
+        return value
+
+    # 1. Taking the blank input out stops the scan and consumes nothing.
+    before = library_lines(game)
+    begin()
+    value = wait_progress()
+    checks.that("midscan: the scan runs before its input is removed",
+                value is not None and 0 < value < 900, value)
+    click_widget(game, "slot-300", "slot-0")
+    game.raw("close", timeout=30)
+    game.wait(30)
+    value, data = progress_of(game, table)
+    slots = game.slots(table)
+    counts = game.raw("inventory", timeout=30)["counts"]
+    checks.that("midscan: removing the input stops the scan without an output",
+                "Scanning: 0b" in data and value == 0 and slots[1] is None
+                and library_lines(game) == before and counts.get(BLUEPRINT, 0) >= 1,
+                f"{data} slots={slots} counts={counts}")
+
+    # 2. Breaking the table abandons the scan. A newly placed table starts from zero, so a
+    #    cell that was already scanned before the break must be read again.
+    begin()
+    value = wait_progress()
+    game.set(*table, "minecraft:air")
+    game.wait(40)
+    checks.that("midscan: breaking the table writes no partial snapshot",
+                value is not None and 0 < value < 900 and library_lines(game) == before, value)
+    game.set(0, TOP, 0, "minecraft:oak_log")
+    game.empty_hand()
+    make_architect(game, table)
+    game.command(f"data merge block 0 {TOP} 16 "
+                 f"{{Min:[I;0,{TOP},0],Max:[I;31,{TOP + 15},15],Valid:1b,MarkerBox:0b}}")
+    game.wait(3)
+    game.empty_hand()
+    used = scan_one(game, table, timeout=90)
+    added = [line for line in library_lines(game) if line not in before]
+    checks.that("midscan: the replaced table rescans cells that the old table had already read",
+                used is not None and len(added) == 1
+                and "minecraft:oak_log" in game.command(f"bc snapshot block {added[0][:64]} 0 0 0")[0],
+                f"used={used} added={added}")
+
+    # Clear the used output and start a third scan. BCCE reads the level cell by cell: a cell
+    # already behind the cursor keeps its scanned value, while one not reached yet is read new.
+    before_third = library_lines(game)
+    click_widget(game, "slot-301", "slot-0")
+    game.raw("close", timeout=30)
+    game.wait(3)
+    game.empty_hand()
+    begin()
+    value = wait_progress(600)
+    game.set(0, TOP, 0, "minecraft:sand")
+    game.set(31, TOP + 15, 15, "minecraft:glass")
+    used = None
+    for _ in range(90):
+        game.wait(2)
+        if game.slots(table)[1]:
+            used = game.slots(table)[1]
+            break
+    added = [line for line in library_lines(game) if line not in before_third]
+    checks.that("midscan: a block changed while scanning is read at its new state",
+                used is not None and len(added) == 1
+                and "minecraft:oak_log" in game.command(f"bc snapshot block {added[0][:64]} 0 0 0")[0]
+                and "minecraft:glass" in game.command(f"bc snapshot block {added[0][:64]} 31 15 15")[0],
+                f"value={value} used={used} added={added}")
+
+
+def resume(game, checks):
+    """A scan interrupted by a new process restarts from scratch and keeps its input."""
+    game.new_world("resume")
+    game.command("forceload add 0 0")
+    game.command("forceload add 1 0")
+    game.command(f"fill 0 {TOP} 0 31 {TOP + 47} 15 minecraft:stone")
+    table = (0, TOP, 16)
+    game.set(0, TOP - 1, 16, "minecraft:stone")
+    make_architect(game, table)
+    game.command(f"data merge block 0 {TOP} 16 "
+                 f"{{Min:[I;0,{TOP},0],Max:[I;31,{TOP + 47},15],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    game.stand(0.5, TOP, 18.5)
+    game.raw("look-at", "block", *table, "south", timeout=30)
+    game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    game.give(BLUEPRINT)
+    click_widget(game, "slot-0", "slot-300")
+    value = None
+    for _ in range(60):
+        value, _ = progress_of(game, table)
+        if value is not None and 0 < value < 900:
+            break
+        game.wait(1)
+    # This cell is already behind the cursor; only a scan that restarts reads its new state.
+    game.set(0, TOP, 0, "minecraft:oak_log")
+    name = game.worlds[-1]
+    game.quit()
+    game.start()
+    # Stand aside: the whole box is stone here, so `open_world`'s default spawn would be inside it.
+    game.raw("open", name, 0, "creative", timeout=120)
+    game.hdb.loaded(300)
+    game.wait(10)
+    early_output = game.slots(table)[1]
+    early = library_lines(game)
+    _value, data = progress_of(game, table)
+    checks.that("resume: the interrupted scan has no persisted partial output",
+                value is not None and 0 < value < 900 and early_output is None and not early
+                and "Progress: 1000" not in data,
+                f"before={value} slots={game.slots(table)} library={early} data={data}")
+    used = None
+    for _ in range(90):
+        game.wait(2)
+        if game.slots(table)[1]:
+            used = game.slots(table)[1]
+            break
+    lines = library_lines(game)
+    checks.that("resume: the input survives and the fresh scan reads the changed cell",
+                used is not None and len(lines) == 1
+                and "minecraft:oak_log" in game.command(f"bc snapshot block {lines[0][:64]} 0 0 0")[0],
+                f"used={used} lines={lines}")
+
+
+def scroll(game, checks):
+    """The library list scrolls: the same screen row selects a later entry after the wheel."""
+    game.new_world("scroll")
+    game.command("forceload add 0 0")
+    game.set(0, TOP - 1, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 "
+                 f"{{Min:[I;0,{TOP},-1],Max:[I;0,{TOP},-1],Valid:1b,MarkerBox:0b}}")
+    for block in ("minecraft:stone", "minecraft:dirt", "minecraft:oak_log", "minecraft:sand",
+                  "minecraft:gravel", "minecraft:glass", "minecraft:cobblestone"):
+        game.empty_hand()
+        game.set(0, TOP, -1, block)
+        used = scan_one(game, (0, TOP, 0))
+        if used is None:
+            raise SystemExit(f"scroll: could not scan {block}")
+        click_widget(game, "slot-301", "slot-0")
+        game.raw("close", timeout=30)
+        game.wait(3)
+    lines = library_lines(game)
+    checks.that("scroll: seven distinct snapshots fill more than one library page", len(lines) >= 7, len(lines))
+
+    game.set(3, TOP, 0, LIBRARY)
+    game.stand(3.5, TOP, 2.5)
+    game.raw("look-at", "block", 3, TOP, 0, "south", timeout=30)
+    game.raw("interact", 3, TOP, 0, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    ui = game.ui()
+    origin = (ui["slot-300"]["bounds"][0] - 175, ui["slot-300"]["bounds"][1] - 67)
+    list_x, list_y = origin[0] + 8, origin[1] + 32
+    row_x, row_y = round(list_x + 70), round(list_y + 10)
+
+    def selected():
+        text = " ".join(game.command(f"data get block 3 {TOP} 0 Selected"))
+        match = re.search(r"[0-9a-f]{64}", text)
+        return match.group(0) if match else ""
+
+    game.raw("click-at", row_x, row_y, timeout=30)
+    game.wait(3)
+    first = selected()
+    game.raw("scroll-at", round(list_x + 70), round(list_y + 50), -4, timeout=30)
+    game.wait(4)
+    game.raw("click-at", row_x, row_y, timeout=30)
+    game.wait(3)
+    later = selected()
+    listed = {line[:64] for line in lines}
+    checks.that("scroll: the wheel moves the list and the same row selects a later entry",
+                first == lines[0][:64] and later in listed and later != first,
+                f"first={first} later={later} rows={len(lines)}")
+    game.raw("close", timeout=30)
+
+
+def shift(game, checks):
+    """Shift clicks move real snapshots into the slots that accept them."""
+    game.new_world("shift")
+    game.command("forceload add 0 0")
+    game.command(f"fill 0 {TOP} 0 15 {TOP + 15} 15 minecraft:stone")
+    table = (0, TOP, 16)
+    make_architect(game, table)
+    game.command(f"data merge block 0 {TOP} 16 "
+                 f"{{Min:[I;0,{TOP},0],Max:[I;15,{TOP + 15},15],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    game.stand(0.5, TOP, 18.5)
+    game.raw("look-at", "block", *table, "south", timeout=30)
+    game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    game.give(BLUEPRINT)
+    ui = game.ui()
+    game.raw("key", "shift", "down", timeout=30)
+    game.wait(2)
+    click_widget(game, "slot-0")
+    game.raw("key", "shift", "up", timeout=30)
+    game.wait(3)
+    ui = game.ui()
+    checks.that("shift: a blank blueprint shift-clicks into the architect input",
+                (ui.get("slot-300", {}).get("stack") or {}).get("item") == BLUEPRINT,
+                ui.get("slot-300"))
+    used = None
+    for _ in range(60):
+        game.wait(2)
+        ui = game.ui()
+        if ui.get("slot-301", {}).get("stack"):
+            used = ui["slot-301"]["stack"]
+            break
+    checks.that("shift: the shift-clicked input scans into a used blueprint",
+                used is not None and "header" in str(used.get("components", "")), used)
+    click_widget(game, "slot-301", "slot-0")
+    game.raw("close", timeout=30)
+    game.wait(3)
+
+    game.set(3, TOP, 16, LIBRARY)
+    game.stand(3.5, TOP, 18.5)
+    game.raw("look-at", "block", 3, TOP, 16, "south", timeout=30)
+    game.raw("interact", 3, TOP, 16, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    game.raw("key", "shift", "down", timeout=30)
+    game.wait(2)
+    click_widget(game, "slot-0")
+    game.raw("key", "shift", "up", timeout=30)
+    game.wait(3)
+    ui = game.ui()
+    checks.that("shift: a used blueprint shift-clicks into the library download input",
+                "header" in str((ui.get("slot-301", {}).get("stack") or {}).get("components", "")),
+                ui.get("slot-301"))
+    click_widget(game, "slot-301", "slot-0")
+    game.empty_hand()
+    game.give(BLUEPRINT)
+    selected = game.raw("select", BLUEPRINT, timeout=30).get("selected") - 1
+    game.raw("key", "shift", "down", timeout=30)
+    game.wait(2)
+    click_widget(game, f"slot-{selected}")
+    game.raw("key", "shift", "up", timeout=30)
+    game.wait(3)
+    ui = game.ui()
+    checks.that("shift: a blank blueprint shift-clicks into the library upload input",
+                (ui.get("slot-302", {}).get("stack") or {}).get("item") == BLUEPRINT,
+                ui.get("slot-302"))
+    click_widget(game, "slot-302", "slot-0")
+    game.raw("close", timeout=30)
+
+
+
 def copy(game, checks):
     game.new_world("copy")
     # A tiny 1x1x1 blueprint to move through the library.
@@ -1341,6 +1759,50 @@ def perf(game, checks):
     access = game.bc("snapshot", "access", hsh)
     checks.that("perf: snapshot access is granted to its holder but not to an unrelated player",
                 "real=true" in access and "fake=false" in access, access)
+    # A second scan, profiled from just before the input lands, for the per-tick cost of the two
+    # hooks the scan runs under. 16,384 cells at 300 a tick is 55 ticks, so 60 covers the scan.
+    game.empty_hand()
+    game.stand(0.5, TOP, 18.5)
+    game.raw("look-at", "block", 0, TOP, 16, "south", timeout=30)
+    game.raw("interact", 0, TOP, 16, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    game.give(BLUEPRINT)
+    click_widget(game, "slot-0")
+    game.bc("perf", 60)
+    click_widget(game, "slot-300")
+    used = None
+    for _ in range(120):
+        game.wait(2)
+        if game.slots((0, TOP, 16))[1]:
+            used = game.slots((0, TOP, 16))[1]
+            break
+    report = ""
+    for _ in range(20):
+        report = game.bc("perf")
+        if "running=false" in report:
+            break
+        game.wait(20)
+    hooks = {}
+    for line in report.split("; "):
+        for name in ("level_tick_post", "block_entity_tick"):
+            if name in line:
+                calls = re.search(r"calls=(\d+)", line)
+                total = re.search(r"total_ms=([0-9.]+)", line)
+                if calls and total:
+                    hooks[name] = (int(calls.group(1)), float(total.group(1)))
+    ticks = re.search(r"ticks=(\d+)", report)
+    checks.that("perf: the profiled scan reports both hook totals",
+                used is not None and "running=false" in report
+                and hooks.get("level_tick_post", (0,))[0] > 0 and hooks.get("block_entity_tick", (0,))[0] > 0,
+                report)
+    if ticks:
+        per_tick = {name: round(total / max(1, int(ticks.group(1))), 4) for name, (_, total) in hooks.items()}
+        game.say(f"perf hook totals={hooks} ticks={ticks.group(1)} ms_per_tick={per_tick}")
+    game.say(f"perf after={after}")
+    mspt = re.search(r"mspt=([0-9.]+)", after)
+    p95 = re.search(r"tick_p95_ms=([0-9.]+)", after)
+    checks.that("perf: the post-scan stats report mspt, p95 and max",
+                mspt is not None and p95 is not None, after)
     match = re.search(r"tick_max_ms=([0-9.]+)", after)
     worst = float(match.group(1)) if match else 999.0
     checks.that("perf: the server's worst tick during the scan stays under 100 ms", worst < 100.0, after)

@@ -119,6 +119,14 @@ fn put_flag(nbt: &mut Compound, key: &str, value: bool) {
     nbt.insert(key.into(), Tag::Byte(i8::from(value)));
 }
 
+/// BCCE's scan buffers never survive `readData` or a broken block: a loaded or re-placed table
+/// starts from its first cell, not from the cursor an earlier instance left in memory.
+fn clear_job(dimension: &str, pos: Pos) {
+    if let Ok(mut jobs) = JOBS.lock() {
+        jobs.remove(&(dimension.to_owned(), pos));
+    }
+}
+
 /// `Direction`'s step vector, in `snap::facing` order (down, up, north, south, west, east).
 const STEPS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
 
@@ -430,6 +438,13 @@ impl BlockEntityPart for ArchitectEntity {
     }
 
     fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
+        let loaded = match &side {
+            HostSide::Server(host) => event.entity.position(&**host).map(|pos| (host.dimension(), pos)),
+            HostSide::Client(_) => None,
+        };
+        if let Some((dimension, pos)) = loaded {
+            clear_job(dimension, pos);
+        }
         crate::gui::menu::on_load(side, event);
     }
 
@@ -460,6 +475,8 @@ impl BlockEntityPart for ArchitectEntity {
         let at = event.pos;
         let dimension = host.dimension().to_owned();
         let Some(level) = host.level(&dimension) else { return };
+        // The name field's Enter reaches the machine through this tick, as BCCE's container
+        crate::gui::text::drain(host, event, &super::architect_gui::SCREEN);
         let mut nbt = event.entity.nbt.clone();
         let input = event.entity.items.first().cloned().flatten();
         let output = event.entity.items.get(1).cloned().flatten();
@@ -785,6 +802,11 @@ impl BlockPart for ArchitectBlock {
             let _ = data;
         }
         crate::gui::menu::open(host, event.click, level)
+    }
+
+    fn remove_block(&self, _: &dyn LevelHost, event: &mut RemoveBlockEvent) -> Option<BlockState> {
+        clear_job(event.dimension.key().id(), [event.pos.x, event.pos.y, event.pos.z]);
+        None
     }
 }
 

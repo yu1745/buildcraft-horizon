@@ -157,6 +157,35 @@ fn snapshot_block(host: &mut dyn ServerHost, hash: &str, local: [i32; 3]) -> Ans
         out.push_str(" tile=");
         snbt(&nbt, &mut out);
     }
+    if !block.deferred.is_empty() {
+        out.push_str(" deferred=[");
+        for (index, entry) in block.deferred.iter().enumerate() {
+            if index > 0 {
+                out.push(';');
+            }
+            let _ = write!(out, "slot={} ", entry.slot);
+            if let Some(crate::builders::snapshot::nbt::Nbt::Compound(tag)) =
+                crate::builders::nbt_convert::decode(&entry.nbt)
+            {
+                let text = |keys: [&str; 2]| {
+                    keys.iter().find_map(|key| {
+                        tag.get(*key).and_then(|value| match value {
+                            crate::builders::snapshot::nbt::Nbt::String(id) => Some(id.clone()),
+                            _ => None,
+                        })
+                    })
+                };
+                let count = ["count", "Count"].iter().find_map(|key| tag.get(*key).and_then(|value| value.as_i64()));
+                let _ = write!(
+                    out,
+                    "item={} count={}",
+                    text(["id", "Item"]).unwrap_or_default(),
+                    count.unwrap_or(1)
+                );
+            }
+        }
+        out.push(']');
+    }
     Ok(out)
 }
 
