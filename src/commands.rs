@@ -493,6 +493,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let pos = block_pos(argument("pos"))?;
                 Ok(format!("unloads={}", crate::factory::distiller::debug_unloads(host, pos)))
             })(),
+            Some("click") => Ok(crate::factory::distiller::debug_last_click()),
             _ => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
                 crate::factory::distiller::debug_line(host, pos).ok_or_else(|| "no distiller there".to_owned())
@@ -710,6 +711,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc distiller tank <pos:block_pos> <name:word> <fluid:word> <amount:integer>",
         "bc distiller energy <pos:block_pos> <micro:integer>",
         "bc distiller unloads <pos:block_pos>",
+        "bc distiller click",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",

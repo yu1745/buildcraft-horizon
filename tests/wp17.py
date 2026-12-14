@@ -744,9 +744,10 @@ def hand(game, checks):
     game.wait(6)
     tanks, _ = contents(game, pos)
     spilled = game.block((pos[0], pos[1], pos[2] + 1))
+    click = game.bc("distiller", "click")
     checks.that("hand: sneaking with a bucket passes the distiller and pours into the world",
                 tanks["in"][1] == 0 and "oil" in spilled,
-                {"tanks": tanks, "spilled": spilled, "held": held_item(game)})
+                {"tanks": tanks, "spilled": spilled, "held": held_item(game), "click": click})
 
 
 def shard_drops(game):

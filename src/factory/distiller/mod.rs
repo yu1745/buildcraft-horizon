@@ -625,6 +625,7 @@ fn provider(host: &mut dyn ServerHost, at: BlockSide) -> Option<Box<dyn Resource
 /// answer there.
 static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -683,6 +684,10 @@ pub fn debug_unloads(host: &dyn Host, pos: Pos) -> u64 {
         .unwrap_or(0)
 }
 
+pub fn debug_last_click() -> String {
+    lock(&LAST_CLICK).clone()
+}
+
 pub fn unloaded(dimension: Option<&str>) {
     let mut all = lock(&LOADED);
     match dimension {
@@ -703,6 +708,19 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
     let sneaking = |host: &dyn Host| {
         host.player(click.player).and_then(|player| player.is_secondary_use_active(host)) == Some(true)
     };
+    let (side, sneak) = match &host {
+        HostSide::Client(client) => ("client", sneaking(*client)),
+        HostSide::Server(server) => ("server", sneaking(*server)),
+    };
+    *lock(&LAST_CLICK) = format!(
+        "side={side} sneak={sneak} stack={} pos={:?} block={:?}",
+        click.stack.is_some(),
+        click.pos,
+        match &host {
+            HostSide::Client(client) => client.level(&name).and_then(|level| level.block(*client, click.pos)),
+            HostSide::Server(server) => server.level(&name).and_then(|level| level.block(*server, click.pos)),
+        }
+    );
     match host {
         HostSide::Server(server) => {
             let Some(level) = server.level(&name) else { return Flow::Continue };
