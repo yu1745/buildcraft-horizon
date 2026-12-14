@@ -896,11 +896,13 @@ def look(game, checks):
     game.raw("fill", -8, TOP, -8, 24, TOP + 12, 24, "minecraft:air", timeout=60)
     game.raw("fill", -8, TOP, -8, 24, TOP + 8, -7, "minecraft:black_concrete", timeout=60)
     game.raw("time", 18000)
-    game.stand(4.5, TOP, 9.5)
+    # Stand a little to the side so the HUD crosshair never sits on the robot: the
+    # appearance comparisons must see RenderRobot's pixels, not the HUD overlay.
+    game.stand(6.3, TOP, 9.5)
     game.raw("look", "180", "8", timeout=30)
     # Four directions of the same board.
     yaws = {"north": 180.0, "south": 0.0, "east": -90.0, "west": 90.0}
-    robot_box = (540, 280, 740, 440)
+    robot_box = (470, 300, 560, 430)
     for name, yaw in yaws.items():
         rid = spawn(game, (4, TOP, 2), "miner", CAPACITY)
         game.bc("robot", "aim", rid, yaw, 0)
@@ -941,7 +943,8 @@ def look(game, checks):
         game.shot(f"wp26-look-board-{board}.png")
         game.command(f"kill @e[type={ROBOT_KIND}]")
         game.wait(25)
-    board_diff = differs(EVIDENCE / "wp26-look-board-miner.png", EVIDENCE / "wp26-look-board-carrier.png")
+    board_diff = differs(EVIDENCE / "wp26-look-board-miner.png", EVIDENCE / "wp26-look-board-carrier.png",
+                         12, robot_box)
     checks.that("look: miner and carrier boards use different entity textures", board_diff > 500,
                 {"changed_pixels": board_diff})
     # Cargo and wearables are not drawn (the BCCE RenderRobot draws only body + overlays).
