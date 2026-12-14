@@ -61,7 +61,7 @@ pub const KINDS: [&str; 40] = [
 /// values stay in the block's `kind` property, so no state id ever moves, but nothing places them.
 pub const WITHOUT_BODY: [&str; 2] = ["lapis_item", "daizuli_item"];
 /// Ticks between two saves of a level's travelling items when something moved.
-const FLUSH_EVERY: u32 = 20;
+pub(crate) const FLUSH_EVERY: u32 = 20;
 /// Crossings at most in the payload a tick carries.
 const FRAME_STARTS: usize = 1500;
 /// Pipes at most a tick looks at again after they were placed or changed by a command, and
@@ -962,6 +962,7 @@ pub fn level_unload(host: &mut dyn ServerHost, name: &str) {
 /// The server stops before its last save: the level the host is in is saved whole.
 pub fn stopping(host: &mut dyn ServerHost) {
     let name = host.dimension();
+    fluid::flush_all(host);
     let _ = with_level(host, &name, |host, _, state| world::save(host, &state.net));
 }
 

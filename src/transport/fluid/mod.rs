@@ -255,6 +255,10 @@ struct Level {
     flushes: u64,
     lights_on: u64,
     lights_off: u64,
+    /// A pipe's attachment is dirty and the periodic whole-level write is owed.
+    save_dirty: bool,
+    /// Ticks until the next periodic write while something stayed dirty.
+    save_in: u32,
 }
 
 #[derive(Default)]
@@ -405,17 +409,44 @@ fn save_sections(host: &mut dyn ServerHost, pos: Pos, pipe: &Pipe<PipeFluid>) {
     let _ = SECTIONS.set(host, holder(pos), stored_of(pipe));
 }
 
-/// Writes the attachment when the pipe's saved state differs from what it last held. A steady
-/// flow changes the delay ring every tick (and is written); a full pipe whose ring has matured
-/// only moves `current_time` and is not (this is the static-pipe performance fix).
-fn flush(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, pipe: &Pipe<PipeFluid>) {
+/// Marks the attachment dirty when the pipe's saved state differs from what it last held. The
+/// write itself is deferred to an unload, the world save or a capability transaction: a steady
+/// flow changes every tick, and writing 200 block entities a tick is what made the flowing case
+/// expensive. The table is the truth in between.
+fn flush(table: &mut Level, pos: Pos, pipe: &mut Pipe<PipeFluid>) {
     let now = pipe.save_hash();
     if table.last_hash.get(&pos) != Some(&now) {
-        if SAVE_ENABLED.load(Ordering::Relaxed) {
-            save_sections(host, pos, pipe);
-        }
         table.last_hash.insert(pos, now);
         table.flushes += 1;
+        pipe.dirty_save = true;
+        table.save_dirty = true;
+    }
+}
+
+/// Writes a pipe's attachment when it is owed, at a point where the block entity is still there.
+fn write_at(host: &mut dyn ServerHost, table: &mut Level, pos: Pos) {
+    let Some(pipe) = table.pipes.get_mut(&pos) else { return };
+    if !pipe.dirty_save {
+        return;
+    }
+    if SAVE_ENABLED.load(Ordering::Relaxed) {
+        save_sections(host, pos, pipe);
+    }
+    pipe.dirty_save = false;
+}
+
+fn write_all(host: &mut dyn ServerHost, table: &mut Level) {
+    let owed: Vec<Pos> = table.pipes.iter().filter(|(_, pipe)| pipe.dirty_save).map(|(pos, _)| *pos).collect();
+    for pos in owed {
+        write_at(host, table, pos);
+    }
+}
+
+/// Writes one pipe's owed attachment now (a transaction is about to snapshot it).
+fn flush_pipe(host: &mut dyn ServerHost, name: &str, pos: Pos) {
+    let mut server = lock();
+    if let Some(table) = server.known(name) {
+        write_at(host, table, pos);
     }
 }
 
@@ -462,11 +493,13 @@ fn edit_pipe<R>(
                 if SAVE_ENABLED.load(Ordering::Relaxed) {
                     save_sections(host, pos, pipe);
                 }
+                pipe.dirty_save = false;
                 table.last_hash.insert(pos, now);
                 table.flushes += 1;
                 table.reload.insert(pos);
             } else {
                 pipe.dirty_save = true;
+                table.save_dirty = true;
             }
         }
         return Some(out);
@@ -483,12 +516,14 @@ fn edit_pipe<R>(
             if SAVE_ENABLED.load(Ordering::Relaxed) {
                 save_sections(host, pos, &pipe);
             }
+            pipe.dirty_save = false;
             let table = server.level(name);
             table.last_hash.insert(pos, now);
             table.flushes += 1;
             table.reload.insert(pos);
         } else {
             pipe.dirty_save = true;
+            server.level(name).save_dirty = true;
         }
     }
     server.level(name).pipes.insert(pos, pipe);
@@ -663,6 +698,17 @@ pub fn unloaded(name: &str, pos: Pos) {
 pub fn level_unload(name: &str) {
     let mut server = lock();
     server.levels.retain(|(known, _)| known != name);
+}
+
+/// The server is about to save: every level's owed attachments are written now.
+pub fn flush_all(host: &mut dyn ServerHost) {
+    let mut server = lock();
+    let names: Vec<String> = server.levels.iter().map(|(name, _)| name.clone()).collect();
+    for name in names {
+        if let Some(table) = server.known(&name) {
+            write_all(host, table);
+        }
+    }
 }
 
 pub fn stopped() {
@@ -908,27 +954,25 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 }
                 lights.push((pos, lit));
             }
-            // Anything the attachment has to keep is written before the pipe goes back; a pipe
-            // whose only change is the ring's phase is not written.
+            // Remember what the attachment still owes; the write waits for an unload, the world
+            // save or a capability transaction.
             let table = server.level(name);
-            flush(host, table, pos, &pipe);
-            pipe.dirty_save = false;
+            flush(table, pos, &mut pipe);
             table.pipes.insert(pos, pipe);
         }
-        // A neighbour may have written a pipe after its own turn; its one attachment write is
-        // owed now.
-        let owed: Vec<Pos> = server
-            .level(name)
-            .pipes
-            .iter()
-            .filter(|(_, pipe)| pipe.dirty_save)
-            .map(|(pos, _)| *pos)
-            .collect();
-        for pos in owed {
-            if let Some(mut pipe) = server.level(name).pipes.remove(&pos) {
-                flush(host, server.level(name), pos, &pipe);
-                pipe.dirty_save = false;
-                server.level(name).pipes.insert(pos, pipe);
+        // Write every owed attachment of the dimension in the same tick, at BCCE's item-pipe
+        // cadence (`FLUSH_EVERY`): neighbours then save a consistent snapshot, and an unload or
+        // crash loses at most one period of flow.
+        let table = server.level(name);
+        if table.save_dirty {
+            if table.save_in == 0 {
+                if SAVE_ENABLED.load(Ordering::Relaxed) {
+                    write_all(host, table);
+                    table.save_dirty = false;
+                }
+                table.save_in = crate::transport::FLUSH_EVERY;
+            } else {
+                table.save_in -= 1;
             }
         }
     }
@@ -1080,6 +1124,10 @@ impl ResourceHandler<FluidResource> for Face {
         let Some(name) = self.at.level.dimension().id(&*host) else { return false };
         let mut server = lock();
         let Some(pipe) = fresh_pipe(host, &mut server, &name, self.at.pos) else { return false };
+        // A caller's transaction snapshots the attachment: make it agree with the table first.
+        if let Some(table) = server.known(&name) {
+            write_at(host, table, self.at.pos);
+        }
         if side == sim::CENTER {
             pipe.fluid.as_ref().is_none_or(|held| held == &fluid)
         } else {
@@ -1443,6 +1491,7 @@ pub fn abort_insert(
 ) -> Result<(u32, u32, u32), String> {
     let name = level.dimension().id(&*host).ok_or("no level")?;
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
+    flush_pipe(host, &name, pos);
     let before = probe(&name, pos).and_then(|line| {
         line.split_whitespace().find_map(|word| word.strip_prefix("total=").and_then(|total| total.parse().ok()))
     }).ok_or("no fluid pipe there")?;
@@ -1470,9 +1519,13 @@ pub fn stats() -> String {
     let mut flushes = 0u64;
     let mut lights_on = 0u64;
     let mut lights_off = 0u64;
+    let mut awake = 0u64;
+    let mut pending = 0u64;
     for (_, level) in &server.levels {
         pipes += level.pipes.len();
         fluid += level.pipes.values().map(|pipe| u64::from(pipe.total())).sum::<u64>();
+        awake += level.pipes.values().filter(|pipe| pipe.active || pipe.dirty).count() as u64;
+        pending += level.pipes.values().filter(|pipe| pipe.send_pending || pipe.force_send).count() as u64;
         reloads += level.reloads;
         reload_delta += level.reload_delta;
         flushes += level.flushes;
@@ -1480,7 +1533,7 @@ pub fn stats() -> String {
         lights_off += level.lights_off;
     }
     format!(
-        "pipes={pipes} fluid={fluid}mB entries={} bytes={} total={} reloads={reloads} reload_delta={reload_delta} flushes={flushes} lights_on={lights_on} lights_off={lights_off}",
+        "pipes={pipes} fluid={fluid}mB awake={awake} pending={pending} entries={} bytes={} total={} reloads={reloads} reload_delta={reload_delta} flushes={flushes} lights_on={lights_on} lights_off={lights_off}",
         server.last_entries, server.last_bytes, server.total_bytes
     )
 }

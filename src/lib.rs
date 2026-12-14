@@ -163,7 +163,6 @@ impl Hooks for BuildCraft {
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
         transport::level_unload(host, event.dimension);
-        fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
         chunkload::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
