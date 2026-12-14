@@ -561,6 +561,7 @@ def place(game, checks):
     checks.that("place: the crosshair is on the robot before the wrench click",
                 aimed.get("id") == int(robot["entity"]), aimed)
     game.raw("key", "shift", "down", timeout=20)
+    game.wait(2)
     game.raw("mouse", "right", "click", timeout=30)
     game.wait(6)
     game.raw("key", "shift", "up", timeout=20)
@@ -568,7 +569,8 @@ def place(game, checks):
                 world_robot(game, robot_id=int(robot["id"])) is None
                 and station_info(game, station)["state"] == "available",
                 station_info(game, station))
-    game.stand(4.5, TOP, 4.5)
+    # The pipe at (4, 200, 4) is solid; stand beside it so the drops are in reach.
+    game.stand(4.5, TOP, 5.5)
     game.wait(20)
     game.select(ROBOT)
     held = held_item(game)
