@@ -154,6 +154,42 @@ pub fn packed_stack(host: &mut dyn ServerHost, state: &RobotState, token: Option
     create_stack(&*host, &state.board_id, state.battery.stored, packed)
 }
 
+/// A robot packed by a real dismantle: like [`packed_stack`], plus the whole robot state in
+/// `bc_robot_state` so that placing the item restores cargo, wearables, held item, fluid and aim.
+/// This is the work package's extension over BCCE's item data (BCCE drops cargo separately).
+pub fn packed_stack_with_state(
+    host: &mut dyn ServerHost,
+    state: &RobotState,
+    token: Option<String>,
+) -> Option<ItemStack> {
+    let stack = packed_stack(host, state, token)?;
+    let mut custom = crate::core::data::custom_data(&stack);
+    custom.insert("bc_robot_state".into(), Tag::Compound(entity::state_to_compound(&*host, state)));
+    crate::core::data::stack_with_data(&*host, &stack, custom, None)
+}
+
+/// The state a dismantled robot item carries, if it has one.
+pub fn robot_state_of(host: &dyn Host, stack: &ItemStack) -> Option<RobotState> {
+    let custom = crate::core::data::custom_data(stack);
+    let Tag::Compound(data) = custom.get(&"bc_robot_state".into())? else { return None };
+    Some(entity::state_from_compound(host, data))
+}
+
+/// The `cargo=` field of `bc robot held`: `cobblestone:7` style, comma-separated.
+pub fn cargo_summary(host: &dyn Host, stack: &ItemStack) -> String {
+    let Some(state) = robot_state_of(host, stack) else { return String::new() };
+    let mut parts = Vec::new();
+    for stack in state.cargo.iter().flatten() {
+        if stack.count() == 0 {
+            continue;
+        }
+        let full = stack.item().id(host);
+        let name = full.rsplit(':').next().unwrap_or(full.as_str());
+        parts.push(format!("{name}:{}", stack.count()));
+    }
+    parts.join(",")
+}
+
 fn allows_owner(host: &dyn ServerHost, owner_id: &str, player: PlayerRef) -> bool {
     if owner_id.is_empty() {
         return true;
@@ -260,10 +296,16 @@ pub fn place_on_station(
         return true;
     }
 
+    let saved = robot_state_of(&*host, stack);
     entity::with_state_in(host, dimension, entity, |state| {
         state.robot_id = robot_id;
         state.board_id = data.board_id.clone();
-        state.battery.set_stored(i64::from(data.energy));
+        let capacity = i64::from(data.energy_capacity.max(0));
+        if capacity > 0 {
+            state.battery = super::core::Battery::with_stored(capacity, i64::from(data.energy));
+        } else {
+            state.battery.set_stored(i64::from(data.energy));
+        }
         state.asleep = false;
         state.owner_id = owner_id;
         state.owner_name = owner_name;
@@ -274,6 +316,16 @@ pub fn place_on_station(
         state.target = None;
         state.stalled_ticks = 0;
         state.speed = MOVE_SPEED;
+        if let Some(saved) = &saved {
+            state.item_in_use = saved.item_in_use.clone();
+            state.cargo = saved.cargo.clone();
+            state.wearables = saved.wearables.clone();
+            state.fluid = saved.fluid.clone();
+            state.item_active = saved.item_active;
+            state.aim_yaw = saved.aim_yaw;
+            state.aim_pitch = saved.aim_pitch;
+            state.ticks_charging = saved.ticks_charging;
+        }
     });
     entity::snap_to_station_in(host, dimension, entity, key);
 

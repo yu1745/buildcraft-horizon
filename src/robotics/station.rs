@@ -10,8 +10,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::*;
 
 use super::core::{
-    board_by_id, RobotView, StationKey, StationState, INVALID_STATION_GRACE_TICKS,
-    MAX_CHARGE_MICRO_PER_TICK, NULL_ROBOT_ID,
+    board_by_id, RobotView, StationKey, StationState, MAX_CHARGE_MICRO_PER_TICK, NULL_ROBOT_ID,
 };
 use super::entity;
 use super::item;
@@ -222,12 +221,13 @@ impl MjHandler for RobotStationMj {
 }
 
 // ---------------------------------------------------------------------------------------
-// Pipe removal grace
+// Pipe removal
 // ---------------------------------------------------------------------------------------
 
-/// Pipes that stopped being pipes, with the game time first noticed. A station's pipe may be
-/// temporarily absent while its chunk loads, so removal is delayed by BCCE's grace.
-static PENDING: LazyLock<Mutex<BTreeMap<(String, Pos), i64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Pipes that stopped being pipes. BCCE's `RobotStationPluggable.onRemove` removes the station
+/// immediately; a chunk unloading does not report a block change, so a station in an unloaded
+/// chunk is never put here.
+static PENDING: LazyLock<Mutex<BTreeMap<(String, Pos), ()>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// `Hooks::block_changed`: a pipe appeared or disappeared at `pos`.
 pub fn block_changed(name: &str, pos: Pos, is_pipe: bool) {
@@ -235,34 +235,25 @@ pub fn block_changed(name: &str, pos: Pos, is_pipe: bool) {
     if is_pipe {
         pending.remove(&(name.to_owned(), pos));
     } else {
-        pending.entry((name.to_owned(), pos)).or_insert(-1);
+        pending.insert((name.to_owned(), pos), ());
     }
 }
 
-/// Called once per level tick. Removes stations whose pipes have been gone for the grace window.
+/// Called once per level tick: removes stations whose pipes are gone (at most one tick after the
+/// block change, as BCCE does in the removal's side effects).
 pub fn tick_level(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    let now = level.game_time(&*host).unwrap_or(0);
-    let entries: Vec<((String, Pos), i64)> = PENDING
+    let entries: Vec<(String, Pos)> = PENDING
         .lock()
-        .map(|pending| pending.iter().filter(|((dim, _), _)| dim == name).map(|(key, since)| (key.clone(), *since)).collect())
+        .map(|pending| pending.keys().filter(|(dim, _)| dim == name).cloned().collect())
         .unwrap_or_default();
-    for ((_, pos), since) in entries {
+    for (dim, pos) in entries {
         if plug::fittings(name, pos).is_some() {
             if let Ok(mut pending) = PENDING.lock() {
-                pending.remove(&(name.to_owned(), pos));
+                pending.remove(&(dim, pos));
             }
             continue;
         }
         if !level.is_loaded(&*host, pos) {
-            continue;
-        }
-        if since < 0 {
-            if let Ok(mut pending) = PENDING.lock() {
-                pending.insert((name.to_owned(), pos), now);
-            }
-            continue;
-        }
-        if now - since < INVALID_STATION_GRACE_TICKS {
             continue;
         }
         let keys: Vec<StationKey> = entity::book_snapshot_in(host, name)
@@ -275,7 +266,7 @@ pub fn tick_level(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let _ = entity::remove_station_in(host, name, key);
         }
         if let Ok(mut pending) = PENDING.lock() {
-            pending.remove(&(name.to_owned(), pos));
+            pending.remove(&(dim, pos));
         }
     }
 }

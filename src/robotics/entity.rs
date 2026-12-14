@@ -389,6 +389,15 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     state
 }
 
+/// The robot state as the compound stored in the entity attachment and in a packed robot item.
+pub fn state_to_compound(host: &dyn Host, state: &RobotState) -> Compound {
+    encode_state(host, state)
+}
+
+pub fn state_from_compound(host: &dyn Host, data: &Compound) -> RobotState {
+    decode_state(host, data)
+}
+
 pub static STATE: AttachmentType<Compound> = AttachmentType {
     namespace: MOD,
     name: STATE_NAME,
@@ -1106,7 +1115,6 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     let Some(entity) = host.entity(event.entity) else { return };
     let _ = entity.set_no_gravity(host, true);
     let _ = entity.set_no_physics(host, true);
-    let _ = entity.set_targetable(host, false);
     let _ = entity.set_silent(host, true);
     if let Some(mob) = host.mob(entity) {
         let _ = mob.set_persistence_required(host);
@@ -1345,8 +1353,26 @@ fn dismantle_robot(host: &mut dyn ServerHost, dimension: &str, entity: EntityRef
         drop_at(host, dimension, center, held);
         return;
     }
-    let drops = drops_for_state(host, dimension, &state);
-    for stack in drops {
+    // BCCE's `convertToItems` drops the packed robot plus its cargo and wearables separately.
+    // The work package requires that taking a robot back with shift+wrench and placing it again
+    // restores its inventory, so the packed item carries the robot state here. `/kill` keeps
+    // BCCE's separate drops (`living_drops`).
+    let token = if state.robot_id > 0 && state.robot_id != NULL_ROBOT_ID {
+        with_book_in(host, dimension, |book| {
+            let token = book.reserve_identity(
+                state.robot_id,
+                &state.owner_id,
+                &state.owner_name,
+                state.robot_id as u64,
+            );
+            book.kill_robot(state.robot_id);
+            token
+        })
+    } else {
+        with_book_in(host, dimension, |book| book.kill_robot(state.robot_id));
+        String::new()
+    };
+    if let Some(stack) = super::item::packed_stack_with_state(host, &state, Some(token)) {
         drop_at(host, dimension, center, stack);
     }
     let _ = entity.discard(host);

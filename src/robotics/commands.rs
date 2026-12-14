@@ -187,6 +187,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let board = data.board();
             let packed = u8::from(data.packed.is_some());
             let name = item::name_key(board);
+            let cargo = item::cargo_summary(&*host, &stack);
             Ok(format!(
                 "held board={} name={} energy={} capacity={} packed={} cargo={}",
                 board.key,
@@ -194,7 +195,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 data.energy,
                 data.energy_capacity,
                 packed,
-                "",
+                cargo,
             ))
         })(),
         "give" => (|| {
