@@ -1031,7 +1031,7 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
                 if !*can_interact {
                     return None;
                 }
-                if (click.shift || host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift")) && !click.right {
+                if (click.shift || host.modifiers().shift() || host.is_key_down("key.keyboard.left.shift")) && !click.right {
                     crate::statement::wire::send_statement(found.id.0, None);
                     return Some(0);
                 }
@@ -1256,6 +1256,29 @@ pub mod input {
     /// sends its text ([`crate::gui::text`]). Escape still closes the screen.
     pub fn key(host: &dyn ClientHost, key: &str, modifiers: u32) -> bool {
         let Some(mut client) = take() else { return false };
+        // The statement demo's diagnostic key: open the popup of the slot under the pointer
+        // without a press, so a screenshot can compare the open popup with BCCE's texture.
+        if key == "key.keyboard.f6" && client.menu.name() == crate::statement::menu::MENU {
+            let at = [host.cursor()[0] - client.origin[0], host.cursor()[1] - client.origin[1]];
+            if let Some(element) = client.element_at(at).cloned() {
+                match &element.kind {
+                    Kind::Statement { options, .. } => {
+                        open_popup(&mut client, element.id, element.rect, options.iter().copied().map(Choice::Statement).collect());
+                    }
+                    Kind::StatementParam { param: Some(param), .. } => {
+                        open_popup(
+                            &mut client,
+                            element.id,
+                            element.rect,
+                            param.possible().into_iter().map(|param| Choice::Param(Some(param))).collect(),
+                        );
+                    }
+                    _ => {}
+                }
+                give(client);
+                return true;
+            }
+        }
         let taken = client.state.fields.focused().is_some();
         if taken {
             if let Outcome::Submitted(widget) = client.state.fields.key_pressed(host, key, modifiers)

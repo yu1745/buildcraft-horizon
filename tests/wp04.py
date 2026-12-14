@@ -896,6 +896,27 @@ def blocked_slot(scale):
     return np.asarray(both.resize((round(18 * scale), round(18 * scale)), Image.Resampling.NEAREST), dtype=np.int16)
 
 
+def popup_expected(before, rect, count, scale):
+    """The 9-sliced selection box composited over the frame it covers."""
+    base = before.convert("RGBA").crop(pixel(rect, scale))
+    texture = Image.open(ROOT / "assets/buildcraftlib/textures/gui/misc_slots.png").convert("RGBA").crop((18, 18, 54, 54))
+    sub = 18 if count <= 9 else 36
+    add = 18 if count <= 9 else 54
+    width = add + 8 + 36
+    height = add + 8 + 36
+    x = [0, 8, width - 8, width]
+    y = [0, 8, height - 8, height]
+    u = [0, 8, 28, 36]
+    v = [0, 8, 28, 36]
+    for row in range(3):
+        for column in range(3):
+            piece = texture.crop((u[column], v[row], u[column + 1], v[row + 1]))
+            size = (round((x[column + 1] - x[column]) * scale), round((y[row + 1] - y[row]) * scale))
+            piece = piece.resize(size, Image.Resampling.NEAREST)
+            base.alpha_composite(piece, (round(x[column] * scale), round(y[row] * scale)))
+    return base.convert("RGB")
+
+
 def ui(game, checks):
     game.close_menu()
     game.clear_rule()
@@ -985,9 +1006,34 @@ def ui(game, checks):
         faces[side] = slot_ring(shot, (*cell, 18, 18), scale, (1 + side) * 18)
     checks.that("ui: each of the six face frames appears on its source cell, pixel for pixel",
                 all(score >= 0.999 for score in faces.values()), faces)
+
+    # An open popup: its 8/8/28/28/36 nine-slice box, composited over the frame beneath it.
+    game.trigger("buildcraft:redstone.input.active", params=(("side", False),))
+    game.wait(4)
+    game.raw("scroll-at", 600, 20, 0, timeout=30)
+    game.wait(3)
+    before = Image.open(game.screenshot("menu-popup-before.png"))
+    game.raw("scroll-at", *game.at(28 + 9, 26 + 9), 0, timeout=30)
+    game.wait(2)
+    game.raw("key", "f6", "tap", timeout=20)
+    game.raw("scroll-at", 600, 20, 0, timeout=30)
+    game.wait(3)
+    after = Image.open(game.screenshot("menu-popup.png"))
+    rect = (game.origin[0] + 6, game.origin[1] + 4, 62, 62)
+    expected = np.asarray(popup_expected(before, rect, 2, scale), dtype=np.int16)
+    actual = crop(after, pixel(rect, scale))
+    mask = np.ones(actual.shape[:2], dtype=bool)
+    for choice in ((game.origin[0] + 46, game.origin[1] + 44), (game.origin[0] + 28, game.origin[1] + 26)):
+        local = (choice[0] - rect[0], choice[1] - rect[1])
+        mask[round(local[1] * scale):round((local[1] + 18) * scale),
+             round(local[0] * scale):round((local[0] + 18) * scale)] = False
+    popup = float(np.mean(np.all(actual[mask] == expected[mask], axis=-1)))
+    checks.that("ui: the open popup's nine-slice box matches the BCCE texture, pixel for pixel",
+                popup >= 0.99, {"match": popup, "box": rect})
+    game.close_menu()
     (EVIDENCE / "ui-metrics.json").write_text(json.dumps(
         {"frame": frame, "param": param, "icon": share, "blocked": blocked,
-         "faces": {str(side): score for side, score in faces.items()}, "origin": game.origin,
+         "faces": {str(side): score for side, score in faces.items()}, "popup": popup, "origin": game.origin,
          "scale": scale, "trigger_box": trigger_box, "param_box": param_box}, indent=2) + "\n")
     game.close_menu()
 
