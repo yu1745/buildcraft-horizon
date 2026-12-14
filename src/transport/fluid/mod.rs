@@ -825,23 +825,14 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     if ensure(host, level, &name, pos).is_none() {
         return 0;
     }
-    let (side, params, room, current, filters, mode, mut cursor) = {
+    let (side, params, room) = {
         let mut server = lock();
         let Some(pipe) = server.level(&name).pipes.get(&pos) else { return 0 };
         if !pipe.params.extracts || pipe.dir < 0 || pipe.dir as usize >= 6 {
             return 0;
         }
-        (
-            pipe.dir as u8,
-            pipe.params,
-            pipe.pull_room(pipe.dir as u8),
-            pipe.fluid.clone(),
-            pipe.filters.clone(),
-            pipe.mode,
-            pipe.current,
-        )
+        (pipe.dir as u8, pipe.params, pipe.pull_room(pipe.dir as u8))
     };
-    let _ = params;
     let want = (micro / MJ_PER_MB).min(i64::from(room)) as u32;
     if want == 0 {
         return 0;
@@ -852,60 +843,30 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     if target_state_is_pipe(host, level, target) {
         return 0;
     }
+    // The selection runs on a copy so the host transaction below never holds the server lock.
+    let mut probe = {
+        let mut server = lock();
+        let Some(pipe) = server.known(&name).and_then(|table| table.pipes.get(&pos)) else { return 0 };
+        pipe.clone()
+    };
+    let diamond = params.router == sim::Router::WoodDiamond;
     let mut extracted: Option<(PipeFluid, u32)> = None;
-    let mut next_cursor = cursor;
-    if mode == sim::Mode::WhiteList || mode == sim::Mode::BlackList || mode == sim::Mode::RoundRobin || mode == sim::Mode::RoundRobinBlocking {
-        let diamond = params.router == sim::Router::WoodDiamond;
-        let mut run = |host: &mut dyn ServerHost, tx: &Transaction, execute: bool| -> Option<(PipeFluid, u32)> {
-            if !diamond {
-                return drain_one(host, tx, &handler, current.as_ref(), None, want, execute);
-            }
-            match mode {
-                sim::Mode::WhiteList | sim::Mode::RoundRobinBlocking => {
-                    let filters: Vec<PipeFluid> = filters.iter().flatten().cloned().collect();
-                    if filters.is_empty() {
-                        return drain_one(host, tx, &handler, current.as_ref(), None, want, execute);
-                    }
-                    for filter in &filters {
-                        if let Some(found) = drain_one(host, tx, &handler, Some(filter), None, want, execute) {
-                            return Some(found);
-                        }
-                    }
-                    None
-                }
-                sim::Mode::BlackList => {
-                    let filters: Vec<PipeFluid> = filters.iter().flatten().cloned().collect();
-                    if filters.is_empty() {
-                        return drain_one(host, tx, &handler, current.as_ref(), None, want, execute);
-                    }
-                    drain_one(host, tx, &handler, current.as_ref(), Some(&filters), want, execute)
-                }
-                sim::Mode::RoundRobin => {
-                    let slots = filters.len();
-                    for offset in 0..slots {
-                        let index = (cursor.max(0) as usize + offset) % slots;
-                        let Some(filter) = filters[index].clone() else { continue };
-                        if let Some(found) = drain_one(host, tx, &handler, Some(&filter), None, want, execute) {
-                            if execute {
-                                cursor = next_filter(&filters, index);
-                                next_cursor = cursor;
-                            }
-                            return Some(found);
-                        }
-                    }
-                    None
-                }
-            }
-        };
-        if execute {
-            let Some(tx) = tx else { return 0 };
-            extracted = run(host, tx, true);
-        } else {
-            let _ = host.transaction(|host, tx| -> Result<(), ()> {
-                extracted = run(host, tx, false);
-                Err(())
-            });
-        }
+    let mut run = |host: &mut dyn ServerHost, tx: &Transaction| {
+        extracted = probe.extract_filter(
+            want,
+            diamond,
+            &mut |exact, blacklist, max| drain_one(host, tx, &handler, exact, blacklist, max),
+            execute,
+        );
+    };
+    if execute {
+        let Some(tx) = tx else { return 0 };
+        run(host, tx);
+    } else {
+        let _ = host.transaction(|host, tx| -> Result<(), ()> {
+            run(host, tx);
+            Err(())
+        });
     }
     let Some((fluid, amount)) = extracted else { return 0 };
     if !execute {
@@ -914,9 +875,18 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     let mut server = lock();
     let Some(pipe) = server.level(&name).pipes.get_mut(&pos) else { return 0 };
     let accepted = pipe.fill_from_source(side, &fluid, amount, true);
-    pipe.current = next_cursor;
+    pipe.current = probe.current;
     let stored = (accepted > 0).then(|| stored_of(pipe));
     drop(server);
+    // The pipe's room was checked before the drain, so a well-behaved handler gives it all. A
+    // handler that returns more than asked, or a pipe that changed underneath, must not destroy
+    // the difference: put it back before the transaction commits.
+    if accepted < amount
+        && let Some(tx) = tx
+        && let Some(resource) = fluid.resource(&mut *host)
+    {
+        let _ = handler.insert_any(&mut *host, tx, &resource, amount - accepted);
+    }
     if let Some(stored) = stored {
         let _ = SECTIONS.set(&mut *host, holder(pos), stored);
         lock().level(&name).reload.insert(pos);
@@ -924,40 +894,25 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     (accepted as i64) * MJ_PER_MB
 }
 
-fn next_filter(filters: &[Option<PipeFluid>], from: usize) -> i8 {
-    if filters.is_empty() {
-        return -1;
-    }
-    let mut at = from;
-    for _ in 0..filters.len() {
-        at = (at + 1) % filters.len();
-        if filters[at].is_some() {
-            return at as i8;
-        }
-    }
-    -1
-}
-
 fn target_state_is_pipe(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
     level.block_state(host, pos).is_some_and(|state| state.block() == crate::transport::block_key())
 }
 
-/// Drains the first tank of a handler matching `filter` (none: any), skipping `blacklist`; the
-/// fluid and the amount taken.
+/// Drains the first tank of a handler matching `exact` (none: any), skipping `blacklist`; the
+/// fluid and the amount taken. A handler that returns more than asked keeps the overage.
 fn drain_one(
     host: &mut dyn ServerHost,
     tx: &Transaction,
     handler: &Capability<dyn ResourceHandler<FluidResource>>,
-    filter: Option<&PipeFluid>,
+    exact: Option<&PipeFluid>,
     blacklist: Option<&[PipeFluid]>,
     max: u32,
-    _execute: bool,
 ) -> Option<(PipeFluid, u32)> {
     for index in 0..handler.size(host) {
         let Some(resource) = handler.resource(host, index) else { continue };
         let Some(fluid) = PipeFluid::from_resource(&*host, &resource) else { continue };
-        if let Some(filter) = filter
-            && filter != &fluid
+        if let Some(exact) = exact
+            && exact != &fluid
         {
             continue;
         }
@@ -970,7 +925,13 @@ fn drain_one(
         if want == 0 {
             continue;
         }
-        let took = handler.extract(host, tx, index, &resource, want);
+        let raw = handler.extract(host, tx, index, &resource, want);
+        // BCCE's `restoreUnexpectedFluid`: a third-party handler that returns more than asked
+        // keeps the overage instead of letting the pipe duplicate or destroy it.
+        let took = raw.min(want);
+        if raw > took {
+            let _ = handler.insert_any(host, tx, &resource, raw - took);
+        }
         if took > 0 {
             return Some((fluid, took));
         }

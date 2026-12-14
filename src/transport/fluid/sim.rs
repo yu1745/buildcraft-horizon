@@ -847,9 +847,23 @@ impl<F: Fluid> Pipe<F> {
         false
     }
 
-    /// A diamond wooden pipe's fluid extraction (`PipeBehaviourWoodDiamond.extractFluid`). The
-    /// slot cursor moves to the next fluid-bearing slot after a round-robin pull.
-    pub fn extract_filter(&mut self, _side: u8, max: u32, fluid: &mut dyn FnMut(&F, u32, bool) -> Option<(F, u32)>, execute: bool) -> Option<(F, u32)> {
+    /// A wooden pipe's fluid extraction (`PipeBehaviourWoodDiamond.extractFluid` and
+    /// `PipeFlowFluids.tryExtractFluidAdv`). `drain` takes `(exact, blacklist, max)`: with
+    /// `exact` it may only take that fluid, without it anything not in `blacklist`. The pipe's
+    /// current fluid constrains every branch exactly as BCCE's extractor does: when it is set,
+    /// a filter that does not name it takes nothing, and the tank is asked for that fluid only.
+    /// The slot cursor moves to the next fluid-bearing slot after a round-robin pull.
+    pub fn extract_filter(
+        &mut self,
+        max: u32,
+        filtered: bool,
+        drain: &mut dyn FnMut(Option<&F>, Option<&[F]>, u32) -> Option<(F, u32)>,
+        execute: bool,
+    ) -> Option<(F, u32)> {
+        let current = self.fluid.clone();
+        if !filtered {
+            return drain(current.as_ref(), None, max);
+        }
         if !self.mode.uses_round_robin_cursor() && self.filters.get(self.current.max(0) as usize).is_none_or(Option::is_none) {
             self.advance_filter();
         }
@@ -858,10 +872,13 @@ impl<F: Fluid> Pipe<F> {
                 // `ROUND_ROBIN_BLOCKING` is BCCE's `default` branch in `extractFluid`: a whitelist.
                 let filters: Vec<F> = self.filters.iter().flatten().cloned().collect();
                 if filters.is_empty() {
-                    return fluid(&F::empty(), max, execute);
+                    return drain(current.as_ref(), None, max);
+                }
+                if let Some(current) = &current {
+                    return filters.contains(current).then(|| drain(Some(current), None, max)).flatten();
                 }
                 for filter in filters {
-                    if let Some(found) = fluid(&filter, max, execute) {
+                    if let Some(found) = drain(Some(&filter), None, max) {
                         return Some(found);
                     }
                 }
@@ -870,16 +887,23 @@ impl<F: Fluid> Pipe<F> {
             Mode::BlackList => {
                 let filters: Vec<F> = self.filters.iter().flatten().cloned().collect();
                 if filters.is_empty() {
-                    return fluid(&F::empty(), max, execute);
+                    return drain(current.as_ref(), None, max);
                 }
-                fluid(&F::empty(), max, execute).filter(|(found, _)| !filters.contains(found))
+                match &current {
+                    Some(current) if filters.contains(current) => None,
+                    Some(current) => drain(Some(current), None, max),
+                    None => drain(None, Some(&filters), max).filter(|(found, _)| !filters.contains(found)),
+                }
             }
             Mode::RoundRobin => {
                 let slots = self.filters.len();
                 for offset in 0..slots {
                     let index = (self.current.max(0) as usize + offset) % slots;
                     let Some(filter) = self.filters[index].clone() else { continue };
-                    if let Some(found) = fluid(&filter, max, execute) {
+                    if current.as_ref().is_some_and(|current| current != &filter) {
+                        continue;
+                    }
+                    if let Some(found) = drain(Some(&filter), None, max) {
                         if execute {
                             self.current = index as i8;
                             self.advance_filter();
@@ -1224,10 +1248,10 @@ mod tests {
         pipe.filters[4] = Some(WATER);
         // Whitelist: the lava filter first, then water; `tryExtractFluid` gets each in turn.
         let mut offered = Vec::new();
-        let found = pipe.extract_filter(4, 80, &mut |filter, _max, _execute| {
-            if filter.is_empty() {
+        let found = pipe.extract_filter(80, true, &mut |filter, _blacklist, _max| {
+            let Some(filter) = filter else {
                 return None;
-            }
+            };
             offered.push(filter.clone());
             (filter == &WATER).then(|| (WATER.clone(), 5))
         }, true);
@@ -1236,8 +1260,8 @@ mod tests {
         // Round robin: from slot 4, wraps to slot 1 (lava), pulls it, and the cursor moves to 4.
         pipe.mode = Mode::RoundRobin;
         pipe.current = 4;
-        let found = pipe.extract_filter(4, 80, &mut |filter, _max, execute| {
-            (execute && filter == &LAVA).then(|| (LAVA.clone(), 3))
+        let found = pipe.extract_filter(80, true, &mut |filter, _blacklist, _max| {
+            (filter == Some(&LAVA)).then(|| (LAVA.clone(), 3))
         }, true);
         assert_eq!(found, Some((LAVA.clone(), 3)));
         assert_eq!(pipe.current, 4);
@@ -1249,19 +1273,69 @@ mod tests {
         pipe.filters[0] = Some(LAVA);
         pipe.mode = Mode::BlackList;
         let mut called = 0;
-        pipe.extract_filter(5, 80, &mut |filter, _max, _execute| {
+        pipe.extract_filter(80, true, &mut |filter, blacklist, _max| {
             called += 1;
-            Some((WATER.clone(), 1)).filter(|(found, _)| filter.is_empty() || found != filter)
+            assert!(filter.is_none());
+            assert!(blacklist.is_some_and(|blacklist| blacklist.contains(&LAVA)));
+            Some((WATER.clone(), 1))
         }, true);
         assert_eq!(called, 1);
         // The pipe asked unfiltered, and water is not blacklisted.
         let mut called = 0;
-        let found = pipe.extract_filter(5, 80, &mut |filter, _max, _execute| {
+        let found = pipe.extract_filter(80, true, &mut |filter, _blacklist, _max| {
             called += 1;
-            Some((if filter.is_empty() { LAVA.clone() } else { LAVA.clone() }, 1))
+            assert!(filter.is_none());
+            Some((LAVA.clone(), 1))
         }, true);
         assert_eq!(found, None, "lava is blacklisted");
         assert_eq!(called, 1);
+    }
+
+    #[test]
+    fn a_pipe_holding_water_never_asks_for_a_filtered_oil() {
+        // BCCE's `tryExtractFluidAdv` passes the pipe's current fluid to the extractor: it is
+        // refused unless the filter matches that fluid, and only that fluid is drained. A source
+        // tank of oil must therefore never be touched by a pipe already holding water.
+        let mut pipe = pipe("diamond_wood_fluid");
+        pipe.filters[0] = Some(LAVA);
+        pipe.filters[1] = Some(WATER);
+        pipe.fluid = Some(WATER);
+        let mut asked = Vec::new();
+        let found = pipe.extract_filter(80, true, &mut |filter, blacklist, _max| {
+            assert!(blacklist.is_none());
+            asked.push(filter.cloned());
+            if filter.is_none() || filter == Some(&LAVA) {
+                Some((LAVA.clone(), 10))
+            } else {
+                None
+            }
+        }, true);
+        assert_eq!(found, None, "the pipe asked its tank for {asked:?}");
+        assert_eq!(asked, vec![Some(WATER)], "only the current fluid may be asked for");
+    }
+
+    #[test]
+    fn a_pipe_holding_water_asks_only_its_tank_for_water() {
+        // Both fluids are in the tank; the filter array names both. BCCE checks the array
+        // against the current fluid and then drains exactly that fluid, never the other one.
+        let mut pipe = pipe("diamond_wood_fluid");
+        pipe.filters[0] = Some(LAVA);
+        pipe.filters[1] = Some(WATER);
+        pipe.fluid = Some(WATER);
+        let mut asked = Vec::new();
+        let found = pipe.extract_filter(80, true, &mut |filter, blacklist, _max| {
+            assert!(blacklist.is_none());
+            asked.push(filter.cloned());
+            if filter.is_none() || filter == Some(&LAVA) {
+                Some((LAVA.clone(), 10))
+            } else if filter == Some(&WATER) {
+                Some((WATER.clone(), 10))
+            } else {
+                None
+            }
+        }, true);
+        assert_eq!(found, Some((WATER.clone(), 10)), "the pipe asked its tank for {asked:?}");
+        assert_eq!(asked, vec![Some(WATER)], "only the current fluid may be drained");
     }
 
     #[test]

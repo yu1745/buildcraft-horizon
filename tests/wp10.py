@@ -79,7 +79,7 @@ KINDS = [
 ]
 
 PARTS = ("rates", "connect", "wood", "diamond", "wooddiamond", "iron", "clay", "void",
-         "conserve", "persist", "cauldron", "render", "perf")
+         "conserve", "persist", "saveflow", "plugged", "cauldron", "render", "perf")
 
 
 class Game:
@@ -679,6 +679,62 @@ def wooddiamond(game, checks):
                 tank(game, sink)["fluid"] == "buildcraftenergy:oil" and tank(game, sink)["amount"] >= 1900,
                 (tank(game, sink), game.pushed(engine)))
 
+    # Review item 1: the pipe already holds water, the filters name oil and water, and the source
+    # tank holds oil. BCCE extracts only the pipe's current fluid or nothing; nothing may leave the
+    # source and no power may be paid. A fresh rig with no outlet keeps the pipe's water in place;
+    # the earlier rig has gold pipes and a sink that would carry it away before the assertion.
+    game.new_world("wooddiamond-held")
+    source, pipe_at, engine, redstone = (0, TOP, 4), (1, TOP, 4), (1, TOP + 1, 4), (2, TOP + 1, 4)
+    game.setblock(source, TANK)
+    game.setblock(pipe_at, pipe("diamond_wood_fluid"))
+    game.setblock(engine, "buildcraftcore:engine[type=stone]")
+    game.setblock(redstone, "minecraft:redstone_block")
+    game.wait(10)
+    game.bc("pipe", "dir", *pipe_at, "west")
+    game.bc("pipe", "mode", *pipe_at, "whitelist")
+    game.bc("pipe", "filter", *pipe_at, 0, "buildcraftenergy:oil_bucket")
+    game.bc("pipe", "filter", *pipe_at, 1, "minecraft:water_bucket")
+    game.bc("fpipe", "seed", *pipe_at, "water", 1000)
+    game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
+    game.wait(40)
+    held = probe(game, pipe_at)
+    before = game.pushed(engine)
+    game.command(f"bc fluid set {source[0]} {source[1]} {source[2]} oil 2000")
+    game.wait(4)
+    game.wait(120)
+    after = game.pushed(engine)
+    checks.that("wooddiamond: a pipe holding water never lets an oil filter drain the oil tank",
+                tank(game, source)["fluid"] == "buildcraftenergy:oil"
+                and tank(game, source)["amount"] == 2000
+                and held["fluid"] == "minecraft:water" and held["total"] == 1000
+                and probe(game, pipe_at)["fluid"] == "minecraft:water"
+                and probe(game, pipe_at)["total"] == 1000
+                and after == before,
+                {"source": tank(game, source), "pipe": probe(game, pipe_at),
+                 "before": before, "after": after})
+
+
+def plugged(game, checks):
+    """Review item 2: a blocking pluggable on the tank face stops the flow; taking it off
+    lets the same fluid through."""
+    game.new_world("plugged")
+    pipe_at, sink = (0, TOP, 4), (1, TOP, 4)
+    game.setblock(pipe_at, pipe("gold_fluid"))
+    game.setblock(sink, TANK)
+    game.wait(20)
+    game.bc("plug", *pipe_at, "east", f"{NS}:plug_blocker")
+    game.wait(10)
+    game.bc("fpipe", "seed", *pipe_at, "water", 1000)
+    game.wait(200)
+    blocked = (tank(game, sink)["amount"], probe(game, pipe_at)["total"])
+    game.bc("plug", *pipe_at, "east", "none")
+    game.wait(20)
+    game.wait(200)
+    free = (tank(game, sink)["amount"], probe(game, pipe_at)["total"])
+    checks.that("plugged: a blocker on the tank face keeps every millibucket in the pipe, and removing it lets them through",
+                blocked == (0, 1000) and free == (1000, 0),
+                {"blocked": blocked, "free": free, "pipe": probe(game, pipe_at)})
+
 
 def iron(game, checks):
     game.new_world("iron")
@@ -884,6 +940,42 @@ def persist(game, checks, reenter):
     checks.that("persist: after the chunk loads again the pipe goes on and delivers all 1 000 mB",
                 delivered == 1000 and probe(game, flow_pipe)["total"] == 0,
                 (delivered, probe(game, flow_pipe)))
+
+
+def saveflow(game, checks, reenter):
+    """Review item 3: a live line conserves its total across five real quit/reopen cycles."""
+    game.new_world("saveflow")
+    source, pipe_at, engine, redstone, sink = (
+        (0, TOP, 4), (1, TOP, 4), (1, TOP + 1, 4), (2, TOP + 1, 4), (5, TOP, 4))
+    game.setblock(source, TANK)
+    game.setblock(pipe_at, pipe("diamond_wood_fluid"))
+    for x in (2, 3, 4):
+        game.setblock((x, TOP, 4), pipe("gold_fluid"))
+    game.setblock(sink, TANK)
+    game.setblock(engine, "buildcraftcore:engine[type=stone]")
+    game.setblock(redstone, "minecraft:redstone_block")
+    game.wait(10)
+    game.bc("pipe", "dir", *pipe_at, "west")
+    game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 16000")
+    game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
+    game.wait(80)
+    totals = []
+    for cycle in range(5):
+        total = (tank(game, source)["amount"] + tank(game, sink)["amount"]
+                 + deep_pipe_total(game, [pipe_at] + [(x, TOP, 4) for x in (2, 3, 4)]))
+        totals.append(total)
+        if reenter:
+            game.quit()
+            game.start()
+            game.open_world(game.worlds[-1])
+            game.wait(3)
+        else:
+            game.wait(3)
+    final = (tank(game, source)["amount"] + tank(game, sink)["amount"]
+             + deep_pipe_total(game, [pipe_at] + [(x, TOP, 4) for x in (2, 3, 4)]))
+    checks.that("saveflow: five real quits and reopens keep every millibyte of a flowing line",
+                bool(reenter) and all(total == 16000 for total in totals) and final == 16000,
+                {"totals": totals, "final": final, "source": tank(game, source), "sink": tank(game, sink)})
 
 
 def cauldron(game, checks):
@@ -1218,6 +1310,8 @@ RUN = {
     "void": void,
     "conserve": conserve,
     "persist": persist,
+    "saveflow": saveflow,
+    "plugged": plugged,
     "cauldron": cauldron,
     "render": render,
     "perf": perf,
@@ -1243,6 +1337,8 @@ def main():
             game.say(f"== {part} ==")
             if part == "persist":
                 persist(game, checks, not args.skip_reenter)
+            elif part == "saveflow":
+                saveflow(game, checks, not args.skip_reenter)
             else:
                 RUN[part](game, checks)
         game.delete_worlds()
