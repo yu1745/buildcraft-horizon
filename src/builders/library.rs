@@ -318,6 +318,12 @@ pub struct LibraryBlock;
 
 #[mod_api::horizon_part]
 impl BlockPart for LibraryBlock {
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        let facing = super::architect::placement_facing(event.context.yaw);
+        let name = super::snapshot::rotate::DIRS[facing as usize];
+        Some(level.state_with_property(event.state, "facing", name))
+    }
+
     fn use_item_on(&self, _: &mut dyn ServerHost, _: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         Some(InteractionResult::TryWithEmptyHand)
     }

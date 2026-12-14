@@ -117,8 +117,20 @@ fn facing_of(host: &dyn Host, state: BlockState) -> Option<u8> {
     super::snapshot::rotate::DIRS.iter().position(|known| known == facing).map(|index| index as u8)
 }
 
+/// `BlockBCBase_Neptune.getStateForPlacement`: the four-way `facing` stores the player's
+/// horizontal look direction turned around, so the model's front faces the player.
+pub(super) fn placement_facing(yaw: f32) -> u8 {
+    // `Direction.fromYRot`: quarter 0 is south, 1 west, 2 north, 3 east; the state stores the
+    // opposite. `DIRS` is down, up, north, south, west, east.
+    const OPPOSITE: [u8; 4] = [2, 5, 3, 4];
+    let quarter = (yaw / 90.0 + 0.5).floor() as i32;
+    OPPOSITE[quarter.rem_euclid(4) as usize]
+}
+
 fn front(pos: Pos, facing: u8) -> Pos {
-    let step = STEPS[facing as usize % 6];
+    // `TileArchitectTable.onPlacedBy` and `finishScanning` use `facing.getOpposite()`: the
+    // scanned cell is the table's back, away from the player.
+    let step = STEPS[(facing as usize ^ 1) % 6];
     [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]]
 }
 
@@ -600,6 +612,12 @@ pub struct ArchitectBlock;
 
 #[mod_api::horizon_part]
 impl BlockPart for ArchitectBlock {
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        let facing = placement_facing(event.context.yaw);
+        let name = super::snapshot::rotate::DIRS[facing as usize];
+        Some(level.state_with_property(event.state, "facing", name))
+    }
+
     fn use_item_on(&self, _: &mut dyn ServerHost, _: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         Some(InteractionResult::TryWithEmptyHand)
     }

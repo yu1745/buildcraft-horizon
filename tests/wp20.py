@@ -51,6 +51,7 @@ TEMPLATE = "buildcraftbuilders:template"
 SCHEMATIC = "buildcraftbuilders:schematic_single"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 PARTS = {
+    "placement": ("placement:", ()),
     "scan": ("scan:", ("wp20-scan-",)),
     "template": ("template:", ("wp20-template-",)),
     "rotate": ("rotate:", ("wp20-rotate-",)),
@@ -321,12 +322,59 @@ def connect_volume(game, marks, stands, faces=None):
 
 
 def make_architect(game, pos):
-    """Place the architect table with its item (BCCE's `onBlockPlacedBy`)."""
+    """Place the architect table with a real right click (BCCE's `onBlockPlacedBy`).
+
+    The player stands two blocks to the south and looks north, so the stored `facing` is
+    `south` and the scanned front cell is the one behind the table (`north`), as in BCCE.
+    """
     game.give(ARCHITECT)
     game.stand(pos[0] + 0.5, pos[1], pos[2] + 2.5)
-    game.raw("place", *pos, "--item", ARCHITECT, timeout=30)
+    hit = game.aim((pos[0], pos[1] - 1, pos[2]), "up")
+    if "block" not in hit:
+        raise SystemExit(f"could not aim at the floor under {pos}")
+    game.click()
     game.wait(4)
     return game.block(*pos)
+
+
+def placement(game, checks):
+    """Real right-click placement from all four sides; `facing` and the read box both turn."""
+    game.new_world("placement")
+    sides = [
+        # (table, stand, facing, front)
+        ((0, TOP, 0), (0.5, TOP, 2.0), "south", (0, TOP, -1)),
+        ((6, TOP, 0), (6.5, TOP, -2.0), "north", (6, TOP, 1)),
+        ((0, TOP, 6), (-2.0, TOP, 6.5), "west", (1, TOP, 6)),
+        ((6, TOP, 6), (8.0, TOP, 6.5), "east", (5, TOP, 6)),
+    ]
+    for table, stand, facing, front in sides:
+        game.set(*front, VOLUME)
+        game.stand(*stand)
+        game.give(ARCHITECT)
+        hit = game.aim((table[0], table[1] - 1, table[2]), "up")
+        checks.that(f"placement {facing}: the crosshair is on the floor under the table",
+                    "block" in hit, hit)
+        game.click()
+        game.wait(6)
+        state = game.block(*table)
+        data = architect_data(game, table)
+        checks.that(f"placement {facing}: a real right click stores facing={facing}",
+                    state.startswith(ARCHITECT) and f"facing={facing}" in state and "valid=true" in state,
+                    state)
+        checks.that(f"placement {facing}: the table reads the marker in front of the player",
+                    f"Min: [I; {front[0]}, {front[1]}, {front[2]}]" in data
+                    and f"Max: [I; {front[0]}, {front[1]}, {front[2]}]" in data, data)
+    # A marker behind the player, nothing beyond the table: the front cell has no area.
+    game.set(12, TOP, 16, VOLUME)
+    game.stand(12.5, TOP, 14.5)
+    game.aim((12, TOP - 1, 12), "up")
+    game.click()
+    game.wait(6)
+    state = game.block(12, TOP, 12)
+    data = architect_data(game, (12, TOP, 12))
+    checks.that("placement: a marker behind the player is not the table's front, so it is invalid",
+                state.startswith(ARCHITECT) and "valid=false" in state and "Valid: 0b" in data,
+                f"{state} | {data}")
 
 
 def architect_data(game, pos):
