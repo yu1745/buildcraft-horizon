@@ -646,7 +646,7 @@ def iron(game, checks):
 
 def zombie_health(game, at):
     """The health of the zombie nearest `at`, or None when the blast removed it."""
-    found = game.raw("entities", 64, timeout=30).get("entities", [])
+    found = game.raw("entities", 512, timeout=30).get("entities", [])
     for entity in found:
         if entity.get("type") != "minecraft:zombie":
             continue

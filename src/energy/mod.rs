@@ -1165,10 +1165,10 @@ fn write_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
     let written = entity.merge_data(host, data);
     WRITING.store(false, Ordering::Relaxed);
     if written.is_ok() {
-        // `merge_data` loads the whole entity again, and a saved `Items` list holds only the
-        // occupied slots: the five container slots are gone again. Put them back (the padding's
-        // own `setChanged` is suppressed by `ensure_slots`).
-        entry.slots_padded = ensure_slots(host, level, pos);
+        // `merge_data` keeps the saved item list (it merges, and our data has no `Items`).
+        // A list short of the container's five slots is padded when a menu opens; padding it
+        // on every write would cost a transaction a write for nothing.
+        entry.slots_padded = true;
         entry.seen = Seen::of_entry(entry);
         WRITTEN.lock().unwrap().insert(pos, entry.seen);
         entry.dirty = false;
