@@ -268,16 +268,26 @@ class Game:
             counts[item] = counts.get(item, 0) + count
         return counts
 
-    def shot(self, name):
+    def shot(self, name, settle=True):
         path = EVIDENCE / name
         path.unlink(missing_ok=True)
         self.raw("screenshot", path, timeout=60)
         deadline = time.monotonic() + 20
+        last_size = -1
         while not path.exists():
             if time.monotonic() > deadline:
                 raise SystemExit(f"no screenshot came for {name}")
             time.sleep(0.05)
-        time.sleep(0.25)
+        while True:
+            size = path.stat().st_size
+            if size > 0 and size == last_size:
+                break
+            if time.monotonic() > deadline:
+                raise SystemExit(f"screenshot {name} never finished writing")
+            last_size = size
+            time.sleep(0.01)
+        if settle:
+            time.sleep(0.25)
         return path
 
     def bench(self, seconds=5):
@@ -721,8 +731,8 @@ def move(game, checks):
     game.wait(3)
     frames = []
     for index in range(12):
-        frames.append(game.shot(f"wp26-move-{index:02d}.png"))
-        time.sleep(0.03)
+        frames.append(game.shot(f"wp26-move-{index:02d}.png", settle=False))
+        time.sleep(0.04)
 
     def centroid(path):
         image = Image.open(path).convert("RGB")

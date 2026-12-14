@@ -1173,7 +1173,13 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
     if let Some(living) = host.living(entity)
         && living.health(&*host).is_some_and(|health| health <= 0.0)
     {
-        put_hot(hot);
+        // The vanilla mob tick would run tickDeath and remove the body after its death
+        // animation. Our tick is cancelled, and BCCE's robot is discarded as soon as it dies,
+        // so discard here. `living_drops` already released the registry claims when `/kill`
+        // landed the fatal blow.
+        let _ = entity.discard(host);
+        take_touched(entity);
+        drop(hot);
         return Flow::Cancel;
     }
     if take_touched(entity) {
