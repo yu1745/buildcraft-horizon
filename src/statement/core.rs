@@ -199,7 +199,7 @@ pub enum DrawType {
     StackOnly,
     StackOnlyOrQuestionMark,
     SpriteStack,
-    StackStackOrQuestionMark,
+    SpriteStackOrQuestionMark,
     StackOrQuestionMarkThenSprite,
     StackSprite,
 }
@@ -410,10 +410,14 @@ pub trait World {
 
     fn items(&mut self, ctx: StmtCtx, searched: Option<&StackParam>, need: ItemNeed) -> Option<Vec<ItemSlotView>>;
     fn fluids(&mut self, ctx: StmtCtx, searched: Option<&FluidParam>, need: FluidNeed) -> Option<Vec<FluidSlotView>>;
+    fn has_items(&mut self, ctx: StmtCtx) -> bool;
+    fn has_fluids(&mut self, ctx: StmtCtx) -> bool;
     fn contained_fluid(&mut self, stack: &StackParam) -> Option<FluidParam>;
     fn mj(&mut self, ctx: StmtCtx) -> Option<(i64, i64)>;
+    fn has_mj(&mut self, ctx: StmtCtx) -> bool;
     fn engine_stage(&mut self, ctx: StmtCtx) -> Option<u8>;
     fn work(&mut self, ctx: StmtCtx) -> Option<bool>;
+    fn has_work(&mut self, ctx: StmtCtx) -> bool;
     fn machine_accepts(&mut self, ctx: StmtCtx, mode: ControlMode) -> bool;
     fn set_machine_mode(&mut self, ctx: StmtCtx, mode: ControlMode) -> bool;
 }
@@ -1762,4 +1766,110 @@ pub fn alias(id: &str) -> Option<&'static str> {
         "buildcraft.fluid.below75" => "buildcraft:fluid.below75",
         _ => return None,
     })
+}
+
+/// `CoreTriggerProvider` / `CoreActionProvider`: the statements a container offers, by what the
+/// container and each of its six neighbours answer. `max_params` is the gate variant's parameter
+/// room (`numTriggerArgs` / `numActionArgs`); a statement needing more is left out.
+pub fn available_triggers(world: &mut dyn World, max_params: usize) -> Vec<Wrapper> {
+    let mut out = Vec::new();
+    let mut add = |statement: &'static dyn Statement, side: Option<u8>| {
+        if statement.class() == StatementClass::Trigger
+            && statement.min_parameters() <= max_params
+            && let Some(wrapper) = Wrapper::wrap(statement, side)
+        {
+            out.push(wrapper);
+        }
+    };
+    add(&TRIGGER_TRUE, None);
+    if world.container_is_redstone() {
+        add(&TRIGGER_REDSTONE_ACTIVE, None);
+        add(&TRIGGER_REDSTONE_INACTIVE, None);
+    }
+    if world.has_mj(StmtCtx::internal()) {
+        add(&TRIGGER_POWER_HIGH, None);
+        add(&TRIGGER_POWER_LOW, None);
+    }
+    for side in 0..6u8 {
+        let ctx = StmtCtx::external(side);
+        if world.has_mj(ctx) {
+            add(&TRIGGER_POWER_HIGH, Some(side));
+            add(&TRIGGER_POWER_LOW, Some(side));
+        }
+        if world.has_items(ctx) {
+            for statement in [
+                &TRIGGER_INVENTORY_EMPTY as &'static dyn Statement,
+                &TRIGGER_INVENTORY_SPACE,
+                &TRIGGER_INVENTORY_CONTAINS,
+                &TRIGGER_INVENTORY_FULL,
+                &TRIGGER_INVENTORY_BELOW_25,
+                &TRIGGER_INVENTORY_BELOW_50,
+                &TRIGGER_INVENTORY_BELOW_75,
+            ] {
+                add(statement, Some(side));
+            }
+        }
+        if world.has_fluids(ctx) {
+            for statement in [
+                &TRIGGER_FLUID_EMPTY as &'static dyn Statement,
+                &TRIGGER_FLUID_SPACE,
+                &TRIGGER_FLUID_CONTAINS,
+                &TRIGGER_FLUID_FULL,
+                &TRIGGER_FLUID_BELOW_25,
+                &TRIGGER_FLUID_BELOW_50,
+                &TRIGGER_FLUID_BELOW_75,
+            ] {
+                add(statement, Some(side));
+            }
+        }
+        if world.has_work(ctx) {
+            add(&TRIGGER_MACHINE_ACTIVE, Some(side));
+            add(&TRIGGER_MACHINE_INACTIVE, Some(side));
+        }
+        if world.engine_stage(ctx).is_some() {
+            for statement in [
+                &TRIGGER_POWER_BLUE as &'static dyn Statement,
+                &TRIGGER_POWER_GREEN,
+                &TRIGGER_POWER_YELLOW,
+                &TRIGGER_POWER_RED,
+                &TRIGGER_POWER_OVERHEAT,
+            ] {
+                add(statement, Some(side));
+            }
+        }
+    }
+    out.sort_by(compare_wrappers);
+    out.dedup();
+    out
+}
+
+/// The core actions a container offers.
+pub fn available_actions(world: &mut dyn World, max_params: usize) -> Vec<Wrapper> {
+    let mut out = Vec::new();
+    let mut add = |statement: &'static dyn Statement, side: Option<u8>| {
+        if statement.class() == StatementClass::Action
+            && statement.min_parameters() <= max_params
+            && let Some(wrapper) = Wrapper::wrap(statement, side)
+        {
+            out.push(wrapper);
+        }
+    };
+    if world.container_is_redstone() {
+        add(&ACTION_REDSTONE, None);
+    }
+    for side in 0..6u8 {
+        let ctx = StmtCtx::external(side);
+        for (mode, statement) in [
+            (ControlMode::Off, &ACTION_MACHINE_OFF as &'static dyn Statement),
+            (ControlMode::On, &ACTION_MACHINE_ON),
+            (ControlMode::Loop, &ACTION_MACHINE_LOOP),
+        ] {
+            if world.machine_accepts(ctx, mode) {
+                add(statement, Some(side));
+            }
+        }
+    }
+    out.sort_by(compare_wrappers);
+    out.dedup();
+    out
 }

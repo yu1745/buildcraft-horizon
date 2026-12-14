@@ -55,17 +55,29 @@ impl World for TestWorld {
     fn fluids(&mut self, _: StmtCtx, _: Option<&FluidParam>, _: FluidNeed) -> Option<Vec<FluidSlotView>> {
         self.fluids.clone()
     }
+    fn has_items(&mut self, _: StmtCtx) -> bool {
+        self.items.is_some()
+    }
+    fn has_fluids(&mut self, _: StmtCtx) -> bool {
+        self.fluids.is_some()
+    }
     fn contained_fluid(&mut self, _: &StackParam) -> Option<FluidParam> {
         self.contained.clone()
     }
     fn mj(&mut self, _: StmtCtx) -> Option<(i64, i64)> {
         self.mj
     }
+    fn has_mj(&mut self, _: StmtCtx) -> bool {
+        self.mj.is_some()
+    }
     fn engine_stage(&mut self, _: StmtCtx) -> Option<u8> {
         self.stage
     }
     fn work(&mut self, _: StmtCtx) -> Option<bool> {
         self.work
+    }
+    fn has_work(&mut self, _: StmtCtx) -> bool {
+        self.work.is_some()
     }
     fn machine_accepts(&mut self, _: StmtCtx, mode: ControlMode) -> bool {
         self.accepts[match mode {
