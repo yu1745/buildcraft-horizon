@@ -44,7 +44,11 @@ fn bytes(nbt: &core::Nbt) -> Vec<u8> {
     }
 }
 
+/// A clear carries no data: its empty bytes are `Nbt::End`, not a message that failed to parse.
 fn nbt(bytes: &[u8]) -> Option<core::Nbt> {
+    if bytes.is_empty() {
+        return Some(core::Nbt::End);
+    }
     let (tag, used) = Tag::from_network_bytes(bytes, Some(1 << 20)).ok()?;
     (used == bytes.len()).then(|| from_tag(&tag))
 }

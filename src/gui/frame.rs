@@ -1031,7 +1031,7 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
                 if !*can_interact {
                     return None;
                 }
-                if (click.shift || host.modifiers().shift() || host.is_key_down("key.keyboard.left.shift")) && !click.right {
+                if click.shift && !click.right {
                     crate::statement::wire::send_statement(found.id.0, None);
                     return Some(0);
                 }

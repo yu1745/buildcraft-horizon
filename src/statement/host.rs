@@ -6,7 +6,7 @@
 //! only when a trigger asks for them, and an insert probe runs in a transaction that is aborted,
 //! so a trigger never writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
@@ -78,29 +78,39 @@ pub struct ServerWorld<'a> {
     pub cache: &'a mut Cache,
 }
 
-/// One tick's capability reads, by target and question.
+/// One tick's capability reads. What a target holds is read once, whatever is asked of it; the
+/// part that depends on the filter (its room, the insert probes) is kept per filter.
 #[derive(Default)]
 pub struct Cache {
-    items: Vec<ItemRead>,
-    fluids: Vec<FluidRead>,
+    items: HashMap<Reach, ItemTarget>,
+    fluids: HashMap<Reach, FluidTarget>,
+    contained: Vec<(StackParam, Option<FluidParam>)>,
 }
 
-struct ItemRead {
-    target: Pos,
-    external: bool,
-    part: u8,
-    searched: Option<StackParam>,
-    need: ItemNeed,
-    result: Option<Vec<ItemSlotView>>,
+/// The container's target, and whether and through which part the statement reaches beyond it.
+type Reach = (Pos, bool, u8);
+
+struct ItemTarget {
+    /// None: the target has no item slots.
+    slots: Option<Vec<ItemBase>>,
+    answers: Vec<(Option<StackParam>, ItemNeed, Vec<ItemSlotView>)>,
 }
 
-struct FluidRead {
-    target: Pos,
-    external: bool,
-    part: u8,
-    searched: Option<FluidParam>,
-    need: FluidNeed,
-    result: Option<Vec<FluidSlotView>>,
+struct ItemBase {
+    held: Option<StackParam>,
+    count: u32,
+    cap_held: u32,
+}
+
+struct FluidTarget {
+    slots: Option<Vec<FluidBase>>,
+    answers: Vec<(Option<FluidParam>, FluidNeed, Vec<FluidSlotView>)>,
+}
+
+struct FluidBase {
+    fluid: Option<FluidParam>,
+    amount: u32,
+    capacity: u32,
 }
 
 fn neighbour(pos: Pos, side: u8) -> Pos {
@@ -134,130 +144,111 @@ impl World for ServerWorld<'_> {
     }
 
     fn items(&mut self, ctx: StmtCtx, searched: Option<&StackParam>, need: ItemNeed) -> Option<Vec<ItemSlotView>> {
-        let target_pos = self.container.target();
-        if let Some(entry) = self.cache.items.iter().find(|entry| {
-            entry.target == target_pos
-                && entry.external == ctx.external
-                && entry.part == ctx.part
-                && entry.searched.as_ref() == searched
-                && entry.need == need
-        }) {
-            return entry.result.clone();
+        let reach = (self.container.target(), ctx.external, ctx.part);
+        let known = self.cache.items.get(&reach);
+        if let Some(known) = known {
+            known.slots.as_ref()?;
+            if let Some((_, _, views)) = known.answers.iter().find(|(asked, for_need, _)| asked.as_ref() == searched && *for_need == need) {
+                return Some(views.clone());
+            }
         }
-        let (level, at, side) = target(ctx, self.level, self.container.target())?;
-        let result = (|| {
-            let handler = level.capability(self.host, &ITEMS, at, side)?;
-            let slots = handler.size(self.host);
-            if slots == 0 {
-                return None;
-            }
-            let searched = searched.and_then(|stack| stack_of(self.host, stack));
-            let searched_resource = searched.as_ref().map(ItemResource::of);
-            let mut out = Vec::with_capacity(slots);
-            for index in 0..slots {
-                let resource = handler.resource(self.host, index);
-                // An empty slot has no amount to ask for: `resource` already answered none.
-                let count = if resource.is_some() { handler.amount(self.host, index) } else { 0 };
-                let held = resource.as_ref().and_then(|resource| {
-                    resource.to_stack(count.max(1)).map(|stack| stack_param(self.host, &stack))
-                });
-                let cap_held = if need.capacity {
-                    resource
-                        .as_ref()
-                        .map(|resource| handler.capacity(self.host, index, resource))
-                        .unwrap_or(0)
-                } else {
-                    0
+        let (level, at, side) = target(ctx, self.level, reach.0)?;
+        // The handler is only asked for when something is left to read from it.
+        let filter = searched.and_then(|stack| stack_of(self.host, stack)).map(|stack| ItemResource::of(&stack));
+        let handler = if known.is_none() || filter.is_some() { level.capability(self.host, &ITEMS, at, side) } else { None };
+        if known.is_none() {
+            let slots = handler.as_ref().and_then(|handler| {
+                let size = handler.size(self.host);
+                (size > 0).then(|| {
+                    (0..size)
+                        .map(|index| match handler.resource(self.host, index) {
+                            Some(resource) => {
+                                let count = handler.amount(self.host, index);
+                                ItemBase {
+                                    held: resource.to_stack(count.max(1)).map(|stack| stack_param(self.host, &stack)),
+                                    count,
+                                    cap_held: handler.capacity(self.host, index, &resource),
+                                }
+                            }
+                            None => ItemBase { held: None, count: 0, cap_held: 0 },
+                        })
+                        .collect()
+                })
+            });
+            self.cache.items.insert(reach, ItemTarget { slots, answers: Vec::new() });
+        }
+        let known = self.cache.items.get_mut(&reach)?;
+        let views: Vec<ItemSlotView> = known
+            .slots
+            .as_ref()?
+            .iter()
+            .enumerate()
+            .map(|(index, base)| {
+                let asked = filter.as_ref().zip(handler.as_ref());
+                let cap_searched = match asked {
+                    Some((resource, handler)) if need.capacity || need.probe_full => handler.capacity(self.host, index, resource),
+                    _ => 64,
                 };
-                let cap_searched = if need.capacity {
-                    searched_resource
-                        .as_ref()
-                        .map(|resource| handler.capacity(self.host, index, resource))
-                        .unwrap_or(64)
-                } else {
-                    0
+                let probe_one = need.probe_one && asked.is_some_and(|(resource, handler)| probe_insert(self.host, handler, index, resource, 1) > 0);
+                let probe_full = match asked {
+                    Some((resource, handler)) if need.probe_full => probe_insert(self.host, handler, index, resource, cap_searched.max(1)),
+                    _ => 0,
                 };
-                let probe_one = if need.probe_one {
-                    searched_resource
-                        .as_ref()
-                        .is_some_and(|resource| probe_insert(self.host, &handler, index, resource, 1) > 0)
-                } else {
-                    false
-                };
-                let probe_full = if need.probe_full {
-                    searched_resource.as_ref().map_or(0, |resource| {
-                        let amount = cap_searched.max(1);
-                        probe_insert(self.host, &handler, index, resource, amount)
-                    })
-                } else {
-                    0
-                };
-                out.push(ItemSlotView { held, count, cap_held, cap_searched, probe_one, probe_full });
-            }
-            Some(out)
-        })();
-        self.cache.items.push(ItemRead {
-            target: target_pos,
-            external: ctx.external,
-            part: ctx.part,
-            searched: searched.cloned(),
-            need,
-            result: result.clone(),
-        });
-        result
+                ItemSlotView { held: base.held.clone(), count: base.count, cap_held: base.cap_held, cap_searched, probe_one, probe_full }
+            })
+            .collect();
+        known.answers.push((searched.cloned(), need, views.clone()));
+        Some(views)
     }
 
     fn fluids(&mut self, ctx: StmtCtx, searched: Option<&FluidParam>, need: FluidNeed) -> Option<Vec<FluidSlotView>> {
-        let target_pos = self.container.target();
-        if let Some(entry) = self.cache.fluids.iter().find(|entry| {
-            entry.target == target_pos
-                && entry.external == ctx.external
-                && entry.part == ctx.part
-                && entry.searched.as_ref() == searched
-                && entry.need == need
-        }) {
-            return entry.result.clone();
+        let reach = (self.container.target(), ctx.external, ctx.part);
+        let known = self.cache.fluids.get(&reach);
+        if let Some(known) = known {
+            known.slots.as_ref()?;
+            if let Some((_, _, views)) = known.answers.iter().find(|(asked, for_need, _)| asked.as_ref() == searched && *for_need == need) {
+                return Some(views.clone());
+            }
         }
-        let (level, at, side) = target(ctx, self.level, self.container.target())?;
-        let result = (|| {
-            let handler = level.capability(self.host, &FLUIDS, at, side)?;
-            let tanks = handler.size(self.host);
-            if tanks == 0 {
-                return None;
-            }
-            let searched = searched.and_then(|fluid| fluid_resource(self.host, fluid));
-            let mut out = Vec::with_capacity(tanks);
-            for index in 0..tanks {
-                let resource = handler.resource(self.host, index);
-                let amount = handler.amount(self.host, index);
-                let capacity = resource
-                    .as_ref()
-                    .map(|resource| handler.capacity(self.host, index, resource))
-                    .or_else(|| searched.as_ref().map(|resource| handler.capacity(self.host, index, resource)))
-                    .unwrap_or(0);
-                let fill_one = if need.fill_one {
-                    searched.as_ref().is_some_and(|resource| probe_fluid(self.host, &handler, index, resource, 1) > 0)
-                } else {
-                    false
+        let (level, at, side) = target(ctx, self.level, reach.0)?;
+        let filter = searched.and_then(|fluid| fluid_resource(self.host, fluid));
+        let handler = if known.is_none() || filter.is_some() { level.capability(self.host, &FLUIDS, at, side) } else { None };
+        if known.is_none() {
+            let slots = handler.as_ref().and_then(|handler| {
+                let size = handler.size(self.host);
+                (size > 0).then(|| {
+                    (0..size)
+                        .map(|index| match handler.resource(self.host, index) {
+                            Some(resource) => FluidBase {
+                                amount: handler.amount(self.host, index),
+                                capacity: handler.capacity(self.host, index, &resource),
+                                fluid: Some(fluid_param(self.host, &resource)),
+                            },
+                            None => FluidBase { fluid: None, amount: 0, capacity: 0 },
+                        })
+                        .collect()
+                })
+            });
+            self.cache.fluids.insert(reach, FluidTarget { slots, answers: Vec::new() });
+        }
+        let known = self.cache.fluids.get_mut(&reach)?;
+        let views: Vec<FluidSlotView> = known
+            .slots
+            .as_ref()?
+            .iter()
+            .enumerate()
+            .map(|(index, base)| {
+                let asked = filter.as_ref().zip(handler.as_ref());
+                let capacity = match asked {
+                    Some((resource, handler)) if base.fluid.is_none() => handler.capacity(self.host, index, resource),
+                    _ => base.capacity,
                 };
-                out.push(FluidSlotView {
-                    fluid: resource.as_ref().map(|resource| fluid_param(self.host, resource)),
-                    amount,
-                    capacity,
-                    fill_one,
-                });
-            }
-            Some(out)
-        })();
-        self.cache.fluids.push(FluidRead {
-            target: target_pos,
-            external: ctx.external,
-            part: ctx.part,
-            searched: searched.cloned(),
-            need,
-            result: result.clone(),
-        });
-        result
+                let fill_one = need.fill_one && asked.is_some_and(|(resource, handler)| probe_fluid(self.host, handler, index, resource, 1) > 0);
+                FluidSlotView { fluid: base.fluid.clone(), amount: base.amount, capacity, fill_one }
+            })
+            .collect();
+        known.answers.push((searched.cloned(), need, views.clone()));
+        Some(views)
     }
 
     fn has_items(&mut self, ctx: StmtCtx) -> bool {
@@ -275,8 +266,12 @@ impl World for ServerWorld<'_> {
     }
 
     fn contained_fluid(&mut self, stack: &StackParam) -> Option<FluidParam> {
-        let stack = stack_of(self.host, stack)?;
-        contained_fluid(self.host, &stack)
+        if let Some((_, known)) = self.cache.contained.iter().find(|(asked, _)| asked == stack) {
+            return known.clone();
+        }
+        let answer = stack_of(self.host, stack).and_then(|stack| contained_fluid(self.host, &stack));
+        self.cache.contained.push((stack.clone(), answer.clone()));
+        answer
     }
 
     fn mj(&mut self, ctx: StmtCtx) -> Option<(i64, i64)> {
