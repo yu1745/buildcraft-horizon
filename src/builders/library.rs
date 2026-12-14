@@ -1,0 +1,335 @@
+//! `buildcraftbuilders:library`: BCCE's `BlockElectronicLibrary` and `TileElectronicLibrary`.
+//!
+//! BCCE's client keeps a local blueprint directory and the server keeps its own; a download
+//! copies content into the client's directory and an upload sends the actual bytes back. WASM has
+//! no file system, so Horizon's library is the server's store seen through a list payload: the
+//! download row re-issues the used blueprint it was given (the content is already in the
+//! library), and the upload row turns a blank blueprint into the selected entry's used one. The
+//! transfer still runs at BCCE's 50 ticks.
+
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
+
+use mod_api::*;
+
+use super::items;
+use super::snapshot::snap::Key;
+use super::storage;
+
+pub const BLOCK: &str = "buildcraftbuilders:library";
+pub const MENU: &str = "buildcraftbuilders:library";
+pub const TRANSFER_TIME: i32 = 50;
+pub const DATA_SLOTS: usize = 4;
+
+/// The list a library screen shows: content hash, kind, name, owner, size. Encoded as text so
+/// the client needs no snapshot contents to draw the rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Entry {
+    pub hash: [u8; 32],
+    pub kind: u8,
+    pub name: String,
+    pub owner_name: String,
+    pub size: [i32; 3],
+}
+
+fn encode_list(entries: &[Entry]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for entry in entries {
+        out.extend_from_slice(&entry.hash);
+        out.push(entry.kind);
+        for side in entry.size {
+            out.extend_from_slice(&side.to_le_bytes());
+        }
+        for text in [&entry.name, &entry.owner_name] {
+            out.extend_from_slice(&(text.len() as u16).to_le_bytes());
+            out.extend_from_slice(text.as_bytes());
+        }
+    }
+    out
+}
+
+fn decode_list(bytes: &[u8]) -> Vec<Entry> {
+    let mut out = Vec::new();
+    let Some(count) = bytes.get(..4).and_then(|part| part.try_into().ok()).map(u32::from_le_bytes) else {
+        return out;
+    };
+    let mut at = 4;
+    for _ in 0..count.min(65536) {
+        let Some(hash) = bytes.get(at..at + 32).and_then(|part| part.try_into().ok()) else { break };
+        at += 32;
+        let Some(kind) = bytes.get(at).copied() else { break };
+        at += 1;
+        let mut size = [0i32; 3];
+        for side in &mut size {
+            let Some(value) = bytes.get(at..at + 4).and_then(|part| part.try_into().ok()).map(i32::from_le_bytes) else {
+                return out;
+            };
+            at += 4;
+            *side = value;
+        }
+        let mut text = || -> Option<String> {
+            let len = bytes.get(at..at + 2).and_then(|part| part.try_into().ok()).map(u16::from_le_bytes)?;
+            at += 2;
+            let text = bytes.get(at..at + len as usize)?;
+            at += len as usize;
+            String::from_utf8(text.to_vec()).ok()
+        };
+        let (Some(name), Some(owner_name)) = (text(), text()) else { break };
+        out.push(Entry { hash, kind, name, owner_name, size });
+    }
+    out
+}
+
+static CLIENT_LIST: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+static LIST_TOKEN: std::sync::OnceLock<ToClient<ListPayload>> = std::sync::OnceLock::new();
+
+#[derive(Clone, Debug, PartialEq, PayloadCodec)]
+pub struct ListPayload {
+    pub bytes: Vec<u8>,
+}
+
+fn receive_list(payload: ListPayload, _: &mut dyn IPayloadContext) -> Result<(), String> {
+    let entries = decode_list(&payload.bytes);
+    if let Ok(mut list) = CLIENT_LIST.lock() {
+        *list = entries;
+    }
+    Ok(())
+}
+
+pub fn client_entries() -> Vec<Entry> {
+    CLIENT_LIST.lock().map(|list| list.clone()).unwrap_or_default()
+}
+
+pub fn client_reset() {
+    if let Ok(mut list) = CLIENT_LIST.lock() {
+        list.clear();
+    }
+}
+
+pub fn register_payloads(r: &mut dyn Registrar) {
+    let mut handlers = r.payload_handlers();
+    let mut payloads = handlers.registrar("1");
+    let _ = LIST_TOKEN.set(payloads.play_to_client_typed(
+        PayloadId("buildcraftbuilders:library_list".to_owned()),
+        receive_list,
+    ));
+}
+
+/// Sends the library list to one player.
+pub fn send_list(host: &mut dyn ServerHost, player: PlayerRef) {
+    let entries: Vec<Entry> = storage::list(host)
+        .iter()
+        .filter_map(|key| {
+            let header = key.header.as_ref();
+            let snapshot = storage::get(host, key)?;
+            Some(Entry {
+                hash: key.hash,
+                kind: snapshot.kind as u8,
+                name: header.map_or_else(String::new, |header| header.name.clone()),
+                owner_name: header.map_or_else(String::new, |header| header.owner_name.clone()),
+                size: snapshot.size,
+            })
+        })
+        .collect();
+    if let Some(token) = LIST_TOKEN.get() {
+        let _ = token.send(host, player, &ListPayload { bytes: encode_list(&entries) });
+    }
+}
+
+fn int(nbt: &Compound, key: &str) -> i32 {
+    match nbt.get(&key.into()) {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    }
+}
+
+fn put_int(nbt: &mut Compound, key: &str, value: i32) {
+    nbt.insert(key.into(), Tag::Int(value));
+}
+
+fn text_of(nbt: &Compound, key: &str) -> String {
+    match nbt.get(&key.into()) {
+        Some(Tag::String(value)) => value.to_string().unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn put_text(nbt: &mut Compound, key: &str, value: &str) {
+    nbt.insert(key.into(), Tag::String(value.into()));
+}
+
+/// The key a player selected in this library, by player and position.
+static SELECTED: LazyLock<Mutex<BTreeMap<(u128, [i32; 3]), Key>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub fn reset() {
+    if let Ok(mut selected) = SELECTED.lock() {
+        selected.clear();
+    }
+    client_reset();
+}
+
+pub struct LibraryEntity;
+
+#[mod_api::horizon_part]
+impl BlockPart for LibraryEntity {}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for LibraryEntity {
+    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
+        crate::gui::menu::on_load(side, event);
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        let at = event.pos;
+        let dim = host.dimension().to_owned();
+        let Some(level) = host.level(&dim) else { return };
+        let mut nbt = event.entity.nbt.clone();
+        let down_out = event.entity.items.first().cloned().flatten();
+        let down_in = event.entity.items.get(1).cloned().flatten();
+        let up_in = event.entity.items.get(2).cloned().flatten();
+        let up_out = event.entity.items.get(3).cloned().flatten();
+        let mut changed = false;
+
+        // Download: a used snapshot in slot 1 becomes the same used snapshot in slot 0.
+        let download_key = down_in.as_ref().and_then(|stack| items::key_of(&*host, stack));
+        let mut down = int(&nbt, "ProgressDown");
+        if let Some((_, key)) = &download_key
+            && down_out.is_none()
+            && storage::has(host, key)
+        {
+            if down < 0 {
+                down = 0;
+            }
+            down += 1;
+            if down >= TRANSFER_TIME {
+                event.entity.items.resize(4, None);
+                event.entity.items[0] = down_in.clone();
+                event.entity.items[1] = None;
+                down = -1;
+            }
+            changed = true;
+        } else if down != -1 {
+            down = -1;
+            changed = true;
+        }
+
+        // Upload: a blank snapshot in slot 2 becomes the selected entry's used snapshot.
+        let up = int(&nbt, "ProgressUp");
+        let selection_key = text_of(&nbt, "Selected");
+        let selected_key = (!selection_key.is_empty())
+            .then(|| super::snapshot::sha256::from_hex(&selection_key))
+            .flatten()
+            .map(|hash| Key { hash, header: None });
+        let mut up_progress = up;
+        let blank = up_in.as_ref().is_some_and(|stack| items::kind_of(&*host, stack).is_some() && !items::key_of(&*host, stack).is_some());
+        if blank
+            && up_out.is_none()
+            && let Some(key) = &selected_key
+            && let Some(snapshot) = storage::get(host, key)
+        {
+            if up_progress < 0 {
+                up_progress = 0;
+            }
+            up_progress += 1;
+            if up_progress >= TRANSFER_TIME {
+                if let (Some(header), Some(stack)) = (snapshot.key.header.as_ref(), up_in.as_ref())
+                    && let Some(used) = items::used_stack(&*host, snapshot.kind, &snapshot.key, header)
+                {
+                    event.entity.items.resize(4, None);
+                    event.entity.items[3] = Some(used);
+                    event.entity.items[2] = stack.clone().shrink(1);
+                }
+                up_progress = -1;
+            }
+            changed = true;
+        } else if up_progress != -1 {
+            up_progress = -1;
+            changed = true;
+        }
+
+        if down != int(&nbt, "ProgressDown") {
+            put_int(&mut nbt, "ProgressDown", down);
+        }
+        if up_progress != int(&nbt, "ProgressUp") {
+            put_int(&mut nbt, "ProgressUp", up_progress);
+        }
+        let data = vec![down.max(0), up_progress.max(0).min(TRANSFER_TIME), 0, 0];
+        if event.entity.data != data {
+            event.entity.data = data;
+            changed = true;
+        }
+        crate::gui::menu::grown(host, event);
+        if changed {
+            event.entity.nbt = nbt;
+            *event.reply = BlockEntityTickReply::Changed;
+        }
+        let _ = level;
+    }
+
+    fn block_entity_update_tag(&self, _: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        Some(Compound::new())
+    }
+
+    fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        (event.block == BLOCK).then(|| crate::gui::screen(&super::library_gui::SCREEN))
+    }
+
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        crate::gui::frame::draw(host, event.draw, event.origin, event.data, &super::library_gui::SCREEN);
+    }
+
+    fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        crate::gui::frame::click(host, event.at, event.right, &super::library_gui::SCREEN)
+    }
+
+    fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        crate::gui::frame::tooltip(host, event.at, event.lines, &super::library_gui::SCREEN);
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        crate::gui::frame::press(host, event, &super::library_gui::SCREEN);
+    }
+
+}
+
+pub struct LibraryBlock;
+
+#[mod_api::horizon_part]
+impl BlockPart for LibraryBlock {
+    fn use_item_on(&self, _: &mut dyn ServerHost, _: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        Some(InteractionResult::TryWithEmptyHand)
+    }
+
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let level = host.player(event.click.player)?.level(host)?;
+        let pos = event.click.pos;
+        if let Some(entity) = host.block_entity(level, pos) {
+            let mut data = Vec::with_capacity(DATA_SLOTS);
+            data.resize(DATA_SLOTS, 0);
+            let _ = entity.set_data_slots(host, data);
+        }
+        if let Some(player) = host.player(event.click.player) {
+            send_list(host, player);
+        }
+        crate::gui::menu::open(host, event.click, level)
+    }
+}
+
+pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    let block = r.block_key(BLOCK);
+    let kind = r.block_entity_type("library").blocks(&[BLOCK]).build();
+    r.block_entity_part(&kind, LibraryEntity).map_err(|error| format!("{error:?}"))?;
+    r.block_part(block, LibraryBlock);
+    let _item = r.item_key(BLOCK);
+    let rules = crate::gui::menu::Rules { outputs: &[0, 3], ..Default::default() };
+    crate::gui::menu::declare(BLOCK, MENU, rules);
+    r.block_container(&block, rules.container(4, MENU));
+    register_payloads(r);
+    Ok(())
+}
