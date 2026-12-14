@@ -314,8 +314,11 @@ class Game:
         return at
 
     def close_menu(self):
-        self.raw("key", "escape", "tap", timeout=20)
-        self.wait(3)
+        # Escape with no menu open opens the pause menu, and a singleplayer world stops
+        # ticking then: only send it when a menu of ours is really on screen.
+        if self.status().get("screen") in ("container", "station", "inventory", "creative"):
+            self.raw("key", "escape", "tap", timeout=20)
+            self.wait(3)
 
     def given(self, item, count=1):
         self.raw("give", item, count, timeout=30)
@@ -758,7 +761,7 @@ def match(first, second):
     return float(np.mean(np.all(first == second, axis=-1)))
 
 
-def pixel(path, box, scale):
+def pixel(box, scale):
     return (round(box[0] * scale), round(box[1] * scale), round((box[0] + box[2]) * scale), round((box[1] + box[3]) * scale))
 
 
@@ -772,28 +775,38 @@ def ui(game, checks):
     game.raw("scroll-at", 600, 20, 0, timeout=30)  # pointer away from the panel
     game.wait(3)
     empty = game.screenshot("menu-empty.png")
+    # A statement with a parameter makes the parameter slot an empty normal slot; with no
+    # statement it is the blocked frame, which the gate baseline's empty action slot is not.
+    game.trigger("buildcraft:inventory.contains")
+    game.wait(4)
+    params_shot = game.screenshot("menu-param-empty.png")
     game.trigger("buildcraftcore:trigger.true")
     game.raw("scroll-at", 600, 20, 0, timeout=30)
-    game.wait(3)
+    game.wait(4)
     icon = game.screenshot("menu-trigger-true.png")
 
     current = Image.open(icon)
     scale = current.width / 640
     baseline = Image.open(BASELINE / "empty.png")
-    screen = json.loads((BASELINE / "screen.json").read_text())
-    left, top = screen["gui"]["left"], screen["gui"]["top"]
     trigger_box = (game.origin[0] + 8, game.origin[1] + 26, 18, 18)
     param_box = (game.origin[0] + 28, game.origin[1] + 26, 18, 18)
-    base_slot0 = (left + 8, top + 51, 18, 18)
-    base_slot1 = (left + 26, top + 51, 18, 18)
+    # `empty.png` is a 2x crop of the 176x135 gate panel: its two statement slots are at
+    # (61,16) and (97,16) (GuiGate's json layout), each an `18x18` `misc_slots` frame.
+    base_slot0 = (61, 16, 18, 18)
+    base_slot1 = (97, 16, 18, 18)
     frame = match(crop(Image.open(empty), pixel(trigger_box, scale)), crop(baseline, pixel(base_slot0, scale)))
-    param = match(crop(Image.open(empty), pixel(param_box, scale)), crop(baseline, pixel(base_slot1, scale)))
+    param = match(crop(Image.open(params_shot), pixel(param_box, scale)), crop(baseline, pixel(base_slot1, scale)))
     checks.that("ui: the statement slot frame matches the gate baseline slot pixel for pixel",
                 frame >= 0.99, {"match": frame, "box": trigger_box})
     checks.that("ui: the empty parameter slot matches the gate baseline's next slot",
                 param >= 0.99, {"match": param, "box": param_box})
-    source = Image.open(ROOT / "assets/buildcraftcore/textures/gui/triggers/trigger_true.png").convert("RGB")
-    source = source.resize((round(16 * scale), round(16 * scale)), Image.Resampling.NEAREST)
+    source = Image.open(ROOT / "assets/buildcraftcore/textures/gui/triggers/trigger_true.png").convert("RGBA")
+    # The slot's own fill (0xff8b8b8b) is what a transparent sprite pixel shows.
+    pixel_data = np.asarray(source, dtype=np.float32)
+    alpha = pixel_data[..., 3:4] / 255.0
+    fill = np.zeros((16, 16, 3), dtype=np.float32) + 139.0
+    composited = (pixel_data[..., :3] * alpha + fill * (1.0 - alpha)).round().astype(np.uint8)
+    source = Image.fromarray(composited, "RGB").resize((round(16 * scale), round(16 * scale)), Image.Resampling.NEAREST)
     icon_box = (game.origin[0] + 9, game.origin[1] + 27, 16, 16)
     drawn = crop(Image.open(icon), pixel(icon_box, scale))
     expected = np.asarray(source, dtype=np.int16)
