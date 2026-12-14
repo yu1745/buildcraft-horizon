@@ -6,7 +6,7 @@
 //! the only write point.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
@@ -31,6 +31,9 @@ thread_local! {
 }
 
 static ROBOTS: LazyLock<Mutex<BTreeMap<u32, LiveRobot>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Robots whose attachment was changed by a capability handler inside a host transaction. The
+/// hot table is stale until the next tick or the next command/read reloads the attachment.
+static TOUCHED: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 
 fn robots() -> &'static Mutex<BTreeMap<u32, LiveRobot>> {
     &ROBOTS
@@ -456,6 +459,24 @@ pub fn book_snapshot(host: &mut dyn ServerHost) -> StationBook {
     load_book(host)
 }
 
+pub fn mark_touched(entity: EntityRef) {
+    if let Ok(mut touched) = TOUCHED.lock() {
+        touched.insert(entity.id());
+    }
+}
+
+pub fn take_touched(entity: EntityRef) -> bool {
+    TOUCHED.lock().map(|mut touched| touched.remove(&entity.id())).unwrap_or(false)
+}
+
+pub fn read_state(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
+    load_saved(host, entity)
+}
+
+pub fn write_state(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
+    save_state(host, entity, state);
+}
+
 // ---------------------------------------------------------------------------------------
 // The hot table and the three layers
 // ---------------------------------------------------------------------------------------
@@ -526,6 +547,7 @@ fn take_hot(entity: u32) -> Option<LiveRobot> {
 }
 
 fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> LiveRobot {
+    let _ = take_touched(entity);
     let state = load_saved(host, entity);
     let mut hot = LiveRobot {
         entity,
@@ -602,6 +624,10 @@ pub fn with_state<R>(
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),
     };
+    if take_touched(entity) {
+        hot.state = load_saved(host, entity);
+        hot.dirty = false;
+    }
     let before_view = view_of(&hot.state);
     let answer = edit(&mut hot.state);
     if view_of(&hot.state) != before_view {
@@ -615,6 +641,11 @@ pub fn with_state<R>(
 
 pub fn state_of(host: &mut dyn ServerHost, entity: EntityRef) -> Option<RobotState> {
     if let Some(hot) = take_hot(entity.id()) {
+        let mut hot = hot;
+        if take_touched(entity) {
+            hot.state = load_saved(host, entity);
+            hot.dirty = false;
+        }
         let state = hot.state.clone();
         put_hot(hot);
         return Some(state);
@@ -754,6 +785,10 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),
     };
+    if take_touched(entity) {
+        hot.state = load_saved(host, entity);
+        hot.dirty = false;
+    }
 
     let lost = hot.state.battery.tick_loss();
     if lost != 0 {

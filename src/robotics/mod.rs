@@ -2,6 +2,7 @@
 //! docking stations. The host-independent rules live in [`core`]; everything that names a Horizon
 //! type is in the sibling modules.
 
+pub mod abilities;
 pub mod commands;
 pub mod core;
 pub mod entity;
@@ -12,6 +13,18 @@ use mod_api::*;
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let key = r.entity_type_key(entity::KIND);
     entity::set_key(key);
+    r.entity_capability_before_game(&ENTITY_ITEMS, entity::KIND, |_, entity, ()| {
+        Some(Box::new(abilities::RobotItems { entity }))
+    });
+    r.entity_capability(&ENTITY_FLUIDS, entity::KIND, |_, entity, _| {
+        Some(Box::new(abilities::RobotFluids { entity }))
+    });
+    r.entity_capability(&ENTITY_ENERGY, entity::KIND, |_, entity, _| {
+        Some(Box::new(abilities::RobotEnergy { entity }))
+    });
+    r.entity_capability(&abilities::ROBOT_MJ, entity::KIND, |_, entity, ()| {
+        Some(Box::new(abilities::RobotMj { entity }))
+    });
     Ok(())
 }
 
