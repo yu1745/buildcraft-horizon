@@ -6,6 +6,7 @@
 
 pub mod commands;
 pub mod chunkload;
+pub mod compat;
 pub mod core;
 pub mod energy;
 pub mod fluid;
@@ -29,6 +30,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
+        let ready = ready.and_then(|()| compat::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 
