@@ -467,6 +467,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         })(),
         "inv" => return crate::inventory::debug::run(host, event),
         "fluid" => return crate::fluid::commands::run(host, event),
+        "tank" => return crate::factory::tank::commands::run(host, event),
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -534,6 +535,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         event.commands.push(Command::op(usage, 2));
     }
     for usage in crate::fluid::commands::alpha_usages() {
+        event.commands.push(Command::op(usage, 2));
+    }
+    for usage in crate::factory::tank::commands::usages() {
         event.commands.push(Command::op(usage, 2));
     }
 }

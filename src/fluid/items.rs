@@ -318,6 +318,78 @@ impl ResourceHandler<FluidResource> for Empty {
     }
 }
 
+/// `ItemFragileFluidContainer.FragileFluidHandler`: a shard only gives its fluid out, as much as is
+/// asked for, and is gone once it is empty.
+struct ShardFluid {
+    place: ItemPlace,
+}
+
+impl ShardFluid {
+    fn held(&self, host: &mut dyn ServerHost) -> Option<(ItemResource, ItemStack, String, u32)> {
+        let resource = self.place.resource(host)?;
+        let stack = resource.to_stack(1)?;
+        let (id, amount) = crate::core::fragile::fluid(&stack)?;
+        Some((resource, stack, id, amount))
+    }
+}
+
+impl ResourceHandler<FluidResource> for ShardFluid {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        1
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
+        if index != 0 {
+            return None;
+        }
+        let (_, _, id, _) = self.held(host)?;
+        resource_of(host, &id, 1, None)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        if index != 0 {
+            return 0;
+        }
+        self.held(host).map_or(0, |(_, _, _, amount)| amount)
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, _: &FluidResource) -> u32 {
+        // A shard that carries the rest of a large tank holds more than the usual 500 mB.
+        if index != 0 {
+            return 0;
+        }
+        self.amount(host, 0).max(crate::core::fragile::MAX_FLUID_HELD)
+    }
+
+    fn is_valid(&self, _: &mut dyn ServerHost, _: usize, _: &FluidResource) -> bool {
+        false
+    }
+
+    fn insert(&self, _: &mut dyn ServerHost, _: &Transaction, _: usize, _: &FluidResource, _: u32) -> u32 {
+        0
+    }
+
+    fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &FluidResource, amount: u32) -> u32 {
+        if index != 0 || amount == 0 {
+            return 0;
+        }
+        let Some((held, stack, id, have)) = self.held(host) else { return 0 };
+        if id_of(host, resource).as_deref() != Some(id.as_str()) {
+            return 0;
+        }
+        let take = amount.min(have);
+        let done = if take == have {
+            self.place.extract(host, tx, &held, 1)
+        } else {
+            match crate::core::fragile::set_fluid(host, &stack, &id, have - take) {
+                Some(left) => self.place.exchange(host, tx, &ItemResource::of(&left), 1),
+                None => 0,
+            }
+        };
+        if done == 1 { take } else { 0 }
+    }
+}
+
 /// What a container item shows and says: the fluid it holds in its tooltip, and as the fluid its
 /// `neoforge:fluid_container` model draws.
 pub struct FluidItem;
@@ -344,7 +416,7 @@ pub fn is_container(host: &dyn ClientHost, stack: &ItemStack) -> bool {
     let id = stack.item().id(host);
     // The empty bucket too: a click the client does not claim is followed by an item use, which the
     // server then runs with the bucket it has just filled, pouring it out again.
-    id == "minecraft:bucket" || id.ends_with("_bucket") || contents(stack).is_some()
+    id == "minecraft:bucket" || id.ends_with("_bucket") || contents(stack).is_some() || crate::core::fragile::fluid(stack).is_some()
 }
 
 /// Makes `item` a fluid container: its part shows the fluid it holds, and it answers
@@ -412,4 +484,7 @@ pub fn register(r: &mut dyn Registrar) {
         Some(Box::new(Empty { place: place.clone() }) as Box<dyn ResourceHandler<FluidResource>>)
     });
     register_container(r, CANISTER, CANISTER_CAPACITY);
+    r.item_capability(&ITEM_FLUIDS, crate::core::items::FRAGILE_FLUID_SHARD, |_, place| {
+        Some(Box::new(ShardFluid { place: place.clone() }) as Box<dyn ResourceHandler<FluidResource>>)
+    });
 }

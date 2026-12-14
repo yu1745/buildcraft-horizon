@@ -540,6 +540,15 @@ pub fn fluid_of(host: &dyn Host, resource: &FluidResource) -> Option<FluidId> {
     resource.fluid().key().map(|key| FluidId::new(&key.id(host)))
 }
 
+/// `FluidCompatRegistry.areEquivalent`: two non-empty stacks hold the same fluid (an alias group
+/// counts) and the same data components. Work package 14's tank column needs this without a tank
+/// to ask: `Tank::is_fluid_valid` is the same rule with one side already held.
+pub fn equivalent(first: &GameStack, second: &GameStack) -> bool {
+    !first.fluid.is_empty()
+        && !second.fluid.is_empty()
+        && compat().equivalent(Some(first), Some(second))
+}
+
 /// The components a resource carries, as the tank logic knows them.
 pub fn components_of(resource: &FluidResource) -> Data {
     resource.to_stack(1).components.map(|components| components.as_nbt().clone())

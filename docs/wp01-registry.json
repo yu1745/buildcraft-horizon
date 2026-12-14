@@ -502,7 +502,7 @@
    "id": "buildcraftfactory:tank",
    "owner": "14",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:chute",
@@ -1398,7 +1398,7 @@
    "id": "buildcraftfactory:tank",
    "owner": "14",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:chute",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 36）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 37）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2368,6 +2368,7 @@
     "buildcraftcore:paintbrush/orange",
     "buildcraftcore:paintbrush/white",
     "buildcraftcore:map_location",
+    "buildcraftfactory:tank",
     "buildcraftcore:redstone_control_module",
     "buildcraftcore:volume_box"
    ]
@@ -3557,9 +3558,7 @@
     "buildcraftfactory:tank",
     "minecraft:redstone_torch"
    ],
-   "missing": [
-    "buildcraftfactory:tank"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -3575,9 +3574,7 @@
     "minecraft:iron_bars",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftfactory:tank"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4087,9 +4084,7 @@
     "minecraft:iron_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftfactory:tank"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4103,7 +4098,7 @@
     "minecraft:glass"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7376,7 +7371,7 @@
   {
    "id": "buildcraftfactory:blocks/tank",
    "owner": "14",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:blocks/requester",
@@ -7751,6 +7746,7 @@
    "buildcraftenergy:engine_iron",
    "buildcraftenergy:engine_stone",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:tank",
    "buildcraftlib:fluid_canister",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
@@ -7823,6 +7819,7 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:tank",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
    "buildcraftlib:fluid_small",
@@ -7871,6 +7868,7 @@
      "buildcraftcore:map_location",
      "buildcraftcore:marker_connector",
      "buildcraftcore:redstone_control_module",
+     "buildcraftfactory:tank",
      "buildcraftenergy:mj_dynamo",
      "buildcraftcompat:mj_converter"
     ]
@@ -7978,6 +7976,7 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftenergy:",
+   "buildcraftfactory:",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
@@ -7998,6 +7997,7 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:tank",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
    "buildcraftlib:fluid_small",
