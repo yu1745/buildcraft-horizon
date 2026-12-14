@@ -449,6 +449,7 @@ struct Runtime {
     skipped: i64,
     stuck: i64,
     status: i32,
+    debug_skip: String,
 }
 
 impl Runtime {
@@ -996,6 +997,7 @@ fn init_runtime(
         skipped: long(nbt, SKIPPED_COUNT),
         stuck: long(nbt, STUCK_COUNT),
         status: 0,
+        debug_skip: String::new(),
     })
 }
 
@@ -1444,17 +1446,26 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
     runtime.place_cursor = cursor;
     let space = task::MAX_QUEUED_TASKS.saturating_sub(runtime.place_tasks.len());
     let mut added = 0usize;
+    let found_count = found.len();
+    let mut skipped = String::new();
     for index in found {
         if added >= space {
             break;
         }
-        if !has_enough_index(host, runtime, items, index)
-            || !is_ready_to_place(host, level, runtime, index)
-            || !can_place_index(host, level, runtime, index)
-        {
+        if !has_enough_index(host, runtime, items, index) {
+            skipped = format!("not_enough@{index}");
+            continue;
+        }
+        if !is_ready_to_place(host, level, runtime, index) {
+            skipped = format!("not_ready@{index}");
+            continue;
+        }
+        if !can_place_index(host, level, runtime, index) {
+            skipped = format!("cannot_place@{index}");
             continue;
         }
         let Some((req_items, req_fluids, template_item)) = place_requirements(host, runtime, items, index) else {
+            skipped = format!("no_requirements@{index}");
             continue;
         };
         if runtime.kind == Kind::Blueprint {
@@ -1475,6 +1486,9 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
         runtime.reserve_place(&task);
         runtime.place_tasks.push(task);
         added += 1;
+    }
+    if found_count > 0 || !skipped.is_empty() {
+        runtime.debug_skip = format!("found={found_count},added={added},{skipped}");
     }
 }
 
@@ -1685,17 +1699,12 @@ fn execute_place(
             }
             return false;
         };
-        let placed = mod_api::backend_mut_of(&mut *host)
-            .and_then(|backend| backend.level_use_item_on_block(level, pos, stack, Direction::Up).ok())
-            .is_some_and(|result| {
-                matches!(
-                    result,
-                    InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume
-                )
-            })
-            && !air_at(&*host, level, pos);
+        let placed = template_use_selector(host, level, pos, stack);
         if !placed && let Some(stacks) = taken {
             refund_item_stacks(host, level, runtime.pos, items, stacks);
+        }
+        if placed {
+            runtime.placed = runtime.placed.saturating_add(1);
         }
         return placed;
     }
@@ -1729,6 +1738,63 @@ fn execute_place(
     }
     runtime.placed = runtime.placed.saturating_add(1);
     true
+}
+
+/// `TemplateHandlerDefault`: use the selector item on the destination cell, facing up. Horizon's
+/// `level_use_item_on_block` resolves a click on air to the cell above it (air is not marked
+/// replaceable for that path), so click a solid neighbour whose face points into `pos` instead;
+/// the item still runs its whole placement path. A floating cell with no solid neighbour falls
+/// back to placing the item's block directly.
+fn template_use_selector(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    stack: ItemStack,
+) -> bool {
+    let directions = [
+        (Direction::Up, [0, -1, 0]),
+        (Direction::Down, [0, 1, 0]),
+        (Direction::North, [0, 0, 1]),
+        (Direction::South, [0, 0, -1]),
+        (Direction::West, [1, 0, 0]),
+        (Direction::East, [-1, 0, 0]),
+    ];
+    for (face, offset) in directions {
+        let neighbour = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
+        let Some(state) = level.block_state(&*host, neighbour) else { continue };
+        if host.block_states().replaceable(state).unwrap_or(false) || air_at(&*host, level, neighbour) {
+            continue;
+        }
+        let result = mod_api::backend_mut_of(&mut *host)
+            .and_then(|backend| backend.level_use_item_on_block(level, neighbour, stack.clone(), face).ok());
+        if result.is_some_and(|answer| {
+            matches!(
+                answer,
+                InteractionResult::Success | InteractionResult::SuccessServer | InteractionResult::Consume
+            )
+        }) && !air_at(&*host, level, pos)
+        {
+            return true;
+        }
+    }
+    let item_block = host.item_block(stack.item());
+    let Some(block_key) = item_block else { return false };
+    let Some(state) = host.block_state_default(block_key) else { return false };
+    let Some(state_name) = host.block_state_string(state) else { return false };
+    let block = schematic::SchematicBlock {
+        kind: BlockKind::Default,
+        state: state_name.clone(),
+        is_flowing: false,
+        required_offsets: Vec::new(),
+        ignored_properties: Vec::new(),
+        tile_nbt: None,
+        deferred: Vec::new(),
+        tile_rotation: 0,
+        place_block: state_name,
+        update_offsets: Vec::new(),
+        replaceable: Vec::new(),
+    };
+    place::place_transaction(host, level, pos, &block)
 }
 
 /// Fill already placed containers from the blueprint's deferred contents: at most 64 cells
@@ -2765,6 +2831,132 @@ fn menu_view(runtime: &Runtime) -> crate::builders::builder_gui::MenuView {
 
 pub struct BuilderBlock;
 
+fn consume_one_held(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    hand: Hand,
+) {
+    if player.is_creative(&*host) == Some(true) {
+        return;
+    }
+    let Some(slot) = crate::core::hand_slot(&*host, &player, hand) else { return };
+    let Some(slots) = player.inventory_slots(&*host) else { return };
+    let Some((_, stack)) = slots.iter().find(|(index, _)| *index == slot) else { return };
+    let rest = stack.clone().shrink(1).filter(|rest| rest.count() > 0);
+    let _ = player.set_inventory_slot(host, slot, rest);
+}
+
+fn return_module_item(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    player: PlayerRef,
+    at: Pos,
+) {
+    let Some(key) = Identifier::parse(crate::core::items::REDSTONE_CONTROL_MODULE)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        return;
+    };
+    let stack = ItemStack::of(key);
+    let mut returned = false;
+    if let Some(slots) = player.inventory_slots(&*host) {
+        for (slot, existing) in &slots {
+            if existing.item() == key && existing.count() < host.max_stack_size(key).unwrap_or(64) {
+                let mut next = existing.clone();
+                let _ = next.set_count(next.count() + 1);
+                if player.set_inventory_slot(&mut *host, *slot, Some(next)).is_ok() {
+                    returned = true;
+                    break;
+                }
+            }
+        }
+        if !returned && let Some((slot, _)) = slots.iter().find(|(index, stack)| *index < 36 && stack.count() == 0) {
+            if player.set_inventory_slot(&mut *host, *slot, Some(stack.clone())).is_ok() {
+                returned = true;
+            }
+        }
+    }
+    if !returned {
+        let _ = level.spawn_item(
+            host,
+            f64::from(at[0]) + 0.5,
+            f64::from(at[1]) + 0.5,
+            f64::from(at[2]) + 0.5,
+            stack,
+            10,
+        );
+    }
+}
+
+/// `RedstoneModuleInteractions.onRightClickBlock`: install the control module with its item,
+/// remove it with a wrench. Both sides claim the click so no menu opens and no second item use
+/// follows.
+pub fn redstone_module_click(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let click = event.click;
+    let Some(stack) = click.stack else { return Flow::Continue };
+    let dimension = click.dimension.key().id().to_owned();
+    let module_id = crate::core::items::REDSTONE_CONTROL_MODULE;
+    match host {
+        HostSide::Client(client) => {
+            let Some(level) = client.level(&dimension) else { return Flow::Continue };
+            let Some(state) = level.block_state(&*client, click.pos) else { return Flow::Continue };
+            let Some(name) = client.block_state_string(state) else { return Flow::Continue };
+            if !name.starts_with(BLOCK) {
+                return Flow::Continue;
+            }
+            let module = stack.item().id(&*client) == module_id;
+            let wrench = crate::core::wrench::is_wrench(&*client, stack);
+            let installed = name.contains("redstone_module=true");
+            if !((module && !installed) || (wrench && installed)) {
+                return Flow::Continue;
+            }
+            *event.use_block = TriState::False;
+            *event.use_item = TriState::False;
+            *event.cancellation_result = InteractionResult::Success;
+            Flow::Cancel
+        }
+        HostSide::Server(server) => {
+            let Some(level) = server.level(&dimension) else { return Flow::Continue };
+            let Some(state) = level.block_state(&*server, click.pos) else { return Flow::Continue };
+            let Some(name) = server.block_state_string(state) else { return Flow::Continue };
+            if !name.starts_with(BLOCK) {
+                return Flow::Continue;
+            }
+            let module = stack.item().id(&*server) == module_id;
+            let wrench = crate::core::wrench::is_wrench(&*server, stack);
+            let Some(entity) = server.block_entity(level, click.pos) else { return Flow::Continue };
+            let mut nbt = entity.data(&*server).unwrap_or_default();
+            let installed = flag(&nbt, REDSTONE_MODULE, false) || name.contains("redstone_module=true");
+            if module && !installed {
+                put_flag(&mut nbt, REDSTONE_MODULE, true);
+                if entity.replace_data(&mut *server, nbt).is_err() {
+                    return Flow::Continue;
+                }
+                let _ = server.set_block_property(click.pos, "redstone_module", "true");
+                if let Some(player) = server.player(click.player) {
+                    consume_one_held(&mut *server, player, click.hand);
+                }
+            } else if wrench && installed {
+                put_flag(&mut nbt, REDSTONE_MODULE, false);
+                if entity.replace_data(&mut *server, nbt).is_err() {
+                    return Flow::Continue;
+                }
+                let _ = server.set_block_property(click.pos, "redstone_module", "false");
+                if let Some(player) = server.player(click.player) {
+                    return_module_item(&mut *server, level, player, click.pos);
+                }
+            } else {
+                return Flow::Continue;
+            }
+            *event.use_block = TriState::False;
+            *event.use_item = TriState::False;
+            *event.cancellation_result = InteractionResult::Success;
+            Flow::Cancel
+        }
+    }
+}
+
 #[mod_api::horizon_part]
 impl BlockPart for BuilderBlock {
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
@@ -2990,19 +3182,22 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
             runtime.unknown,
             runtime.correct,
             runtime.cells(),
+            runtime.to_break,
+            runtime.to_place,
             runtime.need_material,
             runtime.can_rotate,
             runtime.can_excavate,
             runtime.low,
             runtime.high,
+            runtime.debug_skip.clone(),
         )
     }));
     if let Some(r) = runtime {
         return format!(
-            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} need_material={} can_rotate={} can_excavate={} low=[{},{},{}] high=[{},{},{}]",
+            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} to_break={} to_place={} need_material={} can_rotate={} can_excavate={} low=[{},{},{}] high=[{},{},{}] skip={}",
             match r.0 { Kind::Blueprint => "blueprint", Kind::Template => "template" },
-            r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14, r.15, r.16, r.17, r.18, r.19, r.20, r.21, r.22,
-            r.23[0], r.23[1], r.23[2], r.24[0], r.24[1], r.24[2]
+            r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14, r.15, r.16, r.17, r.18, r.19, r.20, r.21, r.22, r.23, r.24,
+            r.25[0], r.25[1], r.25[2], r.26[0], r.26[1], r.26[2], r.27
         );
     }
     let Some(level) = host.level(&dimension) else { return "none".into() };
@@ -3020,7 +3215,7 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
     let received = long(&data, "EnergyReceived").max(0);
     let spent = long(&data, "EnergySpent").max(0);
     format!(
-        "kind={kind} status={status} paused={paused} done={done} battery={} capacity={} received={received} spent={spent} reserved=0 pending_refund=0 base_index={base_index} bases=0 placed={placed} broken={broken} break_tasks=0 place_tasks=0 deferred=0 unknown=0 correct=0 cells=0 need_material=false can_rotate=false can_excavate=false low=[{},{},{}] high=[{},{},{}]",
+        "kind={kind} status={status} paused={paused} done={done} battery={} capacity={} received={received} spent={spent} reserved=0 pending_refund=0 base_index={base_index} bases=0 placed={placed} broken={broken} break_tasks=0 place_tasks=0 deferred=0 unknown=0 correct=0 cells=0 to_break=0 to_place=0 need_material=false can_rotate=false can_excavate=false low=[{},{},{}] high=[{},{},{}] skip=",
         battery.stored(),
         battery.capacity(),
         low[0], low[1], low[2], high[0], high[1], high[2]

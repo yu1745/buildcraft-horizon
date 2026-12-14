@@ -41,6 +41,11 @@ SOCKET_ERRORS = (ControlError, OSError, ValueError)
 PARTS = {
     "probe": ("probe:", ("wp21-probe-",)),
     "mixed": ("mixed:", ("wp21-mixed-",)),
+    "template": ("template:", ("wp21-template-",)),
+    "excavate": ("excavate:", ("wp21-excavate-",)),
+    "shortage": ("shortage:", ("wp21-shortage-",)),
+    "energy": ("energy:", ("wp21-energy-",)),
+    "pause": ("pause:", ("wp21-pause-",)),
 }
 
 
@@ -309,6 +314,64 @@ def snapshot_hash(game):
     return None
 
 
+def wait_ticks(game, predicate, limit=300, step=3):
+    for _ in range(limit):
+        game.wait(step)
+        value = predicate()
+        if value:
+            return value
+    return predicate()
+
+
+def supply(game, builder, item, count):
+    game.raw("container", *builder, item, count, timeout=30)
+
+
+def close_menu(game):
+    try:
+        game.raw("close", timeout=30)
+    except SOCKET_ERRORS:
+        pass
+    game.wait(3)
+
+
+def scan_area(game, table, source, size, blank=BLUEPRINT, setup=None):
+    x0, y0, z0 = source
+    sx, sy, sz = size
+    game.command(f"fill {x0} {y0} {z0} {x0 + sx - 1} {y0 + sy - 1} {z0 + sz - 1} minecraft:air")
+    if setup:
+        setup()
+    make_architect(game, table)
+    game.command(
+        f"data merge block {table[0]} {table[1]} {table[2]} "
+        f"{{Min:[I;{x0},{y0},{z0}],Max:[I;{x0 + sx - 1},{y0 + sy - 1},{z0 + sz - 1}],Valid:1b,MarkerBox:0b}}"
+    )
+    game.empty_hand()
+    used = scan_one(game, table, blank=blank)
+    if used is None:
+        return None
+    click_widget(game, "slot-301", "slot-0")
+    close_menu(game)
+    return snapshot_hash(game)
+
+
+def put_blueprint_in_builder(game, builder, face="south"):
+    open_builder(game, builder, face)
+    ui = game.ui()
+    # The used blueprint sits in the player's first hotbar slot after `scan_one`.
+    click_widget(game, "slot-0", "slot-300")
+    game.wait(5)
+    close_menu(game)
+
+
+def simple_stone_blueprint(game, source=(10, TOP, 0), size=(2, 1, 1), blank=BLUEPRINT):
+    def setup():
+        x0, y0, z0 = source
+        sx, sy, sz = size
+        game.command(f"fill {x0} {y0} {z0} {x0 + sx - 1} {y0 + sy - 1} {z0 + sz - 1} minecraft:stone")
+    return scan_area(game, (10, TOP, 4), source, size, blank=blank, setup=setup)
+
+
 def click_widget(game, widget, target=None):
     ui = game.ui()
     bounds = ui[widget]["bounds"]
@@ -318,6 +381,35 @@ def click_widget(game, widget, target=None):
         bounds = ui[target]["bounds"]
         game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
         game.wait(2)
+
+
+def click_at(game, x, y):
+    game.raw("click-at", round(x), round(y), timeout=30)
+    game.wait(3)
+
+
+PANEL_ORIGIN = (192, 69)
+
+
+def click_builder_switch(game, index):
+    """Click one of the builder's three switches: 0 needMaterial, 1 rotate, 2 excavate."""
+    x = PANEL_ORIGIN[0] + 178 + index * 18 + 9
+    y = PANEL_ORIGIN[1] + 196 + 9
+    click_at(game, x, y)
+
+
+def toggle_architect_creative(game, table):
+    game.raw("look-at", "block", *table, "south", timeout=30)
+    game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    ui = game.ui()
+    mode = ui.get("mode")
+    if mode is None:
+        return False
+    click_at(game, mode["bounds"][0] + mode["bounds"][2] / 2, mode["bounds"][1] + mode["bounds"][3] / 2)
+    game.wait(4)
+    close_menu(game)
+    return True
 
 
 def builder_state(game, pos):
@@ -336,6 +428,30 @@ def resource_counts(game, pos):
         if stack:
             out[stack["item"]] = out.get(stack["item"], 0) + stack["count"]
     return out
+
+
+def blueprint_box(state):
+    low = [int(v) for v in re.findall(r"-?\d+", state["low"])]
+    high = [int(v) for v in re.findall(r"-?\d+", state["high"])]
+    return low, high
+
+
+def engine_pushed(game, pos):
+    lines = game.command(f"data get block {pos[0]} {pos[1]} {pos[2]} Pushed")
+    text = " ".join(lines)
+    match = re.search(r"Pushed:\s*(\d+)L", text)
+    return int(match.group(1)) if match else None
+
+
+def expected_place_spend(builder, cells):
+    total = 0
+    for cell in cells:
+        dx = cell[0] - builder[0]
+        dy = cell[1] - builder[1]
+        dz = cell[2] - builder[2]
+        target = int(math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) * 10 * 1_000_000))
+        total += (target + 1) // 2
+    return total
 
 
 def state_parts(text):
@@ -670,6 +786,235 @@ def mixed(game, checks):
         fluid = game.bc("fluid", "contents", *builder)
         checks.that(f"mixed {facing}: 1000 mB of water is left in the tanks after placing 1000 mB",
                     "water" in fluid and "1000" in fluid, fluid)
+
+
+def template(game, checks):
+    """A scanned template builds every filled cell with the selector block and leaves holes air."""
+    game.new_world("template")
+    source, size = (10, TOP, 0), (4, 1, 2)
+
+    def setup():
+        game.set(11, TOP, 0, "minecraft:stone")
+        game.set(12, TOP, 1, "minecraft:oak_planks")
+
+    hsh = scan_area(game, (10, TOP, 4), source, size, blank=TEMPLATE, setup=setup)
+    checks.that("template: the 4x1x2 template scans", hsh is not None, hsh)
+    line = game.bc("snapshot")
+    checks.that("template: the library entry is 4x1x2 template",
+                " template 4x1x2 " in line, line)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    loaded = builder_state(game, builder)
+    checks.that("template: the builder loads the template (kind=template, 8 cells)",
+                loaded.get("kind") == "template" and loaded.get("cells") == "8", loaded)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 10)
+    wait_done(game, builder, checks, "template")
+    state = builder_state(game, builder)
+    checks.that("template: the template completes all filled cells",
+                state.get("done") == "true" and state.get("placed") == "2", state)
+    low, high = blueprint_box(state)
+    bad = []
+    filled = {(1, 0, 0), (2, 0, 1)}
+    for z in range(size[2]):
+        for y in range(size[1]):
+            for x in range(size[0]):
+                pos = (low[0] + x, low[1] + y, low[2] + z)
+                got = game.block(*pos)
+                want = "minecraft:stone" if (x, y, z) in filled else "minecraft:air"
+                if not got.startswith(want):
+                    bad.append((pos, got, want))
+    checks.that("template: filled cells got the selector block and holes stayed air",
+                not bad, bad[:8])
+    left = resource_counts(game, builder)
+    checks.that("template: two selector stones were consumed and the template returned",
+                left.get("minecraft:stone") == 8 and left.get(TEMPLATE) == 1 and left.get(BLUEPRINT, 0) == 0,
+                left)
+
+
+def excavate_pair(game, tag):
+    """A fresh world with a 2x1x2 blueprint in a builder; returns (builder, low, high)."""
+    game.new_world(tag)
+    source, size = (10, TOP, 0), (2, 1, 2)
+
+    def setup():
+        game.set(10, TOP, 0, "minecraft:stone")
+        game.set(11, TOP, 1, "minecraft:stone")
+
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=setup)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    return hsh, builder, face, low, high
+
+
+def excavate(game, checks):
+    """Debris and air cells are dug with canExcavate on, stay pending when off, and bedrock is left."""
+    hsh, builder, face, low, high = excavate_pair(game, "excavate")
+    checks.that("excavate: the 2x1x2 blueprint scans", hsh is not None, hsh)
+    stone_cells = [(low[0], low[1], low[2]), (low[0] + 1, low[1], low[2] + 1)]
+    air_cells = [(low[0] + 1, low[1], low[2]), (low[0], low[1], low[2] + 1)]
+    game.set(*stone_cells[0], "minecraft:dirt")
+    game.set(*air_cells[0], "minecraft:cobblestone")
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 2)
+    wait_done(game, builder, checks, "excavate on")
+    state = builder_state(game, builder)
+    final = [game.block(*stone_cells[0]), game.block(*stone_cells[1]),
+             game.block(*air_cells[0]), game.block(*air_cells[1])]
+    checks.that("excavate on: debris and the stray block are broken, both stones placed",
+                state.get("done") == "true" and state.get("placed") == "2"
+                and int(state.get("broken", "0")) >= 2
+                and final[0].startswith("minecraft:stone") and final[1].startswith("minecraft:stone")
+                and final[2].startswith("minecraft:air") and final[3].startswith("minecraft:air"),
+                f"state={state} final={final}")
+
+    # The same blueprint with canExcavate turned off by the GUI switch: debris stays, the
+    # empty stone cell is still built, and toggling it back on completes the job.
+    hsh, builder2, face2, low, high = excavate_pair(game, "excavate-off")
+    checks.that("excavate: the 2x1x2 blueprint scans for the off case", hsh is not None, hsh)
+    open_builder(game, builder2, face2)
+    click_builder_switch(game, 2)
+    close_menu(game)
+    state = builder_state(game, builder2)
+    checks.that("excavate off: the GUI switch clears can_excavate",
+                state.get("can_excavate") == "false", state)
+    stone2 = [(low[0], low[1], low[2]), (low[0] + 1, low[1], low[2] + 1)]
+    air2 = [(low[0] + 1, low[1], low[2]), (low[0], low[1], low[2] + 1)]
+    game.set(*stone2[0], "minecraft:dirt")
+    game.set(*air2[0], "minecraft:cobblestone")
+    charge_full(game, builder2)
+    # Only one stone: with excavate off the builder places the free cell and waits. Turning
+    # excavate back on digs the debris, then waits for the second stone instead of finishing
+    # before the toggle can be observed.
+    supply(game, builder2, "minecraft:stone", 1)
+    game.wait(50)
+    state = builder_state(game, builder2)
+    checks.that("excavate off: the builder does not dig the debris or stray block",
+                state.get("done") == "false" and state.get("broken") == "0"
+                and state.get("can_excavate") == "false"
+                and state.get("placed") == "1"
+                and game.block(*stone2[0]).startswith("minecraft:dirt")
+                and game.block(*air2[0]).startswith("minecraft:cobblestone"),
+                f"state={state} dirt={game.block(*stone2[0])} stray={game.block(*air2[0])}")
+    open_builder(game, builder2, face2)
+    click_builder_switch(game, 2)
+    close_menu(game)
+    state = builder_state(game, builder2)
+    checks.that("excavate off: the GUI switch turns it back on",
+                state.get("can_excavate") == "true" and state.get("done") == "false"
+                and state.get("broken") == "2"
+                and game.block(*air2[0]).startswith("minecraft:air"),
+                f"state={state} stray={game.block(*air2[0])}")
+    supply(game, builder2, "minecraft:stone", 1)
+    wait_done(game, builder2, checks, "excavate re-enabled", keep_full=True)
+    state = builder_state(game, builder2)
+    final = [game.block(*stone2[0]), game.block(*stone2[1]),
+             game.block(*air2[0]), game.block(*air2[1])]
+    checks.that("excavate re-enabled: the paused cells finish and match the blueprint",
+                state.get("done") == "true" and int(state.get("broken", "0")) >= 2
+                and final[0].startswith("minecraft:stone") and final[1].startswith("minecraft:stone")
+                and final[2].startswith("minecraft:air") and final[3].startswith("minecraft:air"),
+                f"state={state} final={final}")
+
+    # A single bedrock cell cannot be excavated, so the builder stays unfinished and leaves it.
+    game.new_world("excavate-bedrock")
+    source1, size1 = (10, TOP, 0), (1, 1, 1)
+    hsh = scan_area(game, (10, TOP, 4), source1, size1,
+                    setup=lambda: game.set(10, TOP, 0, "minecraft:stone"))
+    checks.that("excavate: the 1x1x1 blueprint scans", hsh is not None, hsh)
+    builder3 = (0, TOP, 2)
+    face3 = place_builder(game, builder3, "south")
+    put_blueprint_in_builder(game, builder3, face3)
+    low, high = blueprint_box(builder_state(game, builder3))
+    game.set(*low, "minecraft:bedrock")
+    charge_full(game, builder3)
+    supply(game, builder3, "minecraft:stone", 1)
+    game.wait(60)
+    state = builder_state(game, builder3)
+    checks.that("excavate: bedrock is never broken and the job does not claim completion",
+                state.get("done") == "false" and state.get("broken") == "0"
+                and state.get("break_tasks") == "0"
+                and game.block(*low).startswith("minecraft:bedrock"),
+                f"state={state} block={game.block(*low)}")
+
+
+def shortage(game, checks):
+    """Missing planks stop the job with the right requirement display; creative waives materials."""
+    game.new_world("shortage")
+    source, size = (10, TOP, 0), (2, 1, 2)
+
+    def setup():
+        for x in (10, 11):
+            game.set(x, TOP, 0, "minecraft:stone")
+            game.set(x, TOP, 1, "minecraft:oak_planks")
+
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=setup)
+    checks.that("shortage: the mixed-material 2x1x2 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 2)
+    game.wait(60)
+    state = builder_state(game, builder)
+    display = game.bc("builder", "display", *builder)
+    checks.that("shortage: the two stone cells finish while the two plank cells wait",
+                state.get("done") == "false" and state.get("placed") == "2"
+                and game.block(low[0], low[1], low[2]).startswith("minecraft:stone")
+                and game.block(low[0] + 1, low[1], low[2]).startswith("minecraft:stone")
+                and game.block(low[0], low[1], low[2] + 1).startswith("minecraft:air"),
+                state)
+    checks.that("shortage: the requirement display asks for exactly two oak planks",
+                "minecraft:oak_planksx2" in display and "minecraft:stone" not in display, display)
+    supply(game, builder, "minecraft:oak_planks", 2)
+    wait_done(game, builder, checks, "shortage")
+    state = builder_state(game, builder)
+    final = [game.block(low[0] + x, low[1], low[2] + z) for z in range(2) for x in range(2)]
+    checks.that("shortage: supplying planks resumes and completes the blueprint",
+                state.get("done") == "true" and state.get("placed") == "4"
+                and all(text.startswith("minecraft:stone" if index < 2 else "minecraft:oak_planks")
+                        for index, text in enumerate(final)),
+                f"state={state} final={final}")
+
+    # Creative insertion of a blueprint allowing creative mode needs no materials at all.
+    game.new_world("shortage-creative")
+    source2, size2 = (10, TOP, 0), (2, 1, 1)
+    game.command(f"fill 10 {TOP} 0 11 {TOP} 0 minecraft:stone")
+    make_architect(game, (10, TOP, 4))
+    toggled = toggle_architect_creative(game, (10, TOP, 4))
+    game.command(f"data merge block 10 {TOP} 4 "
+                 f"{{Min:[I;10,{TOP},0],Max:[I;11,{TOP},0],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    used = scan_one(game, (10, TOP, 4))
+    checks.that("shortage: the blueprint scans with AllowCreative enabled",
+                toggled and used is not None, f"toggled={toggled} used={used is not None}")
+    if used is None:
+        return
+    click_widget(game, "slot-301", "slot-0")
+    close_menu(game)
+    builder2 = (0, TOP, 2)
+    face2 = place_builder(game, builder2, "south")
+    put_blueprint_in_builder(game, builder2, face2)
+    loaded = builder_state(game, builder2)
+    checks.that("shortage: a creative inserter of an allowCreative blueprint sets need_material=false",
+                loaded.get("kind") == "blueprint" and loaded.get("need_material") == "false", loaded)
+    charge_full(game, builder2)
+    wait_done(game, builder2, checks, "shortage creative", keep_full=True)
+    state = builder_state(game, builder2)
+    low, high = blueprint_box(state)
+    placed = [game.block(low[0], low[1], low[2]), game.block(low[0] + 1, low[1], low[2])]
+    left = resource_counts(game, builder2)
+    checks.that("shortage: the creative blueprint builds without consuming any material",
+                state.get("done") == "true" and state.get("placed") == "2"
+                and all(text.startswith("minecraft:stone") for text in placed)
+                and left == {BLUEPRINT: 1},
+                f"state={state} placed={placed} left={left}")
 
 
 def main():
