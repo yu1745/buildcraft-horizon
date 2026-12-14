@@ -3,6 +3,8 @@
 
 #[path = "../src/statement/core.rs"]
 mod core;
+#[path = "../src/statement/gates.rs"]
+mod gates;
 
 use core::*;
 
@@ -471,4 +473,82 @@ fn a_rule_resolves_an_empty_action_slot_as_reported_by_the_trigger_group() {
     let result = resolve(&mut world, &mut rules, &[], false);
     assert_eq!(result.action_on, [true]);
     assert!(!result.is_on);
+}
+
+#[test]
+fn one_position_keeps_a_gate_on_each_face() {
+    let mut table = gates::Gates::default();
+    let mut down = gates::Gate::new("level", [4, 64, 4], Some(0), false);
+    down.rules = vec![Rule::new(0, 0)];
+    let mut up = gates::Gate::new("level", [4, 64, 4], Some(1), false);
+    up.rules = vec![Rule::new(0, 0), Rule::new(1, 1)];
+    table.register(down);
+    table.register(up);
+    assert_eq!(table.gate("level", [4, 64, 4], Some(0)).unwrap().rules.len(), 1);
+    assert_eq!(table.gate("level", [4, 64, 4], Some(1)).unwrap().rules.len(), 2);
+    assert_eq!(table.count(), 2);
+    assert!(table.unregister("level", [4, 64, 4], Some(0)));
+    assert!(table.gate("level", [4, 64, 4], Some(0)).is_none());
+    assert_eq!(table.gate("level", [4, 64, 4], Some(1)).unwrap().rules.len(), 2);
+}
+
+#[test]
+fn a_gate_registered_while_a_snapshot_resolves_survives_the_merge() {
+    let mut table = gates::Gates::default();
+    let first = gates::Gate::new("level", [1, 64, 1], Some(0), false);
+    table.register(first);
+    let snapshot = table.snapshot("level");
+    let late = gates::Gate::new("level", [2, 64, 1], Some(0), false);
+    table.register(late);
+    let mut resolved = Vec::new();
+    for gate in snapshot {
+        let before = gate.clone();
+        let mut after = gate;
+        after.last.is_on = true;
+        resolved.push((before, after));
+    }
+    table.merge("level", resolved);
+    assert!(table.gate("level", [1, 64, 1], Some(0)).unwrap().last.is_on);
+    assert!(table.gate("level", [2, 64, 1], Some(0)).is_some());
+    assert_eq!(table.count(), 2);
+}
+
+#[test]
+fn a_gate_removed_while_a_snapshot_resolves_is_not_resurrected() {
+    let mut table = gates::Gates::default();
+    table.register(gates::Gate::new("level", [1, 64, 1], Some(0), false));
+    let snapshot = table.snapshot("level");
+    assert!(table.unregister("level", [1, 64, 1], Some(0)));
+    let mut resolved = Vec::new();
+    for gate in snapshot {
+        let before = gate.clone();
+        let mut after = gate;
+        after.last.is_on = true;
+        resolved.push((before, after));
+    }
+    table.merge("level", resolved);
+    assert!(table.gate("level", [1, 64, 1], Some(0)).is_none());
+    assert_eq!(table.count(), 0);
+}
+
+#[test]
+fn rules_changed_while_a_snapshot_resolves_keep_the_hooks_version() {
+    let mut table = gates::Gates::default();
+    table.register(gates::Gate::new("level", [1, 64, 1], Some(0), false));
+    let snapshot = table.snapshot("level");
+    let changed = vec![Rule::new(0, 0)];
+    assert!(table.replace_rules("level", [1, 64, 1], Some(0), changed, vec![true], true));
+    let mut resolved = Vec::new();
+    for gate in snapshot {
+        let before = gate.clone();
+        let mut after = gate;
+        after.rules.clear();
+        after.last.is_on = true;
+        resolved.push((before, after));
+    }
+    table.merge("level", resolved);
+    let live = table.gate("level", [1, 64, 1], Some(0)).unwrap();
+    assert_eq!(live.rules.len(), 1);
+    assert_eq!(live.connections, [true]);
+    assert!(live.and_logic);
 }

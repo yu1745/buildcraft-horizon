@@ -11,6 +11,7 @@
 
 pub mod commands;
 pub mod core;
+pub mod gates;
 pub mod host;
 pub mod machines;
 pub mod manager;

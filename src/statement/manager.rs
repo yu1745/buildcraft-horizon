@@ -1,6 +1,8 @@
 //! The gates a level evaluates in `level_tick_post`. A gate registers here with its rules and
-//! connections; every tick this module takes the list out of its lock, resolves each gate of the
-//! level against the live world, and puts it back. No host call is made while the lock is held.
+//! connections, keyed by dimension, position and face; every tick this module takes a snapshot of
+//! one level's gates, resolves them against the live world, and merges the result back. No host
+//! call is made while the lock is held, and a gate a hook registered, removed or re-ruled during
+//! the tick keeps the hook's version.
 //!
 //! Package 12 can use this instead of resolving in its pipe's tick: it registers the gate when
 //! its pluggable is placed or loaded, updates the rules when the GUI changes them, and reads the
@@ -12,82 +14,54 @@ use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
-use crate::statement::core::{self, Resolution, Rule};
+use crate::statement::core::{self, Rule};
 use crate::statement::host::{Container, ServerWorld};
 use crate::util::Pos;
 
-/// One registered gate.
-#[derive(Clone, Debug)]
-pub struct Gate {
-    pub level: String,
-    pub pos: Pos,
-    /// The block the statements reach; `None` for the gate's own position.
-    pub target: Option<Pos>,
-    pub side: Option<u8>,
-    pub redstone: bool,
-    pub rules: Vec<Rule>,
-    pub connections: Vec<bool>,
-    pub and_logic: bool,
-    pub last: Resolution,
-    /// Written by actions on this container, by face (`6` for all sides).
-    pub outputs: [i32; 7],
-}
+pub use super::gates::Gate;
 
-impl Gate {
-    pub fn new(level: &str, pos: Pos, side: Option<u8>, redstone: bool) -> Self {
-        Self {
-            level: level.to_owned(),
-            pos,
-            target: None,
-            side,
-            redstone,
-            rules: Vec::new(),
-            connections: Vec::new(),
-            and_logic: false,
-            last: Resolution::default(),
-            outputs: [0; 7],
-        }
-    }
-}
-
-static GATES: LazyLock<Mutex<Vec<Gate>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static GATES: LazyLock<Mutex<super::gates::Gates>> = LazyLock::new(|| Mutex::new(super::gates::Gates::default()));
 /// How many gates are registered: zero lets `level_tick_post` return before taking the lock.
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 
-fn count_changed() {
-    COUNT.store(GATES.lock().unwrap().len(), Ordering::Relaxed);
+fn count_changed(gates: &super::gates::Gates) {
+    COUNT.store(gates.count(), Ordering::Relaxed);
 }
 
 pub fn register_gate(gate: Gate) {
     let mut gates = GATES.lock().unwrap();
-    match gates.iter_mut().find(|known| known.level == gate.level && known.pos == gate.pos) {
-        Some(known) => *known = gate,
-        None => gates.push(gate),
-    }
-    drop(gates);
-    count_changed();
+    gates.register(gate);
+    count_changed(&gates);
 }
 
-pub fn unregister(level: &str, pos: Pos) {
+/// Removes the gate on `pos` and `side`.
+pub fn unregister(level: &str, pos: Pos, side: Option<u8>) {
     let mut gates = GATES.lock().unwrap();
-    gates.retain(|gate| !(gate.level == level && gate.pos == pos));
-    drop(gates);
-    count_changed();
+    gates.unregister(level, pos, side);
+    count_changed(&gates);
 }
 
-pub fn gate(level: &str, pos: Pos) -> Option<Gate> {
-    GATES.lock().unwrap().iter().find(|gate| gate.level == level && gate.pos == pos).cloned()
-}
-
-pub fn replace_rules(level: &str, pos: Pos, rules: Vec<Rule>, connections: Vec<bool>, and_logic: bool) -> bool {
+/// Removes every gate at `pos` (all faces), as a broken pipe takes its pluggables with it.
+pub fn unregister_at(level: &str, pos: Pos) {
     let mut gates = GATES.lock().unwrap();
-    let Some(gate) = gates.iter_mut().find(|gate| gate.level == level && gate.pos == pos) else {
-        return false;
-    };
-    gate.rules = rules;
-    gate.connections = connections;
-    gate.and_logic = and_logic;
-    true
+    gates.unregister_at(level, pos);
+    count_changed(&gates);
+}
+
+pub fn gate(level: &str, pos: Pos, side: Option<u8>) -> Option<Gate> {
+    GATES.lock().unwrap().gate(level, pos, side)
+}
+
+pub fn replace_rules(
+    level: &str,
+    pos: Pos,
+    side: Option<u8>,
+    rules: Vec<Rule>,
+    connections: Vec<bool>,
+    and_logic: bool,
+) -> bool {
+    let mut gates = GATES.lock().unwrap();
+    gates.replace_rules(level, pos, side, rules, connections, and_logic)
 }
 
 pub fn count() -> usize {
@@ -98,9 +72,14 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     if COUNT.load(Ordering::Relaxed) == 0 {
         return;
     }
-    let mut gates = std::mem::take(&mut *GATES.lock().unwrap());
+    let snapshot = GATES.lock().unwrap().snapshot(name);
+    if snapshot.is_empty() {
+        return;
+    }
     let mut cache = crate::statement::host::Cache::default();
-    for gate in gates.iter_mut().filter(|gate| gate.level == name) {
+    let mut processed = Vec::with_capacity(snapshot.len());
+    for mut gate in snapshot {
+        let before = gate.clone();
         let previous = gate.outputs;
         gate.outputs = [0; 7];
         let mut container = ManagerContainer {
@@ -117,20 +96,20 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         {
             let _ = level.update_neighbors(host, gate.pos, state, mod_api::NeighbourUpdate::Neighbours);
         }
+        processed.push((before, gate));
     }
-    *GATES.lock().unwrap() = gates;
+    GATES.lock().unwrap().merge(name, processed);
 }
 
 pub fn reset() {
-    GATES.lock().unwrap().clear();
+    GATES.lock().unwrap().reset();
     COUNT.store(0, Ordering::Relaxed);
 }
 
 pub fn unloaded(name: &str) {
     let mut gates = GATES.lock().unwrap();
-    gates.retain(|gate| gate.level != name);
-    drop(gates);
-    count_changed();
+    gates.unloaded(name);
+    count_changed(&gates);
 }
 
 struct ManagerContainer<'a> {
