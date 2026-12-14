@@ -26,7 +26,7 @@ pub mod render;
 pub mod tank_gui;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -919,8 +919,12 @@ static FROZEN: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(
 static ANIMS: LazyLock<Mutex<BTreeMap<Pos, Anim>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 /// Engines whose block entity the server is sending to clients: `/data merge block` and the
 /// other saved-data writers mark them updated, and `block_entity_update_tag` is the only hook
-/// that sees it. The next tick adopts the block entity's new values.
-static OUTSIDE: LazyLock<Mutex<BTreeSet<Pos>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// that sees it (it is told the position, not the level). The next tick adopts the block
+/// entity's new values in every level that holds an engine there; the game time says when the
+/// mark was made, so it is kept for one server tick and then dropped.
+static OUTSIDE: LazyLock<Mutex<BTreeMap<Pos, i64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// The game time of the last level tick: `block_entity_update_tag` has no level to ask.
+static LAST_TIME: AtomicI64 = AtomicI64::new(0);
 /// The engine fields each table write last put in its block entity: an update tag whose values
 /// are still these is our own write coming back, not an outside `/data merge`.
 static WRITTEN: LazyLock<Mutex<BTreeMap<Pos, Seen>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -1173,10 +1177,10 @@ fn write_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
     let written = entity.merge_data(host, data);
     WRITING.store(false, Ordering::Relaxed);
     if written.is_ok() {
-        // `merge_data` keeps the saved item list (it merges, and our data has no `Items`).
-        // A list short of the container's five slots is padded when a menu opens; padding it
-        // on every write would cost a transaction a write for nothing.
-        entry.slots_padded = true;
+        // `merge_data` reloads the block entity from the merged NBT, which saves an item list
+        // only up to its last occupied slot. An open menu needs its five slots on the next tick;
+        // without one, opening the menu pads them, so a writing engine pays nothing here.
+        entry.slots_padded = !gui::menu::open_at(pos);
         entry.seen = Seen::of_entry(entry);
         WRITTEN.lock().unwrap().insert(pos, entry.seen);
         entry.dirty = false;
@@ -1312,8 +1316,24 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     // freeze set or no open menu must not cost a lock a tick per engine.
     let frozen = FROZEN.lock().unwrap().get(name).cloned().unwrap_or_default();
     let watched_positions = gui::menu::open_positions();
-    let outside = std::mem::take(&mut *OUTSIDE.lock().unwrap());
     let time = level.game_time(host).unwrap_or(0);
+    LAST_TIME.store(time, Ordering::Relaxed);
+    let outside: BTreeSet<Pos> = {
+        let mut marks = OUTSIDE.lock().unwrap();
+        // One server tick's worth: the marks a level did not see are for another level, and the
+        // ones older than the last tick have been handled everywhere they had an engine.
+        marks.retain(|_, at| *at >= time - 1);
+        marks.keys().copied().collect()
+    };
+    // `/data merge` and the like reach `block_entity_update_tag` without a level, so the
+    // position alone says "something outside changed". Wake the engine it names; a sleeping
+    // engine wakes, adopts and rests again, which also restores its five menu slots after the
+    // merge trimmed the item list.
+    for pos in &outside {
+        if state.engines.contains_key(pos) {
+            state.active.insert(*pos);
+        }
+    }
     // Neighbour notifications came without a host that could read a capability; apply them now.
     for pos in std::mem::take(&mut state.pending_load) {
         if state.engines.contains_key(&pos) {
@@ -1738,7 +1758,7 @@ impl BlockEntityPart for EnginePart {
         let ours = WRITING.load(Ordering::Relaxed)
             || WRITTEN.lock().unwrap().get(&event.pos) == Some(&seen);
         if !ours {
-            OUTSIDE.lock().unwrap().insert(event.pos);
+            OUTSIDE.lock().unwrap().insert(event.pos, LAST_TIME.load(Ordering::Relaxed));
         }
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();

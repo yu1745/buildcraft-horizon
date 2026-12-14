@@ -488,6 +488,9 @@ def gui(game, checks):
     game.freeze(engine, True)
     game.command(f"data merge block {engine[0]} {engine[1]} {engine[2]} "
                  "{Pumping:1b,Heat:27.82d,Power:35000000L,Output:1000000L,Burn:1593,Total:1600}")
+    # The engine adopts an outside write on its next tick, which also restores the five menu
+    # slots the trimmed item list lost in the merge (`block_entity_update_tag` -> wake).
+    game.wait(2)
     game.raw("container", *engine, "minecraft:coal", 7, timeout=30)
     game.wait(5)
     game.raw("click-at", *POWER_TAB, timeout=30)
