@@ -18,7 +18,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, recipe, write  # noqa: E402
 import slice1_assets as s1  # noqa: E402
 
 NS = "buildcrafttransport"
@@ -102,11 +102,10 @@ def main():
     # The block-state of a lapis or daizuli pipe: its white body and six arms.
     blockstate = load_json((ROOT / "assets" / NS / "blockstates/pipe_holder.json").read_bytes())
     for kind in ("lapis_item", "daizuli_item"):
-        blockstate["multipart"].append({"when": {"kind": kind},
-                                       "apply": {"model": f"{NS}:block/pipe/{kind}_white_core"}})
-        for side in range(6):
-            blockstate["multipart"].append({"when": {"AND": [{"kind": kind}, {s1.DIRS[side]: "true"}]},
-                                           "apply": {"model": f"{NS}:block/pipe/{kind}_white_{s1.DIRS[side]}"}})
+        parts = [{"when": {"kind": kind}, "apply": {"model": f"{NS}:block/pipe/{kind}_white_core"}}]
+        parts += [{"when": {"AND": [{"kind": kind}, {side: "true"}]},
+                   "apply": {"model": f"{NS}:block/pipe/{kind}_white_{side}"}} for side in s1.DIRS[:6]]
+        blockstate["multipart"] += [part for part in parts if part not in blockstate["multipart"]]
     # Iron's static body is the filled one: with no facing every face is `_filled` in BCCE.
     for entry in blockstate["multipart"]:
         model = entry.get("apply", {}).get("model", "")
@@ -144,8 +143,9 @@ def main():
         "components": s1.named(f"block.{NS}.filtered_buffer")})
     files[Path("data", NS, "loot_table/blocks/filtered_buffer.json")] = (
         resources / "data" / NS / "loot_table/blocks/filtered_buffer.json").read_bytes()
-    files[Path("data", NS, "recipe/filtered_buffer.json")] = (
-        resources / "data" / NS / "recipe/filtered_buffer.json").read_bytes()
+    # Horizon refuses a 1.21.1 `{"item": ...}` ingredient: the shared converter writes ids and `#tag`.
+    files[Path("data", NS, "recipe/filtered_buffer.json")] = json_bytes(
+        recipe(load_json((resources / "data" / NS / "recipe/filtered_buffer.json").read_bytes())))
 
     # The pipe loot and creative tab now know the two items.
     loot_path = Path("data", NS, "loot_table/blocks/pipe_holder.json")
