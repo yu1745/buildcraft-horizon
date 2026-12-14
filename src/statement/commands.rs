@@ -15,7 +15,7 @@ pub fn usages() -> Vec<&'static str> {
     vec![
         "bc statement list",
         "bc statement show <pos:block_pos>",
-        "bc statement set <pos:block_pos> <which:word> <slot:integer> <id:word> <side:word>",
+        "bc statement set <pos:block_pos> <which:word> <slot:integer> <side:word> <id:text>",
         "bc statement clear <pos:block_pos> <which:word> <slot:integer>",
         "bc statement param <pos:block_pos> <which:word> <slot:integer> <index:integer> <item:item>",
         "bc statement paramnone <pos:block_pos> <which:word> <slot:integer> <index:integer>",
@@ -107,8 +107,8 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let pos = block_pos(argument("pos"))?;
             let which = word(argument("which"))?;
             let slot = integer(argument("slot"))?;
-            let id = word(argument("id"))?;
             let side = side(word(argument("side"))?)?;
+            let id = word(argument("id"))?;
             set(host, pos, which, slot, id, side)
         })(),
         "clear" => (|| {
@@ -182,9 +182,9 @@ fn show(host: &mut dyn ServerHost, pos: Pos) -> Answer {
         "trigger={} action={} control={} work={} on={}",
         describe(&trigger),
         describe(&action),
-        util::int(&nbt, "Control"),
+        util::byte(&nbt, "Control"),
         util::byte(&nbt, "Work"),
-        util::byte(&nbt, "On")
+        util::byte(&nbt, "On"),
     ))
 }
 
@@ -205,7 +205,7 @@ fn set(host: &mut dyn ServerHost, pos: Pos, which: &str, slot: i32, id: &str, si
     }
     full.set(Some(wrapper));
     host::write_full(&mut nbt, key(which), &full);
-    entity.merge_data(host, nbt).map_err(|error| format!("{error:?}"))?;
+    entity.replace_data(host, nbt).map_err(|error| format!("{error:?}"))?;
     Ok(format!("{which} slot {slot} = {id}"))
 }
 
@@ -221,7 +221,7 @@ fn clear(host: &mut dyn ServerHost, pos: Pos, which: &str, slot: i32) -> Answer 
     let mut full = host::read_full(&nbt, key(which), class, 1);
     full.set(None);
     host::write_full(&mut nbt, key(which), &full);
-    entity.merge_data(host, nbt).map_err(|error| format!("{error:?}"))?;
+    entity.replace_data(host, nbt).map_err(|error| format!("{error:?}"))?;
     Ok(format!("{which} slot {slot} cleared"))
 }
 
@@ -238,7 +238,7 @@ fn param_set(host: &mut dyn ServerHost, pos: Pos, which: &str, slot: i32, index:
     let index = usize::try_from(index).map_err(|_| "a parameter index of 0 or more is wanted")?;
     full.set_param(index, param.clone());
     host::write_full(&mut nbt, key(which), &full);
-    entity.merge_data(host, nbt).map_err(|error| format!("{error:?}"))?;
+    entity.replace_data(host, nbt).map_err(|error| format!("{error:?}"))?;
     Ok(format!("{which} slot {slot} param {index} = {:?}", param.map(|param| param.kind().to_owned())))
 }
 

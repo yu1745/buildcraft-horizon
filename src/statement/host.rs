@@ -47,6 +47,34 @@ pub struct ServerWorld<'a> {
     pub host: &'a mut dyn ServerHost,
     pub level: LevelRef,
     pub container: &'a mut dyn Container,
+    /// The reads made in this tick, shared by every gate: eight rules on one chest make one pass
+    /// over its slots, and 64 gates on that chest make one between them.
+    pub cache: &'a mut Cache,
+}
+
+/// One tick's capability reads, by target and question.
+#[derive(Default)]
+pub struct Cache {
+    items: Vec<ItemRead>,
+    fluids: Vec<FluidRead>,
+}
+
+struct ItemRead {
+    target: Pos,
+    external: bool,
+    part: u8,
+    searched: Option<StackParam>,
+    need: ItemNeed,
+    result: Option<Vec<ItemSlotView>>,
+}
+
+struct FluidRead {
+    target: Pos,
+    external: bool,
+    part: u8,
+    searched: Option<FluidParam>,
+    need: FluidNeed,
+    result: Option<Vec<FluidSlotView>>,
 }
 
 fn neighbour(pos: Pos, side: u8) -> Pos {
@@ -80,79 +108,121 @@ impl World for ServerWorld<'_> {
     }
 
     fn items(&mut self, ctx: StmtCtx, searched: Option<&StackParam>, need: ItemNeed) -> Option<Vec<ItemSlotView>> {
+        let target_pos = self.container.target();
+        if let Some(entry) = self.cache.items.iter().find(|entry| {
+            entry.target == target_pos
+                && entry.external == ctx.external
+                && entry.part == ctx.part
+                && entry.searched.as_ref() == searched
+                && entry.need == need
+        }) {
+            return entry.result.clone();
+        }
         let (level, at, side) = target(ctx, self.level, self.container.target())?;
-        let handler = level.capability(self.host, &ITEMS, at, side)?;
-        let slots = handler.size(self.host);
-        if slots == 0 {
-            return None;
-        }
-        let searched = searched.and_then(|stack| stack_of(self.host, stack));
-        let searched_resource = searched.as_ref().map(ItemResource::of);
-        let mut out = Vec::with_capacity(slots);
-        for index in 0..slots {
-            let resource = handler.resource(self.host, index);
-            let count = handler.amount(self.host, index);
-            let held = resource.as_ref().and_then(|resource| {
-                resource.to_stack(count.max(1)).map(|stack| stack_param(self.host, &stack))
-            });
-            let cap_held = resource
-                .as_ref()
-                .map(|resource| handler.capacity(self.host, index, resource))
-                .unwrap_or(0);
-            let cap_searched = searched_resource
-                .as_ref()
-                .map(|resource| handler.capacity(self.host, index, resource))
-                .unwrap_or(64);
-            let probe_one = if need.probe_one {
-                searched_resource
+        let result = (|| {
+            let handler = level.capability(self.host, &ITEMS, at, side)?;
+            let slots = handler.size(self.host);
+            if slots == 0 {
+                return None;
+            }
+            let searched = searched.and_then(|stack| stack_of(self.host, stack));
+            let searched_resource = searched.as_ref().map(ItemResource::of);
+            let mut out = Vec::with_capacity(slots);
+            for index in 0..slots {
+                let resource = handler.resource(self.host, index);
+                let count = handler.amount(self.host, index);
+                let held = resource.as_ref().and_then(|resource| {
+                    resource.to_stack(count.max(1)).map(|stack| stack_param(self.host, &stack))
+                });
+                let cap_held = resource
                     .as_ref()
-                    .is_some_and(|resource| probe_insert(self.host, &handler, index, resource, 1) > 0)
-            } else {
-                false
-            };
-            let probe_full = if need.probe_full {
-                searched_resource.as_ref().map_or(0, |resource| {
-                    let amount = cap_searched.max(1);
-                    probe_insert(self.host, &handler, index, resource, amount)
-                })
-            } else {
-                0
-            };
-            out.push(ItemSlotView { held, count, cap_held, cap_searched, probe_one, probe_full });
-        }
-        Some(out)
+                    .map(|resource| handler.capacity(self.host, index, resource))
+                    .unwrap_or(0);
+                let cap_searched = searched_resource
+                    .as_ref()
+                    .map(|resource| handler.capacity(self.host, index, resource))
+                    .unwrap_or(64);
+                let probe_one = if need.probe_one {
+                    searched_resource
+                        .as_ref()
+                        .is_some_and(|resource| probe_insert(self.host, &handler, index, resource, 1) > 0)
+                } else {
+                    false
+                };
+                let probe_full = if need.probe_full {
+                    searched_resource.as_ref().map_or(0, |resource| {
+                        let amount = cap_searched.max(1);
+                        probe_insert(self.host, &handler, index, resource, amount)
+                    })
+                } else {
+                    0
+                };
+                out.push(ItemSlotView { held, count, cap_held, cap_searched, probe_one, probe_full });
+            }
+            Some(out)
+        })();
+        self.cache.items.push(ItemRead {
+            target: target_pos,
+            external: ctx.external,
+            part: ctx.part,
+            searched: searched.cloned(),
+            need,
+            result: result.clone(),
+        });
+        result
     }
 
     fn fluids(&mut self, ctx: StmtCtx, searched: Option<&FluidParam>, need: FluidNeed) -> Option<Vec<FluidSlotView>> {
+        let target_pos = self.container.target();
+        if let Some(entry) = self.cache.fluids.iter().find(|entry| {
+            entry.target == target_pos
+                && entry.external == ctx.external
+                && entry.part == ctx.part
+                && entry.searched.as_ref() == searched
+                && entry.need == need
+        }) {
+            return entry.result.clone();
+        }
         let (level, at, side) = target(ctx, self.level, self.container.target())?;
-        let handler = level.capability(self.host, &FLUIDS, at, side)?;
-        let tanks = handler.size(self.host);
-        if tanks == 0 {
-            return None;
-        }
-        let searched = searched.and_then(|fluid| fluid_resource(self.host, fluid));
-        let mut out = Vec::with_capacity(tanks);
-        for index in 0..tanks {
-            let resource = handler.resource(self.host, index);
-            let amount = handler.amount(self.host, index);
-            let capacity = resource
-                .as_ref()
-                .map(|resource| handler.capacity(self.host, index, resource))
-                .or_else(|| searched.as_ref().map(|resource| handler.capacity(self.host, index, resource)))
-                .unwrap_or(0);
-            let fill_one = if need.fill_one {
-                searched.as_ref().is_some_and(|resource| probe_fluid(self.host, &handler, index, resource, 1) > 0)
-            } else {
-                false
-            };
-            out.push(FluidSlotView {
-                fluid: resource.as_ref().map(|resource| fluid_param(self.host, resource)),
-                amount,
-                capacity,
-                fill_one,
-            });
-        }
-        Some(out)
+        let result = (|| {
+            let handler = level.capability(self.host, &FLUIDS, at, side)?;
+            let tanks = handler.size(self.host);
+            if tanks == 0 {
+                return None;
+            }
+            let searched = searched.and_then(|fluid| fluid_resource(self.host, fluid));
+            let mut out = Vec::with_capacity(tanks);
+            for index in 0..tanks {
+                let resource = handler.resource(self.host, index);
+                let amount = handler.amount(self.host, index);
+                let capacity = resource
+                    .as_ref()
+                    .map(|resource| handler.capacity(self.host, index, resource))
+                    .or_else(|| searched.as_ref().map(|resource| handler.capacity(self.host, index, resource)))
+                    .unwrap_or(0);
+                let fill_one = if need.fill_one {
+                    searched.as_ref().is_some_and(|resource| probe_fluid(self.host, &handler, index, resource, 1) > 0)
+                } else {
+                    false
+                };
+                out.push(FluidSlotView {
+                    fluid: resource.as_ref().map(|resource| fluid_param(self.host, resource)),
+                    amount,
+                    capacity,
+                    fill_one,
+                });
+            }
+            Some(out)
+        })();
+        self.cache.fluids.push(FluidRead {
+            target: target_pos,
+            external: ctx.external,
+            part: ctx.part,
+            searched: searched.cloned(),
+            need,
+            result: result.clone(),
+        });
+        result
     }
 
     fn has_items(&mut self, ctx: StmtCtx) -> bool {

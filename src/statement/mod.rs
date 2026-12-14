@@ -12,6 +12,7 @@
 pub mod commands;
 pub mod core;
 pub mod host;
+pub mod machines;
 pub mod manager;
 pub mod menu;
 pub mod wire;
@@ -42,6 +43,7 @@ pub trait Work: Send + Sync {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     core::register_core();
     host::set_engine_block(r.block_key("buildcraftcore:engine"));
+    machines::register(r)?;
     menu::register(r)?;
     wire::register(r)?;
     Ok(())

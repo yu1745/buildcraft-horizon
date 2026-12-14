@@ -48,6 +48,8 @@ const SRC_A_LABEL: [f32; 2] = [198.0, 68.0];
 const MODE_TEXT: [f32; 2] = [142.0, 30.0];
 const WORK_TEXT: [f32; 2] = [142.0, 48.0];
 
+const TRIGGER: Id = Id(1);
+const ACTION: Id = Id(2);
 const CONTROL: Id = Id(7);
 const WORK: Id = Id(8);
 const SRC_T_ID: Id = Id(100);
@@ -64,6 +66,9 @@ const D_TCOUNT: usize = 22;
 /// The test block's redstone output, by dimension and position, by face and then all sides
 /// (`6`). It is recomputed every tick, as a gate's output is, so it is not saved.
 static OUTPUTS: LazyLock<Mutex<HashMap<(String, Pos), [i32; 7]>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The source lists, by the six blocks around the demo: they change only when a neighbour does.
+static SOURCES: LazyLock<Mutex<HashMap<(String, Pos), ([Option<BlockKey>; 6], Vec<i32>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub struct Demo;
 
@@ -74,6 +79,12 @@ impl Menu for Demo {
 
     fn size(&self) -> [f32; 2] {
         SIZE
+    }
+
+    fn slots(&self) -> Vec<Option<[f32; 2]>> {
+        // The menu declares one container slot for its block entity but draws none: `None` keeps
+        // the host from laying out or clicking a hidden slot in the middle of the controls.
+        vec![None]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
@@ -88,8 +99,8 @@ impl Menu for Demo {
         ui.text(TITLE, "wp04: statement controls", INK, false);
         ui.text(TRIG_LABEL, "Trigger", INK, false);
         ui.text(ACT_LABEL, "Action", INK, false);
-        ui.statement_slot(Id(1), TRIG, trigger, true);
-        ui.statement_slot(Id(2), ACT, action, true);
+        ui.statement_slot(TRIGGER, TRIG, trigger, true);
+        ui.statement_slot(ACTION, ACT, action, true);
         for (index, at) in [TP0, TP1].into_iter().enumerate() {
             ui.statement_param(Id(3 + index as u16), at, param_at(ui.host(), &data, D_TP[index]), trigger, index, true);
         }
@@ -123,7 +134,7 @@ impl Menu for Demo {
         let nbt = &mut event.entity.nbt;
         match id {
             CONTROL => {
-                let next = (util::int(nbt, "Control") + 1).rem_euclid(3);
+                let next = (i32::from(util::byte(nbt, "Control")) + 1).rem_euclid(3);
                 util::put(nbt, "Control", Tag::Byte(next as i8));
                 true
             }
@@ -152,8 +163,9 @@ fn param_at(host: &dyn ClientHost, data: &[i32], at: usize) -> Option<Parameter>
     let kind = data.get(at).copied().unwrap_or(0);
     match kind {
         1 | 2 => {
-            let stack = crate::gui::items::read(host, data.get(at + 1..at + 3))?;
-            let param = host::stack_param(host, &stack);
+            let param = crate::gui::items::read(host, data.get(at + 1..at + 3))
+                .map(|stack| host::stack_param(host, &stack))
+                .unwrap_or_else(StackParam::empty);
             Some(if kind == 2 { Parameter::StackExact(param) } else { Parameter::Stack(param) })
         }
         3 => Some(Parameter::GateSideOnly(data.get(at + 1).copied().unwrap_or(0) != 0)),
@@ -183,6 +195,10 @@ fn source_groups(data: &[i32], at: usize) -> (Vec<Vec<Drag>>, usize) {
     (groups, count)
 }
 
+fn next_to(pos: Pos, side: u8) -> Pos {
+    std::array::from_fn(|axis| pos[axis] + util::NORMAL[usize::from(side)][axis])
+}
+
 /// What the server publishes for the menu.
 fn publish(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, nbt: &Compound, out: &mut Vec<i32>) {
     out.clear();
@@ -196,12 +212,28 @@ fn publish(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, nbt: &Compound,
     for index in 0..2 {
         put_param(host, action.params.get(index).and_then(Option::as_ref), out);
     }
-    out.push(util::int(nbt, "Control").clamp(0, 2));
+    out.push(i32::from(util::byte(nbt, "Control")).clamp(0, 2));
     out.push(i32::from(util::byte(nbt, "Work") != 0));
 
-    let dimension = host.dimension().to_owned();
-    let mut container = DemoContainer::new(dimension, pos, Some(1), true);
-    let mut world = host::ServerWorld { host, level, container: &mut container };
+    out.extend(source_data(host, level, pos));
+}
+
+/// The trigger and action lists for the six neighbours. Rebuilt only when one of those blocks
+/// changes: a demo opens its menu for as long as a player leaves it open, and asking every
+/// capability of every neighbour every tick is what stopped the mod's group under load.
+fn source_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Vec<i32> {
+    let neighbours: [Option<BlockKey>; 6] =
+        std::array::from_fn(|side| level.block_state(host, next_to(pos, side as u8)).map(|state| state.block()));
+    let key = (host.dimension().to_owned(), pos);
+    if let Some((known, data)) = SOURCES.lock().unwrap().get(&key)
+        && *known == neighbours
+    {
+        return data.clone();
+    }
+    let mut out = Vec::new();
+    let mut container = DemoContainer::new(host.dimension().to_owned(), pos, Some(1), true);
+    let mut cache = host::Cache::default();
+    let mut world = host::ServerWorld { host, level, container: &mut container, cache: &mut cache };
     let triggers = core::available_triggers(&mut world, 1);
     out.push(triggers.len() as i32);
     for wrapper in &triggers {
@@ -214,6 +246,8 @@ fn publish(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, nbt: &Compound,
         out.push(registry_index(wrapper));
         out.push(i32::from(wrapper.part));
     }
+    SOURCES.lock().unwrap().insert(key, (neighbours, out.clone()));
+    out
 }
 
 fn registry_index(wrapper: &Wrapper) -> i32 {
@@ -371,7 +405,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let entity = r.block_entity_type("statement_demo").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, DemoPart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, DemoBlock);
-    r.block_container(&block, rules.container(0, MENU));
+    r.block_container(&block, rules.container(1, MENU));
     r.block_capability(&super::CONTROLLABLE, &block, |host, at, _, _| {
         host.block_entity(at.level, at.pos).map(|entity| Box::new(Control { entity }) as Box<dyn super::Controllable>)
     });
@@ -383,6 +417,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
 
 pub fn reset() {
     OUTPUTS.lock().unwrap().clear();
+    SOURCES.lock().unwrap().clear();
 }
 
 /// A new level on the client: nothing is open.
@@ -446,12 +481,20 @@ impl BlockEntityPart for DemoPart {
         let pos = event.pos;
         let Some(level) = host.level(&name) else { return };
         let mut changed = apply_edits(&name, pos, &mut event.entity.nbt);
+        // A gate starts every tick with its redstone outputs off; an action that is no longer
+        // active must not leave the last tick's signal behind.
+        let previous = {
+            let mut outputs = OUTPUTS.lock().unwrap();
+            outputs.insert((name.clone(), pos), [0; 7]).unwrap_or([0; 7])
+        };
         let mut container = DemoContainer::new(name.clone(), pos, Some(1), true);
+        container.changed = previous != [0; 7];
         let on = {
             let mut trigger = host::read_full(&event.entity.nbt, "T", StatementClass::Trigger, 1);
             let mut action = host::read_full(&event.entity.nbt, "A", StatementClass::Action, 1);
             let mut rules = vec![Rule { trigger, action, action_active: false }];
-            let mut world = host::ServerWorld { host: &mut *host, level, container: &mut container };
+            let mut cache = host::Cache::default();
+            let mut world = host::ServerWorld { host: &mut *host, level, container: &mut container, cache: &mut cache };
             let result = core::resolve(&mut world, &mut rules, &[], false);
             let on = result.is_on;
             let rule = rules.remove(0);

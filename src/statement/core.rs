@@ -9,7 +9,7 @@
 //! `read_*`/`write_*` functions, `IStatementContainer` -> [`World`].
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, Once};
 
 /// A block position, as the level gives it.
 pub type Pos = [i32; 3];
@@ -912,7 +912,6 @@ struct Registry {
     statements: Vec<&'static dyn Statement>,
     by_id: BTreeMap<&'static str, &'static dyn Statement>,
     parameters: BTreeMap<String, ParameterType>,
-    core_registered: bool,
 }
 
 static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(|| {
@@ -920,9 +919,9 @@ static REGISTRY: LazyLock<Mutex<Registry>> = LazyLock::new(|| {
         statements: Vec::new(),
         by_id: BTreeMap::new(),
         parameters: BTreeMap::new(),
-        core_registered: false,
     })
 });
+static CORE_REGISTERED: Once = Once::new();
 
 /// Every statement, in registration order: the GUI's registry index is a position here.
 pub fn statements() -> Vec<&'static dyn Statement> {
@@ -954,57 +953,52 @@ fn parameter_types() -> BTreeMap<String, ParameterType> {
 
 /// Registers the core statements and parameters once: `BCCoreStatements`' static block.
 pub fn register_core() {
-    let mut registry = REGISTRY.lock().unwrap();
-    if registry.core_registered {
-        return;
-    }
-    registry.core_registered = true;
-    drop(registry);
+    CORE_REGISTERED.call_once(|| {
+        register_parameter(
+            "buildcraft:redstoneGateSideOnly",
+            ParameterType {
+                read: |nbt| Some(Parameter::GateSideOnly(nbt.get_byte("isOn").is_some_and(|value| value != 0))),
+                write: |param, nbt| {
+                    if let Parameter::GateSideOnly(specific) = param {
+                        nbt.put("isOn", Nbt::Byte(i8::from(*specific)));
+                    }
+                },
+                on_click: |_, _, _, _| None,
+                possible: |param| match param {
+                    Parameter::GateSideOnly(specific) => vec![Parameter::GateSideOnly(!specific), Parameter::GateSideOnly(*specific)],
+                    _ => Vec::new(),
+                },
+                possible_ordered: |_| false,
+                rotate_left: |param| param.clone(),
+                draw_type: |_| DrawType::SpriteOnly,
+            },
+        );
+        register_parameter(
+            "buildcraft:stackExact",
+            ParameterType {
+                read: |nbt| {
+                    let stack = nbt.get("stack").cloned().map(StackParam).unwrap_or_else(StackParam::empty);
+                    Some(Parameter::StackExact(if stack.id().is_some() { stack } else { StackParam::empty() }))
+                },
+                write: |param, nbt| {
+                    if let Parameter::StackExact(stack) = param
+                        && !stack.is_empty()
+                    {
+                        nbt.put("stack", stack.0.clone());
+                    }
+                },
+                on_click: |param, carried, click, max_stack| param.on_click(carried, click, max_stack),
+                possible: |_| Vec::new(),
+                possible_ordered: |_| false,
+                rotate_left: |param| param.clone(),
+                draw_type: |_| DrawType::SpriteStack,
+            },
+        );
 
-    register_parameter(
-        "buildcraft:redstoneGateSideOnly",
-        ParameterType {
-            read: |nbt| Some(Parameter::GateSideOnly(nbt.get_byte("isOn").is_some_and(|value| value != 0))),
-            write: |param, nbt| {
-                if let Parameter::GateSideOnly(specific) = param {
-                    nbt.put("isOn", Nbt::Byte(i8::from(*specific)));
-                }
-            },
-            on_click: |_, _, _, _| None,
-            possible: |param| match param {
-                Parameter::GateSideOnly(specific) => vec![Parameter::GateSideOnly(!specific), Parameter::GateSideOnly(*specific)],
-                _ => Vec::new(),
-            },
-            possible_ordered: |_| false,
-            rotate_left: |param| param.clone(),
-            draw_type: |_| DrawType::SpriteOnly,
-        },
-    );
-    register_parameter(
-        "buildcraft:stackExact",
-        ParameterType {
-            read: |nbt| {
-                let stack = nbt.get("stack").cloned().map(StackParam).unwrap_or_else(StackParam::empty);
-                Some(Parameter::StackExact(if stack.id().is_some() { stack } else { StackParam::empty() }))
-            },
-            write: |param, nbt| {
-                if let Parameter::StackExact(stack) = param
-                    && !stack.is_empty()
-                {
-                    nbt.put("stack", stack.0.clone());
-                }
-            },
-            on_click: |param, carried, click, max_stack| param.on_click(carried, click, max_stack),
-            possible: |_| Vec::new(),
-            possible_ordered: |_| false,
-            rotate_left: |param| param.clone(),
-            draw_type: |_| DrawType::SpriteStack,
-        },
-    );
-
-    for statement in ALL_STATEMENTS {
-        register_statement(*statement);
-    }
+        for statement in ALL_STATEMENTS {
+            register_statement(*statement);
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------

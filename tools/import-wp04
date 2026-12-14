@@ -9,9 +9,10 @@
  - the operator-only test block `buildcraftlib:statement_demo`: its blockstate, block and item
    models, block, item and menu declarations and a loot table.
 
-The block is in no creative tab and has no recipe. `tools/import-slice1` writes the first language
-files, so run that before this, as with every package importer. Files this tool wrote are listed in
-.bc-generated-wp04.json: a file no longer made is removed on the next run.
+The block is in no creative tab and has no recipe; its menu has one hidden container slot and 256
+data slots (the host's maximum), which is enough for both statement source lists. `tools/import-slice1`
+writes the first language files, so run that before this, as with every package importer. Files this
+tool wrote are listed in .bc-generated-wp04.json: a file no longer made is removed on the next run.
 
   tools/import-wp04 [--output DIR]
 """
@@ -27,7 +28,7 @@ from import_resources import json_bytes, load_json, write  # noqa: E402
 
 GENERATED = ".bc-generated-wp04.json"
 BLOCK = "buildcraftlib:statement_demo"
-DATA_SLOTS = 512
+DATA_SLOTS = 256
 ICONS = (
     "action_machinecontrol_loop", "action_machinecontrol_off", "action_machinecontrol_on",
     "action_redstoneoutput", "redstone_gate_side_only", "trigger_energy_storage_high",
@@ -75,7 +76,7 @@ def generated():
             {"template": "minecraft:iron_ingot", "block": BLOCK,
              "components": {"minecraft:item_name": {"text": "Statement control demo (debug)"}}}),
         Path("data", namespace, "horizon/menu/statement_demo.json"): json_bytes(
-            {"slots": 0, "data_slots": DATA_SLOTS}),
+            {"slots": 1, "data_slots": DATA_SLOTS}),
         Path("data", namespace, "loot_table/blocks/statement_demo.json"): json_bytes(
             {"type": "minecraft:block", "pools": [{
                 "rolls": 1, "condition": {"type": "minecraft:survives_explosion"},

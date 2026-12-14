@@ -99,7 +99,10 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         return;
     }
     let mut gates = std::mem::take(&mut *GATES.lock().unwrap());
+    let mut cache = crate::statement::host::Cache::default();
     for gate in gates.iter_mut().filter(|gate| gate.level == name) {
+        let previous = gate.outputs;
+        gate.outputs = [0; 7];
         let mut container = ManagerContainer {
             pos: gate.pos,
             target: gate.target.unwrap_or(gate.pos),
@@ -107,8 +110,13 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             redstone: gate.redstone,
             outputs: &mut gate.outputs,
         };
-        let mut world = ServerWorld { host: &mut *host, level, container: &mut container };
+        let mut world = ServerWorld { host: &mut *host, level, container: &mut container, cache: &mut cache };
         gate.last = core::resolve(&mut world, &mut gate.rules, &gate.connections, gate.and_logic);
+        if previous != gate.outputs
+            && let Some(state) = level.block_state(&*host, gate.pos)
+        {
+            let _ = level.update_neighbors(host, gate.pos, state, mod_api::NeighbourUpdate::Neighbours);
+        }
     }
     *GATES.lock().unwrap() = gates;
 }
