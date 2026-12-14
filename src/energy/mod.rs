@@ -228,16 +228,18 @@ impl<'a> GameReceiver<'a> {
         let side = Some(Direction::ALL[self.facing ^ 1]);
         let (level, at) = (self.level, self.at);
         if let Some(handler) = level.capability(self.host, &MJ, at, side) {
-            // The push below asks the receiver for the real amount inside its own transaction;
-            // a second rolled-back insert here only to measure room would double the host calls
-            // a running engine makes every tick.
-            self.room = i64::MAX;
+            // `getPowerToExtract(false)`: a full receiver is no target, so the piston stays put.
+            // Two reads rather than a rolled-back insert; the push below still runs its own
+            // transaction and reports what actually went in.
+            let (amount, capacity) = (handler.amount(self.host), handler.capacity(self.host));
+            self.room = (capacity - amount).max(0);
             self.takes_hint = true;
             self.mj = Some(handler);
             return true;
         }
         if let Some(handler) = level.capability(self.host, &ENERGY, at, side) {
-            self.room = i64::from(u32::MAX) * crate::mj::MICRO_PER_FE;
+            let (amount, capacity) = (handler.amount(self.host), handler.capacity(self.host));
+            self.room = i64::from(capacity.saturating_sub(amount)) * crate::mj::MICRO_PER_FE;
             self.takes_hint = true;
             self.fe = Some(handler);
             return true;
@@ -251,7 +253,7 @@ impl<'a> GameReceiver<'a> {
     fn takes(&self) -> bool {
         match (&self.mj, &self.fe) {
             (Some(handler), _) => handler.can_insert(),
-            (None, Some(_)) => self.room > 0,
+            (None, Some(_)) => true,
             (None, None) => false,
         }
     }
@@ -259,10 +261,16 @@ impl<'a> GameReceiver<'a> {
 
 impl Receiver for GameReceiver<'_> {
     fn accepts(&mut self) -> bool {
-        if self.cached || self.resolved {
-            return self.takes_hint;
+        // A cached target says whether the block behind it takes power at all; a full MJ store
+        // still has to be asked, as `getPowerToExtract(false)` does, but the chain in front is
+        // not walked again.
+        if self.cached && !self.found {
+            return false;
         }
-        self.find() && self.takes()
+        if self.resolved {
+            return self.takes() && self.room > 0;
+        }
+        self.find() && self.takes() && self.room > 0
     }
 
     fn insert(&mut self, offered: i64, execute: bool) -> i64 {

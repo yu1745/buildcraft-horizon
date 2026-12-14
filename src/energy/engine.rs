@@ -162,6 +162,10 @@ impl Receiver for Battery {
         accepted
     }
 
+    fn accepts(&mut self) -> bool {
+        self.accepts_per_tick > 0 && self.stored < self.capacity
+    }
+
     fn pulsed(&self) -> bool {
         self.pulsed
     }
