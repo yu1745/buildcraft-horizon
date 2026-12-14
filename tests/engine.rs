@@ -286,6 +286,118 @@ fn a_combustion_engine_pays_each_milli_bucket_exactly_once() {
     assert_eq!(engine.output, 0);
 }
 
+/// `TileEngineIron_BC8.burn`, written out again from the Java so the Rust copy has something
+/// independent to be held against: fuel paid for whole and fractional ticks, a change of fuel
+/// mid-burn, and the fractional residue debt it leaves.
+struct ReferenceBurn {
+    paid: f64,
+    active_power: i64,
+    active_heat: i64,
+    residue: f64,
+    residue_tank: i32,
+}
+
+impl ReferenceBurn {
+    fn flush(&mut self) -> bool {
+        if self.residue < 1.0 {
+            return true;
+        }
+        let free = 10_000 - self.residue_tank;
+        if free <= 0 {
+            return false;
+        }
+        let whole = (self.residue.floor() as i32).min(free);
+        if whole <= 0 {
+            return true;
+        }
+        self.residue_tank += whole;
+        self.residue -= f64::from(whole);
+        self.residue < 1.0
+    }
+
+    /// One tick: the size of the MJ it makes and the heat that MJ adds.
+    fn tick(&mut self, fuel: &mut Option<(&'static Fuel, i32)>) -> (i64, f64) {
+        let mut tick_remaining: f64 = 1.0;
+        let mut generated: f64 = 0.0;
+        let mut generated_heat: f64 = 0.0;
+        if self.paid > 0.0 {
+            let used = tick_remaining.min(self.paid);
+            generated += used * self.active_power as f64;
+            generated_heat += used * self.active_heat as f64;
+            self.paid -= used;
+            tick_remaining -= used;
+        }
+        while tick_remaining > 1.0e-9 {
+            let Some((next, held)) = *fuel else { break };
+            if held <= 0 {
+                break;
+            }
+            if next.residue_per_bucket > 0 {
+                self.flush();
+                let produced = f64::from(next.residue_per_bucket) / 1000.0;
+                let needed = (self.residue + produced + 1.0e-9).floor() as i32;
+                if needed > 10_000 - self.residue_tank {
+                    break;
+                }
+            }
+            *fuel = (held > 1).then_some((next, held - 1));
+            self.active_power = next.power_per_tick;
+            self.active_heat = next.heat_per_tick;
+            let per_mb = f64::from(next.ticks_per_bucket) / 1000.0;
+            if next.residue_per_bucket > 0 {
+                self.residue += f64::from(next.residue_per_bucket) / 1000.0;
+                self.flush();
+            }
+            let used = tick_remaining.min(per_mb);
+            generated += used * self.active_power as f64;
+            generated_heat += used * self.active_heat as f64;
+            tick_remaining -= used;
+            self.paid = per_mb - used;
+        }
+        if self.paid < 1.0e-9 {
+            self.paid = 0.0;
+        }
+        (generated.round() as i64, generated_heat * engine::HEAT_PER_MJ / MICRO as f64)
+    }
+}
+
+#[test]
+fn a_combustion_engine_matches_bcce_tick_for_tick_through_a_fuel_change() {
+    let mut engine = Engine::new(Kind::Combustion);
+    let mut supply = Tanks { fuel: Some((&OIL, 400)), ..Tanks::default() };
+    let mut drain = Battery::new(1_000_000_000, 1_000_000, false);
+    let mut reference = ReferenceBurn { paid: 0.0, active_power: 0, active_heat: 0, residue: 0.0, residue_tank: 0 };
+    let mut reference_fuel = Some((&OIL, 400));
+    let mut reference_heat = engine.heat;
+    // Oil burns a whole ten ticks a milli bucket; the gaseous fuel only 3.75, which leaves paid
+    // fractions behind; the heavy oil leaves a fractional residue every milli bucket.
+    let gaseous = engine::find_fuel("buildcraftenergy:fuel_gaseous").unwrap();
+    let heavy = engine::find_fuel("buildcraftenergy:oil_heavy").unwrap();
+    for tick in 0..900 {
+        if tick == 300 {
+            supply.fuel = Some((gaseous, 400));
+            reference_fuel = Some((gaseous, 400));
+        }
+        if tick == 600 {
+            supply.fuel = Some((heavy, 400));
+            reference_fuel = Some((heavy, 400));
+        }
+        engine.tick(true, tick, 1.0, &mut supply, &mut drain);
+        let (output, heat) = reference.tick(&mut reference_fuel);
+        reference_heat += heat;
+        assert_eq!(engine.output, output, "MJ at tick {tick}");
+        assert!((engine.heat - reference_heat).abs() <= 1.0e-9, "heat at tick {tick}: {} vs {reference_heat}", engine.heat);
+        assert!((engine.paid_ticks - reference.paid).abs() <= 1.0e-9, "paid ticks at {tick}: {} vs {}", engine.paid_ticks, reference.paid);
+        assert_eq!(engine.active_power, reference.active_power, "fuel rate at {tick}");
+        assert_eq!(engine.active_heat, reference.active_heat, "heat rate at {tick}");
+        assert!((engine.residue_mb - reference.residue).abs() <= 1.0e-9, "residue at {tick}: {} vs {}", engine.residue_mb, reference.residue);
+        assert_eq!(supply.residue_taken, reference.residue_tank, "residue tank at {tick}");
+        assert_eq!(supply.fuel.map(|(_, held)| held), reference_fuel.map(|(_, held)| held), "fuel left at {tick}");
+    }
+    assert!(reference.paid > 0.0, "a fractional tick was carried");
+    assert!(reference.residue > 0.0, "a fractional residue was carried");
+}
+
 #[test]
 fn an_engine_pushes_no_more_a_tick_than_its_limit_and_nothing_into_a_full_receiver() {
     let mut engine = Engine::new(Kind::Combustion);
