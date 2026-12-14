@@ -208,6 +208,9 @@ class Game:
     def player(self):
         return self.raw("state", timeout=30)["player"]
 
+    def state(self):
+        return self.raw("state", timeout=30)
+
     def look_at(self, point):
         eye = self.player()["eye"]
         dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
@@ -216,10 +219,10 @@ class Game:
         self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
 
     def aimed_block(self):
-        return (self.status().get("looking_at") or {}).get("block") or {}
+        return (self.state().get("looking_at") or {}).get("block") or {}
 
     def aimed_entity(self):
-        return (self.status().get("looking_at") or {}).get("entity") or {}
+        return (self.state().get("looking_at") or {}).get("entity") or {}
 
     def click(self):
         self.wait(2)
@@ -362,10 +365,10 @@ def station_point(pos, side="up"):
 
 
 def station_click_point(pos, side="up"):
-    """A point on the station plug: 1.5 texels out from the pipe face."""
+    """The centre of the station plug box (3 texels out from the pipe face)."""
     axis, sign = WAYS[side]
     point = [pos[index] + 0.5 for index in range(3)]
-    point[axis] += sign * 0.47
+    point[axis] += sign * 0.3125
     return point
 
 
@@ -676,29 +679,32 @@ def chunk(game, checks):
 def move(game, checks):
     game.new_world("move")
     # A level camera looking at the line the robot flies along.
-    game.stand(0.5, TOP, 6.5)
-    game.raw("look", "0", "0", timeout=30)
+    game.stand(3.5, TOP, 6.5)
+    game.raw("look", "180", "0", timeout=30)
     entity_id = spawn(game, (0, TOP, 0), "miner", CAPACITY)
     game.bc("robot", "sleep", entity_id, 0)
     game.wait(4)
-    start = world_robot(game, entity_id=entity_id)
-    game.bc("robot", "move", entity_id, 6.5, TOP + 0.5, 0.5, STEP)
+    game.bc("robot", "move", entity_id, 12.5, TOP + 0.5, 0.5, STEP)
     samples = []
-    for _ in range(24):
+    for _ in range(12):
         game.wait(1)
-        info = world_robot(game, entity_id=entity_id)
-        if info is None:
+        info = fields(game.bc("robot", "info", entity_id))
+        if "pos" not in info or "time" not in info:
             break
-        samples.append(info["center"])
-    xs = [pos[0] for pos in samples]
-    steps = [xs[i + 1] - xs[i] for i in range(len(xs) - 1)]
-    steady = steps[1:-1] if len(steps) > 2 else steps
+        samples.append((int(info["time"]), vec(info["pos"])[0]))
+    ticks = [tick for tick, _ in samples]
+    xs = [x for _, x in samples]
+    per_tick = [
+        (xs[index + 1] - xs[index]) / (ticks[index + 1] - ticks[index])
+        for index in range(len(samples) - 1)
+        if ticks[index + 1] > ticks[index]
+    ]
     checks.that("move: the server advances 0.15 blocks on each steady tick",
-                len(steady) >= 5 and all(abs(step - STEP) < 0.002 for step in steady),
-                {"steps": steps, "samples": xs})
+                len(per_tick) >= 5 and all(abs(step - STEP) < 0.002 for step in per_tick),
+                {"per_tick": per_tick, "samples": samples})
     # Rapid screenshots while a second robot crosses the view: no jumps between frames.
     entity2 = spawn(game, (-5, TOP, 0), "miner", CAPACITY)
-    game.bc("robot", "move", entity2, 8.5, TOP + 0.5, 0.5, STEP)
+    game.bc("robot", "move", entity2, 12.5, TOP + 0.5, 0.5, STEP)
     game.wait(3)
     frames = []
     for index in range(12):
@@ -757,15 +763,34 @@ def power(game, checks):
     checks.that("power: the second push's µMJ matches the robot's delta again",
                 accepted2 == 5_000_000 and after2 and after2["energy"] - before2 == accepted2 // MICRO_PER_UNIT,
                 (line2, before2, after2))
-    # Push beyond the robot's room: accepted equals the exact room in µMJ, none is lost.
-    line3 = game.bc("mj", "push", *station, "up", 1_000_000_000)
-    game.wait(2)
-    after3 = robot_by_id(game, rid)
-    accepted3 = int(fields(line3).get("accepted", -1))
+    # BCCE caps a single receive at 20 MJ/tick. Push until full and check each step against that
+    # cap: the sum accepted equals the original room and the robot ends full.
     room = CAPACITY - (after2["energy"] if after2 else 0)
-    checks.that("power: filling the robot accepts only its remaining room, station and robot agree",
-                after3 and after3["energy"] == CAPACITY and accepted3 == room * MICRO_PER_UNIT,
-                (line3, room, after3))
+    remaining = room * MICRO_PER_UNIT
+    total_accepted = 0
+    steps = []
+    after3 = after2
+    for _ in range(60):
+        if remaining == 0:
+            break
+        line = game.bc("mj", "push", *station, "up", 1_000_000_000)
+        accepted = int(fields(line).get("accepted", -1))
+        expected = min(remaining, 20_000_000)
+        steps.append(accepted)
+        total_accepted += accepted
+        remaining -= accepted
+        after3 = robot_by_id(game, rid)
+        if accepted != expected:
+            break
+        if after3 is None or after3["energy"] != CAPACITY - remaining // MICRO_PER_UNIT:
+            break
+    checks.that("power: filling the robot respects the 20 MJ/tick cap and the total equals its room",
+                after3 is not None and after3["energy"] == CAPACITY
+                and total_accepted == room * MICRO_PER_UNIT and remaining == 0
+                and all(accepted == min(room * MICRO_PER_UNIT - sum(steps[:index]), 20_000_000)
+                        for index, accepted in enumerate(steps)),
+                {"steps": steps, "room_micro": room * MICRO_PER_UNIT,
+                 "total_accepted": total_accepted, "after": after3})
 
 
 def cleanup(game, checks):
@@ -849,7 +874,7 @@ def look(game, checks):
     game.raw("fill", -8, TOP, -8, 24, TOP + 8, -7, "minecraft:black_concrete", timeout=60)
     game.raw("time", 18000)
     game.stand(4.5, TOP, 9.5)
-    game.raw("look", "0", "8", timeout=30)
+    game.raw("look", "180", "8", timeout=30)
     # Four directions of the same board.
     yaws = {"north": 180.0, "south": 0.0, "east": -90.0, "west": 90.0}
     for name, yaw in yaws.items():

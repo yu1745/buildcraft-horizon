@@ -652,6 +652,10 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
     for (id, entity, dimension) in entries {
         if let Some(hot) = take_hot(id) {
             let mut hot = hot;
+            if take_touched(entity) {
+                hot.state = load_saved(host, entity);
+                hot.dirty = false;
+            }
             let pos = hot.entity.position(&*host).unwrap_or([0.0; 3]);
             let _ = dimension;
             out.push((id, hot.entity, hot.state.clone(), pos));
@@ -1172,6 +1176,18 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = true;
     }
 
+    if let Some(key) = hot.state.current_station
+        && let Some(center) = station_center(key)
+    {
+        let feet = [center[0], center[1] - ROBOT_HALF_SIZE, center[2]];
+        let off = entity
+            .position(&*host)
+            .is_some_and(|pos| (0..3).any(|axis| (pos[axis] - feet[axis]).abs() > 1.0e-6));
+        if off {
+            let _ = entity.teleport_to(host, feet, None);
+        }
+    }
+
     if !hot.state.asleep
         && hot.state.current_station.is_none()
         && let Some(target) = hot.state.target
@@ -1180,7 +1196,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
             let center = [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]];
             let delta: [f64; 3] = std::array::from_fn(|axis| target[axis] - center[axis]);
             let distance = delta.iter().map(|value| value * value).sum::<f64>().sqrt();
-            let speed = hot.state.speed.max(MOVE_SPEED);
+            let speed = if hot.state.speed > 0.0 { hot.state.speed } else { MOVE_SPEED };
             let arrived;
             let next_center;
             if distance <= 0.05 {

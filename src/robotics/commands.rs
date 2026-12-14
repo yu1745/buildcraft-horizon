@@ -101,8 +101,13 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
         .map(|key| format!("{}:{}:{}:{}", key.pos[0], key.pos[1], key.pos[2], key.side))
         .unwrap_or_else(|| "none".to_owned());
     let name = item::name_key(board);
+    let dimension = host.dimension().to_owned();
+    let time = host
+        .level(&dimension)
+        .and_then(|level| level.game_time(&*host))
+        .unwrap_or(0);
     Ok(format!(
-        "robot id={} entity={} board={} name={} energy={}/{} asleep={} itemActive={} target={} speed={:.3} dock={} pos={:.3},{:.3},{:.3} aim={:.1},{:.1}",
+        "robot id={} entity={} board={} name={} energy={}/{} asleep={} itemActive={} target={} speed={:.3} dock={} pos={:.3},{:.3},{:.3} aim={:.1},{:.1} time={}",
         state.robot_id,
         entity.id(),
         board.key,
@@ -119,6 +124,7 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
         at[2],
         state.aim_yaw,
         state.aim_pitch,
+        time,
     ))
 }
 
@@ -200,7 +206,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let count = integer(argument("count"))?.max(0) as u32;
             let entity = entity_for(host, id)?;
             let limit = host.max_stack_size(stack.item()).unwrap_or(CARGO_STACK_LIMIT).min(CARGO_STACK_LIMIT);
-            let mut proto = ItemStack::new(stack.item(), 1).ok_or("bad item")?;
+            let mut proto = stack.clone();
             let _ = proto.set_count(1);
             let mut inserted = 0u32;
             let mut remaining = count;
