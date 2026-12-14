@@ -680,9 +680,13 @@ def chunk(game, checks):
 
 def move(game, checks):
     game.new_world("move")
+    game.raw("fill", -12, TOP - 1, -4, 20, TOP - 1, 8, "minecraft:white_concrete", timeout=60)
+    game.raw("fill", -12, TOP, -4, 20, TOP + 8, 8, "minecraft:air", timeout=60)
+    game.raw("fill", -12, TOP, -3, 20, TOP + 6, -2, "minecraft:black_concrete", timeout=60)
+    game.raw("time", 18000)
     # A level camera looking at the line the robot flies along.
     game.stand(3.5, TOP, 6.5)
-    game.raw("look", "180", "0", timeout=30)
+    game.raw("look", "180", "10", timeout=30)
     entity_id = spawn(game, (0, TOP, 0), "miner", CAPACITY)
     game.bc("robot", "sleep", entity_id, 0)
     game.wait(4)
@@ -705,6 +709,9 @@ def move(game, checks):
                 len(per_tick) >= 5 and all(abs(step - STEP) < 0.002 for step in per_tick),
                 {"per_tick": per_tick, "samples": samples})
     # Rapid screenshots while a second robot crosses the view: no jumps between frames.
+    game.command(f"kill @e[type={ROBOT_KIND}]")
+    game.command("kill @e[type=minecraft:item]")
+    game.wait(4)
     entity2 = spawn(game, (-5, TOP, 0), "miner", CAPACITY)
     game.bc("robot", "move", entity2, 12.5, TOP + 0.5, 0.5, STEP)
     game.wait(3)
@@ -722,7 +729,7 @@ def move(game, checks):
         for y in range(int(height * 0.35), int(height * 0.65)):
             for x in range(width):
                 red, green, blue = image.getpixel((x, y))
-                if blue > 90 and blue > red * 1.5 and green > 40:
+                if blue > 100 and red < 80 and green < 80:
                     points.append(x)
         return (sum(points) / len(points), len(points)) if points else (None, 0)
 
@@ -730,7 +737,8 @@ def move(game, checks):
     found = [(x, count) for x, count in centroids if x is not None and count > 20]
     deltas = [abs(found[i + 1][0] - found[i][0]) for i in range(len(found) - 1)]
     checks.that("move: consecutive screenshots show the robot at successive smooth positions",
-                len(found) >= 3 and all(delta < 80 for delta in deltas),
+                len(found) >= 3 and all(delta < 80 for delta in deltas)
+                and max(x for x, _ in found) - min(x for x, _ in found) > 30,
                 {"centroids": centroids, "deltas": deltas})
 
 
