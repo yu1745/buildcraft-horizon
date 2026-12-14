@@ -5,8 +5,12 @@ use std::fmt::Write as _;
 
 use mod_api::*;
 
-use super::core::{board_by_id, board_by_key, BOARDS, DEFAULT_CAPACITY, MOVE_SPEED, ROBOT_HALF_SIZE};
+use super::core::{
+    board_by_id, board_by_key, StationKey, StationState, BOARDS, CARGO_STACK_LIMIT,
+    DEFAULT_CAPACITY, MOVE_SPEED, NULL_ROBOT_ID, ROBOT_HALF_SIZE,
+};
 use super::entity;
+use super::item;
 use crate::util::{self, Pos};
 
 type Answer = Result<String, String>;
@@ -15,6 +19,15 @@ pub fn usages() -> Vec<&'static str> {
     vec![
         "bc robot list",
         "bc robot info <id:integer>",
+        "bc robot item <board:word> <energy:integer>",
+        "bc robot held",
+        "bc robot give <id:integer> <item:item> <count:integer>",
+        "bc robot cargo <id:integer>",
+        "bc robot aim <id:integer> <yaw:number> <pitch:number>",
+        "bc robot registry",
+        "bc robot station <pos:block_pos> <side:word>",
+        "bc robot reserve <id:integer> <pos:block_pos> <side:word>",
+        "bc robot dock <id:integer> <pos:block_pos> <side:word>",
         "bc robot spawn <pos:block_pos>",
         "bc robot spawn <pos:block_pos> <board:word>",
         "bc robot spawn <pos:block_pos> <board:word> <energy:integer>",
@@ -87,11 +100,13 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
         .current_station
         .map(|key| format!("{}:{}:{}:{}", key.pos[0], key.pos[1], key.pos[2], key.side))
         .unwrap_or_else(|| "none".to_owned());
+    let name = item::name_key(board);
     Ok(format!(
-        "robot id={} entity={} board={} energy={}/{} asleep={} itemActive={} target={} speed={:.3} dock={} pos={:.3},{:.3},{:.3} aim={:.1},{:.1}",
+        "robot id={} entity={} board={} name={} energy={}/{} asleep={} itemActive={} target={} speed={:.3} dock={} pos={:.3},{:.3},{:.3} aim={:.1},{:.1}",
         state.robot_id,
         entity.id(),
         board.key,
+        name,
         state.battery.stored,
         state.battery.capacity,
         u8::from(state.asleep),
@@ -109,6 +124,15 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
 
 fn entity_for(host: &mut dyn ServerHost, id: i64) -> Result<EntityRef, String> {
     entity::find_entity(host, id).ok_or_else(|| format!("no robot {id}"))
+}
+
+fn state_word(state: StationState) -> &'static str {
+    match state {
+        StationState::None => "none",
+        StationState::Available => "available",
+        StationState::Reserved => "reserved",
+        StationState::Linked => "linked",
+    }
 }
 
 pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
@@ -133,6 +157,174 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let entity = entity_for(host, id)?;
             describe(host, entity)
         }),
+        "item" => (|| {
+            let board = board(argument("board"))?;
+            let energy = integer(argument("energy"))?;
+            let player = host.players().acting_player().ok_or("no acting player")?;
+            let stack = item::command_stack(host, board, energy).ok_or("could not create the robot item")?;
+            player.give_stack(host, stack).map_err(|error| format!("{error:?}"))?;
+            Ok(format!(
+                "item board={} energy={} name={} count=1",
+                board,
+                energy.clamp(0, DEFAULT_CAPACITY) as i64,
+                item::name_key(board_by_key(board)),
+            ))
+        })(),
+        "held" => (|| {
+            let player = host.players().acting_player().ok_or("no acting player")?;
+            let living = host.living(player.entity()).ok_or("the player is not a living entity")?;
+            let stack = living.hand_item(&*host, Hand::Main).ok_or("nothing in the main hand")?;
+            if !item::is_robot_item(&*host, &stack) {
+                return Err("the main hand does not hold a robot".into());
+            }
+            let data = item::read_data(host, &stack);
+            let board = data.board();
+            let packed = u8::from(data.packed.is_some());
+            let name = item::name_key(board);
+            Ok(format!(
+                "held board={} name={} energy={} capacity={} packed={} cargo={}",
+                board.key,
+                name,
+                data.energy,
+                data.energy_capacity,
+                packed,
+                "",
+            ))
+        })(),
+        "give" => (|| {
+            let id = integer(argument("id"))?;
+            let stack = match argument("item") {
+                Some(CommandArgumentValue::Item(stack)) => stack.clone(),
+                _ => return Err("an item is wanted".into()),
+            };
+            let count = integer(argument("count"))?.max(0) as u32;
+            let entity = entity_for(host, id)?;
+            let limit = host.max_stack_size(stack.item()).unwrap_or(CARGO_STACK_LIMIT).min(CARGO_STACK_LIMIT);
+            let mut proto = ItemStack::new(stack.item(), 1).ok_or("bad item")?;
+            let _ = proto.set_count(1);
+            let mut inserted = 0u32;
+            let mut remaining = count;
+            entity::with_state(host, entity, |state| {
+                while remaining > 0 {
+                    let mut progressed = false;
+                    for slot in state.cargo.iter_mut() {
+                        if let Some(existing) = slot
+                            && existing.is_stackable_with(&proto)
+                            && existing.count() < limit
+                        {
+                            let put = (limit - existing.count()).min(remaining);
+                            let _ = existing.set_count(existing.count() + put);
+                            remaining -= put;
+                            inserted += put;
+                            progressed = true;
+                        }
+                    }
+                    if remaining == 0 {
+                        break;
+                    }
+                    for slot in state.cargo.iter_mut() {
+                        if slot.is_none() && remaining > 0 {
+                            let put = limit.min(remaining);
+                            let mut stack = proto.clone();
+                            let _ = stack.set_count(put);
+                            *slot = Some(stack);
+                            remaining -= put;
+                            inserted += put;
+                            progressed = true;
+                        }
+                    }
+                    if !progressed {
+                        break;
+                    }
+                }
+            });
+            Ok(format!("gave entity={} inserted={inserted} remaining={remaining}", entity.id()))
+        })(),
+        "cargo" => (|| {
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            let state = entity::state_of(host, entity).ok_or("no such robot")?;
+            let mut out = format!("cargo id={}", state.robot_id);
+            for stack in state.cargo.iter().flatten() {
+                let full = stack.item().id(&*host);
+                let name = full.rsplit(':').next().unwrap_or(full.as_str());
+                let _ = write!(out, " {name}={}", stack.count());
+            }
+            Ok(out)
+        })(),
+        "aim" => (|| {
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            let yaw = number(argument("yaw"))? as f32;
+            let pitch = number(argument("pitch"))? as f32;
+            if !yaw.is_finite() || !pitch.is_finite() {
+                return Err("yaw and pitch must be finite".into());
+            }
+            entity::with_state(host, entity, |state| {
+                state.aim_yaw = yaw;
+                state.aim_pitch = pitch;
+            });
+            let _ = entity.set_rotation(host, yaw, pitch);
+            let _ = entity.set_head_yaw(host, yaw);
+            Ok(format!("aim entity={} yaw={yaw:.3} pitch={pitch:.3}", entity.id()))
+        })(),
+        "registry" => {
+            let book = entity::book_snapshot(host);
+            Ok(format!(
+                "registry stations={} resources={} loaded={} unloaded={} packed={} next={}",
+                book.stations.len(),
+                book.resources.len(),
+                book.loaded.len(),
+                book.unloaded.len(),
+                book.packed.len(),
+                book.next_robot_id,
+            ))
+        }
+        "station" => (|| {
+            let pos = block_pos(argument("pos"))?;
+            let side = util::direction(word(argument("side"))?)
+                .ok_or_else(|| format!("side must be one of {}", util::SIDES.join(", ")))?;
+            let key = StationKey::new(pos, Some(side as u8));
+            let dimension = host.dimension().to_owned();
+            let state = entity::station_state_in(host, &dimension, key);
+            let book = entity::book_snapshot_in(host, &dimension);
+            let (robot, main) = book
+                .station(key)
+                .map(|station| (station.robot_id, station.is_main))
+                .unwrap_or((NULL_ROBOT_ID, false));
+            Ok(format!(
+                "station state={} robot={} main={}",
+                state_word(state),
+                robot,
+                u8::from(main),
+            ))
+        })(),
+        "reserve" => (|| {
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            let pos = block_pos(argument("pos"))?;
+            let side = util::direction(word(argument("side"))?)
+                .ok_or_else(|| format!("side must be one of {}", util::SIDES.join(", ")))?;
+            let key = StationKey::new(pos, Some(side as u8));
+            let dimension = host.dimension().to_owned();
+            let ok = entity::reserve_station_for(host, &dimension, entity, key);
+            let state = entity::station_state_in(host, &dimension, key);
+            if !ok {
+                return Err("station is occupied by another robot".into());
+            }
+            Ok(format!("reserve entity={} state={}", entity.id(), state_word(state)))
+        })(),
+        "dock" => (|| {
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            let pos = block_pos(argument("pos"))?;
+            let side = util::direction(word(argument("side"))?)
+                .ok_or_else(|| format!("side must be one of {}", util::SIDES.join(", ")))?;
+            let key = StationKey::new(pos, Some(side as u8));
+            let dimension = host.dimension().to_owned();
+            let ok = entity::take_station_as_main(host, &dimension, entity, key);
+            let state = entity::station_state_in(host, &dimension, key);
+            if !ok {
+                return Err("cannot make that station the robot's main dock".into());
+            }
+            Ok(format!("dock entity={} state={}", entity.id(), state_word(state)))
+        })(),
         "spawn" => (|| {
             let pos = block_pos(argument("pos"))?;
             let board = board(argument("board"))?;

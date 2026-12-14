@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Imports the resources work package 26 needs from BCCE.
+
+ - the robot entity textures under `textures/entity/` (the renderer's sprites);
+ - the robot station's three pluggable models and their textures;
+ - the `robot_station` item model, the `robot` item model and item declarations;
+ - the `entity` and `station` block-atlas sources;
+ - the robot item/board names and tooltip keys, appended to the two language files.
+
+Run after tools/import-slice1 and tools/import-wp08.
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from import_resources import json_bytes, load_json, write  # noqa: E402
+
+GENERATED = ".bc-generated-wp26.json"
+NS = "buildcraftrobotics"
+BOARDS = ("empty", "picker", "carrier", "fluid_carrier", "lumberjack", "harvester", "miner", "planter",
+          "farmer", "leave_cutter", "butcher", "shovelman", "pump", "delivery", "knight", "bomber",
+          "stripes", "builder", "shepherd", "fisher", "beekeeper")
+LANG_KEYS = [
+    "item.buildcraftrobotics.robot",
+    "item.buildcraftrobotics.robot_station",
+    "tooltip.buildcraftrobotics.robot.energy",
+    "tooltip.buildcraftrobotics.in_dev",
+    "itemGroup.buildcraft.boards",
+    *[f"item.buildcraftrobotics.robot.{board}" for board in BOARDS],
+    *[f"buildcraft.boardRobot.{board}" for board in BOARDS],
+    "buildcraft.boardRobotMiner.desc",
+    *[f"buildcraft.boardRobot{name}.desc" for name in (
+        "Picker", "Carrier", "FluidCarrier", "Lumberjack", "Harvester", "Planter", "Farmer",
+        "LeaveCutter", "Butcher", "Shepherd", "Shovelman", "Pump", "Delivery", "Knight",
+        "Bomber", "Stripes", "Builder", "Fisher", "Beekeeper")],
+]
+
+
+def localizations(source):
+    folder = ROOT / ".build-localizations"
+    commit = (ROOT.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+    if not (folder / "buildcraft/lang/zh_cn.json").is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / ".git").is_dir():
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        subprocess.run(["git", "-C", str(folder), "fetch", "-q", "--depth=1",
+                        "https://github.com/BCCE-team/Localizations.git", commit], check=True)
+        subprocess.run(["git", "-C", str(folder), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+    return {
+        "en_us": load_json((source / "assets/buildcraft/lang/en_us.json").read_bytes()),
+        "zh_cn": load_json((folder / "buildcraft/lang/zh_cn.json").read_bytes()),
+    }
+
+
+def item_files(name, key, stack):
+    return {
+        Path("assets", NS, "items", f"{name}.json"): json_bytes(
+            {"model": {"type": "minecraft:model", "model": f"{NS}:item/{name}"}}),
+        Path("data", NS, "horizon", "item", f"{name}.json"): json_bytes({
+            "template": "minecraft:paper",
+            "max_stack_size": stack,
+            "components": {"minecraft:item_name": {"translate": key}},
+        }),
+    }
+
+
+def main():
+    source = Path(subprocess.check_output([sys.executable, "-B", str(ROOT / "tools/bcce_source.py")], text=True).strip())
+    resources = source / "src/main/resources"
+    robotics = resources / "assets" / NS
+    files = {}
+    # Entity textures: the renderer's sprites live under textures/entity/.
+    for png in sorted((robotics / "textures/entities").glob("*.png")):
+        files[Path("assets", NS, "textures/entity", png.name)] = png.read_bytes()
+    # Station models and textures.
+    for name in ("robot_station", "robot_station_reserved", "robot_station_linked"):
+        files[Path("assets", NS, "models/pluggables", f"{name}.json")] = (
+            robotics / "models/pluggables" / f"{name}.json").read_bytes()
+    for png in sorted((robotics / "textures/station").glob("*.png")):
+        files[Path("assets", NS, "textures/station", png.name)] = png.read_bytes()
+    for name in ("robot_station_linked", "robot_station_reserved"):
+        files[Path("assets/buildcrafttransport/textures/pipes", f"{name}.png")] = (
+            resources / "assets/buildcrafttransport/textures/pipes" / f"{name}.png").read_bytes()
+    # Station item model, robot base texture and a simple item model for this stage.
+    files[Path("assets", NS, "models/item/robot_station.json")] = (
+        robotics / "models/item/robot_station.json").read_bytes()
+    base_png = robotics / "textures/entities/robot_base.png"
+    files[Path("assets", NS, "textures/item/robot_base.png")] = base_png.read_bytes()
+    files[Path("assets", NS, "models/item/robot.json")] = json_bytes({
+        "parent": "minecraft:item/generated",
+        "textures": {"layer0": f"{NS}:item/robot_base"},
+    })
+    files.update(item_files("robot", "item.buildcraftrobotics.robot", 1))
+    files.update(item_files("robot_station", "item.buildcraftrobotics.robot_station", 64))
+
+    # Block atlas sources: the entity textures and station sprites.
+    atlas = Path("assets/minecraft/atlases/blocks.json")
+    doc = load_json((ROOT / atlas).read_bytes()) if (ROOT / atlas).is_file() else {"sources": []}
+    for folder in ("entity", "station"):
+        entry = {"type": "minecraft:directory", "source": folder, "prefix": f"{folder}/"}
+        if entry not in doc["sources"]:
+            doc["sources"].append(entry)
+    files[atlas] = json_bytes(doc)
+
+    # Language keys, appended to the files slice1 wrote.
+    names = localizations(resources)
+    missing = []
+    for language, table in names.items():
+        path = Path("assets/buildcraft/lang", f"{language}.json")
+        merged = dict(load_json((ROOT / path).read_bytes())) if (ROOT / path).is_file() else {}
+        for key in LANG_KEYS:
+            if key in table:
+                merged.setdefault(key, table[key])
+            elif language == "en_us":
+                missing.append(key)
+        files[path] = json_bytes(merged)
+    if missing:
+        raise SystemExit("BCCE has no name for: " + ", ".join(sorted(set(missing))))
+
+    manifest = ROOT / GENERATED
+    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    for path in previous - {path.as_posix() for path in files}:
+        (ROOT / path).unlink(missing_ok=True)
+    for path, content in sorted(files.items()):
+        write(ROOT / path, content)
+    write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
+    print(json.dumps({"files": len(files), "lang_keys": len(LANG_KEYS)}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

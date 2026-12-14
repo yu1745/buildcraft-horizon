@@ -12,8 +12,9 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::*;
 
 use super::core::{
-    board_by_id, step_toward, Battery, RobotView, StationBook, StationKey, CARGO_SLOTS,
-    DEFAULT_CAPACITY, MOVE_SPEED, NULL_ROBOT_ID, ROBOT_HALF_SIZE,
+    board_by_id, board_by_key, step_toward, Battery, RobotView, StationBook, StationKey,
+    StationState, CARGO_SLOTS, DEFAULT_CAPACITY, MOVE_SPEED, NULL_ROBOT_ID,
+    MAX_CHARGE_MICRO_PER_TICK, RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE,
 };
 
 pub const MOD: &str = "buildcraftrobotics";
@@ -34,6 +35,9 @@ static ROBOTS: LazyLock<Mutex<BTreeMap<u32, LiveRobot>>> = LazyLock::new(|| Mute
 /// Robots whose attachment was changed by a capability handler inside a host transaction. The
 /// hot table is stale until the next tick or the next command/read reloads the attachment.
 static TOUCHED: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// Every dimension's live station book. The attachment is written on every change, so this cache
+/// is only a decode shortcut; it is dropped when the level unloads or the server stops.
+static BOOKS: LazyLock<Mutex<BTreeMap<String, StationBook>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn robots() -> &'static Mutex<BTreeMap<u32, LiveRobot>> {
     &ROBOTS
@@ -439,24 +443,79 @@ pub static BOOK: AttachmentType<Vec<u8>> = AttachmentType {
 // The per-dimension registry book
 // ---------------------------------------------------------------------------------------
 
-fn load_book(host: &mut dyn ServerHost) -> StationBook {
-    let bytes = BOOK.get_existing(host.attachments(), Holder::Level).ok().flatten().unwrap_or_default();
-    StationBook::decode(&bytes).unwrap_or_default()
+fn cached_book(dimension: &str) -> Option<StationBook> {
+    BOOKS.lock().ok().and_then(|books| books.get(dimension).cloned())
 }
 
-fn store_book(host: &mut dyn ServerHost, book: &StationBook) {
+fn put_book_cache(dimension: &str, book: StationBook) {
+    if let Ok(mut books) = BOOKS.lock() {
+        books.insert(dimension.to_owned(), book);
+    }
+}
+
+/// Reads the level's book into the cache if it is not loaded yet.
+fn load_book_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+    if let Some(book) = cached_book(dimension) {
+        return book;
+    }
+    let bytes = BOOK.get_existing(host.attachments(), Holder::Level).ok().flatten().unwrap_or_default();
+    let book = StationBook::decode(&bytes).unwrap_or_default();
+    put_book_cache(dimension, book.clone());
+    book
+}
+
+fn store_book_in(host: &mut dyn ServerHost, dimension: &str, book: &StationBook) {
+    put_book_cache(dimension, book.clone());
     let _ = BOOK.set(host.attachments(), Holder::Level, book.encode());
 }
 
-pub fn with_book<R>(host: &mut dyn ServerHost, edit: impl FnOnce(&mut StationBook) -> R) -> R {
-    let mut book = load_book(host);
+pub fn with_book_in<R>(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    edit: impl FnOnce(&mut StationBook) -> R,
+) -> R {
+    let before = load_book_in(host, dimension);
+    let mut book = before.clone();
     let answer = edit(&mut book);
-    store_book(host, &book);
+    if book != before {
+        store_book_in(host, dimension, &book);
+    }
     answer
 }
 
+pub fn with_book<R>(host: &mut dyn ServerHost, edit: impl FnOnce(&mut StationBook) -> R) -> R {
+    let dimension = host.dimension().to_owned();
+    with_book_in(host, &dimension, edit)
+}
+
+pub fn book_snapshot_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+    load_book_in(host, dimension)
+}
+
 pub fn book_snapshot(host: &mut dyn ServerHost) -> StationBook {
-    load_book(host)
+    let dimension = host.dimension().to_owned();
+    load_book_in(host, &dimension)
+}
+
+pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
+    let before = load_book_in(host, dimension);
+    let mut book = before.clone();
+    book.init_restored_deadlines(now.saturating_add(RESTORED_LEASE_GRACE_TICKS));
+    if book != before {
+        store_book_in(host, dimension, &book);
+    }
+}
+
+pub fn flush_book(host: &mut dyn ServerHost, dimension: &str) {
+    if let Some(book) = cached_book(dimension) {
+        let _ = BOOK.set(host.attachments(), Holder::Level, book.encode());
+    }
+}
+
+pub fn forget_book(dimension: &str) {
+    if let Ok(mut books) = BOOKS.lock() {
+        books.remove(dimension);
+    }
 }
 
 pub fn mark_touched(entity: EntityRef) {
@@ -536,6 +595,12 @@ fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
     true
 }
 
+/// Writes the synced view straight from an attachment-level state change (a capability handler
+/// inside a transaction). The hot table is reloaded from the attachment on the next tick.
+fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
+    let _ = VIEW.set(host.attachments(), Holder::Entity(entity.id()), view_of(state).encode());
+}
+
 fn put_hot(hot: LiveRobot) {
     if let Ok(mut table) = robots().lock() {
         table.insert(hot.entity.id(), hot);
@@ -560,13 +625,13 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
     hot
 }
 
-fn ensure_robot_id(host: &mut dyn ServerHost, state: &mut RobotState) {
+fn ensure_robot_id(host: &mut dyn ServerHost, dimension: &str, state: &mut RobotState) {
     if state.robot_id > 0 && state.robot_id != NULL_ROBOT_ID {
         let id = state.robot_id;
-        let _ = with_book(host, |book| book.register_robot(id));
+        let _ = with_book_in(host, dimension, |book| book.register_robot(id));
         return;
     }
-    let id = with_book(host, |book| {
+    let id = with_book_in(host, dimension, |book| {
         let id = book.next_robot_id();
         book.register_robot(id);
         id
@@ -614,15 +679,94 @@ pub fn find_entity(host: &mut dyn ServerHost, id: i64) -> Option<EntityRef> {
     is_robot(&*host, entity).then_some(entity)
 }
 
+pub fn entity_by_robot_id(host: &mut dyn ServerHost, robot_id: i64) -> Option<EntityRef> {
+    if robot_id <= 0 || robot_id == NULL_ROBOT_ID {
+        return None;
+    }
+    robots().lock().ok().and_then(|table| {
+        table.values().find(|hot| hot.state.robot_id == robot_id).map(|hot| hot.entity)
+    })
+}
+
+/// The robot id a station currently holds, if the station is registered for this dimension.
+pub fn station_holder(host: &mut dyn ServerHost, dimension: &str, key: StationKey) -> Option<i64> {
+    let book = book_snapshot_in(host, dimension);
+    let station = book.station(key)?;
+    (station.robot_id > 0 && station.robot_id != NULL_ROBOT_ID).then_some(station.robot_id)
+}
+
+/// The loaded robot docked at `key` (`DockingStationPipe.getStation().robotTaking()` plus the
+/// `getDockingStation() == station` check).
+pub fn docked_robot(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    key: StationKey,
+) -> Option<(EntityRef, RobotState)> {
+    let robot_id = station_holder(host, dimension, key)?;
+    let entity = entity_by_robot_id(host, robot_id)?;
+    let state = state_of_in(host, dimension, entity)?;
+    (state.current_station == Some(key)).then_some((entity, state))
+}
+
+pub fn station_state_in(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    key: StationKey,
+) -> StationState {
+    let book = book_snapshot_in(host, dimension);
+    book.stations.get(&key).map_or(StationState::None, |station| station.state(true))
+}
+
+pub fn ensure_station_in(host: &mut dyn ServerHost, dimension: &str, key: StationKey) {
+    with_book_in(host, dimension, |book| book.register_station(key));
+}
+
+/// `removeStation`: drops every station claim at `key`, clears the robot's references and returns
+/// the robot id and whether it was the main station.
+pub fn remove_station_in(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    key: StationKey,
+) -> Option<(i64, bool)> {
+    let removed = with_book_in(host, dimension, |book| book.remove_station(key));
+    if let Some((robot_id, _)) = removed
+        && robot_id > 0
+        && robot_id != NULL_ROBOT_ID
+        && let Some(entity) = entity_by_robot_id(host, robot_id)
+    {
+        with_state_in(host, dimension, entity, |state| {
+            if state.current_station == Some(key) {
+                state.current_station = None;
+                state.target = None;
+                state.stalled_ticks = 0;
+            }
+            if state.linked_station == Some(key) {
+                state.linked_station = None;
+            }
+            state.last_main_station = Some(key);
+        });
+    }
+    removed
+}
+
 pub fn with_state<R>(
     host: &mut dyn ServerHost,
     entity: EntityRef,
     edit: impl FnOnce(&mut RobotState) -> R,
 ) -> R {
     let dimension = host.dimension().to_owned();
+    with_state_in(host, &dimension, entity, edit)
+}
+
+pub fn with_state_in<R>(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: EntityRef,
+    edit: impl FnOnce(&mut RobotState) -> R,
+) -> R {
     let mut hot = match take_hot(entity.id()) {
         Some(hot) => hot,
-        None => load_live(host, entity, &dimension),
+        None => load_live(host, entity, dimension),
     };
     if take_touched(entity) {
         hot.state = load_saved(host, entity);
@@ -640,6 +784,15 @@ pub fn with_state<R>(
 }
 
 pub fn state_of(host: &mut dyn ServerHost, entity: EntityRef) -> Option<RobotState> {
+    let dimension = host.dimension().to_owned();
+    state_of_in(host, &dimension, entity)
+}
+
+pub fn state_of_in(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: EntityRef,
+) -> Option<RobotState> {
     if let Some(hot) = take_hot(entity.id()) {
         let mut hot = hot;
         if take_touched(entity) {
@@ -650,8 +803,7 @@ pub fn state_of(host: &mut dyn ServerHost, entity: EntityRef) -> Option<RobotSta
         put_hot(hot);
         return Some(state);
     }
-    let dimension = host.dimension().to_owned();
-    let hot = load_live(host, entity, &dimension);
+    let hot = load_live(host, entity, dimension);
     let state = hot.state.clone();
     put_hot(hot);
     Some(state)
@@ -688,12 +840,212 @@ pub fn set_asleep(host: &mut dyn ServerHost, entity: EntityRef, asleep: bool) {
     with_state(host, entity, |state| state.asleep = asleep);
 }
 
+/// BCCE `EntityRobot.stationPosition`: the centre of the station's face.
+pub fn station_center(key: StationKey) -> Option<[f64; 3]> {
+    let side = key.side()?;
+    let normal = crate::util::NORMAL[usize::from(side)];
+    Some([
+        f64::from(key.pos[0]) + 0.5 + f64::from(normal[0]) * 0.5,
+        f64::from(key.pos[1]) + 0.5 + f64::from(normal[1]) * 0.5,
+        f64::from(key.pos[2]) + 0.5 + f64::from(normal[2]) * 0.5,
+    ])
+}
+
+/// BCCE `alignToStation`: horizontal faces aim two blocks out from the pipe; vertical faces turn
+/// the yaw to the nearest quarter turn plus 180 degrees and keep the pitch.
+fn station_aim(key: StationKey, center: [f64; 3], aim_yaw: f32, aim_pitch: f32) -> (f32, f32) {
+    let Some(side) = key.side() else { return (aim_yaw, aim_pitch) };
+    let normal = crate::util::NORMAL[usize::from(side)];
+    if normal[1] == 0 {
+        let target = [
+            f64::from(key.pos[0] + normal[0] * 2),
+            f64::from(key.pos[1]),
+            f64::from(key.pos[2] + normal[2] * 2),
+        ];
+        let dx = target[0] - center[0].floor();
+        let dy = target[1] - center[1].floor();
+        let dz = target[2] - center[2].floor();
+        let yaw = if dx != 0.0 || dz != 0.0 {
+            (dz.atan2(dx).to_degrees() + 180.0) as f32
+        } else {
+            aim_yaw
+        };
+        let pitch = (-dy.atan2(dx.hypot(dz)).to_degrees()) as f32;
+        (yaw, pitch)
+    } else {
+        ((aim_yaw / 90.0).floor() * 90.0 + 180.0, aim_pitch)
+    }
+}
+
+/// Places the robot at `key`'s face centre, clears its movement and points it as BCCE's `dock`
+/// does. Only the state/pose change; the book claim is made by the caller.
+pub fn snap_to_station_in(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: EntityRef,
+    key: StationKey,
+) -> bool {
+    let Some(center) = station_center(key) else { return false };
+    let (aim_yaw, aim_pitch) = match state_of_in(host, dimension, entity) {
+        Some(state) => station_aim(key, center, state.aim_yaw, state.aim_pitch),
+        None => station_aim(key, center, 0.0, 0.0),
+    };
+    let feet = [center[0], center[1] - ROBOT_HALF_SIZE, center[2]];
+    with_state_in(host, dimension, entity, |state| {
+        state.aim_yaw = aim_yaw;
+        state.aim_pitch = aim_pitch;
+        state.target = None;
+        state.stalled_ticks = 0;
+        state.current_station = Some(key);
+    });
+    let _ = entity.set_no_gravity(host, true);
+    let _ = entity.set_no_physics(host, true);
+    let _ = entity.teleport_to(host, feet, None);
+    let _ = entity.set_rotation(host, aim_yaw, aim_pitch);
+    let _ = entity.set_head_yaw(host, aim_yaw);
+    true
+}
+
+/// `DockingStation.takeAsMain` + `robot.setMainStation` + `dock`.
+pub fn take_station_as_main(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: EntityRef,
+    key: StationKey,
+) -> bool {
+    let Some(state) = state_of_in(host, dimension, entity) else { return false };
+    let robot_id = state.robot_id;
+    if robot_id <= 0 || robot_id == NULL_ROBOT_ID {
+        return false;
+    }
+    let taken = with_book_in(host, dimension, |book| {
+        book.register_station(key);
+        book.take_as_main(key, robot_id)
+    });
+    if !taken {
+        return false;
+    }
+    let previous = state.linked_station;
+    with_state_in(host, dimension, entity, |state| {
+        if let Some(previous) = previous
+            && previous != key
+            && state.current_station == Some(previous)
+        {
+            state.current_station = None;
+        }
+        state.linked_station = Some(key);
+        state.last_main_station = Some(key);
+        state.main_station_released_manually = false;
+    });
+    snap_to_station_in(host, dimension, entity, key);
+    true
+}
+
+/// `DockingStation.take`: reserve a station without making it the robot's home; the robot is
+/// not docked yet.
+pub fn reserve_station_for(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    entity: EntityRef,
+    key: StationKey,
+) -> bool {
+    let Some(state) = state_of_in(host, dimension, entity) else { return false };
+    let robot_id = state.robot_id;
+    if robot_id <= 0 || robot_id == NULL_ROBOT_ID {
+        return false;
+    }
+    with_book_in(host, dimension, |book| {
+        book.register_station(key);
+        book.take_reserved(key, robot_id)
+    })
+}
+
+/// `releaseMainStationForPlayer`: the station frees, the robot remembers it as its last home and
+/// undocks, and will not silently reclaim it.
+pub fn release_main_for_player(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    key: StationKey,
+    robot_id: i64,
+) -> bool {
+    if robot_id <= 0 || robot_id == NULL_ROBOT_ID {
+        return false;
+    }
+    with_book_in(host, dimension, |book| {
+        book.register_station(key);
+        book.release_main_for_player(key, robot_id);
+        true
+    });
+    if let Some(entity) = entity_by_robot_id(host, robot_id) {
+        with_state_in(host, dimension, entity, |state| {
+            if state.current_station == Some(key) {
+                state.current_station = None;
+                state.target = None;
+                state.stalled_ticks = 0;
+            }
+            if state.linked_station == Some(key) {
+                state.linked_station = None;
+            }
+            state.last_main_station = Some(key);
+            state.main_station_released_manually = true;
+        });
+    }
+    true
+}
+
+/// The power the station asks for (`RobotStationPluggable.getPowerRequested`), in microMJ.
+pub fn station_requested_micro(host: &mut dyn ServerHost, dimension: &str, key: StationKey) -> i64 {
+    docked_robot(host, dimension, key)
+        .map(|(_, state)| state.battery.requested_micro().min(MAX_CHARGE_MICRO_PER_TICK))
+        .unwrap_or(0)
+}
+
+/// The station's readable battery (`getStored`, `getCapacity`), in microMJ.
+pub fn station_battery_micro(host: &mut dyn ServerHost, dimension: &str, key: StationKey) -> (i64, i64) {
+    match docked_robot(host, dimension, key) {
+        Some((_, state)) => (
+            super::core::robot_energy_to_micro_mj(state.battery.stored),
+            super::core::robot_energy_to_micro_mj(state.battery.capacity),
+        ),
+        None => (0, super::core::robot_energy_to_micro_mj(DEFAULT_CAPACITY)),
+    }
+}
+
+/// `RobotStationPluggable.receivePower` on the robot side, returning accepted microMJ. The state
+/// attachment is the truth; the hot table is reloaded on the next tick, so a transaction that
+/// rolls back leaves no half-written robot.
+pub fn charge_from_station(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    key: StationKey,
+    micro: i64,
+) -> Option<i64> {
+    if micro <= 0 {
+        return Some(0);
+    }
+    let (entity, _) = docked_robot(host, dimension, key)?;
+    let mut state = read_state(host, entity);
+    if state.current_station != Some(key) {
+        return Some(0);
+    }
+    let request = state.battery.requested_micro().min(MAX_CHARGE_MICRO_PER_TICK);
+    if request <= 0 {
+        return Some(0);
+    }
+    let accepted = state.battery.accept_micro(micro.min(request), true);
+    if accepted > 0 {
+        write_state(host, entity, &state);
+        publish_view(host, entity, &state);
+        mark_touched(entity);
+    }
+    Some(accepted)
+}
+
 /// Spawns a robot whose box centre is the block `pos`'s centre (`pos + [0.5, 0.5, 0.5]`).
 pub fn spawn(host: &mut dyn ServerHost, pos: [i32; 3], board: &str, energy: i64, awake: bool) -> Option<u32> {
     let dimension = host.dimension().to_owned();
     let center = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
-    let feet = [center[0], center[1] - ROBOT_HALF_SIZE, center[2]];
-    let id = host.summon(&dimension, KIND, feet, Compound::new())?;
+    let id = summon_centered(host, &dimension, center)?;
     let entity = host.entity(id)?;
     with_state(host, entity, |state| {
         state.board_id = board_by_id(board).id.to_owned();
@@ -703,6 +1055,17 @@ pub fn spawn(host: &mut dyn ServerHost, pos: [i32; 3], board: &str, energy: i64,
         state.speed = MOVE_SPEED;
     });
     Some(id)
+}
+
+/// Summons a robot at a box centre (feet are 0.25 below it). The join hook assigns the robot id
+/// and saves the default state; the caller then sets the full state.
+pub fn summon_centered(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    center: [f64; 3],
+) -> Option<u32> {
+    let feet = [center[0], center[1] - ROBOT_HALF_SIZE, center[2]];
+    host.summon(dimension, KIND, feet, Compound::new())
 }
 
 pub fn clear_all(host: &mut dyn ServerHost) {
@@ -739,7 +1102,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     }
     let dimension = event.dimension.to_owned();
     let mut state = load_saved(host, entity);
-    ensure_robot_id(host, &mut state);
+    ensure_robot_id(host, &dimension, &mut state);
     let _ = entity.set_rotation(host, state.aim_yaw, state.aim_pitch);
     let mut hot = LiveRobot {
         entity,
@@ -757,7 +1120,16 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
     if event.kind != KIND {
         return;
     }
+    let dimension = event.dimension.to_owned();
     if let Some(mut hot) = take_hot(event.entity) {
+        let robot_id = hot.state.robot_id;
+        let docked = hot.state.current_station;
+        let was_loaded = robot_id > 0
+            && robot_id != NULL_ROBOT_ID
+            && book_snapshot_in(host, &dimension).loaded.contains(&robot_id);
+        if was_loaded {
+            with_book_in(host, &dimension, |book| book.unload_robot(robot_id, docked));
+        }
         if hot.dirty {
             save_state(host, hot.entity, &hot.state);
             hot.dirty = false;
@@ -769,6 +1141,7 @@ pub fn level_unloaded(dimension: &str) {
     if let Ok(mut table) = robots().lock() {
         table.retain(|_, hot| hot.dimension != dimension);
     }
+    forget_book(dimension);
 }
 
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
@@ -877,11 +1250,127 @@ pub fn despawn(event: &mut MobDespawnEvent<'_>) {
     }
 }
 
-pub fn interact(_host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
-    (event.kind == KIND).then_some(InteractionResult::SuccessServer)
+fn can_manage(state: &RobotState, host: &dyn Host, player: PlayerRef) -> bool {
+    if state.owner_id.is_empty() || state.owner_id == super::item::uuid_string(player.uuid()) {
+        return true;
+    }
+    player.permission_level(host).unwrap_or(0) >= 2
+}
+
+fn drops_for_state(host: &mut dyn ServerHost, dimension: &str, state: &RobotState) -> Vec<ItemStack> {
+    let token = if state.robot_id > 0 && state.robot_id != NULL_ROBOT_ID {
+        with_book_in(host, dimension, |book| {
+            let token = book.reserve_identity(
+                state.robot_id,
+                &state.owner_id,
+                &state.owner_name,
+                state.robot_id as u64,
+            );
+            book.kill_robot(state.robot_id);
+            token
+        })
+    } else {
+        with_book_in(host, dimension, |book| book.kill_robot(state.robot_id));
+        String::new()
+    };
+    let mut drops = Vec::new();
+    if let Some(stack) = super::item::packed_stack(host, state, Some(token)) {
+        drops.push(stack);
+    }
+    if let Some(stack) = &state.item_in_use {
+        drops.push(stack.clone());
+    }
+    for stack in state.cargo.iter().flatten() {
+        drops.push(stack.clone());
+    }
+    for stack in &state.wearables {
+        drops.push(stack.clone());
+    }
+    drops
+}
+
+fn dismantle_robot(host: &mut dyn ServerHost, dimension: &str, entity: EntityRef) {
+    let Some(state) = state_of_in(host, dimension, entity) else { return };
+    let drops = drops_for_state(host, dimension, &state);
+    let center = entity
+        .position(&*host)
+        .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]])
+        .unwrap_or([0.0; 3]);
+    if let Some(level) = host.level(dimension) {
+        for stack in drops {
+            let _ = level.spawn_item(host, center[0], center[1], center[2], stack, 10);
+        }
+    }
+    let _ = entity.discard(host);
+    let _ = take_hot(entity.id());
+    let _ = take_touched(entity);
+}
+
+pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+    if event.kind != KIND {
+        return None;
+    }
+    let stack = event.stack?;
+    if stack.count() == 0 {
+        return None;
+    }
+    match host {
+        HostSide::Client(client) => {
+            let player = client.local_player()?;
+            if player.entity().is_shift_key_down(&*client) == Some(true)
+                && crate::core::wrench::is_wrench(&*client, stack)
+            {
+                Some(InteractionResult::Success)
+            } else {
+                None
+            }
+        }
+        HostSide::Server(server) => {
+            let player = server.players().acting_player()?;
+            let entity = u32::try_from(event.entity).ok().and_then(|id| server.entity(id))?;
+            if player.entity().is_shift_key_down(&*server) == Some(true)
+                && crate::core::wrench::is_wrench(&*server, stack)
+            {
+                let state = state_of_in(server, event.dimension, entity)?;
+                if !can_manage(&state, &*server, player) {
+                    return Some(InteractionResult::Fail);
+                }
+                dismantle_robot(server, event.dimension, entity);
+                return Some(InteractionResult::SuccessServer);
+            }
+            None
+        }
+    }
+}
+
+/// `Hooks::living_drops`: a robot's real death (`/kill`) drops the packed robot item and its
+/// cargo, held item and wearables, then releases every registry claim.
+pub fn living_drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
+    if event.kind != KIND {
+        return;
+    }
+    let dimension = host.dimension().to_owned();
+    let Some(entity) = host.entity(event.entity) else { return };
+    let Some(state) = state_of_in(host, &dimension, entity) else { return };
+    let drops = drops_for_state(host, &dimension, &state);
+    let center = entity
+        .position(&*host)
+        .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]])
+        .unwrap_or([0.0; 3]);
+    event.drops.clear();
+    for stack in drops {
+        event.drops.push(ItemDrop::new(stack, center, [0.0; 3], 10));
+    }
+    let _ = take_hot(entity.id());
+    let _ = take_touched(entity);
 }
 
 pub fn flush(host: &mut dyn ServerHost) {
+    let dimension = host.dimension().to_owned();
+    flush_in(host, &dimension);
+}
+
+pub fn flush_in(host: &mut dyn ServerHost, dimension: &str) {
     let ids: Vec<u32> = robots()
         .lock()
         .map(|table| table.values().filter(|hot| hot.dirty).map(|hot| hot.entity.id()).collect())
@@ -893,10 +1382,17 @@ pub fn flush(host: &mut dyn ServerHost) {
             put_hot(hot);
         }
     }
+    flush_book(host, dimension);
 }
 
 pub fn reset() {
     if let Ok(mut table) = robots().lock() {
         table.clear();
+    }
+    if let Ok(mut books) = BOOKS.lock() {
+        books.clear();
+    }
+    if let Ok(mut touched) = TOUCHED.lock() {
+        touched.clear();
     }
 }

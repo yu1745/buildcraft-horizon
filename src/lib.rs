@@ -64,6 +64,11 @@ impl Hooks for BuildCraft {
         robotics::despawn(event);
     }
 
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        robotics::drops(host, event);
+        Flow::Continue
+    }
+
     fn entity_interact(&self, host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
         robotics::interact(host, event)
     }
@@ -134,6 +139,9 @@ impl Hooks for BuildCraft {
                 if matches!(core::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(robotics::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -141,6 +149,9 @@ impl Hooks for BuildCraft {
             }
             HostSide::Server(host) => {
                 if matches!(core::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                if matches!(robotics::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
@@ -163,6 +174,7 @@ impl Hooks for BuildCraft {
             (kind, mask)
         });
         transport::block_changed(name, pos, pipe);
+        robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
     }
@@ -184,17 +196,20 @@ impl Hooks for BuildCraft {
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
+        robotics::level_tick_post(host, level, &name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
         core::marker::level_loaded(host, event.dimension);
         chunkload::loaded(host, event.dimension);
+        let now = host.level(event.dimension).and_then(|level| level.game_time(&*host)).unwrap_or(0);
+        robotics::level_loaded(host, event.dimension, now);
     }
 
     /// A level is about to be saved: the engines' table state goes into their block entities.
     fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
         energy::save_level(host, event.dimension);
-        robotics::level_save(host);
+        robotics::level_save(host, event.dimension);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
