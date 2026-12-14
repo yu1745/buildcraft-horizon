@@ -11,7 +11,6 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Instant;
 
 use mod_api::*;
 
@@ -79,13 +78,25 @@ static NO_CREATIVE: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| 
 /// How many save-failure lines the owner was actually sent (the tests' `bc snapshot tells`).
 static SAVE_FAILED_TELLS: AtomicU32 = AtomicU32::new(0);
 
-const PHASES: [&str; 9] = ["setup", "scan", "visual", "entities", "encode", "save", "list", "tail", "total"];
-const PHASE_TOTAL: usize = 8;
+/// Whole-server-tick durations of the tick that ran each phase. The host exposes no wall clock
+/// to wasm mods (`Instant::now` panics), so these are read from `tick_times()` on the next tick:
+/// each value upper-bounds that tick's `block_entity_tick`, including the rest of the tick.
+const PHASES: [&str; 8] = ["scan", "scan_end", "entities", "encode", "save", "publish", "idle", "total"];
+const PHASE_SCAN: usize = 0;
+const PHASE_SCAN_END: usize = 1;
+const PHASE_ENTITIES: usize = 2;
+const PHASE_ENCODE: usize = 3;
+const PHASE_SAVE: usize = 4;
+const PHASE_PUBLISH: usize = 5;
+const PHASE_IDLE: usize = 6;
+const PHASE_TOTAL: usize = 7;
 static TIMING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Default)]
 struct Timing {
-    max_ns: [u64; 9],
+    max_ns: [u64; 8],
+    previous_tick_times: Vec<u64>,
+    last_phase: usize,
     ticks: u64,
     scans: u64,
 }
@@ -112,11 +123,34 @@ pub fn timing_report() -> String {
     out
 }
 
-fn timing_record(index: usize, elapsed: std::time::Duration) {
+fn timing_begin_tick(host: &dyn ServerHost) {
+    let times = host.tick_times();
     if let Ok(mut timing) = TIMING.lock() {
-        let ns = elapsed.as_nanos().min(u128::from(u64::MAX)) as u64;
-        if ns > timing.max_ns[index] {
-            timing.max_ns[index] = ns;
+        if timing.previous_tick_times.len() == times.len() {
+            let latest = timing
+                .previous_tick_times
+                .iter()
+                .zip(&times)
+                .filter(|(old, new)| old != new)
+                .map(|(_, new)| *new)
+                .max()
+                .unwrap_or(0);
+            if latest > 0 {
+                let phase = timing.last_phase.min(PHASE_TOTAL);
+                timing.max_ns[phase] = timing.max_ns[phase].max(latest);
+                timing.max_ns[PHASE_TOTAL] = timing.max_ns[PHASE_TOTAL].max(latest);
+            }
+        }
+        timing.previous_tick_times = times;
+        timing.ticks += 1;
+    }
+}
+
+fn timing_set_phase(phase: usize, scan_finished: bool) {
+    if let Ok(mut timing) = TIMING.lock() {
+        timing.last_phase = phase;
+        if scan_finished {
+            timing.scans += 1;
         }
     }
 }
@@ -543,16 +577,10 @@ impl BlockEntityPart for ArchitectEntity {
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         let timing = TIMING_ON.load(Ordering::Relaxed);
-        let tick_start = timing.then(Instant::now);
-        let mut phase_start = tick_start;
-        macro_rules! mark {
-            ($index:expr) => {
-                if let Some(start) = phase_start {
-                    timing_record($index, start.elapsed());
-                    phase_start = Some(Instant::now());
-                }
-            };
+        if timing {
+            timing_begin_tick(&*host);
         }
+        let mut phase = PHASE_IDLE;
         let at = event.pos;
         let dimension = host.dimension().to_owned();
         let Some(level) = host.level(&dimension) else { return };
@@ -624,7 +652,6 @@ impl BlockEntityPart for ArchitectEntity {
             changed = true;
         }
 
-        mark!(0);
         // One bounded slice of the scan.
         let mut failed_scan = false;
         let mut completed = false;
@@ -668,13 +695,16 @@ impl BlockEntityPart for ArchitectEntity {
                 }
             }
         }
-        mark!(1);
         if !scanned.is_empty()
             && let (Some(min), Some(max)) = (position(&nbt, MIN), position(&nbt, MAX))
         {
             super::scan_visual::send(host, level, at, min, max, &scanned);
         }
-        mark!(2);
+        if completed {
+            phase = PHASE_SCAN_END;
+        } else if job_exists || !scanned.is_empty() {
+            phase = PHASE_SCAN;
+        }
         if failed_scan {
             if let Ok(mut jobs) = JOBS.lock() {
                 jobs.remove(&key);
@@ -737,7 +767,7 @@ impl BlockEntityPart for ArchitectEntity {
                             finishing.insert(key.clone(), entry);
                         }
                         changed = true;
-                        mark!(3);
+                        phase = PHASE_ENTITIES;
                     }
                     FinishStage::Encode => {
                         entry.snapshot.compute_key();
@@ -759,7 +789,7 @@ impl BlockEntityPart for ArchitectEntity {
                             }
                         }
                         changed = true;
-                        mark!(4);
+                        phase = PHASE_ENCODE;
                     }
                     FinishStage::Save => {
                         if storage::save(host, &entry.snapshot) {
@@ -775,7 +805,7 @@ impl BlockEntityPart for ArchitectEntity {
                             tell_save_failed(host, owner_of(&event.entity.nbt), at);
                         }
                         changed = true;
-                        mark!(5);
+                        phase = PHASE_SAVE;
                     }
                     FinishStage::Publish => {
                         if let Some(stack) = output_stack(&*host, &entry.snapshot) {
@@ -785,7 +815,6 @@ impl BlockEntityPart for ArchitectEntity {
                             put_int(&mut nbt, PROGRESS, 1000);
                             put_flag(&mut nbt, SCANNING, false);
                             super::library::broadcast_list(host);
-                            mark!(6);
                             award_architect(host, owner_of(&event.entity.nbt));
                             let _ = host.block_entity_sync(at);
                         } else {
@@ -795,6 +824,7 @@ impl BlockEntityPart for ArchitectEntity {
                             tell_save_failed(host, owner_of(&event.entity.nbt), at);
                         }
                         changed = true;
+                        phase = PHASE_PUBLISH;
                     }
                 }
             }
@@ -817,19 +847,12 @@ impl BlockEntityPart for ArchitectEntity {
             changed = true;
         }
         crate::gui::menu::grown(host, event);
-        mark!(7);
         if changed {
             event.entity.nbt = nbt;
             *event.reply = BlockEntityTickReply::Changed;
         }
-        if let (true, Some(start)) = (timing, tick_start) {
-            timing_record(PHASE_TOTAL, start.elapsed());
-            if let Ok(mut stats) = TIMING.lock() {
-                stats.ticks += 1;
-                if completed {
-                    stats.scans += 1;
-                }
-            }
+        if timing {
+            timing_set_phase(phase, completed);
         }
     }
 

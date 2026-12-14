@@ -1225,9 +1225,9 @@ def progress_of(game, table):
 
 
 def timing_metrics(text):
-    """The max-millisecond fields of `bc snapshot timing`."""
+    """The max whole-tick millisecond fields of `bc snapshot timing`."""
     out = {}
-    for key in ("setup", "scan", "visual", "entities", "encode", "save", "list", "tail", "total", "ticks", "scans"):
+    for key in ("scan", "scan_end", "entities", "encode", "save", "publish", "idle", "total", "ticks", "scans"):
         match = re.search(rf"\b{key}=([0-9.]+)", text)
         if match:
             out[key] = float(match.group(1))
