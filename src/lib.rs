@@ -14,6 +14,7 @@ pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
+pub mod statement;
 pub mod transport;
 pub mod util;
 
@@ -32,6 +33,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
+        let ready = ready.and_then(|()| statement::register(r));
         let ready = ready.and_then(|()| compat::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
@@ -145,6 +147,7 @@ impl Hooks for BuildCraft {
         factory::tick(host, level, &name);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
+        statement::level_tick_post(host, level, &name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
@@ -166,6 +169,7 @@ impl Hooks for BuildCraft {
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
         chunkload::unloaded(event.dimension);
+        statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
     }
 
@@ -182,6 +186,7 @@ impl Hooks for BuildCraft {
         factory::unloaded(None);
         chunkload::reset();
         core::marker::reset();
+        statement::stopped();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).

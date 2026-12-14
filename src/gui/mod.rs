@@ -17,6 +17,7 @@ pub mod ledger;
 pub mod menu;
 pub mod pos;
 pub mod scroll;
+pub mod statement;
 pub mod text;
 pub mod widget;
 
@@ -48,6 +49,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     menu::tick(host);
     frame::tick();
     text::flush(host);
+    crate::statement::wire::flush(host);
     guide::flush(host);
 }
 
@@ -56,6 +58,7 @@ pub fn reset() {
     menu::reset();
     frame::reset();
     text::reset();
+    crate::statement::wire::reset();
     items::reset();
     demo::reset();
 }
@@ -84,8 +87,8 @@ pub fn mouse_pressed(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32
 }
 
 /// `screen_mouse_button_released_pre`.
-pub fn mouse_released(_: &dyn ClientHost, _: &ScreenView<'_>, button: i32, _: u32) -> bool {
-    frame::input::released(button)
+pub fn mouse_released(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32, _: u32) -> bool {
+    frame::input::released(host, screen, button)
 }
 
 /// `screen_mouse_dragged_pre`.

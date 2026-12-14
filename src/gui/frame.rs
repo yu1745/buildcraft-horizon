@@ -24,6 +24,7 @@ use crate::gui::remember;
 use crate::gui::ledger::{ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH, Line};
 use crate::gui::pos::{Rect, Side, available_width, text_width};
 use crate::gui::scroll::{Scroll, Thumb};
+use crate::gui::statement::{self, Choice, Drag, Popup};
 use crate::gui::widget::{self, SHEET, Click, Id, Look};
 
 /// The player's choice of the help ledger (`GuiConfigManager.getOrAddBoolean("buildcraftlib:base",
@@ -216,6 +217,24 @@ pub enum Kind {
     Field,
     /// A stack shown in a slot frame, never pressed.
     Preview { stack: Option<ItemStack> },
+    /// A statement slot (`GuiElementStatement`).
+    Statement {
+        wrapper: Option<crate::statement::core::Wrapper>,
+        class: crate::statement::core::StatementClass,
+        options: Vec<Option<crate::statement::core::Wrapper>>,
+        can_interact: bool,
+    },
+    /// A statement parameter slot (`GuiElementStatementParam`).
+    StatementParam {
+        param: Option<crate::statement::core::Parameter>,
+        index: usize,
+        statement: Option<crate::statement::core::Wrapper>,
+        can_interact: bool,
+    },
+    /// One cell of a source list (`GuiElementStatementSource`).
+    StatementSource { value: Drag },
+    /// One cell of a value popup (`GuiElementStatementVariant`).
+    StatementChoice { choice: Choice, target: Id },
 }
 
 /// A control as it was last drawn.
@@ -272,6 +291,9 @@ pub struct Client {
     /// explained, the width, the lines).
     help_lines: Option<(String, f32, Vec<String>)>,
     state: State,
+    /// The statement value being dragged, and the popup open on a slot.
+    statement_drag: Option<Drag>,
+    popup: Option<Popup>,
 }
 
 impl Client {
@@ -289,6 +311,8 @@ impl Client {
             shown: Ledgers::default(),
             help_lines: None,
             state: State::default(),
+            statement_drag: None,
+            popup: None,
         }
     }
 
@@ -517,6 +541,117 @@ impl<'a> Ui<'a> {
         self.preview(rect, stack);
     }
 
+    /// The host, for a control that has to ask it something (an item's stack size, an icon).
+    pub fn host(&self) -> &dyn ClientHost {
+        self.host
+    }
+
+    /// A 16×16 texture at `rect`.
+    pub fn icon(&mut self, rect: Rect, name: &str) {
+        self.sprite(rect, name, [0.0, 0.0, rect.w, rect.h]);
+    }
+
+    /// An item stack drawn at `rect`, its count as the game draws it.
+    pub fn item(&mut self, rect: Rect, stack: &ItemStack) {
+        let count = stack.count();
+        let text = (count > 1).then(|| count.to_string());
+        self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+    }
+
+    /// `GuiElementStatement`: a statement slot, its icon, and a padlock when it cannot change.
+    pub fn statement_slot(
+        &mut self,
+        id: Id,
+        rect: Rect,
+        wrapper: Option<crate::statement::core::Wrapper>,
+        class: crate::statement::core::StatementClass,
+        available: &[crate::statement::core::Wrapper],
+        can_interact: bool,
+    ) {
+        let options = crate::statement::core::statement_choices(wrapper, available);
+        statement::draw_statement(self, rect, wrapper);
+        if !can_interact && wrapper.is_some() {
+            self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), &format!("{}lock", crate::gui::ledger::ICONS), [0.0, 0.0, 16.0, 16.0]);
+        }
+        self.client.elements.push(Element { id, rect, kind: Kind::Statement { wrapper, class, options, can_interact } });
+    }
+
+    /// `GuiElementStatementParam`: one parameter of the slot's statement.
+    pub fn statement_param(
+        &mut self,
+        id: Id,
+        rect: Rect,
+        param: Option<crate::statement::core::Parameter>,
+        statement: Option<crate::statement::core::Wrapper>,
+        index: usize,
+        can_interact: bool,
+    ) {
+        let max = statement.map_or(0, |wrapper| wrapper.statement.max_parameters());
+        if index >= max {
+            statement::slot(self, rect, true);
+        } else {
+            statement::draw_param(self, rect, param.as_ref());
+        }
+        self.client.elements.push(Element {
+            id,
+            rect,
+            kind: Kind::StatementParam { param, index, statement, can_interact },
+        });
+    }
+
+    /// `GuiElementStatementSource`: the values a gate can drag into a slot, four to a row. The
+    /// cells take `base`, `base+1`, …; the next free id is answered.
+    pub fn statement_source(&mut self, base: Id, left: bool, rect: Rect, groups: &[Vec<Drag>]) -> u16 {
+        let mut next = base.0;
+        let mut row = 0usize;
+        for group in groups {
+            for (column, value) in group.iter().enumerate() {
+                let x = if left { rect.x + (3 - (column % 4)) as f32 * 18.0 } else { rect.x + (column % 4) as f32 * 18.0 };
+                let y = rect.y + (row + column / 4) as f32 * 18.0;
+                let cell = Rect::new(x, y, 18.0, 18.0);
+                match value {
+                    Drag::Statement(wrapper) => statement::draw_statement(self, cell, *wrapper),
+                    Drag::Param(param) => statement::draw_param(self, cell, param.as_ref()),
+                }
+                self.client.elements.push(Element { id: Id(next), rect: cell, kind: Kind::StatementSource { value: value.clone() } });
+                next = next.saturating_add(1);
+            }
+            row += group.len().div_ceil(4);
+        }
+        next
+    }
+
+    /// The popup open on `target`, drawn after the menu's controls.
+    pub(crate) fn draw_popup(&mut self) {
+        if let Some(popup) = self.client.popup.clone() {
+            statement::draw_popup(self, &popup);
+        }
+    }
+
+    pub(crate) fn register_choice(&mut self, target: Id, rect: Rect, choice: Choice) {
+        self.client.elements.push(Element {
+            id: Id(0),
+            rect,
+            kind: Kind::StatementChoice { choice, target },
+        });
+    }
+
+    pub(crate) fn popup(&self) -> Option<&Popup> {
+        self.client.popup.as_ref()
+    }
+
+    pub(crate) fn set_popup(&mut self, popup: Option<Popup>) {
+        self.client.popup = popup;
+    }
+
+    pub(crate) fn drag(&self) -> Option<&Drag> {
+        self.client.statement_drag.as_ref()
+    }
+
+    pub(crate) fn set_drag(&mut self, drag: Option<Drag>) {
+        self.client.statement_drag = drag;
+    }
+
     /// The frames of the menu's container slots that the host draws ([`Menu::slots`]'s `Some`
     /// ones): with a background of its own (`own_background`) the host draws their items but no
     /// frames, and a panel whose texture has none needs these.
@@ -721,6 +856,7 @@ impl<'a> Ui<'a> {
     }
 
     fn finish(&mut self) {
+        self.draw_popup();
         let Ui { draw, host, client, data: _ } = self;
         // A field the menu did not draw this frame is put out of sight, where nothing reaches it.
         for (id, widget) in client.state.field_ids.clone() {
@@ -792,7 +928,44 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
             draw.fill(element.rect.on_screen(client.origin), 0x70_ff_ff_ff);
         }
     }
+    if let Some(drag) = &client.statement_drag {
+        let [x, y] = host.cursor();
+        let rect = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0);
+        let tint = if can_place(&client, drag, at) { None } else { Some(0xff_b3_b3_b3) };
+        let row = match drag {
+            Drag::Statement(Some(wrapper)) if wrapper.part < crate::statement::core::CENTER => (1.0 + f32::from(wrapper.part)) * 18.0,
+            _ => 0.0,
+        };
+        draw.sprite(statement::SHEET, [0.0, row, 18.0, 18.0], [rect.x, rect.y, 18.0, 18.0], tint);
+        match drag {
+            Drag::Statement(Some(wrapper)) => {
+                draw.sprite(wrapper.statement.icon(), [0.0, 0.0, 16.0, 16.0], [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], tint);
+            }
+            Drag::Param(Some(param)) => {
+                if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {
+                    let count = stack.count();
+                    let text = (count > 1).then(|| count.to_string());
+                    draw.gui_draw_item_with(&stack, [rect.x + 1.0, rect.y + 1.0], text.as_deref());
+                } else if let Some(sprite) = param.sprite() {
+                    draw.sprite(&sprite, [0.0, 0.0, 16.0, 16.0], [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], None);
+                }
+            }
+            _ => {}
+        }
+    }
     give(client);
+}
+
+/// `GuiElementStatementDrag.checkCanSet`: the pointer is over a slot that takes this value.
+fn can_place(client: &Client, drag: &Drag, at: [f32; 2]) -> bool {
+    client.element_at(at).is_some_and(|element| match (&element.kind, drag) {
+        (Kind::Statement { class, can_interact: true, .. }, Drag::Statement(Some(wrapper))) => wrapper.statement.class() == *class,
+        (Kind::Statement { can_interact: true, .. }, Drag::Statement(None)) => true,
+        (Kind::StatementParam { can_interact: true, index, statement, .. }, Drag::Param(_)) => {
+            statement.is_none_or(|wrapper| *index < wrapper.statement.max_parameters())
+        }
+        _ => false,
+    })
 }
 
 /// `SPRITE_HELP_SPLIT`: a quadrant of `help_split` (16 by 16) drawn nine-sliced, its border two
@@ -833,6 +1006,11 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
         }
         let found = client.element_at(at)?.clone();
         let click = client.state.click.take().unwrap_or_else(|| Click::from_right(right));
+        let carried = host
+            .screen_menu()
+            .and_then(|menu| menu.carried(host))
+            .flatten()
+            .map(|stack| crate::statement::host::stack_param(host, &stack));
         match &found.kind {
             Kind::Button { button, .. } => {
                 if button.enabled && client.menu.press_client(found.id) {
@@ -849,10 +1027,79 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
             Kind::Preview { .. } => None,
             Kind::Scroll { .. } => None,
             Kind::Field => Some(0),
+            Kind::Statement { wrapper, options, can_interact, .. } => {
+                if !*can_interact {
+                    return None;
+                }
+                if (click.shift || host.modifiers().shift() || host.is_key_down("key.keyboard.left.shift")) && !click.right {
+                    crate::statement::wire::send_statement(found.id.0, None);
+                    return Some(0);
+                }
+                if click.right {
+                    client.statement_drag = Some(Drag::Statement(*wrapper));
+                    return Some(0);
+                }
+                let choices: Vec<Choice> = options.iter().copied().map(Choice::Statement).collect();
+                open_popup(&mut client, found.id, found.rect, choices);
+                Some(0)
+            }
+            Kind::StatementParam { param, index, statement, can_interact } => {
+                if !*can_interact {
+                    return None;
+                }
+                if click.right {
+                    client.statement_drag = Some(Drag::Param(param.clone()));
+                    return Some(0);
+                }
+                let Some(wrapper) = statement else { return Some(0) };
+                if let Some(param) = param {
+                    let statement_click = crate::statement::core::Click { button: u8::from(click.right), shift: click.shift };
+                    if let Some(next) = crate::statement::host::click_parameter(host, wrapper.statement, *index, param, carried.as_ref(), statement_click) {
+                        crate::statement::wire::send_param(found.id.0, *index, Some(next));
+                        return Some(0);
+                    }
+                    let choices: Vec<Choice> = param.possible().into_iter().map(|param| Choice::Param(Some(param))).collect();
+                    open_popup(&mut client, found.id, found.rect, choices);
+                }
+                Some(0)
+            }
+            Kind::StatementSource { value } => {
+                client.statement_drag = Some(value.clone());
+                Some(0)
+            }
+            // BCCE commits a variant on release (`GuiElementStatementVariant.onMouseReleased`).
+            Kind::StatementChoice { .. } => Some(0),
         }
     });
     give(client);
     hit.flatten()
+}
+
+fn open_popup(client: &mut Client, target: Id, rect: Rect, choices: Vec<Choice>) {
+    if choices.is_empty() {
+        return;
+    }
+    let rects = statement::popup_rects(rect, choices.len());
+    client.popup = Some(Popup { target, rect, choices: rects.into_iter().zip(choices).collect() });
+}
+
+/// `StatementWrapper.getTooltip`: the description, then the face for a sided statement.
+fn wrapper_tooltip(host: &dyn ClientHost, wrapper: &crate::statement::core::Wrapper, lines: &mut Vec<String>) {
+    lines.push(host.translate(wrapper.statement.description_key()).unwrap_or_else(|| wrapper.statement.description_key().to_owned()));
+    if wrapper.part < crate::statement::core::CENTER {
+        let face = crate::util::SIDES[usize::from(wrapper.part)];
+        let face = host.translate(&format!("direction.{face}")).unwrap_or_else(|| face.to_owned());
+        let line = host.translate("gate.side").unwrap_or_else(|| "gate.side".to_owned());
+        lines.push(line.replace("%s", &face));
+    }
+}
+
+fn param_tooltip(host: &dyn ClientHost, param: &crate::statement::core::Parameter, lines: &mut Vec<String>) {
+    if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {
+        lines.push(host.hover_name(&stack));
+    } else if matches!(param, crate::statement::core::Parameter::GateSideOnly(true)) {
+        lines.push(host.translate("gate.parameter.redstone.gateSideOnly").unwrap_or_else(|| "Gate Side Only".to_owned()));
+    }
 }
 
 /// `screen_tooltip`: what is under the pointer names itself: a ledger still moving, a control's
@@ -867,6 +1114,24 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
             _ => None,
         }) {
             lines.push(host.hover_name(stack));
+        }
+        if let Some(choice) = client.popup.as_ref().and_then(|popup| popup.choice_at(at)) {
+            // `GuiElementStatementVariant.addToolTips`: the candidates too, not just the slots.
+            match choice {
+                Choice::Statement(Some(wrapper)) => wrapper_tooltip(host, wrapper, lines),
+                Choice::Param(Some(param)) => param_tooltip(host, param, lines),
+                _ => {}
+            }
+        } else if let Some(element) = client.element_at(at) {
+            match &element.kind {
+                Kind::Statement { wrapper: Some(wrapper), .. } => {
+                    wrapper_tooltip(host, wrapper, lines);
+                }
+                Kind::StatementParam { param: Some(param), .. } => {
+                    param_tooltip(host, param, lines);
+                }
+                _ => {}
+            }
         }
         let tr = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
         if let Some((_, tip)) = client.tips.iter().rev().find(|(rect, _)| rect.contains(at)) {
@@ -889,13 +1154,20 @@ pub mod input {
         client.state.click = Some(Click::from_press(button, modifiers));
         client.state.held = None;
         let at = [mouse[0] - client.origin[0], mouse[1] - client.origin[1]];
+        if client.popup.is_some() && !client.elements.iter().any(|element| element.rect.contains(at) && matches!(element.kind, Kind::StatementChoice { .. })) {
+            client.popup = None;
+        }
         let mut taken = false;
         if let Some(element) = client.element_at(at) {
             let pressed = match &element.kind {
                 Kind::Scroll { scroll, .. } if button == 0 && scroll.scrollable() => Press::Drag(element.id, element.rect, *scroll),
                 Kind::Button { button: shown, .. } if button == 0 && shown.enabled => Press::Hold(element.id),
+                Kind::StatementSource { value } if button == 0 => Press::Statement(value.clone()),
                 _ => Press::None,
             };
+            if matches!(&element.kind, Kind::StatementSource { .. }) && button == 0 {
+                taken = true;
+            }
             match pressed {
                 Press::Drag(id, rect, scroll) => {
                     // A thumb that is a share of the track is held where the pointer took it.
@@ -908,6 +1180,7 @@ pub mod input {
                     taken = true;
                 }
                 Press::Hold(id) => client.state.held = Some(id),
+                Press::Statement(value) => client.statement_drag = Some(value),
                 Press::None => {}
             }
         }
@@ -920,8 +1193,34 @@ pub mod input {
 
     /// `screen_mouse_button_released_pre`: the drag and the pressed look end. Cancelled only
     /// when the press it ends was: a release the screen took ends what it began.
-    pub fn released(button: i32) -> bool {
+    pub fn released(_host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32) -> bool {
         let Some(mut client) = take() else { return false };
+        let at = [screen.mouse[0] - client.origin[0], screen.mouse[1] - client.origin[1]];
+        if let Some(popup) = client.popup.take() {
+            if let Some(choice) = popup.choice_at(at).cloned() {
+                crate::statement::wire::pick(popup.target.0, &choice);
+            }
+            client.state.held = None;
+            give(client);
+            let _ = button;
+            return true;
+        }
+        if let Some(drag) = client.statement_drag.take() {
+            if let Some(element) = client.element_at(at) {
+                match (&drag, &element.kind) {
+                    (Drag::Statement(wrapper), Kind::Statement { .. }) => crate::statement::wire::send_statement(element.id.0, *wrapper),
+                    (Drag::Param(param), Kind::StatementParam { index, .. }) => crate::statement::wire::send_param(element.id.0, *index, param.clone()),
+                    (Drag::Statement(wrapper), Kind::StatementParam { index, .. }) => {
+                        let _ = (wrapper, index);
+                    }
+                    _ => {}
+                }
+            }
+            client.state.held = None;
+            give(client);
+            let _ = button;
+            return true;
+        }
         client.state.held = None;
         let dragged = client.state.drag.take().is_some();
         let _ = client.state.fields.mouse_released(button);
@@ -957,6 +1256,29 @@ pub mod input {
     /// sends its text ([`crate::gui::text`]). Escape still closes the screen.
     pub fn key(host: &dyn ClientHost, key: &str, modifiers: u32) -> bool {
         let Some(mut client) = take() else { return false };
+        // The statement demo's diagnostic key: open the popup of the slot under the pointer
+        // without a press, so a screenshot can compare the open popup with BCCE's texture.
+        if key == "key.keyboard.f6" && client.menu.name() == crate::statement::menu::MENU {
+            let at = [host.cursor()[0] - client.origin[0], host.cursor()[1] - client.origin[1]];
+            if let Some(element) = client.element_at(at).cloned() {
+                match &element.kind {
+                    Kind::Statement { options, .. } => {
+                        open_popup(&mut client, element.id, element.rect, options.iter().copied().map(Choice::Statement).collect());
+                    }
+                    Kind::StatementParam { param: Some(param), .. } => {
+                        open_popup(
+                            &mut client,
+                            element.id,
+                            element.rect,
+                            param.possible().into_iter().map(|param| Choice::Param(Some(param))).collect(),
+                        );
+                    }
+                    _ => {}
+                }
+                give(client);
+                return true;
+            }
+        }
         let taken = client.state.fields.focused().is_some();
         if taken {
             if let Outcome::Submitted(widget) = client.state.fields.key_pressed(host, key, modifiers)
@@ -991,6 +1313,8 @@ enum Press {
     Hold(Id),
     /// The left button went down on a scrollbar: it is dragged from now on.
     Drag(Id, Rect, Scroll),
+    /// A left press on a source slot: the statement is dragged from it.
+    Statement(Drag),
 }
 
 impl Client {
