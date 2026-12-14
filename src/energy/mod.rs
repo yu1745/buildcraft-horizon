@@ -228,18 +228,16 @@ impl<'a> GameReceiver<'a> {
         let side = Some(Direction::ALL[self.facing ^ 1]);
         let (level, at) = (self.level, self.at);
         if let Some(handler) = level.capability(self.host, &MJ, at, side) {
-            // `getPowerToExtract(false)`: a full receiver is no target, so the piston stays put.
-            // Two reads rather than a rolled-back insert; the push below still runs its own
-            // transaction and reports what actually went in.
-            let (amount, capacity) = (handler.amount(self.host), handler.capacity(self.host));
-            self.room = (capacity - amount).max(0);
+            // How full it is is only asked when a stroke would start (`accepts`): a running
+            // engine's push asks the receiver inside its own transaction, so it must not pay
+            // two reads a tick just to know a room it does not clamp with.
+            self.room = i64::MAX;
             self.takes_hint = true;
             self.mj = Some(handler);
             return true;
         }
         if let Some(handler) = level.capability(self.host, &ENERGY, at, side) {
-            let (amount, capacity) = (handler.amount(self.host), handler.capacity(self.host));
-            self.room = i64::from(capacity.saturating_sub(amount)) * crate::mj::MICRO_PER_FE;
+            self.room = i64::from(u32::MAX) * crate::mj::MICRO_PER_FE;
             self.takes_hint = true;
             self.fe = Some(handler);
             return true;
@@ -257,6 +255,17 @@ impl<'a> GameReceiver<'a> {
             (None, None) => false,
         }
     }
+
+    /// `getPowerToExtract(false) > 0`: a full store is no receiver, so a stroke must not start.
+    fn has_room(&mut self) -> bool {
+        if let Some(handler) = &self.mj {
+            return handler.capacity(self.host) > handler.amount(self.host);
+        }
+        if let Some(handler) = &self.fe {
+            return handler.capacity(self.host) > handler.amount(self.host);
+        }
+        false
+    }
 }
 
 impl Receiver for GameReceiver<'_> {
@@ -267,10 +276,10 @@ impl Receiver for GameReceiver<'_> {
         if self.cached && !self.found {
             return false;
         }
-        if self.resolved {
-            return self.takes() && self.room > 0;
+        if !self.resolved && !self.find() {
+            return false;
         }
-        self.find() && self.takes() && self.room > 0
+        self.takes() && self.has_room()
     }
 
     fn insert(&mut self, offered: i64, execute: bool) -> i64 {

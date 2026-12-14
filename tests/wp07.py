@@ -1371,7 +1371,9 @@ def perf(game, checks):
     # Switch the scene off and let the buffers drain.
     for z in range(10):
         game.raw("fill", 0, TOP, z, 18, TOP, z, "minecraft:air", timeout=30)
-    game.wait(400)
+    # A redstone engine heats to 80 % of the 20..250 range (204 C) and cools 0.2 C a tick, so
+    # 1,000 ticks leave every one of them at 20 C no matter when it was placed.
+    game.wait(1000)
     idle_sample = [engine(game, pos) for pos in
                    ((0, TOP + 1, 0), (18, TOP + 1, 0), (0, TOP + 1, 9),
                     (18, TOP + 1, 9), (10, TOP + 1, 4))]
@@ -1381,6 +1383,12 @@ def perf(game, checks):
     game.command("bc perf 110")
     game.wait(115)
     idle_profile = game.command("bc perf")[0]
+    idle_after = [engine(game, pos) for pos in
+                  ((0, TOP + 1, 0), (18, TOP + 1, 0), (0, TOP + 1, 9),
+                   (18, TOP + 1, 9), (10, TOP + 1, 4))]
+    checks.that("perf: no engine ticked during the idle measurement",
+                [e["ticks"] for e in idle_after] == [e["ticks"] for e in idle_sample],
+                ([e["ticks"] for e in idle_sample], [e["ticks"] for e in idle_after]))
     stats2 = game.command("bc stats")[0]
     mspt2 = float(re.search(r"mspt=([\d.]+)", stats2).group(1))
     # The empty-scene control: the same world with the engines and converters removed. The idle
