@@ -48,6 +48,13 @@ pub(crate) fn signal(dimension: &str, pos: Pos) -> u8 {
     lock(&SIGNAL).get(&(dimension.to_owned(), pos)).copied().unwrap_or(0)
 }
 
+/// `FluidType.getLightLevel` of the fluid registered as `id`.
+fn light_of(host: &dyn Host, id: &str) -> u8 {
+    host.fluid_key(id)
+        .and_then(|key| host.fluid_states().type_properties(key))
+        .map_or(0, |properties| properties.light_level.min(15))
+}
+
 /// Work carried to the level's tick: `joined` recomputes `joined_below`, `balance` runs
 /// `balanceTankFluids`, and `touched` refreshes the comparator, the block entity and the menu.
 #[derive(Default)]
@@ -55,6 +62,11 @@ struct Pending {
     joined: BTreeMap<String, BTreeSet<Pos>>,
     balance: BTreeMap<String, BTreeSet<Pos>>,
     touched: BTreeMap<String, BTreeSet<Pos>>,
+    /// The tanks whose menu was opened, and for how many more ticks an unwatched one is kept (the
+    /// viewer joins the menu only after the click that opened it).
+    menus: BTreeMap<String, BTreeMap<Pos, u8>>,
+    /// Inventory slots to empty: a shift-clicked stack that went into the tank whole.
+    emptied: Vec<(u128, u32, ItemStack)>,
 }
 
 static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(Pending::default()));
@@ -77,6 +89,18 @@ pub fn balance(dimension: &str, pos: Pos) {
 
 pub fn touch(dimension: &str, pos: Pos) {
     enqueue(|pending| &mut pending.touched, dimension, pos);
+}
+
+/// Ticks a menu just opened may go without a viewer before its tank is no longer watched.
+const MENU_GRACE: u8 = 10;
+
+fn watch(dimension: &str, pos: Pos) {
+    lock(&PENDING).menus.entry(dimension.to_owned()).or_default().insert(pos, MENU_GRACE);
+}
+
+/// Empties inventory slot `slot` of `player` at the end of the tick if it still holds `left`.
+pub(crate) fn empty_slot(player: u128, slot: u32, left: ItemStack) {
+    lock(&PENDING).emptied.push((player, slot, left));
 }
 
 /// The local tank at `pos`: `(fluid, amount, capacity)`.
@@ -207,12 +231,6 @@ fn move_local(host: &mut dyn ServerHost, from: Pos, to: Pos, fluid: &store::Game
     .unwrap_or(0)
 }
 
-fn mark_column(dimension: &str, positions: &[Pos]) {
-    for pos in positions {
-        touch(dimension, *pos);
-    }
-}
-
 /// `TileTank.balanceTankFluids` for the tank at `pos`.
 fn balance_at(host: &mut dyn ServerHost, pos: Pos) {
     let Some((positions, slots, this)) = column(host, pos) else { return };
@@ -228,39 +246,33 @@ fn balance_at(host: &mut dyn ServerHost, pos: Pos) {
             // it was, and the next balance pass tries again.
             break;
         }
+        touch(&dimension, positions[from]);
+        touch(&dimension, positions[to]);
     }
-    mark_column(&dimension, &positions);
 }
 
-/// `BlockTank.canJoinTankBelow`: the block below is one of ours (an `ITankBlockConnector`).
+/// `BlockTank.canJoinTankBelow`: the tank below is in the same column (`canTanksConnect`), so two
+/// fluids that keep apart are drawn as two tanks.
 fn joined_below(host: &mut dyn ServerHost, pos: Pos) -> Option<bool> {
-    let dimension = host.dimension().to_owned();
-    let level = host.level(&dimension)?;
-    Some(level.block(&*host, [pos[0], pos[1] - 1, pos[2]]) == Some(block()))
+    column(host, pos).map(|(_, _, this)| this > 0)
 }
 
 fn fix_joined(host: &mut dyn ServerHost, pos: Pos) {
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return };
-    let Some(state) = level.block_state(&*host, pos) else { return };
-    if state.block() != block() {
-        return;
-    }
     let Some(want) = joined_below(host, pos) else { return };
-    let now = level
-        .block_property(&*host, pos, "joined_below")
-        .is_some_and(|value| value == "true");
-    if now == want {
+    set_property(host, level, pos, "joined_below", if want { "true" } else { "false" });
+}
+
+/// Property `name` of the tank at `pos` becomes `value`, if it is another.
+fn set_property(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, name: &str, value: &str) {
+    let Some(state) = level.block_state(&*host, pos).filter(|state| state.block() == block()) else { return };
+    if level.block_property(&*host, pos, name).is_some_and(|now| now == value) {
         return;
     }
     let states = host.block_states();
-    let Ok(new_state) = state.with(&states, "joined_below", if want { "true" } else { "false" }) else { return };
-    let _ = level.set_block(
-        &mut *host,
-        pos,
-        new_state,
-        BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE,
-    );
+    let Ok(state) = state.with(&states, name, value) else { return };
+    let _ = level.set_block(&mut *host, pos, state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
 }
 
 /// What the client is told of the menu: amount and capacity as three 16-bit words each, the
@@ -305,29 +317,63 @@ fn menu_data(host: &mut dyn ServerHost, pos: Pos) -> Option<Vec<i32>> {
     Some(data)
 }
 
-/// Write the menu's data slots and recompute the comparator level. Called on every write and when
-/// the menu opens; a tank without viewers only pays for the comparator and `setChanged`.
+/// What a write at `pos` means for its surroundings: the comparator level, the light it gives off, and
+/// `setChanged`. Called once a tick for a tank whose contents changed.
 fn refresh(host: &mut dyn ServerHost, pos: Pos) {
     let dimension = host.dimension().to_owned();
     let Some(level) = host.level(&dimension) else { return };
     let Some(entity) = host.block_entity(level, pos) else { return };
-    let amount = local_amount(host, pos);
+    let Some((fluid, amount, _)) = local(host, pos) else { return };
     let signal = column::comparator(amount, u64::from(CAPACITY));
     {
         let mut table = lock(&SIGNAL);
-        if signal == 0 {
-            table.remove(&(dimension.clone(), pos));
-        } else {
-            table.insert((dimension.clone(), pos), signal);
+        let key = (dimension, pos);
+        if signal == 0 { table.remove(&key) } else { table.insert(key, signal) };
+    }
+    // `BlockTank.getLightEmission`. The light is a state of the block, not an answer of
+    // `light_emission`: a client lights its own copy again only where a block changes, so an
+    // answer that changed with the contents alone lit the server's level and not the client's.
+    let light = fluid.filter(|_| amount > 0).map_or(0, |fluid| light_of(&*host, &fluid.fluid.0));
+    set_property(host, level, pos, "light", &light.to_string());
+    let _ = entity.set_changed(host);
+}
+
+/// The menus that are open: the column may have changed at any of its tanks, so each is told what
+/// it shows every tick it is watched (`ContainerTank.broadcastChanges`).
+fn tell_menus(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    let open: Vec<(Pos, u8)> = match lock(&PENDING).menus.get(name) {
+        Some(menus) if !menus.is_empty() => menus.iter().map(|(pos, left)| (*pos, *left)).collect(),
+        _ => return,
+    };
+    for (pos, left) in open {
+        let entity = host.block_entity(level, pos);
+        let watched = entity.is_some_and(|entity| entity.viewers(&*host).is_some_and(|viewers| !viewers.is_empty()));
+        let keep = match (entity, watched) {
+            (Some(entity), true) => {
+                if let Some(data) = menu_data(host, pos) {
+                    let _ = entity.set_data_slots(host, data);
+                }
+                1
+            }
+            (Some(_), false) => left.saturating_sub(1),
+            (None, _) => 0,
+        };
+        if let Some(menus) = lock(&PENDING).menus.get_mut(name) {
+            if keep == 0 { menus.remove(&pos) } else { menus.insert(pos, keep) };
         }
     }
-    let viewers = entity.viewers(&*host).is_some_and(|viewers| !viewers.is_empty());
-    if viewers
-        && let Some(data) = menu_data(host, pos)
-    {
-        let _ = entity.set_data_slots(host, data);
+}
+
+fn empty_slots(host: &mut dyn ServerHost) {
+    for (id, slot, left) in std::mem::take(&mut lock(&PENDING).emptied) {
+        let Some(player) = host.player(id) else { continue };
+        let holds = player
+            .inventory_slots(&*host)
+            .is_some_and(|slots| slots.iter().any(|(at, stack)| *at == slot && *stack == left));
+        if holds {
+            let _ = player.set_inventory_slot(host, slot, None);
+        }
     }
-    let _ = entity.set_changed(host);
 }
 
 /// `Hooks::level_tick_post`: carry the consequences of last tick's writes, at most `PER_TICK` of
@@ -358,12 +404,14 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, _dimension: &str) {
     for pos in touched {
         refresh(host, pos);
     }
+    tell_menus(host, level, &name);
+    empty_slots(host);
     commands::stress_tick(host, level, &name);
 }
 
 pub fn block_changed(dimension: &str, pos: Pos, old: BlockState, new: BlockState) {
     let key = block();
-    if old.block() != key && new.block() != key {
+    if (old.block() == key) == (new.block() == key) {
         return;
     }
     let above = [pos[0], pos[1] + 1, pos[2]];
@@ -372,6 +420,8 @@ pub fn block_changed(dimension: &str, pos: Pos, old: BlockState, new: BlockState
     if new.block() == key {
         balance(dimension, pos);
         touch(dimension, pos);
+    } else {
+        lock(&SIGNAL).remove(&(dimension.to_owned(), pos));
     }
 }
 
@@ -382,19 +432,23 @@ pub fn unloaded(dimension: Option<&str>) {
             pending.joined.remove(name);
             pending.balance.remove(name);
             pending.touched.remove(name);
+            pending.menus.remove(name);
         }
         None => {
             pending.joined.clear();
             pending.balance.clear();
             pending.touched.clear();
+            pending.menus.clear();
+            pending.emptied.clear();
         }
     }
-    let mut signal = lock(&SIGNAL);
+    drop(pending);
+    let mut table = lock(&SIGNAL);
     match dimension {
-        Some(name) => signal.retain(|(found, _), _| found != name),
-        None => signal.clear(),
+        Some(name) => table.retain(|(found, _), _| found != name),
+        None => table.clear(),
     }
-    drop(signal);
+    drop(table);
     commands::stress_reset();
 }
 
@@ -402,8 +456,9 @@ pub fn unloaded(dimension: Option<&str>) {
 /// `TileTank.onActivated`, including the `fluid_storage` advancement when the clicked tank itself
 /// gained fluid. A refused bucket still claims the click and never pours into the world.
 pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
-    let HostSide::Server(server) = host else {
-        return Flow::Continue;
+    let server = match host {
+        HostSide::Server(server) => server,
+        HostSide::Client(client) => return claim(client, event),
     };
     let dimension = event.click.dimension.key().id();
     let Some(level) = server.level(dimension) else { return Flow::Continue };
@@ -419,6 +474,22 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
     flow
 }
 
+/// `TileTank.onActivated` answers `SUCCESS` to every click, so a block item in hand opens the menu
+/// and is not placed: the client has to say so too, or it goes on to the item's own use. With sneak
+/// held the block is passed over and the item is used.
+fn claim(client: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let Some(level) = client.level(&event.click.dimension.key().id()) else { return Flow::Continue };
+    if level.block(client, event.click.pos) != Some(block()) {
+        return Flow::Continue;
+    }
+    let sneaking = client.player(event.click.player).and_then(|player| player.is_secondary_use_active(client));
+    if sneaking == Some(true) && event.click.stack.is_some() {
+        return Flow::Continue;
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    Flow::Cancel
+}
+
 struct Always;
 
 impl CriterionTest for Always {
@@ -431,6 +502,18 @@ fn award_storage(host: &mut dyn ServerHost, player: u128) {
     let Ok(trigger) = Identifier::parse("buildcraftfactory:fluid_stored") else { return };
     let Some(player) = host.player(player) else { return };
     let _ = player.trigger_criterion(host, &trigger, std::sync::Arc::new(Always));
+}
+
+/// The tank's saved items are a list of none, and the server sends a menu as many container slots
+/// as the list is long: the client, which counts the one slot the menu declares, then puts the
+/// whole inventory one slot off (docs/wp03.md, rule 1). Only a write of a stack grows the list.
+fn size_items(host: &mut dyn ServerHost, entity: BlockEntityRef) {
+    let any = ItemStack::of(crate::fluid::items::keys().empty_bucket);
+    let _ = host.transaction(|host, tx| -> Result<(), ()> {
+        entity.set_item_slot(host, tx, 0, Some(any)).map_err(|_| ())?;
+        entity.set_item_slot(host, tx, 0, None).map_err(|_| ())?;
+        Ok(())
+    });
 }
 
 pub struct Entity;
@@ -449,7 +532,6 @@ impl BlockEntityPart for Entity {
                 // The first tick after a chunk loads sees every tank of the column; balancing
                 // here would read a half-loaded stack.
                 balance(&dimension, pos);
-                joined(&dimension, pos);
                 touch(&dimension, pos);
             }
         }
@@ -531,6 +613,10 @@ impl BlockEntityPart for Entity {
     fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
         crate::gui::frame::press(host, event, &gui::SCREEN);
     }
+
+    fn menu_quick_move(&self, host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
+        gui::quick_move(host, event)
+    }
 }
 
 pub struct TankBlock;
@@ -543,41 +629,14 @@ impl BlockPart for TankBlock {
         Some(level.state_with_property(event.state, "joined_below", if joined { "true" } else { "false" }))
     }
 
-    fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
-        if event.state.block() == block() {
-            let _ = level.schedule_block_tick([event.pos.x, event.pos.y, event.pos.z], block(), 1);
-        }
+    fn neighbor_changed(&self, _: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        joined(event.dimension.key().id(), [event.pos.x, event.pos.y, event.pos.z]);
     }
 
-    fn tick_block(&self, host: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
-        let joined = host
-            .block_state([event.pos.x, event.pos.y - 1, event.pos.z])
-            .is_some_and(|state| state.block() == block());
-        let now = host.state_property(event.state, "joined_below").is_some_and(|value| value == "true");
-        if now != joined {
-            let _ = host.set_block_property(
-                [event.pos.x, event.pos.y, event.pos.z],
-                "joined_below",
-                if joined { "true" } else { "false" },
-                2,
-            );
-        }
-        Flow::Continue
-    }
-
-    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
-        let player = host.player(event.click.player)?;
-        let level = player.level(host)?;
-        // `BlockItem.useOn` places first; the tank's own use (BCCE's `TileTank.onActivated`) only
-        // sees the click when no block went down. Answering `TryWithEmptyHand` for every item was
-        // measured to place a tank and open the menu in the same click when stacking one on
-        // another, and the menu's click then took the new tank away.
-        let at = std::array::from_fn::<i32, 3, _>(|axis| event.click.pos[axis] + event.click.hit.face[axis]);
-        let places = event.click.stack.is_some_and(|stack| host.item_block(stack.item()).is_some())
-            && level
-                .block_state(&*host, at)
-                .is_some_and(|state| host.block_states().replaceable(state) == Some(true));
-        Some(if places { InteractionResult::Pass } else { InteractionResult::TryWithEmptyHand })
+    fn use_item_on(&self, _: &mut dyn ServerHost, _: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        // Whatever is in the hand, the tank's menu opens (`TileTank.onActivated`); the client has
+        // claimed the click (`claim`), so no block goes down with it.
+        Some(InteractionResult::TryWithEmptyHand)
     }
 
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
@@ -588,6 +647,8 @@ impl BlockPart for TankBlock {
             && let Some(entity) = host.block_entity(level, pos)
         {
             let _ = entity.set_data_slots(host, data);
+            size_items(host, entity);
+            watch(&host.dimension().to_owned(), pos);
         }
         crate::gui::menu::open(host, event.click, level)
     }
@@ -597,12 +658,8 @@ impl BlockPart for TankBlock {
     }
 
     fn analog_output(&self, _: &dyn LevelHost, event: &mut AnalogOutputEvent) {
-        let dimension = event.dimension.key().id();
-        let pos: Pos = [event.pos.x, event.pos.y, event.pos.z];
-        let signal = lock(&SIGNAL).get(&(dimension.to_owned(), pos)).copied().unwrap_or(0);
-        event.output = i32::from(signal);
+        event.output = i32::from(signal(event.dimension.key().id(), [event.pos.x, event.pos.y, event.pos.z]));
     }
-
 }
 
 pub struct TankItem;
@@ -722,15 +779,15 @@ impl ResourceHandler<FluidResource> for Column {
         let mut eq = equivalent;
         let Some(plan) = column::fill_plan(&slots, this, &wanted, u64::from(amount), gas, &mut eq) else { return 0 };
         let mut filled = 0u64;
+        let dimension = host.dimension().to_owned();
         for (at, take) in plan {
             let went = fill_local(host, positions[at], &wanted, take);
             filled += went;
+            touch(&dimension, positions[at]);
             if went < take {
                 break;
             }
         }
-        let dimension = host.dimension().to_owned();
-        mark_column(&dimension, &positions);
         u32::try_from(filled).unwrap_or(u32::MAX)
     }
 
@@ -745,11 +802,11 @@ impl ResourceHandler<FluidResource> for Column {
         let mut eq = equivalent;
         let plan = column::extract_plan(&slots, this, &wanted, u64::from(amount), gas, &mut eq);
         let mut drained = 0u64;
+        let dimension = host.dimension().to_owned();
         for (at, take) in plan {
             drained += drain_local(host, positions[at], &wanted, take);
+            touch(&dimension, positions[at]);
         }
-        let dimension = host.dimension().to_owned();
-        mark_column(&dimension, &positions);
         u32::try_from(drained).unwrap_or(u32::MAX)
     }
 

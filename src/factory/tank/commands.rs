@@ -64,6 +64,7 @@ fn info(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     let total_capacity: u64 = slots.iter().map(|slot| slot.capacity).sum();
     let column_fluid = slots.iter().find_map(|slot| slot.fluid.as_ref());
     let joined = util::property(host, level, pos, "joined_below").unwrap_or_else(|| "?".to_owned());
+    let light = util::property(host, level, pos, "light").unwrap_or_else(|| "?".to_owned());
     let owner = host
         .block_entity(level, pos)
         .and_then(|entity| entity.data(&*host))
@@ -73,7 +74,7 @@ fn info(host: &mut dyn ServerHost, pos: Pos) -> Answer {
         })
         .unwrap_or_default();
     Ok(format!(
-        "local={}:{amount}/{capacity} column={}:{total}/{total_capacity} members={} joined_below={joined} signal={} owner={owner:?}",
+        "local={}:{amount}/{capacity} column={}:{total}/{total_capacity} members={} joined_below={joined} signal={} light={light} owner={owner:?}",
         fluid.as_ref().map_or("empty".to_owned(), |fluid| fluid.fluid.0.clone()),
         column_fluid.map_or("empty".to_owned(), |fluid| fluid.fluid.0.clone()),
         members.len(),

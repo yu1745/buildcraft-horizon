@@ -8,6 +8,9 @@
              that takes only part, a full target, a bucket, and the shards a broken tank drops
   hand       survival and creative right clicks with real buckets, a refused bucket, an empty
              hand, an ordinary item, and the fluid_storage advancement
+  menu       the gauge clicked with full, empty, stacked and creative buckets, shift-clicked
+             buckets, fluid shards, and an item the tank has no use for
+  light      a tank of lava lights the cells beside it, one of water or oil does not
   persist    the column's contents and owner survive leaving the world, quitting the client and
              opening the world in a new process
   compare    the comparator level at every band, and a real comparator block beside the tank
@@ -22,7 +25,7 @@
 
 The package is built first (./scripts/build.sh wp14). Every part gets a new flat world; the worlds
 are deleted at the end. Screenshots, command logs and every metric go to evidence/wp14/. The exit
-code is 1 when a check fails. The client is started here with `taskset -c 0-3,8-9` and stopped by
+code is 1 when a check fails. The client is pinned to BC_CLIENT_CPUS (default 0-3,8-9) and stopped by
 its own pid, never by name.
 """
 import argparse
@@ -48,7 +51,8 @@ TANK = "buildcraftfactory:tank"
 CAP = 16000
 TOP = 64
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("column", "conserve", "hand", "persist", "compare", "surface", "gui", "stress")
+SHARD = "buildcraftcore:fragile_fluid_shard"
+PARTS = ("column", "conserve", "hand", "menu", "light", "persist", "compare", "surface", "gui", "stress")
 
 
 class Game:
@@ -103,7 +107,7 @@ class Game:
             [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"],
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True,
             env=dict(os.environ, BC_WIDTH=str(self.window[0]), BC_HEIGHT=str(self.window[1]),
-                     BC_CLIENT_CPUS="0-3,8-9"))
+                     BC_CLIENT_CPUS=os.environ.get("BC_CLIENT_CPUS", "0-3,8-9")))
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(120)
         for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
@@ -292,7 +296,7 @@ class Checks:
 INFO = re.compile(
     r"local=(?P<local_fluid>.+?):(?P<local_amount>\d+)/(?P<local_cap>\d+) "
     r"column=(?P<column_fluid>.+?):(?P<column_amount>\d+)/(?P<column_cap>\d+) "
-    r"members=(?P<members>\d+) joined_below=(?P<joined>\w+) signal=(?P<signal>\d+) owner=(?P<owner>.*)")
+    r"members=(?P<members>\d+) joined_below=(?P<joined>\w+) signal=(?P<signal>\d+) light=(?P<light>\S+) owner=(?P<owner>.*)")
 
 
 def info(game, pos):
@@ -311,6 +315,7 @@ def info(game, pos):
         "members": int(match["members"]),
         "joined": match["joined"] == "true",
         "signal": int(match["signal"]),
+        "light": match["light"],
         "owner": match["owner"].strip('"'),
     }
 
@@ -422,6 +427,20 @@ def column(game, checks):
                 split_info)
     checks.that("the two ends together hold exactly what was put in",
                 sum(entry["local_amount"] for entry in split_info) == 18000, split_info)
+    # The frames follow the fluids when a neighbour changes (`canJoinTankBelow`).
+    for pos in split:
+        game.set((10, pos[1], 1), "minecraft:stone")
+    game.wait(6)
+    checks.that("three tanks that share no column are drawn apart",
+                [info(game, pos)["joined"] for pos in split] == [False, False, False],
+                [info(game, pos)["joined"] for pos in split])
+    take(game, split[2], 100000)
+    for pos in split:
+        game.set((10, pos[1], 1), "minecraft:air")
+    game.wait(6)
+    checks.that("with the fuel gone they are drawn as one column",
+                [info(game, pos)["joined"] for pos in split] == [False, True, True],
+                [info(game, pos)["joined"] for pos in split])
 
     # Dig out the middle tank of a fresh column: it splits, the block above loses `joined_below`,
     # and a placed tank brings the parts back together.
@@ -576,7 +595,11 @@ def conserve(game, checks):
 
 def bags(game):
     inventory = game.raw("inventory", timeout=30)
-    return inventory.get("counts", {}), (inventory.get("held") or {}).get("item")
+    counts = {}
+    for entry in inventory["hotbar"] + inventory["main"]:
+        if entry.get("item"):
+            counts[entry["item"]] = counts.get(entry["item"], 0) + entry["count"]
+    return counts, (inventory.get("held") or {}).get("item")
 
 
 def hand(game, checks):
@@ -697,7 +720,211 @@ def hand(game, checks):
     checks.that("an ordinary item on the tank opens the menu too",
                 game.raw("screen", timeout=30).get("screen") == "container",
                 game.raw("screen", timeout=30).get("screen"))
+    checks.that("the open menu shows the inventory as it is", bags(game)[0] == {"minecraft:stick": 1}, bags(game)[0])
     game.raw("close", timeout=30)
+    game.wait(4)
+    # So does a tank in hand, and it is not placed; with sneak held it is (`persist`).
+    game.command("clear")
+    game.command("gamemode survival")
+    game.wait(4)
+    game.give(TANK, 2)
+    game.stand(tank[0], TOP, tank[2] + 2)
+    checks.aimed("the crosshair is on the tank a tank is used on", tank)
+    game.raw("interact", *tank, "south", timeout=60)
+    game.wait(20)
+    counts, _ = bags(game)
+    checks.that("a tank in hand opens the menu and is not placed",
+                game.raw("screen", timeout=30).get("screen") == "container" and counts.get(TANK) == 2
+                and "minecraft:air" in game.block((tank[0], tank[1], tank[2] + 1)),
+                (game.raw("screen", timeout=30).get("screen"), counts, game.block((tank[0], tank[1], tank[2] + 1))))
+    game.raw("close", timeout=30)
+
+
+def slot_of(game, item):
+    inventory = game.raw("inventory", timeout=30)
+    for entry in inventory["hotbar"] + inventory["main"]:
+        if entry.get("item") == item:
+            return entry["slot"]
+    raise SystemExit(f"{item} is not in the inventory: {inventory.get('counts')}")
+
+
+def menu(game, checks):
+    """`Tank.onGuiClicked` and `ContainerTank.quickMoveStack`."""
+    game.new_world("menu")
+    tank = (4, TOP, 4)
+    oil, empty, fuel = "buildcraftenergy:oil_bucket", "minecraft:bucket", "buildcraftenergy:fuel_light_bucket"
+    game.set(tank, TANK)
+    game.wait(10)
+
+    def fresh(mode, amount, *items):
+        # No answer comes when the mode is already this one.
+        game.raw("command", f"gamemode {mode}", timeout=30)
+        game.command("clear")
+        game.command(f"bc fluid take {tank[0]} {tank[1]} {tank[2]} 100000")
+        if amount:
+            put(game, tank, "oil", amount)
+        for item, count in items:
+            game.give(item, count, select=False)
+        game.wait(4)
+        game.stand(tank[0], TOP, tank[2] + 2)
+        game.raw("interact", *tank, "south", timeout=60)
+        game.wait(20)
+
+    def held():
+        carried = game.raw("menu", timeout=30)["carried"]
+        return (carried["item"], carried["count"]) if carried else None
+
+    def state():
+        return column_total(game, [tank]), held(), bags(game)[0]
+
+    def gauge():
+        game.raw("click-at", 320, 139, timeout=30)
+        game.wait(8)
+
+    def pick(item):
+        game.raw("click-slot", slot_of(game, item), timeout=30)
+        game.wait(4)
+
+    def shift(item):
+        game.raw("click-slot", slot_of(game, item), "shift", timeout=30)
+        game.wait(8)
+
+    def done():
+        game.raw("close", timeout=30)
+        game.wait(4)
+
+    # The menu opens on an ordinary slot, so the click that opens it moves nothing.
+    stone = ("minecraft:stone", 1)
+    fresh("survival", 0, stone, (oil, 1))
+    pick(oil)
+    gauge()
+    got = state()
+    checks.that("the gauge takes a full bucket and leaves the empty one on the cursor",
+                got[0] == 1000 and got[1] == (empty, 1), got)
+    gauge()
+    got = state()
+    checks.that("the gauge fills the empty bucket on the cursor", got[0] == 0 and got[1] == (oil, 1), got)
+    done()
+
+    fresh("survival", 5000, stone, (empty, 3))
+    pick(empty)
+    gauge()
+    got = state()
+    checks.that("one of three buckets is filled and goes to the inventory",
+                got[0] == 4000 and got[1] == (empty, 2) and got[2].get(oil) == 1, got)
+    done()
+
+    fresh("survival", 2000, stone, (fuel, 1))
+    pick(fuel)
+    gauge()
+    got = state()
+    checks.that("the gauge refuses another fluid", got[0] == 2000 and got[1] == (fuel, 1), got)
+    done()
+
+    fresh("creative", 1000, stone, (oil, 1), (empty, 1))
+    pick(oil)
+    gauge()
+    got = state()
+    checks.that("in creative a full bucket fills the tank and stays", got[0] == 2000 and got[1] == (oil, 1), got)
+    done()
+    fresh("creative", 2000, stone, (empty, 1))
+    pick(empty)
+    gauge()
+    got = state()
+    checks.that("in creative the gauge does not drain the tank", got[0] == 2000 and got[1] == (empty, 1), got)
+    done()
+
+    fresh("survival", 0, stone, (oil, 1))
+    shift(oil)
+    got = state()
+    checks.that("a shift-clicked full bucket empties into the tank, in its slot",
+                got[0] == 1000 and got[2].get(empty) == 1 and oil not in got[2], got)
+    shift(empty)
+    got = state()
+    checks.that("a shift-clicked empty bucket is filled from the tank",
+                got[0] == 0 and got[2].get(oil) == 1 and empty not in got[2], got)
+    shift("minecraft:stone")
+    got = state()
+    checks.that("a shift-clicked stone stays", got[2].get("minecraft:stone") == 1, got)
+    done()
+    fresh("survival", 3000, stone, (empty, 2))
+    shift(empty)
+    got = state()
+    checks.that("a shift-clicked stack of buckets fills one a click",
+                got[0] == 2000 and got[2].get(empty) == 1 and got[2].get(oil) == 1, got)
+    done()
+
+    # Shards: 500 mB each, used up by the tank, and only as much as there is room for.
+    shard = SHARD + "[minecraft:custom_data={fluid:{id:\"buildcraftenergy:oil\",amount:500}}]"
+    fresh("survival", 1000, stone)
+    game.command(f"give @s {shard}")
+    game.wait(6)
+    shift(SHARD)
+    got = state()
+    checks.that("a shift-clicked shard goes into the tank whole and its slot is empty",
+                got[0] == 1500 and SHARD not in got[2] and got[2].get("minecraft:stone") == 1, got)
+    game.command(f"give @s {shard}")
+    game.wait(6)
+    pick(SHARD)
+    gauge()
+    got = state()
+    checks.that("the gauge uses up a shard on the cursor", got[0] == 2000 and got[1] is None, got)
+    done()
+    fresh("survival", 15800, stone)
+    game.command(f"give @s {shard}")
+    game.wait(6)
+    shift(SHARD)
+    got = state()
+    left = " ".join(game.command("data get entity @s Inventory"))
+    checks.that("a shard keeps what the tank has no room for",
+                got[0] == 16000 and got[2].get(SHARD) == 1 and "amount: 300" in left, (got, left))
+    done()
+
+
+def light(game, checks):
+    """`BlockTank.getLightEmission`: the tank gives off its fluid's light."""
+    game.new_world("light")
+    tank = (4, TOP, 4)
+    game.set(tank, TANK)
+    game.command("time set midnight")
+    game.wait(20)
+
+    def beside():
+        reply = game.raw("light", tank[0], tank[1], tank[2] + 1, tank[0], tank[1], tank[2] + 1, timeout=30)
+        return reply
+
+    def block_light():
+        found = re.search(r'"block": "([0-9a-f])"', json.dumps(beside()))
+        return int(found[1], 16) if found else beside()
+
+    game.stand(4, TOP, 12)
+    game.look_at([4.5, TOP + 0.5, 4.5])
+    game.wait(10)
+
+    def ground(name):
+        shot = picture(game.shot(name)).crop((400, 420, 880, 520)).convert("L")
+        return sum(shot.getdata()) / (shot.width * shot.height)
+
+    dark, dark_ground = block_light(), ground("light-empty.png")
+    checks.that("an empty tank gives no light", dark == 0, dark)
+    game.command(f"bc fluid set {tank[0]} {tank[1]} {tank[2]} water 8000")
+    game.wait(20)
+    checks.that("water gives no light", block_light() == 0, block_light())
+    game.command(f"bc fluid take {tank[0]} {tank[1]} {tank[2]} 100000")
+    put(game, tank, "lava", 1000)
+    game.wait(40)
+    lit, lit_ground = block_light(), ground("light-lava.png")
+    checks.that("a tank of lava lights the cell beside it to 14", lit == 14, (lit, info(game, tank)["light"]))
+    checks.that("the client draws the ground round it lit", lit_ground > dark_ground + 15, (dark_ground, lit_ground))
+    game.command(f"bc fluid take {tank[0]} {tank[1]} {tank[2]} 100000")
+    game.wait(40)
+    out, out_ground = block_light(), ground("light-out.png")
+    checks.that("the light goes with the lava", out == 0 and abs(out_ground - dark_ground) < 8, (out, dark_ground, out_ground))
+    put(game, tank, "lava", 1000)
+    game.wait(10)
+    game.set(tank, "minecraft:air")
+    game.wait(20)
+    checks.that("the light goes with the tank", block_light() == 0, block_light())
 
 
 def persist(game, checks):
@@ -708,8 +935,12 @@ def persist(game, checks):
     game.wait(4)
     game.give(TANK, 1)
     game.place(tanks[0], TANK)
-    # A second tank placed on the first stacks on it (no menu opens), as a player builds a column.
+    # A second tank goes on the first with sneak held; without it the click opens the menu.
+    game.raw("key", "shift", "down", timeout=20)
+    game.wait(4)
     game.place(tanks[1], TANK)
+    game.raw("key", "shift", "up", timeout=20)
+    game.wait(4)
     checks.that("a tank placed on another stacks and joins it", info(game, tanks[1])["joined"],
                 info(game, tanks[1]))
     # The rest of the column is laid out directly; their contents and the column's truth are
@@ -1018,7 +1249,7 @@ def stress(game, checks):
 
 
 PARTS_RUN = {
-    "column": column, "conserve": conserve, "hand": hand, "persist": persist,
+    "column": column, "conserve": conserve, "hand": hand, "menu": menu, "light": light, "persist": persist,
     "compare": compare, "surface": surface, "gui": gui, "stress": stress,
 }
 

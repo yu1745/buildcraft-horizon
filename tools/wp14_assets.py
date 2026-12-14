@@ -27,6 +27,10 @@ BLOCK = "buildcraftfactory:tank"
 OUTLINE = [[0.125, 0.0, 0.125, 0.875, 1.0, 0.875]]
 
 
+# What the tank's fluid gives off (`BlockTank.getLightEmission`), as a state of the block.
+LEVELS = [str(level) for level in range(16)]
+
+
 def generate(output: Path):
     files = {}
     files[Path("assets/buildcraftfactory/blockstates/tank.json")] = json_bytes({
@@ -44,8 +48,12 @@ def generate(output: Path):
             "occludes": False,
             "requires_tool": False,
         },
-        "state_properties": {"joined_below": {"type": "boolean"}},
-        "default_state": {"joined_below": "false"},
+        "state_properties": {
+            "joined_below": {"type": "boolean"},
+            "light": {"type": "enum", "values": LEVELS},
+        },
+        "default_state": {"joined_below": "false", "light": "0"},
+        "state_light": {"properties": ["light"], "values": {level: int(level) for level in LEVELS}},
         "shapes": {"default": OUTLINE},
         "collision_shapes": {"default": OUTLINE},
     })
