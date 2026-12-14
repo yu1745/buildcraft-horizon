@@ -1082,6 +1082,36 @@ pub fn force_insert(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fluid:
     Ok(accepted)
 }
 
+/// `bc fpipe seed`: setup only, the centre to its capacity (`fillInternal`, no per-tick limit).
+/// BCCE has no such entry; it is how the acceptance script loads a pipe without a tank.
+pub fn seed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fluid: &str, amount: u32) -> Result<u32, String> {
+    let name = level.dimension().id(&*host).ok_or("no level")?;
+    ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
+    let fluid = PipeFluid::named(&*host, fluid);
+    let mut server = lock();
+    let mut accepted = 0;
+    let mut stored = None;
+    if let Some(pipe) = server.level(&name).pipes.get_mut(&pos) {
+        if pipe.fluid.as_ref().is_some_and(|held| held != &fluid) {
+            return Ok(0);
+        }
+        if pipe.fluid.is_none() {
+            pipe.set_fluid(Some(fluid.clone()));
+        }
+        let capacity = pipe.params.capacity;
+        accepted = pipe.sections[sim::CENTER].fill_internal(amount, capacity, true);
+        if accepted > 0 {
+            stored = Some(stored_of(pipe));
+        }
+    }
+    drop(server);
+    if let Some(stored) = stored {
+        let _ = SECTIONS.set(&mut *host, holder(pos), stored);
+        lock().level(&name).reload.insert(pos);
+    }
+    Ok(accepted)
+}
+
 /// `bc fpipe push`: put `amount` into one face section, as an adjacent handler filling it.
 pub fn force_fill_face(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, fluid: &str, amount: u32) -> Result<u32, String> {
     let name = level.dimension().id(&*host).ok_or("no level")?;

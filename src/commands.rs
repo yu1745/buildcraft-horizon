@@ -455,6 +455,13 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let level = level(host)?;
                 transport::fluid::force_insert(host, level, pos, &fluid, amount).map(|took| format!("set {took} mB {fluid}"))
             })(),
+            Some("seed") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                transport::fluid::seed(host, level, pos, &fluid, amount).map(|took| format!("seeded {took} mB {fluid}"))
+            })(),
             Some("push") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
                 let side = side(word(argument("side"))?)?;
@@ -654,6 +661,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe dir <pos:block_pos> <side:word>",
         "bc fpipe <pos:block_pos>",
         "bc fpipe set <pos:block_pos> <fluid:word> <amount:integer>",
+        "bc fpipe seed <pos:block_pos> <fluid:word> <amount:integer>",
         "bc fpipe push <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
         "bc fpipe drain <pos:block_pos> <side:word> <amount:integer>",
         "bc fpipe stats",
