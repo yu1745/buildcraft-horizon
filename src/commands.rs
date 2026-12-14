@@ -322,7 +322,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
                 let filters: Vec<String> = state.filters.iter().enumerate().filter_map(|(slot, filter)| filter.as_ref().map(|stack| format!("{slot}:{:?}x{}", stack.item(), stack.count()))).collect();
                 Ok(format!(
-                    "kind={} dir={} colour={} paint={:?} mode={} current={} valid={} filters=[{}] presets={:?}",
+                    "kind={} dir={} colour={} paint={:?} mode={} current={} valid={} active={} filters=[{}] presets={:?}",
                     state.kind,
                     state.dir,
                     state.colour,
@@ -330,12 +330,14 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                     state.mode.index(),
                     state.current,
                     state.valid,
+                    state.active,
                     filters.join(","),
                     state.slot_colours
                 ))
             }),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
+        "hooks" => Ok(transport::hook_debug()),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
             energy::set_frozen(pos, !energy::is_frozen(pos));
@@ -442,6 +444,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe power <pos:block_pos> <micro:integer>",
         "bc pipe dir <pos:block_pos> <side:word>",
         "bc trace",
+        "bc hooks",
         "bc engine <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc plug <pos:block_pos>",

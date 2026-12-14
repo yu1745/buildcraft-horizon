@@ -161,31 +161,87 @@ pub const MATERIALS: [Material; 17] = [
     Material { id: "structure", family: STRUCTURE_FAMILY, speed: None, extracts: false, router: Router::Structure, to_inventory: false },
     Material { id: "other", family: NOT_ITEM, speed: None, extracts: false, router: Router::Plain, to_inventory: false },
 ];
-/// The kinds a wooden pipe is: `PipeBehaviourWood` extracts items, fluids or power alike.
-pub const WOODEN: [&str; 3] = ["wood_item", "wood_fluid", "wood_power"];
-
-/// The material of the pipe kind BCCE registers under `kind`.
+/// The material of an item pipe kind. A fluid, power or FE pipe has no item material; its
+/// behaviour is [`behaviour`]'s, and [`flow`] keeps it out of item connections.
 pub fn material(kind: &str) -> u8 {
-    match kind {
-        // The wooden family's fluid and power pipes share the wooden item pipe's behaviour.
-        "wood_fluid" | "wood_power" => WOOD_ITEM,
-        "diamond_wood_fluid" | "diamond_wood_power" | "diamond_wood_fe" => DIAMOND_WOOD_ITEM,
-        _ => MATERIALS.iter().position(|material| material.id == kind).map_or(OTHER, |index| index as u8),
+    MATERIALS.iter().position(|material| material.id == kind).map_or(OTHER, |index| index as u8)
+}
+
+/// The transport a pipe carries. Two pipes of different flows never join, however alike their
+/// behaviour: BCCE compares `PipeFlow` before `PipeBehaviour`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Item,
+    Fluid,
+    Power,
+    Fe,
+    Structure,
+}
+
+/// The flow a pipe kind carries.
+pub fn flow(kind: &str) -> Flow {
+    if kind == "structure" {
+        Flow::Structure
+    } else if kind.ends_with("_fluid") {
+        Flow::Fluid
+    } else if kind.ends_with("_power") {
+        Flow::Power
+    } else if kind.ends_with("_fe") {
+        Flow::Fe
+    } else {
+        Flow::Item
     }
 }
 
-/// Whether two pipe kinds join: two wooden pipes never do, and each of the others must accept the other.
-pub fn connects(a: u8, b: u8) -> bool {
-    let (a, b) = (&MATERIALS[a as usize], &MATERIALS[b as usize]);
-    use Router as R;
-    // A structure pipe joins only structure pipes; a pipe with no item flow joins nothing.
-    if a.router == R::Structure || b.router == R::Structure {
-        return a.router == R::Structure && b.router == R::Structure;
+/// The behaviour family a kind has, whatever its flow: the wooden pipes do not join each other,
+/// the separate pipes only their own kind, and the rest are open. This is the second layer,
+/// after [`flow`], of BCCE's connection test.
+pub fn behaviour(kind: &str) -> u8 {
+    match kind {
+        "structure" => STRUCTURE_FAMILY,
+        "wood_item" | "wood_fluid" | "wood_power"
+        | "diamond_wood_item" | "diamond_wood_fluid" | "diamond_wood_power" | "diamond_wood_fe"
+        | "emzuli_item" => WOOD,
+        "stone_item" | "stone_fluid" | "stone_power" => STONE,
+        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" => COBBLE,
+        "quartz_item" | "quartz_fluid" | "quartz_power" => QUARTZ,
+        "obsidian_item" => OBSIDIAN_FAMILY,
+        "gold_item" | "gold_fluid" | "gold_power"
+        | "sandstone_item" | "sandstone_fluid" | "sandstone_power"
+        | "iron_item" | "iron_fluid" | "iron_power" | "iron_fe"
+        | "diamond_item" | "diamond_fluid" | "diamond_power" | "diamond_fe"
+        | "clay_item" | "clay_fluid"
+        | "void_item" | "void_fluid"
+        | "lapis_item" | "daizuli_item" | "stripes_item" => OPEN,
+        _ => NOT_ITEM,
     }
-    if a.family == NOT_ITEM || b.family == NOT_ITEM {
+}
+
+/// Whether two pipe kinds join: the same flow first, then the behaviours' own rules.
+pub fn connects_kinds(a: &str, b: &str) -> bool {
+    if flow(a) != flow(b) {
         return false;
     }
-    match (a.family, b.family) {
+    if flow(a) == Flow::Structure {
+        return true;
+    }
+    connects_families(behaviour(a), behaviour(b))
+}
+
+/// Whether two behaviour families join: two wooden pipes never do, and each of the separate
+/// pipes must meet its own kind.
+pub fn connects(a: u8, b: u8) -> bool {
+    connects_families(MATERIALS[a as usize].family, MATERIALS[b as usize].family)
+}
+
+pub fn connects_families(a: u8, b: u8) -> bool {
+    if a == STRUCTURE_FAMILY || b == STRUCTURE_FAMILY {
+        return a == STRUCTURE_FAMILY && b == STRUCTURE_FAMILY;
+    }
+    if a == NOT_ITEM || b == NOT_ITEM {
+        return false;
+    }
+    match (a, b) {
         (WOOD, WOOD) | (OBSIDIAN_FAMILY, OBSIDIAN_FAMILY) => false,
         (STONE, STONE) | (COBBLE, COBBLE) | (QUARTZ, QUARTZ) => true,
         (STONE | COBBLE | QUARTZ, STONE | COBBLE | QUARTZ) => false,
@@ -219,7 +275,8 @@ pub struct Item<S> {
     pub finishes: i64,
     /// Blocks a tick.
     pub speed: f32,
-    /// The sides a refusal closed, and the one the item came from (`TravellingItem.tried`).
+    /// The sides a refused hand-off closed (`TravellingItem.tried`). The side the item came
+    /// from is not in it: BCCE adds that only when an exit refuses the item.
     pub tried: u8,
     /// The dye a lapis or an emzuli pipe gave it (`TravellingItem.colour`), 0 to 15; `None` for no
     /// colour. A daizuli pipe routes by it.
@@ -254,6 +311,9 @@ pub struct Pipe<S> {
     /// saved (BCCE keeps it out of NBT too).
     pub active: u8,
     pub active_ttl: [u8; 4],
+    /// A field of this pipe changed outside a menu or wrench (it turned, its filter cursor
+    /// advanced, a preset expired): the level writes it back to the block entity and syncs it.
+    pub state_dirty: bool,
 }
 
 impl<S> Pipe<S> {
@@ -272,6 +332,7 @@ impl<S> Pipe<S> {
             slot_colours: [None; 4],
             active: 0,
             active_ttl: [0; 4],
+            state_dirty: false,
         }
     }
 }
@@ -303,12 +364,16 @@ impl<S> Pipe<S> {
         loop {
             at = (at + 1) % count;
             if self.filters[0][at].is_some() {
+                let moved = at != last || self.current != at as i8;
                 self.valid = true;
                 self.current = at as i8;
-                return at != last;
+                self.state_dirty |= moved;
+                return moved;
             }
             if at == last {
-                self.valid = self.filters[0][at].is_some();
+                let valid = self.filters[0][at].is_some();
+                self.state_dirty |= self.valid != valid;
+                self.valid = valid;
                 return false;
             }
         }
@@ -317,6 +382,7 @@ impl<S> Pipe<S> {
     /// An emzuli preset activated (`onActionActivate`): active for this tick and the next.
     pub fn activate_preset(&mut self, index: usize) {
         let index = index.min(3);
+        self.state_dirty |= self.active & (1 << index) == 0;
         self.active |= 1 << index;
         self.active_ttl[index] = 2;
     }
@@ -329,9 +395,13 @@ impl<S> Pipe<S> {
                 self.active_ttl[index] -= 1;
             }
             if self.active_ttl[index] == 0 {
-                self.active &= !(1 << index);
+                if self.active & (1 << index) != 0 {
+                    self.active &= !(1 << index);
+                    self.state_dirty = true;
+                }
                 if self.current == index as i8 {
                     self.current = self.next_preset().map_or(-1, |slot| slot as i8);
+                    self.state_dirty = true;
                 }
             }
         }
@@ -473,7 +543,7 @@ pub fn position(item: &Item<impl Stack>, through: f32) -> [f32; 3] {
 impl<S: Stack> Item<S> {
     /// An item entering the pipe from `side` (`PipeFlowItems.addTravellingItem`).
     pub fn enter(stack: S, side: u8, speed: f32, now: i64, uid: i64) -> Self {
-        Self { stack, uid, to_center: true, side, started: now, finishes: now + half_ticks(speed), speed, tried: 1 << side, colour: None }
+        Self { stack, uid, to_center: true, side, started: now, finishes: now + half_ticks(speed), speed, tried: 0, colour: None }
     }
 
     /// The same stack starting the other half toward or away from the centre.
@@ -657,12 +727,15 @@ impl<S: Stack> Net<S> {
                     valid = filters[current].is_some();
                 }
                 if mode == FilterMode::WhiteList {
-                    match (&filters[current], present) {
-                        (None, _) => sink.extract(pos, side, 1, execute),
-                        (Some(filter), _) => {
-                            let wanted = filter.clone();
-                            sink.extract_matching(pos, side, 1, execute, &|stack| same(&wanted, stack))
-                        }
+                    if !present {
+                        sink.extract(pos, side, 1, execute)
+                    } else {
+                        // `getStackFilter`'s WHITE_LIST is a `DelegatingItemHandlerFilter`
+                        // over all nine slots: any one matching filter lets the item out.
+                        let wanted: Vec<S> = filters.iter().flatten().cloned().collect();
+                        sink.extract_matching(pos, side, 1, execute, &|stack| {
+                            wanted.iter().any(|filter| same(filter, stack))
+                        })
                     }
                 } else if !present {
                     sink.extract(pos, side, 1, execute)
@@ -709,6 +782,7 @@ impl<S: Stack> Net<S> {
             }
         };
         if let Some(pipe) = self.pipes.get_mut(&pos) {
+            pipe.state_dirty |= pipe.current != current as i8 || pipe.valid != valid;
             pipe.current = current as i8;
             pipe.valid = valid;
         }
@@ -726,6 +800,7 @@ impl<S: Stack> Net<S> {
         }
         if !(0..4).contains(&current) {
             if let Some(pipe) = self.pipes.get_mut(&pos) {
+                pipe.state_dirty |= pipe.current != -1;
                 pipe.current = -1;
             }
             return (None, None, -1);
@@ -736,6 +811,7 @@ impl<S: Stack> Net<S> {
         if execute && taken.is_some() {
             let next = self.pipes.get(&pos).and_then(|pipe| pipe.next_preset()).map_or(-1, |slot| slot as i8);
             if let Some(pipe) = self.pipes.get_mut(&pos) {
+                pipe.state_dirty |= pipe.current != next;
                 pipe.current = next;
             }
             return (taken, colours[index], next as i32);
@@ -771,7 +847,9 @@ impl<S: Stack> Net<S> {
         let valid = |side: usize| side < 6 && faces & (1 << side) != 0;
         let Some(pipe) = self.pipes.get_mut(&pos) else { return };
         if !usize::try_from(pipe.dir).is_ok_and(valid) {
-            pipe.dir = next_facing(pipe.dir, valid);
+            let next = next_facing(pipe.dir, valid);
+            pipe.state_dirty |= pipe.dir != next;
+            pipe.dir = next;
         }
     }
 
@@ -869,9 +947,9 @@ impl<S: Stack> Net<S> {
         };
         if sides.is_empty() {
             // `TryBounce`: only an iron pipe lets an item go back where it came from; every other
-            // pipe drops it out of the side it entered by. The item remembers the side it has
-            // tried, so a neighbour that keeps refusing cannot make it bounce for ever.
-            let bounce = material.router == Router::Iron && mask & (1 << from) != 0 && tried & (1 << from) == 0;
+            // pipe drops it out of the side it entered by. BCCE checks only that the side is still
+            // connected, not the `tried` set (the side it came from is never in that set).
+            let bounce = material.router == Router::Iron && mask & (1 << from) != 0;
             if !bounce {
                 self.spill(sink, pos, opposite(from), stack);
                 return;
@@ -1155,7 +1233,7 @@ mod tests {
             net.random = seed.wrapping_mul(2_654_435_761) | 1;
             line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST, SOUTH])]);
             inject(&mut net, [0, 0, 0], TestStack(3, 2), WEST, 0.05);
-            run(&mut net, &mut chests, 0, 80);
+            run(&mut net, &mut chests, 0, 120);
             assert_eq!(chests.slots.get(&open), Some(&vec![TestStack(3, 2)]), "seed {seed}: {:?}", chests.dropped);
             assert!(chests.slots.get(&full).is_none(), "seed {seed}");
             assert_eq!(net.stats.dropped, 0, "seed {seed}");
@@ -1174,7 +1252,7 @@ mod tests {
         inject(&mut net, [0, 0, 0], TestStack(3, 2), WEST, 0.05);
         run(&mut net, &mut chests, 0, 80);
         // Refused by the empty east side, it goes back to the centre, where nothing is left: out the way it came.
-        assert_eq!(chests.dropped, [([0, 0, 0], WEST, TestStack(3, 2))]);
+        assert_eq!(chests.dropped, [([0, 0, 0], EAST, TestStack(3, 2))]);
         assert_eq!((net.stats.delivered, net.items()), (0, 0));
     }
 
@@ -1354,18 +1432,90 @@ mod tests {
 
     #[test]
     fn an_iron_pipe_bounces_back_where_it_came_from_once() {
-        // The east side has no inventory: a refused hand-off goes back to the centre, and the side
-        // it has already tried keeps it from bouncing for ever.
-        let mut chests = Chests::default();
-        chests.slots.insert([0, 0, 0], vec![]);
+        // The iron pipe's only side is the way the item came. It turns to face it, the side check
+        // has nothing left, and `TryBounce` sends the item back into the stone pipe it came from,
+        // which takes it on to the chest behind. It bounces; it is not dropped.
+        let home = [-1, 0, 0];
+        let mut chests = Chests {
+            slots: BTreeMap::from([(home, vec![])]),
+            ..Default::default()
+        };
         let mut net = Net::default();
-        line(&mut net, &[([1, 0, 0], IRON_ITEM, &[WEST, EAST, NORTH])]);
+        line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST]), ([1, 0, 0], IRON_ITEM, &[WEST])]);
+        inject(&mut net, [1, 0, 0], TestStack(1, 2), WEST, 0.05);
+        run(&mut net, &mut chests, 0, 80);
+        assert_eq!(total(&chests, home), 2, "it went back into the pipe it came from");
+        assert_eq!(chests.dropped, [], "a bounce is not a drop");
+        assert_eq!((net.items(), net.stats.delivered), (0, 2));
+    }
+
+    #[test]
+    fn an_iron_pipe_keeps_retrying_a_full_exit_and_enters_when_it_opens() {
+        let (home, full) = ([-1, 0, 0], [2, 0, 0]);
+        let mut chests = Chests {
+            slots: BTreeMap::from([(home, vec![]), (full, vec![])]),
+            full: BTreeSet::from([full]),
+            ..Default::default()
+        };
+        let mut net = Net::default();
+        line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST]), ([1, 0, 0], IRON_ITEM, &[WEST, EAST])]);
         net.pipes.get_mut(&[1, 0, 0]).expect("the iron pipe").dir = EAST as i8;
-        inject(&mut net, [1, 0, 0], TestStack(1, 2), NORTH, 0.05);
-        run(&mut net, &mut chests, 0, 60);
-        assert_eq!(total(&chests, [0, 0, 0]), 0, "its facing side was west, not the way in");
-        assert_eq!(chests.dropped, [([1, 0, 0], WEST, TestStack(1, 2))]);
-        assert_eq!((net.items(), net.stats.delivered), (0, 0));
+        inject(&mut net, [1, 0, 0], TestStack(1, 2), WEST, 0.05);
+        run(&mut net, &mut chests, 0, 80);
+        assert_eq!(net.items(), 2, "the refused stack stays in the iron pipe");
+        assert_eq!(chests.dropped, [], "a full exit does not drop it");
+        assert_eq!(total(&chests, home), 0, "it does not go back through the entry pipe");
+        chests.full.clear();
+        run(&mut net, &mut chests, 80, 80);
+        assert_eq!(total(&chests, full), 2, "it enters as soon as there is room");
+        assert_eq!((net.items(), net.stats.dropped), (0, 0));
+    }
+
+    #[test]
+    fn a_diamond_wooden_pipe_whitelists_any_filter_slot() {
+        let west = [0, 0, 0];
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![TestStack(2, 3)]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the diamond wooden pipe");
+            pipe.dir = WEST as i8;
+            pipe.filters[0][0] = Some(TestStack(1, 1));
+            pipe.filters[0][1] = Some(TestStack(2, 1));
+            pipe.current = 0;
+            pipe.valid = true;
+        }
+        assert_eq!(net.powered([1, 0, 0], 0, MJ_PER_ITEM, true, &mut chests, &mut Silent), 0);
+        assert_eq!(net.pipes[&[1, 0, 0]].items[0].stack, TestStack(2, 1), "the second slot's filter matches");
+        assert_eq!(total(&chests, west), 2);
+    }
+
+    #[test]
+    fn an_automatic_facing_or_filter_step_marks_the_pipe_dirty() {
+        let west = [0, 0, 0];
+        let mut chests = Chests { slots: BTreeMap::from([(west, vec![TestStack(1, 1)])]), ..Default::default() };
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        net.tick(0, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.dir, WEST as i8, "it turned to the chest on its own");
+        assert!(pipe.state_dirty, "the turn is written back and synced");
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").state_dirty = false;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").filters[0][0] = Some(TestStack(1, 1));
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").filters[0][1] = Some(TestStack(2, 1));
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").current = 0;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").valid = true;
+        net.powered([1, 0, 0], 1, MJ_PER_ITEM, true, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.current, 0, "the whitelist keeps the cursor still; only round robin moves it");
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").mode = FilterMode::RoundRobin;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").state_dirty = false;
+        chests.slots.insert(west, vec![TestStack(1, 3)]);
+        net.powered([1, 0, 0], 2, MJ_PER_ITEM, true, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.current, 1, "round robin advances from the cursor");
+        assert!(pipe.state_dirty, "the cursor step is written back and synced");
     }
 
     #[test]
@@ -1521,5 +1671,40 @@ mod tests {
         assert_eq!(obsidian_cost(0.5), OBSIDIAN_PER_ITEM + OBSIDIAN_PER_METRE);
         assert_eq!(obsidian_cost(2.0), OBSIDIAN_PER_ITEM + 2 * OBSIDIAN_PER_METRE);
         assert_eq!(obsidian_cost(1.0), OBSIDIAN_PER_ITEM + OBSIDIAN_PER_METRE);
+    }
+
+    #[test]
+    fn flows_never_join_and_behaviour_still_separates_within_one() {
+        assert!(!connects_kinds("stone_item", "stone_fluid"), "items and fluids do not join");
+        assert!(connects_kinds("wood_power", "gold_power"), "a wooden power pipe joins a gold one");
+        assert!(!connects_kinds("iron_fe", "gold_power"), "FE and MJ power do not join");
+        assert!(connects_kinds("stone_fluid", "stone_fluid"));
+        assert!(!connects_kinds("stone_fluid", "cobblestone_fluid"), "separate fluid pipes still separate");
+        assert!(connects_kinds("wood_fluid", "gold_fluid"), "a wooden fluid pipe joins a gold one");
+        assert!(!connects_kinds("wood_fluid", "wood_fluid"), "two wooden fluid pipes never join");
+        assert!(connects_kinds("structure", "structure"));
+        assert!(!connects_kinds("structure", "stone_item"));
+    }
+
+    #[test]
+    fn every_speed_pipe_eases_to_its_own_target_at_its_centre() {
+        for (kind, target, delta) in [
+            (STONE_ITEM, 0.01, 0.008),
+            (COBBLESTONE_ITEM, 0.01, 0.02),
+            (QUARTZ_ITEM, 0.01, 0.002),
+            (GOLD_ITEM, 0.25, 0.07),
+            (SANDSTONE_ITEM, 0.01, 0.008),
+        ] {
+            let mut chests = Chests::default();
+            let mut net = Net::default();
+            line(&mut net, &[([0, 0, 0], kind, &[WEST, EAST])]);
+            inject(&mut net, [0, 0, 0], TestStack(1, 1), WEST, 0.5);
+            net.tick(0, &mut chests, &mut Silent);
+            net.tick(1, &mut chests, &mut Silent);
+            let item = net.pipes[&[0, 0, 0]].items.first().expect("the outbound half");
+            let expected = ease(0.5, target, delta);
+            assert!((item.speed - expected).abs() < 1e-6, "{}: {} vs {expected}", MATERIALS[kind as usize].id, item.speed);
+            assert_eq!(item.finishes - item.started, half_ticks(expected), "{} takes its speed's ticks", MATERIALS[kind as usize].id);
+        }
     }
 }

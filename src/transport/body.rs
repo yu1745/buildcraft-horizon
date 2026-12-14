@@ -77,17 +77,21 @@ fn with_model(draw: &mut dyn BlockEntityDrawContext, name: &str) -> bool {
     draw.terrain_model(*model, TerrainModelOptions::default()).is_ok()
 }
 
-/// Draws `names` a thousandth of a block larger, about the block's centre, so they cover the
-/// static model underneath rather than z-fight with it.
+/// Draws `names` twice about the block's centre: a thousandth larger, covering the static
+/// model's outer faces, and a thousandth smaller, covering its inner faces (the white pipe wall
+/// seen through an opening). Both layers are the same complete model, so each face has a
+/// coloured copy just outside and just inside the static one.
 fn over(draw: &mut dyn BlockEntityDrawContext, names: &[String]) {
-    draw.push();
-    draw.translate([0.5, 0.5, 0.5]);
-    draw.scale([1.002, 1.002, 1.002]);
-    draw.translate([-0.5, -0.5, -0.5]);
-    for name in names {
-        let _ = with_model(draw, name);
+    for scale in [1.002, 0.998] {
+        draw.push();
+        draw.translate([0.5, 0.5, 0.5]);
+        draw.scale([scale, scale, scale]);
+        draw.translate([-0.5, -0.5, -0.5]);
+        for name in names {
+            let _ = with_model(draw, name);
+        }
+        draw.pop();
     }
-    draw.pop();
 }
 
 /// The joined sides of the pipe's block state, read from its string form.

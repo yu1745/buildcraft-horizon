@@ -251,11 +251,6 @@ impl Hooks for BuildCraft {
         transport::menu::render_background(host, event.draw, event.screen);
     }
 
-    /// A press on one of its ghost slots or buttons goes to the server as a menu button.
-    fn container_mouse_input_pre(&self, host: &mut dyn ClientHost, event: &mut ContainerMouseInputPreEvent) -> Flow {
-        transport::menu::mouse_input(host, event)
-    }
-
     /// Help outlines and ghost slots' highlight, over the host's slot items.
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);

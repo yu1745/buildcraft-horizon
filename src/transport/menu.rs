@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 use mod_api::*;
 
 use crate::gui::frame::{self, Button, Menu, Ui};
+use crate::gui::help::Help;
 use crate::gui::pos::Rect;
 use crate::gui::widget::{Click, Id, Look};
 use crate::transport::behaviour::{self, State};
@@ -116,6 +117,14 @@ impl Menu for Diamond {
             let y = 18.0 + 18.0 * (slot / 9) as f32;
             ui.ghost(Id(DIAMOND_FIRST + slot as u16), Rect::at(x, y), state.filters.get(slot).cloned().flatten());
         }
+        // `GuiHelpUtil.addSlots(mainGui, 8, 18, 9, 6, …)`.
+        ui.help(Help::new(
+            Rect::new(8.0, 18.0, 9.0 * 18.0, 6.0 * 18.0),
+            0x66_AA_FF,
+            "buildcraft.help.pipe.diamond.filters.title",
+            "buildcraft.help.pipe.diamond.filters.desc",
+        ));
+        ui.help_ledger();
     }
 }
 
@@ -156,12 +165,27 @@ impl Menu for Wood {
                 Look::Image { sheet: WOOD_BUTTONS, frame: [0.0, 0.0], icon: [icon, 19.0], size: 18.0 },
                 Button::new("").active(state.mode.index() as usize == mode),
             );
+            ui.tip(rect, crate::gui::frame::Tip::key(["tip.PipeItemsEmerald.whitelist", "tip.PipeItemsEmerald.blacklist", "tip.PipeItemsEmerald.roundrobin", "tip.PipeItemsEmerald.blocking"][mode]));
         }
         if state.mode.round_robin() {
             let x = if state.valid { 18.0 * state.current.max(0) as f32 } else { 0.0 };
             let v = if state.valid { 0.0 } else { 20.0 };
             ui.sprite(Rect::at(6.0 + x, 16.0), WOOD_PANEL, [176.0, v, 20.0, 20.0]);
         }
+        // `GuiHelpUtil.addSlots(…9, 1…); addRoot(…7, 41, 72, 18…)`.
+        ui.help(Help::new(
+            Rect::new(8.0, 18.0, 9.0 * 18.0, 18.0),
+            0x66_AA_FF,
+            "buildcraft.help.pipe.emerald.filters.title",
+            "buildcraft.help.pipe.emerald.filters.desc",
+        ));
+        ui.help(Help::new(
+            Rect::new(7.0, 41.0, 72.0, 18.0),
+            0x88_CC_88,
+            "buildcraft.help.pipe.emerald.mode.title",
+            "buildcraft.help.pipe.emerald.mode.desc",
+        ));
+        ui.help_ledger();
     }
 }
 
@@ -206,12 +230,52 @@ impl Menu for Emzuli {
                 Button::new("").active(state.slot_colours[slot].is_some()),
             );
             let icon = match state.slot_colours[slot] {
-                Some(dye) => format!("buildcraftcore:items/paintbrush/{}", crate::core::items::DYES[dye as usize]),
+                Some(dye) => format!("buildcraftcore:gui/items/paintbrush/{}", crate::core::items::DYES[dye as usize]),
                 None => EMZULI_PANEL.to_owned(),
             };
             let src = if state.slot_colours[slot].is_some() { [0.0, 0.0, 16.0, 16.0] } else { [176.0, 40.0, 16.0, 16.0] };
-            ui.sprite(Rect::at(x + 2.0, y + 2.0), &icon, src);
+            // `ICON_NO_PAINT` and the paintbrush are 16 by 16, drawn at the button's (`px + 2,
+            // py + 2`): a 20 by 20 button, not a slot's 18.
+            ui.sprite(Rect::new(x + 2.0, y + 2.0, 16.0, 16.0), &icon, src);
+            let tip = match state.slot_colours[slot] {
+                Some(dye) => crate::gui::frame::Tip::Text(
+                    ui.translations(&["gui.pipes.emzuli.paint"])
+                        .get("gui.pipes.emzuli.paint")
+                        .replace("%s", crate::core::items::DYES[dye as usize]),
+                ),
+                None => crate::gui::frame::Tip::key("gui.pipes.emzuli.nopaint"),
+            };
+            ui.tip(Rect::new(x, y, 20.0, 20.0), tip);
         }
+        // The active-preset markers: the current one is `TRIGGER_TRUE`, the others `LOCK`, at
+        // `GuiEmzuliPipe_BC8.drawBackgroundLayer`'s sides of the panel.
+        for (slot, active) in (0..4).map(|slot| (slot, state.active & (1 << slot) != 0)) {
+            if !active {
+                continue;
+            }
+            let x = if slot < 2 { 4.0 } else { 155.0 };
+            let y = if slot % 2 == 0 { 21.0 } else { 49.0 };
+            let sheet = if state.current == slot as i8 { "buildcraftcore:gui/icons/trigger_true" } else { "buildcraftlib:gui/icons/lock" };
+            ui.sprite(Rect::new(x, y, 16.0, 16.0), sheet, [0.0, 0.0, 16.0, 16.0]);
+        }
+        // `GuiHelpUtil.addSlot` on the four filters and `addRoot` on the two paint columns.
+        for [x, y] in [[25.0, 21.0], [25.0, 49.0], [134.0, 21.0], [134.0, 49.0]] {
+            ui.help(Help::new(
+                Rect::at(x, y),
+                0x66_AA_FF,
+                "buildcraft.help.pipe.emzuli.filter.title",
+                "buildcraft.help.pipe.emzuli.filter.desc",
+            ));
+        }
+        for [x, y] in [[49.0, 19.0], [106.0, 19.0]] {
+            ui.help(Help::new(
+                Rect::new(x, y, 20.0, 48.0),
+                0xCC_AA_FF,
+                "buildcraft.help.pipe.emzuli.paint.title",
+                "buildcraft.help.pipe.emzuli.paint.desc",
+            ));
+        }
+        ui.help_ledger();
     }
 }
 
@@ -254,6 +318,19 @@ impl Menu for Filtered {
             }
             ui.ghost_at(Id(FILTERED_FIRST + slot as u16), rect, slot * 2);
         }
+        ui.help(Help::new(
+            Rect::new(8.0, 27.0, 9.0 * 18.0, 18.0),
+            0x66_AA_FF,
+            "buildcraft.help.filtered_buffer.filters.title",
+            "buildcraft.help.filtered_buffer.filters.desc",
+        ));
+        ui.help(Help::new(
+            Rect::new(8.0, 61.0, 9.0 * 18.0, 18.0),
+            0x88_CC_88,
+            "buildcraft.help.filtered_buffer.inventory.title",
+            "buildcraft.help.filtered_buffer.inventory.desc",
+        ));
+        ui.help_ledger();
     }
 
     fn press(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: Id, click: Click) -> bool {
@@ -323,7 +400,7 @@ pub fn open(host: &mut dyn ServerHost, click: &BlockClick<'_>, level: LevelRef, 
         extra.extend_from_slice(&value.to_le_bytes());
     }
     let title = Text::literal("");
-    let window = player.open_mod_menu(host, key, title, extra, Some(click.pos), MenuReplace::CloseFirst).ok()??;
+    let window = player.open_mod_menu(host, key, title, extra, Some(click.pos), MenuReplace::InPlace).ok()??;
     let mut opened = OPENED.lock().unwrap();
     opened.retain(|open| open.player != click.player);
     opened.push(Open { player: click.player, window, menu: id, pos: click.pos });
@@ -366,32 +443,6 @@ pub fn render_background(host: &dyn ClientHost, draw: &mut dyn DrawContext, scre
     true
 }
 
-/// `container_mouse_input_pre`: a press on a pipe menu's ghost slot, mode button or paint button
-/// is sent to the server as that control's number; the game's slot handling never sees it.
-pub fn mouse_input(host: &mut dyn ClientHost, event: &mut ContainerMouseInputPreEvent) -> Flow {
-    let Some(id) = event.menu.kind(&*host).flatten().and_then(|kind| menu_for(&kind)) else { return Flow::Continue };
-    let ContainerMouseInput::Button { button, pressed } = event.input else { return Flow::Continue };
-    if !pressed || button > 2 {
-        return Flow::Continue;
-    }
-    let cursor = host.cursor();
-    let Some(origin) = origin_of(id.name()) else { return Flow::Continue };
-    let at = [cursor[0] - origin[0], cursor[1] - origin[1]];
-    let Some(button_id) = frame::click(&*host, at, button == 1, id) else { return Flow::Continue };
-    if button_id > 0 {
-        // A pipe menu has no block entity the game's menu button path finds; the press goes to
-        // the server with the pipe's position instead.
-        if let Some(click) = MenuPress::from_session(&*host, button_id) {
-            if let Some(token) = CLICK.get() {
-                let _ = token.send(&mut *host, &click);
-            }
-        } else {
-            let _ = event.menu.click_button(&mut *host, button_id);
-        }
-    }
-    Flow::Cancel
-}
-
 /// One press on a pipe menu's control, as the client sends it: the pipe it belongs to and the
 /// control's number (the widget id and the press's flags).
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
@@ -403,9 +454,11 @@ pub struct MenuPress {
     /// The cursor stack the client had when it pressed, as an item id and a count: the pipe
     /// menus are opened without a block, so the server side has no menu handle to read it from
     /// (`container_menu` refuses a blockless mod menu). A phantom slot takes a copy of it and
-    /// never consumes it, as BCCE's `SlotPhantom` does.
+    /// never consumes it, as BCCE's `SlotPhantom` does. `components` is the stack's component
+    /// patch as item JSON: a named item, a list or a potion is not just its id and count.
     pub item: Option<String>,
     pub count: i32,
+    pub components: String,
 }
 
 impl MenuPress {
@@ -414,7 +467,9 @@ impl MenuPress {
         if extra.len() < 13 {
             return None;
         }
-        let (item, count) = cursor().map_or((None, 0), |(item, count)| (Some(item), count));
+        let (item, count, components) = live_cursor(host)
+            .or_else(cursor)
+            .map_or((None, 0, String::new()), |(item, count, components)| (Some(item), count, components));
         Some(Self {
             x: i32::from_le_bytes(extra[1..5].try_into().ok()?),
             y: i32::from_le_bytes(extra[5..9].try_into().ok()?),
@@ -422,7 +477,53 @@ impl MenuPress {
             button,
             item,
             count,
+            components,
         })
+    }
+}
+
+/// The cursor stack of the client's open menu, components included. `container_menu` answers the
+/// player's own inventory when no menu is open, so a stack can only come from a screen the player
+/// actually has; a blockless mod menu may not resolve, in which case the last predicted click is
+/// the fallback.
+fn live_cursor(host: &dyn ClientHost) -> Option<(String, i32, String)> {
+    // `screen_menu` is the live container screen's menu, blockless mod menus included; a
+    // player's `container_menu` refuses a menu the player did not open through the game and
+    // answers the inventory instead, which would lose the cursor. Keep it only as a fallback.
+    let screen = host.screen_menu();
+    let fallback = screen.is_none().then(|| host.local_player().and_then(|player| player.container_menu(host))).flatten();
+    let menu = screen.or(fallback)?;
+    let stack = menu.carried(host)??;
+    let nbt = stack.to_nbt(host)?;
+    let Tag::String(id) = nbt.get(&"id".into())? else { return None };
+    let components = nbt
+        .get(&"components".into())
+        .filter(|tag| !matches!(tag, Tag::Compound(compound) if compound.is_empty()))
+        .map(tag_json)
+        .unwrap_or_default();
+    Some((id.to_string_lossy(), i32::try_from(stack.count()).ok()?, components))
+}
+
+/// A component patch as the item JSON `recipe_result` reads (`NbtOps`-shaped). Numbers keep their
+/// NBT type as JSON numbers; string and list values pass through.
+fn tag_json(tag: &Tag) -> String {
+    match tag {
+        Tag::Byte(value) => value.to_string(),
+        Tag::Short(value) => value.to_string(),
+        Tag::Int(value) => value.to_string(),
+        Tag::Long(value) => value.to_string(),
+        Tag::Float(value) => f32::from_bits(*value).to_string(),
+        Tag::Double(value) => f64::from_bits(*value).to_string(),
+        Tag::String(value) => format!("{:?}", value.to_string_lossy()),
+        Tag::ByteArray(values) => format!("[{}]", values.iter().map(u8::to_string).collect::<Vec<_>>().join(",")),
+        Tag::IntArray(values) => format!("[{}]", values.iter().map(i32::to_string).collect::<Vec<_>>().join(",")),
+        Tag::LongArray(values) => format!("[{}]", values.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+        Tag::List(values) => format!("[{}]", values.iter().map(tag_json).collect::<Vec<_>>().join(",")),
+        Tag::Compound(values) => format!(
+            "{{{}}}",
+            values.iter().map(|(key, value)| format!("{:?}:{}", key.to_string_lossy(), tag_json(value))).collect::<Vec<_>>().join(",")
+        ),
+        Tag::End => "null".to_owned(),
     }
 }
 
@@ -430,17 +531,52 @@ static CLICK: OnceLock<ToServer<MenuPress>> = OnceLock::new();
 /// A press on a pipe menu, taken in the read-only screen hook and sent with the next client tick's
 /// mutable host.
 static PENDING: LazyLock<Mutex<Option<MenuPress>>> = LazyLock::new(|| Mutex::new(None));
-/// The client's cursor stack, as the last container click left it: the item id and count.
-static CURSOR: LazyLock<Mutex<Option<(String, i32)>>> = LazyLock::new(|| Mutex::new(None));
+/// The client's cursor stack, as the last container click left it: the item id, count and
+/// component JSON. The live menu is read first; this is the fallback when the client has no
+/// `MenuRef` for the open screen.
+static CURSOR: LazyLock<Mutex<Option<(String, i32, String)>>> = LazyLock::new(|| Mutex::new(None));
+/// The main inventory's stacks as the last client tick saw them: id, count and component JSON.
+/// A click's predicted `carried` names only the id and count, so a pickup's stack is looked up
+/// here before the click takes it out of its slot. An item on the cursor is never a new stack.
+static INVENTORY: LazyLock<Mutex<Vec<(String, i32, String)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-fn cursor() -> Option<(String, i32)> {
+fn cursor() -> Option<(String, i32, String)> {
     CURSOR.lock().unwrap().clone()
+}
+
+/// A stack as its item id, count and component patch (`to_nbt`'s `id` and `components`).
+fn stack_summary(host: &dyn Host, stack: &ItemStack) -> Option<(String, i32, String)> {
+    let nbt = stack.to_nbt(host)?;
+    let Tag::String(id) = nbt.get(&"id".into())? else { return None };
+    let components = nbt
+        .get(&"components".into())
+        .filter(|tag| !matches!(tag, Tag::Compound(compound) if compound.is_empty()))
+        .map(tag_json)
+        .unwrap_or_default();
+    Some((id.to_string_lossy(), i32::try_from(stack.count()).ok()?, components))
+}
+
+/// `client_tick_post`: the inventory before this tick's clicks, for [`click_sent`] to read a
+/// pickup's components from. The predicted `carried` snapshot leaves them out.
+fn snapshot_inventory(host: &dyn ClientHost) {
+    let stacks = host.local_player().and_then(|player| player.inventory(host)).unwrap_or_default();
+    *INVENTORY.lock().unwrap() = stacks.iter().filter_map(|stack| stack_summary(host, stack)).collect();
 }
 
 /// `container_click_sent`: the cursor stack after each prediction. A pipe menu's phantom slots
 /// do not change the cursor (they take a copy), so the last value is what a press meets.
 pub fn click_sent(_: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
-    let carried = event.click.carried.as_ref().and_then(|stack| stack.item.clone().map(|item| (item, stack.count)));
+    let carried = event.click.carried.as_ref().and_then(|stack| stack.item.clone().map(|item| (item, stack.count, String::new())));
+    let carried = carried.map(|(item, count, _)| {
+        // The prediction names no components: a stack the inventory held this tick does.
+        let known = INVENTORY.lock().unwrap();
+        let components = known
+            .iter()
+            .find(|(id, size, _)| id == &item && *size >= count)
+            .map(|(_, _, components)| components.clone())
+            .unwrap_or_default();
+        (item, count, components)
+    });
     *CURSOR.lock().unwrap() = carried;
 }
 
@@ -470,6 +606,7 @@ pub fn screen_press(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32)
 
 /// `client_tick_post`: the press a screen hook took goes to the server.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    snapshot_inventory(host);
     let Some(press) = PENDING.lock().unwrap().take() else { return };
     if let Some(token) = CLICK.get() {
         let _ = token.send(host, &press);
@@ -492,7 +629,8 @@ impl PayloadWork for ClickWork {
 }
 
 /// A press from the payload: only while the player has one of the pipe menus open, only on the
-/// pipe of that kind, and only within the menu's reach. The cursor stack is the server's own.
+/// pipe of that kind, and only within the menu's reach. The cursor stack travels with the press,
+/// because a menu opened without a block has no server-side `MenuRef` to read it from.
 pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuPress) {
     let pos = [press.x, press.y, press.z];
     let button = press.button;
@@ -516,33 +654,40 @@ pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuP
         return;
     }
     let Some((id, click)) = crate::gui::widget::decode(button) else { return };
-    let now = level.game_time(&*host).unwrap_or(0);
-    if already_pressed(player.uuid(), button, now) {
+    let name = level.dimension().id(&*host).unwrap_or_default();
+    let Some(mut current) = super::state_at(&name, pos).or_else(|| {
+        let entity = host.block_entity(level, pos)?;
+        let nbt = entity.data(&*host)?;
+        Some(behaviour::read(&*host, &nbt, kind))
+    }) else {
         return;
-    }
-    let Some(entity) = host.block_entity(level, pos) else { return };
-    let Some(mut nbt) = entity.data(&*host) else { return };
-    let mut current = behaviour::read(&*host, &nbt, kind);
+    };
     let mut carried = press.item.as_deref().and_then(|item| {
-        let item = Identifier::parse_namespaced(item)?;
-        let key = host.item_key(&item)?;
-        ItemStack::new(key, u32::try_from(press.count.max(1)).ok()?)
+        let count = u32::try_from(press.count.max(1)).ok()?;
+        if press.components.is_empty() {
+            let item = Identifier::parse_namespaced(item)?;
+            let key = host.item_key(&item)?;
+            let max = host.max_stack_size(key).unwrap_or(64);
+            ItemStack::new(key, count.min(max))
+        } else {
+            let json = format!(
+                "{{\"id\":\"{item}\",\"count\":{},\"components\":{}}}",
+                count.min(64),
+                press.components
+            );
+            host.recipe_result(&json).ok().flatten().or_else(|| {
+                let item = Identifier::parse_namespaced(item)?;
+                let key = host.item_key(&item)?;
+                ItemStack::new(key, count.min(host.max_stack_size(key).unwrap_or(64)))
+            })
+        }
     });
     let changed = apply(host, player.uuid(), kind, &mut current, id, click, &mut carried);
     if !changed {
         return;
     }
     current.valid = current.filters.iter().any(Option::is_some);
-    // The saved compound, changed and put back: a cleared filter is a removed key, which
-    // `merge_data` cannot express.
-    behaviour::write(&*host, &mut nbt, &current);
-    if entity.replace_data(host, nbt).is_ok() {
-        if let Some(name) = level.dimension().id(&*host) {
-            super::set_behaviour(&name, pos, &current);
-        }
-        host.block_entity_sync(pos);
-        note_pressed(player.uuid(), button, now);
-    }
+    behaviour::store(host, level, pos, &current);
 }
 
 /// A pipe menu's press, from its block entity (`menu_button`): ghost filters, the diamond wooden
@@ -552,21 +697,19 @@ pub fn press(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, level: 
     let Some((id, click)) = crate::gui::widget::decode(event.context.id) else { return false };
     let Some(state_block) = level.block_state(&*host, [event.context.pos[0], event.context.pos[1], event.context.pos[2]]) else { return false };
     let kind = sim::material(super::kind_of_state(&*host, state_block));
-    let now = level.game_time(&*host).unwrap_or(0);
-    if already_pressed(event.context.player, event.context.id, now) {
-        return true;
-    }
-    let mut current = behaviour::read(&*host, &event.entity.nbt, kind);
+    let name = level.dimension().id(&*host).unwrap_or_default().to_owned();
+    let pos = [event.context.pos[0], event.context.pos[1], event.context.pos[2]];
+    let Some(mut current) = super::state_at(&name, pos).or_else(|| Some(behaviour::read(&*host, &event.entity.nbt, kind))) else {
+        return false;
+    };
     let changed = apply(host, event.context.player, kind, &mut current, id, click, event.carried);
     if !changed {
         return false;
     }
     current.valid = current.filters.iter().any(Option::is_some);
     behaviour::write(&*host, &mut event.entity.nbt, &current);
-    let name = level.dimension().id(&*host).unwrap_or_default().to_owned();
-    super::set_behaviour(&name, [event.context.pos[0], event.context.pos[1], event.context.pos[2]], &current);
-    behaviour::sync_later(&name, [event.context.pos[0], event.context.pos[1], event.context.pos[2]]);
-    note_pressed(event.context.player, event.context.id, now);
+    super::set_behaviour(&name, pos, &current);
+    behaviour::sync_later(&name, pos);
     true
 }
 
@@ -586,11 +729,19 @@ fn apply(host: &mut dyn ServerHost, player: u128, kind: u8, current: &mut State,
         sim::Router::WoodDiamond => {
             if let Some(slot) = id.0.checked_sub(WOOD_FIRST).filter(|slot| *slot < 9) {
                 let mut filters = current.filters.clone();
+                let was_current = current.current == slot as i8;
                 changed |= ghost_press(host, player, carried, &mut filters[slot as usize], click, crate::gui::ghost::Count::Adjustable);
                 current.filters = filters;
                 if changed {
-                    current.current = slot as i8;
-                    current.valid = true;
+                    // `PipeBehaviourWoodDiamond.onSlotChanged`: filling a slot moves the cursor
+                    // only while no filter was valid; clearing the current slot advances it.
+                    if current.filters[slot as usize].is_some() {
+                        if !current.valid {
+                            current.current = slot as i8;
+                        }
+                    } else if was_current {
+                        advance_state_filter(current);
+                    }
                 }
             } else if let Some(mode) = id.0.checked_sub(WOOD_MODE_FIRST).filter(|mode| *mode < 4) {
                 current.mode = FilterMode::from_index(mode as u8);
@@ -602,9 +753,6 @@ fn apply(host: &mut dyn ServerHost, player: u128, kind: u8, current: &mut State,
                 let mut filters = current.filters.clone();
                 changed |= ghost_press(host, player, carried, &mut filters[slot as usize], click, crate::gui::ghost::Count::Adjustable);
                 current.filters = filters;
-                if changed {
-                    current.current = slot as i8;
-                }
             } else if let Some(slot) = id.0.checked_sub(EMZULI_PAINT_FIRST).filter(|slot| *slot < 4) {
                 let slot = slot as usize;
                 let old = current.slot_colours[slot];
@@ -638,55 +786,24 @@ fn ghost_press(host: &mut dyn ServerHost, player: u128, carried: &mut Option<Ite
     crate::gui::ghost::click(slot, carried, click, creative, count, |item| host.max_stack_size(item).unwrap_or(64))
 }
 
-/// The presses already applied this tick, so a menu button that both the mod hook and the block
-/// entity hook see is applied once.
-static PRESSED: LazyLock<Mutex<Vec<(u128, i32, i64)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-fn already_pressed(player: u128, id: i32, now: i64) -> bool {
-    let mut pressed = PRESSED.lock().unwrap();
-    pressed.retain(|(_, _, at)| *at >= now - 2);
-    pressed.iter().any(|(who, control, at)| *who == player && *control == id && *at == now)
-}
-
-fn note_pressed(player: u128, id: i32, now: i64) {
-    PRESSED.lock().unwrap().push((player, id, now));
-}
-
-/// `Hooks::menu_button`: a pipe menu opened without a block reaches its block entity only through
-/// the position the server named when it opened. That entity is read and written here; the pipe
-/// part's own hook sees the same press and skips it through [`PRESSED`].
-pub fn hook_button(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) -> bool {
-    let Some(player) = host.player(event.context.player) else { return false };
-    let Some(level) = player.level(&*host) else { return false };
-    let pos = [event.context.pos[0], event.context.pos[1], event.context.pos[2]];
-    let Some(state_block) = level.block_state(&*host, pos) else { return false };
-    if state_block.block() != super::block_key() {
-        return false;
+/// `PipeBehaviourWoodDiamond.advanceFilter` on a menu's state: the next non-empty slot, from the
+/// current one round. It does not move when every slot is empty.
+fn advance_state_filter(state: &mut State) {
+    let count = 9;
+    let last = usize::try_from(state.current).unwrap_or(0) % count;
+    let mut at = last;
+    loop {
+        at = (at + 1) % count;
+        if state.filters[at].is_some() {
+            state.current = at as i8;
+            state.valid = true;
+            return;
+        }
+        if at == last {
+            state.valid = state.filters[at].is_some();
+            return;
+        }
     }
-    let kind = sim::material(super::kind_of_state(&*host, state_block));
-    let Some((id, click)) = crate::gui::widget::decode(event.context.id) else { return false };
-    let now = level.game_time(&*host).unwrap_or(0);
-    if already_pressed(event.context.player, event.context.id, now) {
-        return true;
-    }
-    let Some(entity) = host.block_entity(level, pos) else { return false };
-    let Some(mut nbt) = entity.data(&*host) else { return false };
-    let mut current = behaviour::read(&*host, &nbt, kind);
-    let changed = apply(host, event.context.player, kind, &mut current, id, click, event.carried);
-    if !changed {
-        return false;
-    }
-    current.valid = current.filters.iter().any(Option::is_some);
-    behaviour::write(&*host, &mut nbt, &current);
-    if entity.replace_data(host, nbt).is_err() {
-        return false;
-    }
-    if let Some(name) = level.dimension().id(&*host) {
-        super::set_behaviour(&name, pos, &current);
-        host.block_entity_sync(pos);
-    }
-    note_pressed(event.context.player, event.context.id, now);
-    true
 }
 
 /// Registers the three pipe menus: one `MenuPart` each, so a menu opened without a block finds

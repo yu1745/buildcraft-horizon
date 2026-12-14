@@ -47,6 +47,9 @@ pub struct State {
     /// `filterValid`: whether any filter slot holds something.
     pub valid: bool,
     pub slot_colours: [Option<u8>; 4],
+    /// An emzuli pipe's active presets, bit `i` for slot `i` (`activeSlots`). Kept out of NBT
+    /// for its TTL (BCCE does too), but the set itself is saved and sent to clients.
+    pub active: u8,
 }
 
 impl State {
@@ -61,6 +64,7 @@ impl State {
             current: if MATERIALS[kind as usize].router == Router::WoodDiamond { 0 } else { -1 },
             valid: false,
             slot_colours: [None; 4],
+            active: 0,
         }
     }
 }
@@ -130,6 +134,7 @@ pub fn read(host: &dyn Host, nbt: &Compound, kind: u8) -> State {
             }
             _ => {}
         }
+        state.active = byte(nbt, "active").filter(|active| (0..=15).contains(active)).map_or(0, |active| active as u8);
     }
     state
 }
@@ -148,6 +153,7 @@ pub fn from_pipe(pipe: &sim::Pipe<ItemStack>) -> State {
     state.current = pipe.current;
     state.valid = pipe.valid;
     state.slot_colours = pipe.slot_colours;
+    state.active = pipe.active;
     state
 }
 
@@ -163,6 +169,7 @@ pub fn to_pipe(state: &State, pipe: &mut sim::Pipe<ItemStack>) {
     pipe.current = state.current;
     pipe.valid = state.valid;
     pipe.slot_colours = state.slot_colours;
+    pipe.active = state.active;
 }
 
 /// Writes only what the kind uses into the block entity's NBT (`PipeBehaviour.writeToNbt`).
@@ -199,7 +206,11 @@ pub fn write(host: &dyn Host, nbt: &mut Compound, state: &State) {
     if router == Router::Emzuli {
         let bytes = state.slot_colours.iter().map(|colour| colour.map_or(0, |dye| dye + 1)).collect();
         crate::util::put(nbt, "slotColours", Tag::ByteArray(bytes));
+        crate::util::put(nbt, "active", Tag::Byte(state.active.min(15) as i8));
     }
+    // The kind is saved with the behaviour so a client's update tag names it without guessing a
+    // dimension from a bare position.
+    crate::util::put(nbt, "kind", Tag::Byte(state.kind as i8));
 }
 
 /// What clients are told of a pipe (`block_entity_update_tag`): the kind and only the fields its
@@ -217,7 +228,7 @@ pub fn update_tag(nbt: &Compound, kind: u8) -> Option<Compound> {
     }
     let mut tag = Compound::new();
     crate::util::put(&mut tag, "k", Tag::Byte(kind as i8));
-    for (from, to) in [("dir", "d"), ("colour", "c"), ("col", "pc"), ("mode", "m"), ("current", "cf"), ("slotColours", "sc")] {
+    for (from, to) in [("dir", "d"), ("colour", "c"), ("col", "pc"), ("mode", "m"), ("current", "cf"), ("slotColours", "sc"), ("active", "a")] {
         if let Some(value) = nbt.get(&from.into()) {
             tag.insert(to.into(), value.clone());
         }
@@ -266,6 +277,9 @@ pub fn from_tag(host: &dyn Host, tag: &Compound) -> Option<State> {
         && bytes.len() == 4
     {
         state.slot_colours = std::array::from_fn(|index| (1..=16).contains(&bytes[index]).then_some(bytes[index] - 1));
+    }
+    if let Some(active) = byte(tag, "a") {
+        state.active = active.clamp(0, 15) as u8;
     }
     Some(state)
 }
@@ -335,7 +349,14 @@ pub fn sync_later(name: &str, pos: Pos) {
 pub fn wrench(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: Option<usize>) -> bool {
     let Some(temp) = level.block_state(host, pos) else { return false };
     let kind = sim::material(super::kind_of_state(host, temp));
-    let Some(mut state) = load(host, level, pos, kind) else { return false };
+    let Some(mut state) = level
+        .dimension()
+        .id(&*host)
+        .and_then(|name| super::state_at(&name, pos))
+        .or_else(|| load(host, level, pos, kind))
+    else {
+        return false;
+    };
     let router = MATERIALS[kind as usize].router;
     let states = host.block_states();
     let mask = super::mask_of(|key| temp.property(&states, key).ok().flatten().map(str::to_owned));

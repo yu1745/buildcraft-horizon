@@ -72,12 +72,14 @@ PARTS = {
     "routes": ("routes:", ()),
     "wood": ("wood:", ()),
     "diamond": ("diamond:", ()),
+    "filters": ("filters:", ()),
     "emzuli": ("emzuli:", ()),
     "iron": ("iron:", ()),
     "obsidian": ("obsidian:", ()),
     "void": ("void:", ()),
     "buffer": ("buffer:", ()),
     "menus": ("menus:", ("wp09-menu-",)),
+    "state": ("state:", ()),
     "render": ("render:", ("wp09-render-",)),
     "perf": ("perf:", ()),
 }
@@ -86,11 +88,13 @@ CHECK_PREFIXES = {
     "routes": ("routes:", "iron:", "void:"),
     "wood": ("wood:",),
     "diamond": ("diamond:",),
+    "filters": ("filters:",),
     "emzuli": ("emzuli:",),
     "obsidian": ("obsidian:",),
     "void": ("void:",),
     "buffer": ("buffer:",),
     "menus": ("menus:",),
+    "state": ("state:",),
     "render": ("render:",),
     "perf": ("perf:",),
 }
@@ -455,25 +459,31 @@ def wood(game, checks):
     source, motor, pipe_at, sink = (0, TOP, 4), (1, TOP, 3), (1, TOP, 4), (5, TOP, 4)
     game.setblock(source, "minecraft:chest")
     game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
     game.setblock(pipe_at, pipe("wood_item"))
     for x in (2, 3, 4):
         game.setblock((x, TOP, 4), pipe("stone_item"))
     game.setblock(sink, "minecraft:chest")
     game.wait(10)
-    game.bc("pipe", "dir", *pipe_at, "west")
+    # No `bc pipe dir`: the wooden pipe turns to the chest on its own, and the turn is written
+    # back to the block entity and sent to the client (the render part checks the filled arm).
+    probe = game.bc("pipe", *pipe_at)
+    checks.that("wood: the pipe turns to the chest on its own, and the turn reaches its saved state",
+                "dir=4" in probe, probe)
     game.ring(source, item, 16)
-    game.wait(5)
-    for _ in range(60):
-        game.bc("pipe", "power", *pipe_at, 1000000)
-        game.wait(3)
+    game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
+    engine = ""
+    for _ in range(80):
+        game.wait(10)
+        engine = game.bc("engine", *motor)
         if game.chest(sink, item) == 16:
             break
     left = game.chest(source, item)
     right = game.chest(sink, item)
     stats = game.stats()
-    checks.that("wood: a wooden pipe moves 16 items from one chest to another, none lost",
-                right == 16 and left == 0 and stats["dropped"] == 0,
-                f"source={left} sink={right} {stats['line']}")
+    checks.that("wood: a real Stirling engine drives a wooden pipe, 16 items from one chest to another, none lost",
+                right == 16 and left == 0 and stats["dropped"] == 0 and "pumping=1" in engine,
+                f"source={left} sink={right} engine={engine} {stats['line']}")
 
 
 def diamond(game, checks):
@@ -503,6 +513,156 @@ def diamond(game, checks):
                 f"north={got_north} south={got_south} {stats['line']}")
 
 
+def filters(game, checks):
+    """The diamond wooden pipe's whitelist reads every filter slot, and a filter clicked from a
+    cursor keeps the stack's components."""
+    game.new_world("filters")
+    item = "minecraft:cobblestone"
+    source, motor, pipe_at, sink = (0, TOP, 4), (1, TOP, 3), (1, TOP, 4), (5, TOP, 4)
+    game.setblock(source, "minecraft:chest")
+    game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
+    game.setblock(pipe_at, pipe("diamond_wood_item"))
+    for x in (2, 3, 4):
+        game.setblock((x, TOP, 4), pipe("stone_item"))
+    game.setblock(sink, "minecraft:chest")
+    game.wait(10)
+    # The first filter names something the chest does not hold; the second is the item it does.
+    game.bc("pipe", "filter", *pipe_at, 0, "minecraft:dirt")
+    game.bc("pipe", "filter", *pipe_at, 1, item)
+    game.ring(source, item, 4)
+    game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
+    for _ in range(60):
+        game.wait(10)
+        if game.chest(sink, item) == 4:
+            break
+    probe = game.bc("pipe", *pipe_at)
+    stats = game.stats()
+    checks.that("filters: a whitelist matches from the second slot too (filter 0 names another item)",
+                game.chest(sink, item) == 4 and game.chest(source, item) == 0 and "current=0" in probe,
+                f"{probe}; source={game.chest(source, item)} sink={game.chest(sink, item)} {stats['line']}")
+
+    # A menu filter set from the cursor keeps the item's component patch: the chest holds a
+    # plain-tagged A and a named B, and only B may leave.
+    game.new_world("filters-components")
+    source, motor, pipe_at, sink = (0, TOP, 4), (1, TOP, 3), (1, TOP, 4), (5, TOP, 4)
+    game.setblock(source, "minecraft:chest")
+    game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
+    game.setblock(pipe_at, pipe("diamond_wood_item"))
+    for x in (2, 3, 4):
+        game.setblock((x, TOP, 4), pipe("stone_item"))
+    game.setblock(sink, "minecraft:chest")
+    game.wait(10)
+    game.command('item replace block 0 200 4 container.0 with minecraft:stone[minecraft:custom_name=\'"A"\']')
+    game.command('item replace block 0 200 4 container.1 with minecraft:stone[minecraft:custom_name=\'"B"\']')
+    game.command("clear")
+    game.command('give @p minecraft:stone[minecraft:custom_name=\'"B"\'] 1')
+    game.raw("hotbar", 1, timeout=30)
+    game.stand(0.5, TOP, 5.5)
+    game.wait(2)
+    game.raw("look-at", "block", *pipe_at, "up", timeout=30)
+    game.click()
+    game.wait(4)
+    opened = game.status()["screen"] in ("inventory", "container")
+    game.raw("click-slot", 0, timeout=30)
+    game.wait(2)
+    # The diamond wooden panel is 175x161 at (232,99); filter slot 0 is (8,18) inside it.
+    game.raw("click-at", 232 + 17, 99 + 27, timeout=30)
+    # The press goes out on the client's next tick, which real time moves, not `/wait`'s server
+    # ticks: read the pipe until the filter arrives.
+    probe = game.bc("pipe", *pipe_at)
+    for _ in range(60):
+        if "filters=[0:" in probe:
+            break
+        time.sleep(0.05)
+        probe = game.bc("pipe", *pipe_at)
+    screen_after = game.status()
+    game.raw("close", timeout=30)
+    game.wait(3)
+    game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
+    for _ in range(60):
+        game.wait(10)
+        if game.chest(sink, "minecraft:stone") >= 1:
+            break
+    left = sum(slot["count"] for slot in game.container(source) if slot and slot["item"] == "minecraft:stone")
+    got = game.chest(sink, "minecraft:stone")
+    checks.that("filters: a filter clicked from the cursor keeps its components (only the named stone leaves)",
+                opened and "filters=[0:" in probe and left == 1 and got == 1,
+                f"{probe}; opened={opened} screen={screen_after.get('screen') if isinstance(screen_after, dict) else screen_after}; left={left} sink={got}")
+
+
+def state(game, checks):
+    """Automatic changes reach the block entity and the client, and the round-robin cursor
+    survives a restart."""
+    item_a, item_b = "minecraft:cobblestone", "minecraft:stone"
+    game.new_world("state")
+    source, motor, pipe_at, sink = (0, TOP, 4), (1, TOP, 3), (1, TOP, 4), (5, TOP, 4)
+    game.setblock(source, "minecraft:chest")
+    game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
+    game.setblock(pipe_at, pipe("diamond_wood_item"))
+    for x in (2, 3, 4):
+        game.setblock((x, TOP, 4), pipe("stone_item"))
+    game.setblock(sink, "minecraft:chest")
+    game.wait(10)
+    probe = game.bc("pipe", *pipe_at)
+    checks.that("state: a wooden pipe placed by the chest turns to it without any command",
+                "dir=4" in probe, probe)
+    # A click in the menu changes the filter but must not move the automatic facing.
+    game.command("clear")
+    game.raw("give", "minecraft:diamond", 1, timeout=30)
+    game.raw("hotbar", 1, timeout=30)
+    game.stand(0.5, TOP, 5.5)
+    game.wait(2)
+    game.raw("look-at", "block", *pipe_at, "up", timeout=30)
+    game.click()
+    game.wait(4)
+    game.raw("click-slot", 0, timeout=30)
+    game.wait(2)
+    game.raw("click-at", 232 + 17, 99 + 27, timeout=30)
+    after = game.bc("pipe", *pipe_at)
+    for _ in range(60):
+        if "0:" in after:
+            break
+        time.sleep(0.05)
+        after = game.bc("pipe", *pipe_at)
+    checks.that("state: a filter click does not overwrite the automatic facing",
+                "dir=4" in after and "0:" in after, after)
+    game.raw("close", timeout=30)
+    game.wait(3)
+    # Round robin: filter 0 cobblestone, filter 1 stone, and a redstone engine's slow strokes
+    # leave time to see the cursor step.
+    game.bc("pipe", "filter", *pipe_at, 0, item_a)
+    game.bc("pipe", "filter", *pipe_at, 1, item_b)
+    game.bc("pipe", "mode", *pipe_at, "roundrobin")
+    game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
+    game.ring(source, item_a, 16)
+    game.ring(source, item_b, 16)
+    seen_one = False
+    for _ in range(120):
+        game.wait(3)
+        probe = game.bc("pipe", *pipe_at)
+        if "current=1" in probe:
+            seen_one = True
+            break
+    # Stop the strokes before reading the saved cursor, or the restart read races the next one.
+    game.setblock((2, TOP, 3), "minecraft:air")
+    game.wait(80)
+    before = game.bc("pipe", *pipe_at)
+    checks.that("state: the round-robin cursor advances after an extraction", seen_one, before)
+    game.quit()
+    game.start()
+    game.open_world(game.worlds[-1])
+    game.wait(20)
+    after = game.bc("pipe", *pipe_at)
+    before_current = re.search(r"current=(-?\d+)", before)
+    after_current = re.search(r"current=(-?\d+)", after)
+    checks.that("state: the round-robin cursor is still where it was after a restart",
+                before_current and after_current and before_current.group(1) == after_current.group(1),
+                f"{before} -> {after}")
+
+
 def emzuli(game, checks):
     game.new_world("emzuli")
     item = "minecraft:stone"
@@ -510,23 +670,28 @@ def emzuli(game, checks):
         (0, TOP, 4), (1, TOP, 4), (2, TOP, 4), (3, TOP, 4), (4, TOP, 4), (5, TOP, 4))
     game.setblock(source, "minecraft:chest")
     game.setblock(pipe_at, pipe("emzuli_item"))
+    game.setblock((1, TOP, 3), "buildcraftcore:engine[type=stone]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
     game.setblock(stone, pipe("stone_item"))
     game.setblock(daizuli, pipe("daizuli_item"))
     game.setblock(stone2, pipe("stone_item"))
     game.setblock(sink, "minecraft:chest")
     game.wait(8)
-    game.bc("pipe", "dir", *pipe_at, "west")
+    # The emzuli pipe turns to the chest on its own; no `bc pipe dir`. A Stirling engine beside it
+    # pushes the MJ a wooden pipe spends, as BCCE's redstone engine does.
+    probe = game.bc("pipe", *pipe_at)
+    checks.that("emzuli: the pipe turns to the chest on its own", "dir=4" in probe, probe)
     game.bc("pipe", "filter", *pipe_at, 0, item)
     game.bc("pipe", "presetcolour", *pipe_at, 0, "red")
     # Red is dye 14; the daizuli passes only its own colour.
     game.bc("pipe", "dir", *daizuli, "east")
     game.bc("pipe", "colour", *daizuli, "red")
+    game.raw("container", 1, TOP, 3, "minecraft:coal", 8, timeout=30)
     game.ring(source, item, 8)
     game.wait(4)
     seen = []
     for _ in range(60):
         game.bc("pipe", "preset", *pipe_at, 0)
-        game.bc("pipe", "power", *pipe_at, 2000000)
         game.wait(3)
         probe = game.bc("probe", *stone)
         seen += [int(value) for value in re.findall(r"colour=(-?\d+)", probe)]
@@ -543,7 +708,6 @@ def emzuli(game, checks):
     game.ring(source, item, 8)
     for _ in range(30):
         game.bc("pipe", "preset", *pipe_at, 0)
-        game.bc("pipe", "power", *pipe_at, 2000000)
         game.wait(3)
     stuck = game.chest(sink, item)
     checks.that("emzuli: with the daizuli blue, 8 more extracted items cannot pass it",
@@ -552,26 +716,56 @@ def emzuli(game, checks):
 
 def obsidian(game, checks):
     game.new_world("obsidian")
+    here, chest, motor = (0, TOP, 4), (1, TOP, 4), (0, TOP, 3)
+    game.setblock(chest, "minecraft:chest")
+    game.setblock(here, pipe("obsidian_item"))
+    game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    game.setblock((1, TOP, 3), "minecraft:redstone_block")
+    game.wait(8)
+    probe = game.bc("probe", *here)
+    # The engine beside it is not an item face: its one connected side is still the chest, so the
+    # open face is west. Three ingots lie in the box west.
+    checks.that("obsidian: the engine beside it is not counted as an item connection",
+                "east+" in probe and "up-" in probe, probe)
+    for drop in range(3):
+        game.command(f'summon minecraft:item -1.5 200.5 4.5 {{Item:{{id:"minecraft:gold_ingot",count:1}},Age:{drop * 2}}}')
+    game.wait(20)
+    game.raw("container", *motor, "minecraft:coal", 4, timeout=30)
+    power = ""
+    for _ in range(80):
+        game.wait(10)
+        power = game.bc("engine", *motor)
+        if game.chest(chest, "minecraft:gold_ingot") == 3:
+            break
+    game.wait(30)
+    got = game.chest(chest, "minecraft:gold_ingot")
+    checks.that("obsidian: a real engine pushes MJ and the pipe sucks 3 dropped items through its one open face",
+                got == 3 and "east+" in probe and "pumping=1" in power, f"{probe} {power} chest={got}")
+
+    # BCCE's `onEntityCollide`: an item inside the pipe's block, with only one open face, is taken
+    # with no MJ at all. The engine's `entity_inside` hook is not told of an item in a block it can
+    # pass through, so this also proves the block-box fallback.
+    game.new_world("obsidian-touch")
     here, chest = (0, TOP, 4), (1, TOP, 4)
     game.setblock(chest, "minecraft:chest")
     game.setblock(here, pipe("obsidian_item"))
     game.wait(8)
     probe = game.bc("probe", *here)
-    # Its one connected side is the chest, so its open face is the west one; three ingots lie in
-    # the box three blocks west.
-    for drop in range(3):
-        game.command(f'summon minecraft:item -2.5 200.5 4.5 {{Item:{{id:"minecraft:gold_ingot",count:1}},Age:{drop * 2}}}')
-    game.wait(20)
-    power = ""
-    for _ in range(10):
-        power = game.bc("pipe", "power", *here, 3000000)
+    before = game.stats()
+    # Stand away from the pipe: a player at its centre would pick the item up before it is sucked.
+    game.stand(0.5, TOP, 7.5)
+    game.command('summon minecraft:item 0.5 200.5 4.5 {NoGravity:1b,Item:{id:"minecraft:gold_ingot",count:1},Age:0}')
+    for _ in range(40):
         game.wait(5)
-        if game.chest(chest, "minecraft:gold_ingot") == 3:
+        if game.chest(chest, "minecraft:gold_ingot") == 1:
             break
-    game.wait(30)
-    got = game.chest(chest, "minecraft:gold_ingot")
-    checks.that("obsidian: the pipe sucks 3 dropped items through its one open face, in MJ",
-                got == 3 and "east+" in probe, f"{probe} {power} chest={got}")
+    after = game.stats()
+    checks.that("obsidian: an item inside the pipe's block is sucked with no engine and no MJ cost",
+                game.chest(chest, "minecraft:gold_ingot") == 1 and after["dropped"] == before["dropped"]
+                and "east+" in probe,
+                f"{probe}; chest={game.chest(chest, 'minecraft:gold_ingot')} {after['line']}")
+
+
 
 
 def void(game, checks):
@@ -657,6 +851,9 @@ def buffer(game, checks, reenter):
 
 
 def menus(game, checks):
+    import numpy as np
+    from PIL import Image
+
     cases = [
         ("pipe_diamond", "diamond_item", "gui/filter.png", (175, 225)),
         ("pipe_diamond_wood", "diamond_wood_item", "gui/pipe_emerald.png", (175, 161)),
@@ -684,6 +881,36 @@ def menus(game, checks):
         match = rects[0]["pixel_match"]
         checks.that(f"menus: {tag} matches the baseline's opaque panel pixels ({match:.4f})",
                     screen in ("inventory", "container") and match >= 0.97, rects[0])
+        if tag == "pipe_emzuli":
+            # A gate's action leaves the preset active while it keeps firing; the marker is drawn
+            # from that bit, not for a fixed two ticks. Keep activating it from a second
+            # connection while the screenshot is taken, as a gate firing each tick would.
+            import threading
+
+            stop = threading.Event()
+
+            def fire():
+                try:
+                    hdb = Hdb(control_socket(game.task))
+                    while not stop.is_set():
+                        hdb.request(f"command bc pipe preset {here[0]} {here[1]} {here[2]} 0", 5)
+                        time.sleep(0.02)
+                except SOCKET_ERRORS:
+                    pass
+
+            thread = threading.Thread(target=fire, daemon=True)
+            thread.start()
+            time.sleep(0.12)
+            active = game.shot("wp09-menu-emzuli-active.png")
+            stop.set()
+            thread.join(2)
+            frame = np.asarray(Image.open(active).convert("RGB")).astype(int)
+            # Panel 176x166 at GUI (232, 97): the top-left marker at panel (4, 21), 16x16.
+            box = frame[194 + 42:194 + 42 + 32, 464 + 8:464 + 8 + 32]
+            # No filter is current, so the marker is `LOCK` (the gold padlock). `TRIGGER_TRUE`
+            # takes the same drawn sprite branch when a preset is on an extraction's cursor.
+            marker = int(((box[..., 0] > 150) & (box[..., 1] > 140) & (box[..., 2] < 130)).sum())
+            checks.that("menus: an active emzuli preset draws its marker while it stays active", marker > 5, f"gold pixels={marker}")
         game.raw("close", timeout=30)
         game.wait(3)
     # The filtered buffer is a block: its panel is 176x169.
@@ -709,7 +936,8 @@ def menus(game, checks):
 
 def render(game, checks):
     """The pipe's body: its kind's texture, the arm a painted or turned pipe shows, and an
-    item's colour box. Screenshots from one fixed camera, compared pixel by pixel."""
+    item's colour box. Screenshots from one fixed camera, checked against the textures' known
+    colours: the palette the pipe models' PNGs use, not a "the two shots differ" threshold."""
     import numpy as np
     from PIL import Image
 
@@ -730,19 +958,40 @@ def render(game, checks):
     def difference(a, b):
         return float(np.abs(a - b).mean())
 
-    # A lapis pipe's whole body is its colour's texture; red and blue must differ, and red must
-    # be the redder of the two.
+    def count(image, colour, tolerance=9):
+        distance = np.abs(image - np.array(colour)).sum(axis=2)
+        return int((distance <= tolerance).sum())
+
+    def centroid(image, colour, tolerance=9):
+        distance = np.abs(image - np.array(colour)).sum(axis=2)
+        ys, xs = np.where(distance <= tolerance)
+        return (float(xs.mean()), float(ys.mean()), len(xs)) if len(xs) else None
+
+    # The textures' exact palettes: `lapis_item_{red,blue}.png`, `daizuli_item_*.png`,
+    # `iron_item_clear.png`, `wood_item_{clear,filled}.png`, and the white inner pipe wall.
+    LAPIS_BLUE = (29, 67, 163)
+    RED = (190, 43, 39)
+    DAIZULI_BASE = (15, 128, 172)
+    IRON_CLEAR = (165, 165, 165)
+    IRON_FILLED = (189, 189, 189)
+    WOOD_CLEAR = (117, 87, 45)
+    WOOD_FILLED = (137, 109, 70)
+    WHITE_WALL = (228, 228, 228)
+
+    # A lapis pipe's whole body is its colour's texture: the blue base is always there, the red
+    # part only when the pipe is red. The white static wall must not show through the openings.
     game.setblock(here, pipe("lapis_item"))
     game.wait(6)
     game.bc("pipe", "colour", *here, "red")
     red = capture("lapis-red")
     game.bc("pipe", "colour", *here, "blue")
     blue = capture("lapis-blue")
-    warm = int(((red[..., 0] > 100) & (red[..., 0] > red[..., 2] + 40)).sum())
-    cool = int(((blue[..., 2] > 100) & (blue[..., 2] > blue[..., 0] + 40)).sum())
-    checks.that("render: a lapis pipe is drawn in its colour: red and blue differ, red is warmer",
-                difference(red, blue) > 1.5 and warm > 100 and cool > 100,
-                f"mean |diff|={difference(red, blue):.2f} red pixels={warm} blue pixels={cool}")
+    checks.that("render: a lapis pipe is drawn from its colour's texture (blue base, red only when red; no white wall)",
+                count(blue, LAPIS_BLUE) >= 300 and count(blue, RED) == 0
+                and count(red, LAPIS_BLUE) >= 300 and count(red, RED) >= 60
+                and count(blue, WHITE_WALL) <= 10 and count(red, WHITE_WALL) <= 10,
+                f"blue: base={count(blue, LAPIS_BLUE)} red={count(blue, RED)} white={count(blue, WHITE_WALL)}; "
+                f"red: base={count(red, LAPIS_BLUE)} red={count(red, RED)} white={count(red, WHITE_WALL)}")
 
     # A daizuli pipe's facing face takes its colour; the other faces are the `_filled` arm.
     game.setblock(here, pipe("daizuli_item"))
@@ -752,8 +1001,11 @@ def render(game, checks):
     red = capture("daizuli-red")
     game.bc("pipe", "colour", *here, "blue")
     blue = capture("daizuli-blue")
-    checks.that("render: a daizuli pipe's face is drawn in its colour (red against blue)",
-                difference(red, blue) > 1.0, f"mean |diff|={difference(red, blue):.2f}")
+    checks.that("render: a daizuli pipe's face is its dye's texture over the base (red or blue, no white wall)",
+                count(red, DAIZULI_BASE) >= 300 and count(red, RED) >= 60 and count(red, WHITE_WALL) <= 10
+                and count(blue, DAIZULI_BASE) >= 300 and count(blue, RED) == 0 and count(blue, WHITE_WALL) <= 10,
+                f"red: base={count(red, DAIZULI_BASE)} dye={count(red, RED)} white={count(red, WHITE_WALL)}; "
+                f"blue: base={count(blue, DAIZULI_BASE)} dye={count(blue, RED)} white={count(blue, WHITE_WALL)}")
 
     # An iron pipe's `_clear` arm points where it faces: turning it moves the clear arm.
     game.setblock((1, TOP, 8), pipe("stone_item"))
@@ -764,21 +1016,34 @@ def render(game, checks):
     east = capture("iron-east")
     game.bc("pipe", "dir", *here, "west")
     west = capture("iron-west")
-    checks.that("render: an iron pipe's clear arm follows its facing (east against west)",
-                difference(east, west) > 0.4, f"mean |diff|={difference(east, west):.2f}")
+    east_clear, west_clear = centroid(east, IRON_CLEAR), centroid(west, IRON_CLEAR)
+    shifted = abs(east_clear[0] - west_clear[0]) if east_clear and west_clear else 0.0
+    checks.that("render: an iron pipe's clear arm follows its facing (the clear texture moves)",
+                east_clear is not None and west_clear is not None
+                and east_clear[2] >= 400 and west_clear[2] >= 400 and shifted >= 2.0
+                and count(east, WHITE_WALL) <= 10 and count(west, WHITE_WALL) <= 10,
+                f"clear centroids east={east_clear} west={west_clear} shift={shifted:.2f} "
+                f"white={count(east, WHITE_WALL)}/{count(west, WHITE_WALL)}")
 
-    # A wooden pipe's `_filled` arm is the side it extracts from: with a chest on each side, only
-    # the facing side is filled, so west and east differ.
+    # A wooden pipe's `_filled` arm is the side it extracts from, and its facing reaches the
+    # client from an automatic turn: only a block is placed, never `bc pipe dir`. The chest moves
+    # from west to east, so the pipe turns on its own and the client draws the new arm.
     game.raw("setblock", -1, TOP, 8, "minecraft:chest", timeout=30)
-    game.raw("setblock", 1, TOP, 8, "minecraft:chest", timeout=30)
     game.setblock(here, pipe("wood_item"))
-    game.wait(6)
-    game.bc("pipe", "dir", *here, "west")
+    game.wait(10)
     wood_west = capture("wood-west")
-    game.bc("pipe", "dir", *here, "east")
+    game.raw("setblock", -1, TOP, 8, "minecraft:air", timeout=30)
+    game.raw("setblock", 1, TOP, 8, "minecraft:chest", timeout=30)
+    game.wait(14)
     wood_east = capture("wood-east")
-    checks.that("render: a wooden pipe's filled arm is the side it extracts from (west against east)",
-                difference(wood_west, wood_east) > 2.0, f"mean |diff|={difference(wood_west, wood_east):.2f}")
+    west_filled, east_filled = centroid(wood_west, WOOD_FILLED), centroid(wood_east, WOOD_FILLED)
+    moved = abs(west_filled[0] - east_filled[0]) if west_filled and east_filled else 0.0
+    checks.that("render: a wooden pipe's filled arm is the side it extracts from (the filled texture moves)",
+                west_filled is not None and east_filled is not None
+                and west_filled[2] >= 60 and east_filled[2] >= 60 and moved >= 20.0
+                and count(wood_west, WOOD_CLEAR) >= 300 and count(wood_east, WOOD_CLEAR) >= 300
+                and count(wood_west, WHITE_WALL) <= 10 and count(wood_east, WHITE_WALL) <= 10,
+                f"filled centroids west={west_filled} east={east_filled} move={moved:.2f}")
 
     # An item the lapis pipe painted red carries a red box around it: the shot with the item has
     # more red than the shot without.
@@ -792,8 +1057,10 @@ def render(game, checks):
     game.bc("inject", *here, "up", 1, "minecraft:iron_ingot", 100)
     game.wait(8)
     item = capture("lapis-item")
-    checks.that("render: an item a lapis pipe painted shows its colour box (more red with the item)",
-                difference(empty, item) > 0.2, f"mean |diff|={difference(empty, item):.2f}")
+    checks.that("render: an item a lapis pipe painted red shows its colour box (#be2b27, more red with the item)",
+                count(item, RED) >= count(empty, RED) + 30 and count(item, WHITE_WALL) <= 10,
+                f"red box pixels empty={count(empty, RED)} item={count(item, RED)} "
+                f"mean |diff|={difference(empty, item):.2f}")
 
 
 def perf(game, checks):
@@ -884,6 +1151,8 @@ def main():
             wood(game, checks)
         if "diamond" in wanted:
             diamond(game, checks)
+        if "filters" in wanted:
+            filters(game, checks)
         if "emzuli" in wanted:
             emzuli(game, checks)
         if "obsidian" in wanted:
@@ -894,6 +1163,8 @@ def main():
             buffer(game, checks, not args.skip_reenter)
         if "menus" in wanted:
             menus(game, checks)
+        if "state" in wanted:
+            state(game, checks)
         if "render" in wanted:
             render(game, checks)
         if "perf" in wanted:

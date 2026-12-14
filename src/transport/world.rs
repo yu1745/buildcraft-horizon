@@ -50,7 +50,7 @@ impl Sink for World<'_> {
         );
         if let Ok(Some(entity)) = spawned {
             let now = self.level.game_time(self.host).unwrap_or(0);
-            super::note_dropped(entity, now + 20);
+            super::note_dropped(entity, now + 20, now);
         }
     }
 
