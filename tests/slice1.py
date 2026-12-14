@@ -428,11 +428,13 @@ def engines(game, checks):
     game.raw("camera", "pose", 0.5, TOP + 0.9, 0.7, 0, 14, timeout=30)
     game.wait(5)
     box = (460, 250, 820, 500)
+    # Out and back pass the same place: two of three frames can show the piston there (seen on a
+    # machine that keeps exact time), so every pair counts, not only neighbours.
     moving = game.shots(3, "engine-piston", 6)
     strip(moving, box, "engine-piston-strip.png")
-    steps = [changed(moving[0], moving[1], box), changed(moving[1], moving[2], box)]
+    steps = [changed(moving[a], moving[b], box) for a, b in ((0, 1), (1, 2), (0, 2))]
     checks.that("piston: the piston moves while the engine is powered",
-                all(step > 0.01 for step in steps), f"pixels changed between frames: {steps[0]:.4f}, {steps[1]:.4f}")
+                sum(step > 0.01 for step in steps) >= 2, f"pixels changed between frames: {', '.join(f'{step:.4f}' for step in steps)}")
     game.raw("setblock", 1, TOP, 2, "minecraft:air", timeout=30)
     # The stroke it is on is finished (`TileEngineBase_BC8.engineUpdate`), then it rests.
     line = wait_engine(game, engine, lambda line: line["pumping"] == "0", ticks=10)
