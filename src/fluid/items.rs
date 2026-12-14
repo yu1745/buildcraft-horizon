@@ -76,6 +76,26 @@ pub fn contents(stack: &ItemStack) -> Option<Content> {
     (amount > 0).then(|| Content { fluid: fluid.to_string_lossy(), amount, components })
 }
 
+/// The fluid a stack carries, as BCCE's `FluidItems` service reads it: the `CONTENT` component
+/// first, then a vanilla or BCCE bucket, then a fragile shard's own data. This is what a diamond
+/// pipe's filter slots and a wooden diamond pipe's nine slots compare against
+/// (`PipeBehaviourDiamondFluid.sideCheck` puts a `WATER_BUCKET` in a slot too).
+pub fn fluid_of(host: &dyn Host, stack: &ItemStack) -> Option<Content> {
+    if let Some(content) = contents(stack) {
+        return Some(content);
+    }
+    if let Some((fluid, amount)) = crate::core::fragile::fluid(stack) {
+        return Some(Content { fluid, amount, components: None });
+    }
+    let id = stack.item().id(host);
+    let fluid = match id.as_str() {
+        "minecraft:water_bucket" => "minecraft:water".to_owned(),
+        "minecraft:lava_bucket" => "minecraft:lava".to_owned(),
+        _ => keys().buckets.iter().find(|(_, item)| stack.item() == *item).map(|(fluid, _)| fluid.clone())?,
+    };
+    Some(Content { fluid, amount: BUCKET, components: None })
+}
+
 /// `stack` holding `content` (a copy: `stack` is left as it is).
 pub fn with_content(stack: &ItemStack, content: &Content) -> Option<ItemStack> {
     let mut data = Compound::new();

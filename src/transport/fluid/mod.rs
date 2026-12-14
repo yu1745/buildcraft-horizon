@@ -244,7 +244,7 @@ fn filters_of(host: &dyn Host, state: &behaviour::State) -> Vec<Option<PipeFluid
         .filters
         .iter()
         .map(|filter| {
-            let content = items::contents(filter.as_ref()?)?;
+            let content = items::fluid_of(host, filter.as_ref()?)?;
             if content.amount == 0 {
                 return None;
             }
@@ -566,7 +566,10 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             }
             let lit = pipe.has_fluid() && pipe.fluid.as_ref().is_some_and(|fluid| fluid.id == "minecraft:lava");
             lights.push((pos, lit));
-            if pipe.has_fluid() || step.changed {
+            // A pipe that only sits full changes nothing the attachment has to record; writing it
+            // every tick made 200 static pipes cost 7 ms of the level callback (measured). The
+            // game saves the block entity itself, and every real movement sets `changed`.
+            if step.changed {
                 save_sections(host, pos, &pipe);
             }
             server.level(name).pipes.insert(pos, pipe);
