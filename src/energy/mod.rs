@@ -1844,9 +1844,15 @@ impl BlockEntityPart for EnginePart {
         Some(tag)
     }
 
-    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         let nbt = &event.entity.nbt;
-        let (facing, stage) = (util::int(nbt, "Facing").clamp(0, 5) as usize, stage_of(nbt));
+        // The shell is the block state's model: the plate turns with it, not some ticks later with
+        // the block entity's data.
+        let states = host.block_states();
+        let facing = event.state.property(&states, "facing").ok().flatten()
+            .and_then(|name| util::SIDES.iter().position(|side| *side == name))
+            .unwrap_or_else(|| util::int(nbt, "Facing").clamp(0, 5) as usize);
+        let stage = stage_of(nbt);
         let kind = TYPES[util::int(nbt, "Type").clamp(0, 4) as usize].0;
         let snapshot = Snapshot {
             progress: util::float(nbt, "Progress"),
