@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::models::json::Json;
+use super::json::Json;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Nbt {

@@ -1,11 +1,6 @@
 //! Host tests for work package 20's snapshot data: the byte codec, rotation, rules, required
 //! items and the security filters. No Horizon type is involved.
 
-#[path = "../src/models/json.rs"]
-pub mod json_impl;
-mod models {
-    pub use super::json_impl as json;
-}
 #[path = "../src/builders/snapshot/mod.rs"]
 mod snapshot;
 

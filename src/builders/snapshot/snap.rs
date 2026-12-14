@@ -628,6 +628,19 @@ fn put_block(out: &mut Vec<u8>, block: &SchematicBlock) {
     }
 }
 
+/// One palette entry as bytes, for `ItemSchematicSingle`'s `custom_data.schematic`.
+pub fn encode_block(block: &SchematicBlock) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_block(&mut out, block);
+    out
+}
+
+pub fn decode_block(bytes: &[u8]) -> Option<SchematicBlock> {
+    let mut reader = Reader { bytes, at: 0 };
+    let block = read_block(&mut reader)?;
+    (reader.at == bytes.len()).then_some(block)
+}
+
 fn read_block(reader: &mut Reader<'_>) -> Option<SchematicBlock> {
     let kind = match reader.u8()? {
         0 => BlockKind::Air,

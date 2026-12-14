@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::models::json::{self, Json};
+use super::json::{self, Json};
 
 use super::nbt::Nbt;
 
