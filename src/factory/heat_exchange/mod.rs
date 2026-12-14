@@ -355,31 +355,6 @@ fn drop_tanks_as_items(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, sto
     }
 }
 
-fn drop_container_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
-    let Some(entity) = host.block_entity(level, pos) else { return };
-    let mut drops = Vec::new();
-    for slot in 0..4u32 {
-        if let Ok(Some(stack)) = entity.item_slot(&*host, slot)
-            && stack.count() > 0
-        {
-            drops.push(stack);
-        }
-    }
-    if drops.is_empty() {
-        return;
-    }
-    let _ = host.transaction(|host, tx| -> Result<(), ()> {
-        for slot in 0..4u32 {
-            entity.set_item_slot(host, tx, slot, None).map_err(|_| ())?;
-        }
-        Ok(())
-    });
-    let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
-    for stack in drops {
-        let _ = level.spawn_item(host, at[0], at[1], at[2], stack, 10);
-    }
-}
-
 fn write_section(host: &mut dyn ServerHost, pos: Pos, kind: SectionKind, input: Option<GameStack>, output: Option<GameStack>) -> bool {
     let spec = spec_for(kind);
     store::edit(host, pos, spec, |tanks| {
@@ -452,6 +427,8 @@ fn merge_tank(
 /// The heat exchangers of each loaded dimension, and the positions whose chain must be rescanned.
 static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static PENDING: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -578,7 +555,6 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
             for (index, pos) in chain.iter().enumerate() {
                 let stored = read_tanks(host, *pos);
                 drop_tanks_as_items(host, level, *pos, &stored);
-                drop_container_slots(host, level, *pos);
                 let _ = clear_section_tanks(host, *pos, SectionKind::Start);
                 store::refresh(host, *pos);
                 let mut state = states[index].clone();
@@ -603,7 +579,6 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
             let mut end_output: Option<GameStack> = None;
             let mut retained_start = HeatStartState::default();
             let mut retained_owner = String::new();
-            let mut have_start = false;
             for (order, &index) in start_sources.iter().enumerate() {
                 let pos = chain[index];
                 let stored = read_tanks(host, pos);
@@ -614,11 +589,9 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                     start_output = output.take();
                     retained_start = states[index].tile.start.clone();
                     retained_owner = states[index].owner.clone();
-                    have_start = true;
                 } else {
                     merge_tank(&mut start_input, &mut input, TANK_CAPACITY, &mut overflow, pos);
                     merge_tank(&mut start_output, &mut output, TANK_CAPACITY, &mut overflow, pos);
-                    drop_container_slots(host, level, pos);
                 }
             }
             for (order, &index) in end_sources.iter().enumerate() {
@@ -632,7 +605,6 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 } else {
                     merge_tank(&mut end_input, &mut input, TANK_CAPACITY, &mut overflow, pos);
                     merge_tank(&mut end_output, &mut output, TANK_CAPACITY, &mut overflow, pos);
-                    drop_container_slots(host, level, pos);
                 }
             }
             for (index, pos) in chain.iter().enumerate() {
@@ -727,7 +699,6 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 };
                 update_visible(host, *pos, want);
             }
-            let _ = have_start;
             for (at, fluid, amount) in overflow {
                 spawn_shards(host, level, at, &fluid, amount);
             }
@@ -848,6 +819,7 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(set) = lock(&PENDING).get_mut(dimension) {
         set.retain(|pos| !inside(pos));
     }
+    *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
     render::forget_chunk(chunk);
 }
 
@@ -871,6 +843,151 @@ pub fn unloaded(dimension: Option<&str>) {
 
 pub fn client_level() {
     render::reset();
+}
+
+fn debug_fluid_id(name: &str) -> String {
+    match name {
+        "water" => "minecraft:water".to_owned(),
+        "lava" => "minecraft:lava".to_owned(),
+        name if name.contains(':') => name.to_owned(),
+        name => format!("buildcraftenergy:{name}"),
+    }
+}
+
+fn debug_tank_text(stored: &Stored, name: &str) -> String {
+    match stored_fluid(stored, name) {
+        Some(stack) => format!("{}:{}", stack.fluid.0, stack.amount),
+        None => "empty".to_owned(),
+    }
+}
+
+pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let part = block_state_part(&*host, level, pos).unwrap_or("none");
+    let facing = facing_of(&*host, level, pos).map_or("-", Face::name);
+    let state = load_state(host, pos);
+    let end = if state.kind() == Some(SectionKind::Start) {
+        end_position(host, level, pos, &state)
+    } else {
+        None
+    };
+    let stored = read_tanks(host, pos);
+    let end_stored = end.map(|end| read_tanks(host, end)).unwrap_or_default();
+    let visible = read_visible(&*host, pos);
+    let time = level.game_time(host).unwrap_or(0);
+    let end_text = match end {
+        Some(end) => format!("{},{},{}", end[0], end[1], end[2]),
+        None => "-".to_owned(),
+    };
+    Some(format!(
+        "section={} facing={} part={} middle_count={} end={} has_end={} progress={} state={} coolant={} heatant={} owner={} input={} output={} end_input={} end_output={} unloads={} visible={}/{}/{}/{} time={}",
+        match state.kind() {
+            Some(SectionKind::Start) => "start",
+            Some(SectionKind::End) => "end",
+            None => "none",
+        },
+        facing,
+        part,
+        state.tile.start.middle_count,
+        end_text,
+        u8::from(end.is_some()),
+        state.tile.start.progress,
+        state.tile.start.progress_state.ordinal(),
+        state.tile.start.coolant_charge,
+        state.tile.start.heatant_charge,
+        if state.owner.is_empty() { "-" } else { &state.owner },
+        debug_tank_text(&stored, "input"),
+        debug_tank_text(&stored, "output"),
+        debug_tank_text(&end_stored, "input"),
+        debug_tank_text(&end_stored, "output"),
+        debug_unloads(&*host, pos),
+        visible.kind,
+        visible.middle_count,
+        visible.state,
+        visible.progress,
+        time,
+    ))
+}
+
+pub fn debug_set_tank(host: &mut dyn ServerHost, pos: Pos, which: &str, fluid: &str, amount: u64) -> Option<()> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let part = block_state_part(&*host, level, pos)?;
+    let kind = match part {
+        "start" => SectionKind::Start,
+        "end" => SectionKind::End,
+        _ => return None,
+    };
+    let index = match which {
+        "input" | "in" => 0,
+        "output" | "out" => 1,
+        _ => return None,
+    };
+    if amount > 0 {
+        let id = debug_fluid_id(fluid);
+        host.fluid_key(&id)?;
+        store::edit(host, pos, spec_for(kind), |tanks| {
+            if let Some(tank) = tanks.get_mut(index) {
+                tank.set_fluid(Some(GameStack {
+                    fluid: store::FluidId::new(&id),
+                    components: None,
+                    amount: amount.min(u64::from(TANK_CAPACITY)),
+                }));
+            }
+        })?;
+    } else {
+        store::edit(host, pos, spec_for(kind), |tanks| {
+            if let Some(tank) = tanks.get_mut(index) {
+                tank.set_fluid(None);
+            }
+        })?;
+    }
+    store::refresh(host, pos);
+    Some(())
+}
+
+/// Test fixture: put a Start section straight into `state` at `progress` and tell clients.
+pub fn debug_set_progress(host: &mut dyn ServerHost, pos: Pos, progress: i32, state_ordinal: i32) -> Option<()> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let mut state = load_state(host, pos);
+    if state.kind() != Some(SectionKind::Start) {
+        return None;
+    }
+    state.tile.start.progress = progress.clamp(0, DEFAULT_WARMUP);
+    state.tile.start.progress_state = ProgressState::from_ordinal_i32(state_ordinal);
+    save_state(host, pos, &state);
+    let end = end_position(host, level, pos, &state);
+    update_visible(
+        host,
+        pos,
+        Visible {
+            kind: 1,
+            middle_count: state.tile.start.middle_count,
+            end: end.unwrap_or([0, 0, 0]),
+            state: state.tile.start.progress_state.ordinal(),
+            progress: state.tile.start.progress,
+        },
+    );
+    Some(())
+}
+
+pub fn debug_unloads(host: &dyn Host, pos: Pos) -> u64 {
+    lock(&UNLOADS)
+        .get(&(host.dimension().to_owned(), [pos[0] >> 4, pos[2] >> 4]))
+        .copied()
+        .unwrap_or(0)
+}
+
+pub fn debug_last_click() -> String {
+    lock(&LAST_CLICK).clone()
 }
 
 fn push_tank(
@@ -1258,6 +1375,19 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
     let sneaking = |host: &dyn Host| {
         host.player(click.player).and_then(|player| player.is_secondary_use_active(host)) == Some(true)
     };
+    let (side, sneak) = match &host {
+        HostSide::Client(client) => ("client", sneaking(*client)),
+        HostSide::Server(server) => ("server", sneaking(*server)),
+    };
+    *lock(&LAST_CLICK) = format!(
+        "side={side} sneak={sneak} stack={} pos={:?} block={:?}",
+        click.stack.is_some(),
+        click.pos,
+        match &host {
+            HostSide::Client(client) => client.level(&name).and_then(|level| level.block(*client, click.pos)),
+            HostSide::Server(server) => server.level(&name).and_then(|level| level.block(*server, click.pos)),
+        }
+    );
     match host {
         HostSide::Client(client) => {
             let Some(level) = client.level(&name) else { return Flow::Continue };
@@ -1411,6 +1541,15 @@ impl BlockPart for Entity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Entity {
+    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+        *event.reply = BlockEntityTickReply::Unchanged;
+        crate::gui::menu::grown(host, event);
+    }
+
     fn block_entity_on_load(&self, mut side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
         gui_menu::on_load(side.reborrow(), event);
         if let HostSide::Server(host) = &mut side {
@@ -1658,7 +1797,8 @@ impl ResourceHandler<FluidResource> for FaceTanks {
 fn face_slots(part: &str, facing: Face, side: Option<Direction>) -> Vec<(usize, bool, bool)> {
     match part {
         "start" => match side {
-            None => vec![(0, true, true), (1, false, true)],
+            // `TankManager(tankOutput, tankInput)`: index 0 is the output tank, index 1 the input.
+            None => vec![(1, false, true), (0, true, true)],
             Some(Direction::Down) => vec![(0, true, true)],
             Some(direction) if util::direction(facing.clockwise().name()) == Some(direction_index(direction)) => {
                 vec![(1, false, true)]
@@ -1666,7 +1806,7 @@ fn face_slots(part: &str, facing: Face, side: Option<Direction>) -> Vec<(usize, 
             _ => Vec::new(),
         },
         "end" => match side {
-            None => vec![(0, true, true), (1, false, true)],
+            None => vec![(1, false, true), (0, true, true)],
             Some(Direction::Up) => vec![(1, false, true)],
             Some(direction) if util::direction(facing.counter_clockwise().name()) == Some(direction_index(direction)) => {
                 vec![(0, true, true)]

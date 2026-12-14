@@ -27,6 +27,7 @@ from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
 EVIDENCE = ROOT / "evidence" / "wp17"
 DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
+HEAT = "buildcraftfactory:heat_exchange"
 TOP = 64
 PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
@@ -328,6 +329,70 @@ def set_energy(game, pos, micro):
 
 def set_tank(game, pos, tank, fluid, amount):
     game.command(f"bc distiller tank {pos[0]} {pos[1]} {pos[2]} {tank} {fluid} {amount}")
+
+
+def heat_info(game, pos):
+    line = game.command(f"bc heat {pos[0]} {pos[1]} {pos[2]}")[0]
+    fields = dict(re.findall(r"(\w+)=([^\s]+)", line))
+
+    def tank(value):
+        if value == "empty":
+            return None
+        fluid, amount = value.rsplit(":", 1)
+        return fluid, int(amount)
+
+    visible = fields.get("visible", "0/0/0/0").split("/")
+    return {
+        "section": fields["section"],
+        "facing": fields["facing"],
+        "part": fields["part"],
+        "middle_count": int(fields["middle_count"]),
+        "end": fields["end"],
+        "has_end": fields["has_end"] == "1",
+        "progress": int(fields["progress"]),
+        "state": int(fields["state"]),
+        "coolant": int(fields["coolant"]),
+        "heatant": int(fields["heatant"]),
+        "owner": fields["owner"],
+        "input": tank(fields["input"]),
+        "output": tank(fields["output"]),
+        "end_input": tank(fields.get("end_input", "empty")),
+        "end_output": tank(fields.get("end_output", "empty")),
+        "unloads": int(fields["unloads"]),
+        "visible": tuple(int(part) for part in visible),
+        "time": int(fields["time"]),
+    }
+
+
+def set_heat_tank(game, pos, which, fluid, amount):
+    game.command(f"bc heat tank {pos[0]} {pos[1]} {pos[2]} {which} {fluid} {amount}")
+
+
+def set_heat_progress(game, pos, progress, state):
+    game.command(f"bc heat progress {pos[0]} {pos[1]} {pos[2]} {progress} {state}")
+
+
+def chain_positions(start, facing, length):
+    step = {
+        "north": (0, -1),
+        "east": (-1, 0),
+        "south": (0, 1),
+        "west": (1, 0),
+    }[facing]
+    return [(start[0] + step[0] * index, start[1], start[2] + step[1] * index) for index in range(length)]
+
+
+def make_heat_chain(game, start, facing, length):
+    positions = chain_positions(start, facing, length)
+    for pos in positions:
+        game.set(pos, f"{HEAT}[facing={facing}]")
+    game.wait(6)
+    return positions
+
+
+def heat_state_string(state):
+    return (state["input"][1] if state["input"] else 0,
+            state["output"][1] if state["output"] else 0)
 
 
 def clear_distiller(game, pos):
@@ -889,6 +954,170 @@ def persist(game, checks):
                 reloaded == before, {"before": before, "reloaded": reloaded})
 
 
+def heat_amounts(info):
+    return {
+        "start_input": info["input"][1] if info["input"] else 0,
+        "start_output": info["output"][1] if info["output"] else 0,
+        "end_input": info["end_input"][1] if info["end_input"] else 0,
+        "end_output": info["end_output"][1] if info["end_output"] else 0,
+    }
+
+
+def heat_structure(game, checks):
+    game.new_world("heatstruct")
+
+    # A valid 3-segment chain facing north: start on the east (clockwise) side.
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    states = [heat_info(game, pos) for pos in chain]
+    checks.that("heat structure: a 3-block north chain assigns start, middle and end",
+                [state["section"] for state in states] == ["start", "none", "end"]
+                and [state["part"] for state in states] == ["start", "middle", "end"]
+                and [state["facing"] for state in states] == ["north"] * 3
+                and states[0]["middle_count"] == 1 and states[0]["has_end"]
+                and states[0]["end"] == f"{chain[2][0]},{chain[2][1]},{chain[2][2]}"
+                and states[2]["section"] == "end",
+                states)
+    blocks = [game.block(*pos) for pos in chain]
+    checks.that("heat structure: block states carry start/end and matching connection flags",
+                "part=start" in blocks[0] and "connected_left=false" in blocks[0]
+                and "connected_right=true" in blocks[0]
+                and "part=middle" in blocks[1] and "connected_left=true" in blocks[1]
+                and "connected_right=true" in blocks[1]
+                and "part=end" in blocks[2] and "connected_left=true" in blocks[2]
+                and "connected_right=false" in blocks[2]
+                and all("connected_y=false" in state for state in blocks),
+                blocks)
+    checks.that("heat structure: visible state is synced to the start and end sections",
+                states[0]["visible"] == (1, 1, 0, 0) and states[2]["visible"] == (2, 0, 0, 0)
+                and states[1]["visible"] == (0, 0, 0, 0),
+                [state["visible"] for state in states])
+
+    # Mismatched facing breaks the chain into single blocks: nothing works and no tank answers.
+    mismatch = [(10, TOP, 5), (9, TOP, 5), (8, TOP, 5)]
+    game.set(mismatch[0], f"{HEAT}[facing=north]")
+    game.set(mismatch[1], f"{HEAT}[facing=east]")
+    game.set(mismatch[2], f"{HEAT}[facing=north]")
+    game.wait(6)
+    broken = [heat_info(game, pos) for pos in mismatch]
+    blocks = [game.block(*pos) for pos in mismatch]
+    source = destination_tank(game, (12, TOP, 5))
+    game.bc("fluid", "set", *source, "oil", 1000)
+    refused = move_fluid(game, source, "down", mismatch[1], "down", 1000)
+    checks.that("heat structure: a facing mismatch leaves every section dissolved",
+                all(state["section"] == "none" and state["part"] == "middle"
+                    and not state["has_end"] for state in broken)
+                and all("part=middle" in block for block in blocks)
+                and refused == 0,
+                {"states": broken, "blocks": blocks, "moved": refused})
+
+    # A 2-block chain is too short; adding the end block forms a 3-block chain.
+    short = chain_positions((2, TOP, 4), "east", 3)
+    game.set(short[0], f"{HEAT}[facing=east]")
+    game.set(short[1], f"{HEAT}[facing=east]")
+    game.wait(6)
+    before = [heat_info(game, pos) for pos in short[:2]]
+    checks.that("heat structure: a 2-block chain is dissolved",
+                all(state["section"] == "none" for state in before), before)
+    game.set(short[2], f"{HEAT}[facing=east]")
+    game.wait(6)
+    grown = [heat_info(game, pos) for pos in short]
+    checks.that("heat structure: adding the end block forms a 3-block east chain",
+                [state["section"] for state in grown] == ["start", "none", "end"]
+                and [state["part"] for state in grown] == ["start", "middle", "end"]
+                and grown[0]["middle_count"] == 1
+                and grown[0]["end"] == f"{short[2][0]},{short[2][1]},{short[2][2]}",
+                grown)
+
+    # A gap in the middle breaks the line; filling the gap joins the four blocks.
+    gap = [(11, TOP, 8), (10, TOP, 8), (9, TOP, 8), (8, TOP, 8)]
+    for index in (0, 1, 3):
+        game.set(gap[index], f"{HEAT}[facing=north]")
+    game.wait(6)
+    severed = [heat_info(game, pos) for pos in (gap[0], gap[1], gap[3])]
+    checks.that("heat structure: a missing middle keeps the two sides dissolved",
+                all(state["section"] == "none" for state in severed)
+                and "air" in game.block(*gap[2]),
+                severed)
+    game.set(gap[2], f"{HEAT}[facing=north]")
+    game.wait(6)
+    joined = [heat_info(game, pos) for pos in gap]
+    checks.that("heat structure: filling the gap forms the 4-block chain",
+                [state["section"] for state in joined] == ["start", "none", "none", "end"]
+                and [state["part"] for state in joined] == ["start", "middle", "middle", "end"]
+                and joined[0]["middle_count"] == 2
+                and joined[0]["end"] == f"{gap[3][0]},{gap[3][1]},{gap[3][2]}",
+                joined)
+
+    # More than five connected blocks is invalid; removing one end leaves a valid 5-block chain.
+    long_chain = chain_positions((11, TOP, 11), "north", 6)
+    for pos in long_chain:
+        game.set(pos, f"{HEAT}[facing=north]")
+    game.wait(8)
+    too_long = [heat_info(game, pos) for pos in long_chain]
+    checks.that("heat structure: a 6-block chain is dissolved entirely",
+                all(state["section"] == "none" and state["part"] == "middle" for state in too_long),
+                [state["section"] for state in too_long])
+    game.set(long_chain[0], "minecraft:air")
+    game.wait(8)
+    five = [heat_info(game, pos) for pos in long_chain[1:]]
+    checks.that("heat structure: cutting the 6-block chain to 5 gives a valid 5-block chain",
+                [state["section"] for state in five] == ["start", "none", "none", "none", "end"]
+                and [state["part"] for state in five] == ["start", "middle", "middle", "middle", "end"]
+                and five[0]["middle_count"] == 3
+                and five[0]["end"] == f"{long_chain[5][0]},{long_chain[5][1]},{long_chain[5][2]}",
+                five)
+
+
+def heat_flows(game, checks):
+    game.new_world("heatflow")
+    chains = [
+        ("3-segment", make_heat_chain(game, (10, TOP, 2), "north", 3), 5),
+        ("4-segment", make_heat_chain(game, (2, TOP, 8), "east", 4), 10),
+        ("5-segment", make_heat_chain(game, (4, TOP, 11), "south", 5), 20),
+    ]
+    for name, chain, rate in chains:
+        start, end = chain[0], chain[-1]
+        info = heat_info(game, start)
+        checks.that(f"heat flows: {name} chain has {len(chain) - 2} middle sections",
+                    info["section"] == "start" and info["has_end"]
+                    and info["middle_count"] == len(chain) - 2
+                    and info["end"] == f"{end[0]},{end[1]},{end[2]}",
+                    info)
+        set_heat_tank(game, start, "input", "oil", 1800)
+        set_heat_tank(game, end, "input", "oil_heat_1", 1800)
+        set_heat_tank(game, start, "output", "empty", 0)
+        set_heat_tank(game, end, "output", "empty", 0)
+        game.wait(1)
+        preparing = heat_info(game, start)
+        checks.that(f"heat flows: {name} starts preparing without moving fluid",
+                    preparing["state"] == 1
+                    and all(value == (1800 if key.endswith("input") else 0)
+                            for key, value in heat_amounts(preparing).items()),
+                    {"info": preparing, "amounts": heat_amounts(preparing)})
+        set_heat_progress(game, start, 120, 2)
+        game.wait(1)
+        before = heat_info(game, start)
+        game.wait(3)
+        after = heat_info(game, start)
+        ticks = after["time"] - before["time"]
+        a, b = heat_amounts(before), heat_amounts(after)
+        moved = rate * ticks
+        checks.that(f"heat flows: {name} moves exactly {rate} mB/t on both sides over {ticks} ticks",
+                    ticks > 0 and after["state"] == 2
+                    and b["start_input"] == a["start_input"] - moved
+                    and b["end_input"] == a["end_input"] - moved
+                    and b["start_output"] == a["start_output"] + moved
+                    and b["end_output"] == a["end_output"] + moved,
+                    {"ticks": ticks, "rate": rate, "before": before, "after": after})
+        checks.that(f"heat flows: {name} conserves total fluid and puts oil/heat_1 in the right outputs",
+                    sum(a.values()) == sum(b.values())
+                    and after["output"] and after["output"][0] == "buildcraftenergy:oil"
+                    and after["end_output"] and after["end_output"][0] == "buildcraftenergy:oil_heat_1"
+                    and after["input"] and after["input"][0] == "buildcraftenergy:oil"
+                    and after["end_input"] and after["end_input"][0] == "buildcraftenergy:oil_heat_1",
+                    {"before": a, "after": b, "after_info": after})
+
+
 RUN = {
     "split": split,
     "recipes": recipes,
@@ -898,6 +1127,8 @@ RUN = {
     "hand": hand,
     "drop": drop,
     "persist": persist,
+    "heat_structure": heat_structure,
+    "heat_flows": heat_flows,
 }
 
 

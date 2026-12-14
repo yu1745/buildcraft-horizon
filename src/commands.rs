@@ -793,6 +793,35 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 crate::factory::distiller::debug_line(host, pos).ok_or_else(|| "no distiller there".to_owned())
             })(),
         },
+        "heat" => match event.command.literals.get(2).map(String::as_str) {
+            Some("tank") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let which = word(argument("which"))?;
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = integer(argument("amount"))?.max(0) as u64;
+                crate::factory::heat_exchange::debug_set_tank(host, pos, which, &fluid, amount)
+                    .map(|()| "tank set".to_owned())
+                    .ok_or_else(|| "no heat exchanger section or tank there".to_owned())
+            })(),
+            Some("progress") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let progress = integer(argument("progress"))?;
+                let state = integer(argument("state"))?;
+                crate::factory::heat_exchange::debug_set_progress(host, pos, progress, state)
+                    .map(|()| "progress set".to_owned())
+                    .ok_or_else(|| "no heat exchanger start there".to_owned())
+            })(),
+            Some("unloads") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                Ok(format!("unloads={}", crate::factory::heat_exchange::debug_unloads(&*host, pos)))
+            })(),
+            Some("click") => Ok(crate::factory::heat_exchange::debug_last_click()),
+            _ => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                crate::factory::heat_exchange::debug_line(host, pos)
+                    .ok_or_else(|| "no heat exchanger there".to_owned())
+            })(),
+        },
         "boom" => (|| -> Answer {
             let pos = block_pos(argument("pos"))?;
             let radius = integer(argument("radius"))? as f32;
@@ -1016,6 +1045,11 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc distiller energy <pos:block_pos> <micro:integer>",
         "bc distiller unloads <pos:block_pos>",
         "bc distiller click",
+        "bc heat <pos:block_pos>",
+        "bc heat tank <pos:block_pos> <which:word> <fluid:word> <amount:integer>",
+        "bc heat progress <pos:block_pos> <progress:integer> <state:integer>",
+        "bc heat unloads <pos:block_pos>",
+        "bc heat click",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",

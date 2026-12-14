@@ -99,7 +99,8 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
 }
 
 fn rotate_box(min: [f64; 3], max: [f64; 3], steps: usize) -> ([f64; 3], [f64; 3]) {
-    let rotate = |point: [f64; 3]| -> [f64; 3] { [1.0 - point[2], point[1], point[0]] };
+    // `matrix.mulPose(Axis.YP.rotationDegrees(90))`: (x, z) goes to (z, 1 - x).
+    let rotate = |point: [f64; 3]| -> [f64; 3] { [point[2], point[1], 1.0 - point[0]] };
     let (mut low, mut high) = (min, max);
     for _ in 0..steps % 4 {
         let a = rotate(low);
