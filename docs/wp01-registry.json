@@ -730,7 +730,7 @@
    "id": "buildcrafttransport:waterproof",
    "owner": "10",
    "note": "流体管的防水剂",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:plug_blocker",
@@ -2430,8 +2430,9 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:pipes",
-   "now": "不一致（图标 buildcrafttransport:wood_item，条目 41）",
+   "now": "不一致（图标 buildcrafttransport:wood_item，条目 42）",
    "expected": [
+    "buildcrafttransport:waterproof",
     "buildcrafttransport:structure",
     "buildcrafttransport:wood_item",
     "buildcrafttransport:cobblestone_item",
@@ -5887,10 +5888,8 @@
     "buildcrafttransport:clay_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -5975,10 +5974,8 @@
     "buildcrafttransport:cobblestone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6119,10 +6116,8 @@
     "buildcrafttransport:diamond_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6232,10 +6227,8 @@
     "buildcrafttransport:diamond_wood_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6391,10 +6384,8 @@
     "buildcrafttransport:gold_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6504,10 +6495,8 @@
     "buildcrafttransport:iron_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6708,10 +6697,8 @@
     "buildcrafttransport:quartz_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6838,10 +6825,8 @@
     "buildcrafttransport:sandstone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6955,10 +6940,8 @@
     "buildcrafttransport:stone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7085,10 +7068,8 @@
     "buildcrafttransport:void_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7146,7 +7127,7 @@
     "minecraft:slime_ball"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7188,10 +7169,8 @@
     "buildcrafttransport:waterproof",
     "buildcrafttransport:wood_item"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7797,6 +7776,7 @@
    "buildcrafttransport:structure",
    "buildcrafttransport:void_fluid",
    "buildcrafttransport:void_item",
+   "buildcrafttransport:waterproof",
    "buildcrafttransport:wire/black",
    "buildcrafttransport:wire/blue",
    "buildcrafttransport:wire/brown",
@@ -7924,7 +7904,8 @@
      "buildcrafttransport:stripes_item",
      "buildcrafttransport:lapis_item",
      "buildcrafttransport:daizuli_item",
-     "buildcrafttransport:filtered_buffer"
+     "buildcrafttransport:filtered_buffer",
+     "buildcrafttransport:waterproof"
     ]
    },
    "buildcrafttransport:plugs": {
@@ -8000,6 +7981,18 @@
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
    "buildcrafttransport:"
   ],
   "loot": [
@@ -8020,6 +8013,7 @@
    "buildcrafttransport:pipe_holder"
   ],
   "tags": [
+   "buildcrafttransport:pipe_connects/fluids",
    "buildcrafttransport:pipe_connects/items",
    "c:gears",
    "c:gears/diamond",
