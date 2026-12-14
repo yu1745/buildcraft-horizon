@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Imports the resources work package 21 needs from BCCE and generates builder
+# declarations. The builder GUI/ghost resources are part of the minimal chain and are
+# useful before the full set of builder-family blocks is imported.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+
+mapfile -t lang < <(python3 -B - "$source/src/main/resources/assets/buildcraft/lang" "$localizations/buildcraft/lang" <<'PY'
+import json, sys, pathlib
+en = json.loads((pathlib.Path(sys.argv[1]) / "en_us.json").read_text(encoding="utf-8"))
+zh = json.loads((pathlib.Path(sys.argv[2]) / "zh_cn.json").read_text(encoding="utf-8"))
+prefixes = (
+    "block.buildcraftbuilders.builder", "item.buildcraftbuilders.builder",
+    "block.architect.needMaterial", "block.architect.noMaterial",
+    "block.architect.rotate", "block.architect.excavate",
+    "buildcraft.help.builder.", "gui.builder", "buildcraft.builders",
+    "advancements.buildcraftbuilders.paving_the_way.",
+)
+for key in sorted(en):
+    if key in zh and key.startswith(prefixes):
+        print(key)
+PY
+)
+
+selection=(
+    --model buildcraftbuilders:block/builder/main
+    --model buildcraftbuilders:block/builder/main_redstone
+    --model buildcraftbuilders:block/builder/slot_empty
+    --model buildcraftbuilders:block/builder/slot_blueprint
+    --model buildcraftbuilders:block/builder/slot_template
+    --model buildcraftbuilders:item/builder
+    --texture buildcraftbuilders:blocks/builder/back
+    --texture buildcraftbuilders:blocks/builder/bottom
+    --texture buildcraftbuilders:blocks/builder/front
+    --texture buildcraftbuilders:blocks/builder/front_redstone
+    --texture buildcraftbuilders:blocks/builder/side
+    --texture buildcraftbuilders:blocks/builder/slot_blueprint
+    --texture buildcraftbuilders:blocks/builder/slot_empty
+    --texture buildcraftbuilders:blocks/builder/slot_template
+    --texture buildcraftbuilders:blocks/builder/top
+    --texture buildcraftbuilders:gui/builder
+    --texture buildcraftbuilders:gui/builder_blueprint
+    --include data/buildcraftbuilders/loot_table/blocks/builder.json
+    --include data/buildcraftbuilders/recipe/builder.json
+)
+for key in "${lang[@]}"; do
+    selection+=(--lang-key "$key")
+done
+
+tmp=$(mktemp -d "$root/.build-wp21-import-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+"$root/tools/import-bcce" --output "$tmp" --report "$tmp/import-report.json" "${selection[@]}" "${args[@]}"
+python3 -B - "$tmp" "$output" <<'PY'
+import json, pathlib, shutil, sys
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+skip = {".bc-import-manifest.json", ".bc-import.lock", ".bc-generated.json"}
+for path in src.rglob("*"):
+    if not path.is_file() or path.relative_to(src).as_posix() in skip:
+        continue
+    target = dst / path.relative_to(src)
+    if target.exists():
+        if path.relative_to(src).parts[:3] == ("assets", "buildcraft", "lang"):
+            old = json.loads(target.read_text(encoding="utf-8"))
+            new = json.loads(path.read_text(encoding="utf-8"))
+            changed = False
+            for key, value in new.items():
+                if key not in old:
+                    old[key] = value
+                    changed = True
+            if changed:
+                target.write_text(json.dumps(old, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        continue
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, target)
+PY
+python3 -B "$root/tools/wp21_assets.py" --output "$output"

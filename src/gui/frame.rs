@@ -837,6 +837,12 @@ impl<'a> Ui<'a> {
         });
     }
 
+    /// A 3D scene drawn inside `rect` of the panel (BCCE's `GuiIcon` + `BlueprintRenderer`
+    /// previews): the caller builds the scene once and varies `view` while dragging.
+    pub fn scene(&mut self, rect: Rect, scene: &Scene, view: SceneView) -> Result<(), SceneError> {
+        self.draw.draw_scene(rect.on_screen(self.client.panel_origin()), scene, view)
+    }
+
     /// A tooltip over `rect`.
     pub fn tip(&mut self, rect: Rect, tip: impl Into<Tip>) {
         self.client.tips.push((rect, tip.into()));

@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
 
@@ -49,7 +49,7 @@ static ACK: OnceLock<ToServer<SnapshotAck>> = OnceLock::new();
 
 struct Cached {
     hash: [u8; 32],
-    snapshot: Snapshot,
+    snapshot: Arc<Snapshot>,
     bytes: usize,
 }
 
@@ -223,7 +223,7 @@ fn receive_chunk(payload: SnapshotChunk, context: &mut dyn IPayloadContext) -> R
         match Snapshot::from_bytes(&bytes).filter(|snapshot| snapshot.key.hash == hash) {
             Some(snapshot) => {
                 let size = snapshot.cells();
-                insert_cache(&mut client, Cached { hash, snapshot, bytes: bytes.len() });
+                insert_cache(&mut client, Cached { hash, snapshot: Arc::new(snapshot), bytes: bytes.len() });
                 (size, true)
             }
             None => (0, false),
@@ -268,12 +268,24 @@ fn receive_ack(payload: SnapshotAck, _: &mut dyn IPayloadContext) -> Result<(), 
     Ok(())
 }
 
-/// The client's cached snapshot for `hash`, if it has arrived.
-pub fn cached(hash: &[u8; 32]) -> Option<Snapshot> {
+/// The client's cached snapshot for `hash`, if it has arrived. The decoded copy is shared, so a
+/// renderer can hold it between frames without cloning a 64³ blueprint every frame.
+pub fn cached(hash: &[u8; 32]) -> Option<Arc<Snapshot>> {
     CLIENT
         .lock()
         .ok()
         .and_then(|client| client.cache.iter().find(|entry| entry.hash == *hash).map(|entry| entry.snapshot.clone()))
+}
+
+/// The content keys currently decoded on this client, oldest first.
+pub fn cached_hashes() -> Vec<[u8; 32]> {
+    CLIENT.lock().map(|client| client.cache.iter().map(|entry| entry.hash).collect()).unwrap_or_default()
+}
+
+/// Whether the server refused `hash` (missing, or the player may not read it). A refused key is
+/// not requested again until the item that asked for it has left the inventory.
+pub fn is_refused(hash: &[u8; 32]) -> bool {
+    CLIENT.lock().map(|client| client.refused.contains(hash)).unwrap_or(false)
 }
 
 /// Asks the server for `hash` once: a cached or already-requested key sends nothing.

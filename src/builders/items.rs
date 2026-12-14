@@ -161,6 +161,19 @@ pub fn key_of(host: &dyn Host, stack: &ItemStack) -> Option<(Kind, Key)> {
     key_of_without_host(stack, kind)
 }
 
+/// The kind and key of a used stack without a host: the static item keys were resolved at
+/// registration, so the tooltip hook (which has no host) can ask the same question.
+pub fn key_of_static(stack: &ItemStack) -> Option<(Kind, Key)> {
+    let kind = if Some(stack.item()) == BLUEPRINT_KEY.get().copied() {
+        Kind::Blueprint
+    } else if Some(stack.item()) == TEMPLATE_KEY.get().copied() {
+        Kind::Template
+    } else {
+        return None;
+    };
+    key_of_without_host(stack, kind)
+}
+
 fn key_of_without_host(stack: &ItemStack, kind: Kind) -> Option<(Kind, Key)> {
     let custom = data::custom_data(stack);
     let header = data::compound(&custom, "header")?;

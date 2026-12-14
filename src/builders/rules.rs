@@ -7,7 +7,8 @@ use mod_api::*;
 
 use super::nbt_convert::tag_to_nbt;
 use super::snapshot::nbt::Nbt;
-use super::snapshot::rules::{self, Lookup, Rule, RuleSet, Stack};
+pub use super::snapshot::rules::{FluidAmount, Stack, merge_stack_public, split_state};
+use super::snapshot::rules::{self, Lookup, Rule, RuleSet};
 
 const RULES_JSON: &str = include_str!("../../assets/buildcraftbuilders/horizon/builders_rules.json");
 

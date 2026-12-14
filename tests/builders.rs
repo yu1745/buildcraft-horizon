@@ -3,6 +3,8 @@
 
 #[path = "../src/builders/snapshot/mod.rs"]
 mod snapshot;
+#[path = "../src/builders/task.rs"]
+mod task;
 
 use std::collections::BTreeMap;
 
