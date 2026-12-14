@@ -26,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render", "products")
+PARTS = ("basic", "laser", "gui", "render", "products", "persist")
 STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
@@ -99,6 +99,27 @@ class Game:
         if self.output:
             self.output.close()
             self.output = None
+
+    def quit(self):
+        if not self.running():
+            return
+        try:
+            self.raw("quit", timeout=30)
+        except SOCKET_ERRORS:
+            pass
+        self.wait_gone(40)
+        if self.output:
+            self.output.close()
+            self.output = None
+
+    def open_world(self, name):
+        if self.in_world():
+            self.title()
+        self.raw("open", name, 0, "creative", timeout=90)
+        self.hdb.loaded(300)
+        self.wait(20)
+        self.raw("tp", 0.5, TOP, 2.5, timeout=30)
+        self.wait(5)
 
     def title(self):
         if not self.in_world():
@@ -928,6 +949,104 @@ def render(game, checks):
     return world
 
 
+def persist(game, checks):
+    world = game.new_world("persist")
+    table = (0, TOP, 0)
+    laser = (-2, TOP, 0)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    for item, count in (("minecraft:redstone", 8), ("minecraft:quartz", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into the table: {filled}")
+    game.wait(12)
+    discovered = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("persist: the redstone and quartz chipset recipes are both discovered",
+                "redstone_chipset:0" in discovered and "quartz_chipset:0" in discovered, discovered)
+    saved = game.command(
+        f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/redstone_chipset")[0]
+    checks.that("persist: the redstone chipset recipe can be selected", "saved" in saved, saved)
+    game.wait(6)
+    selected = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("persist: the selected ten-gigajoule recipe is active beside the quartz chipset",
+                "redstone_chipset:3" in selected and "quartz_chipset:0" in selected
+                and "target=10000000000" in selected, selected)
+    push(game, table, "up", 2_000_000_000)
+    push(game, table, "up", 1_000_000_000)
+    game.wait(8)
+    game.set(laser, "buildcraftsilicon:laser[facing=north]")
+    game.wait(3)
+    push(game, laser, "up", 500_000_000)
+    game.wait(4)
+    before_state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    before_laser = parse_laser(game, laser)
+    before_inv = game.command(
+        f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("persist: before leaving, the table holds 3 GJ of progress and both inputs",
+                "power=3000000000" in before_state and "target=10000000000" in before_state
+                and "minecraft:redstone" in before_inv and "minecraft:quartz" in before_inv,
+                (before_state, before_inv))
+    checks.that("persist: the laser holds its 500 MJ before the chunk unload",
+                before_laser["battery"] == 500_000_000, before_laser["line"])
+
+    # Walk far enough that the table's and laser's chunk really unloads. While unloaded the
+    # debug commands must not find the block entities, and no progress can happen.
+    game.raw("fill", 494, TOP - 1, 494, 506, TOP - 1, 506, "minecraft:stone", timeout=60)
+    game.raw("fill", 494, TOP, 494, 506, TOP + 6, 506, "minecraft:air", timeout=60)
+    game.stand(500.0, TOP, 500.0)
+    unloaded = False
+    for _ in range(40):
+        game.wait(10)
+        state_line = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+        laser_line = game.command(f"bc silicon laser {laser[0]} {laser[1]} {laser[2]}")[0]
+        if "no assembly table there" in state_line and "no laser there" in laser_line:
+            unloaded = True
+            break
+    checks.that("persist: walking 500 blocks away unloads the machines' chunk", unloaded,
+                (state_line, laser_line))
+    game.wait(40)
+
+    game.stand(0.0, TOP, 2.0)
+    reloaded = False
+    for _ in range(30):
+        game.wait(4)
+        state_line = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+        if "table pos=" in state_line:
+            reloaded = True
+            break
+    after_chunk_state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    after_chunk_laser = parse_laser(game, laser)
+    after_chunk_inv = game.command(f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("persist: after the chunk unloads and loads again, energy, progress, selection and inventory are unchanged",
+                reloaded and "power=3000000000" in after_chunk_state
+                and "target=10000000000" in after_chunk_state
+                and "redstone_chipset:3" in after_chunk_state
+                and "quartz_chipset:0" in after_chunk_state
+                and after_chunk_inv == before_inv,
+                (after_chunk_state, before_inv, after_chunk_inv))
+    checks.that("persist: the laser battery is unchanged after the chunk unload",
+                after_chunk_laser["battery"] == before_laser["battery"]
+                and after_chunk_laser["target"] == before_laser["target"],
+                (before_laser["line"], after_chunk_laser["line"]))
+
+    # Quit the client process completely and open the same saved world again.
+    game.quit()
+    game.start()
+    game.open_world(world)
+    game.wait(10)
+    re_state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    re_laser = parse_laser(game, laser)
+    re_inv = game.command(f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("persist: a new client process keeps the table's power, target, selected recipe and inventory",
+                "power=3000000000" in re_state and "target=10000000000" in re_state
+                and "redstone_chipset:3" in re_state and "quartz_chipset:0" in re_state
+                and re_inv == before_inv,
+                (re_state, re_inv))
+    checks.that("persist: a new client process keeps the laser's battery",
+                re_laser["battery"] == before_laser["battery"], (before_laser["line"], re_laser["line"]))
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -956,6 +1075,8 @@ def main():
             render(game, checks)
         if "products" in parts:
             products(game, checks)
+        if "persist" in parts:
+            persist(game, checks)
     finally:
         try:
             game.delete_worlds()
