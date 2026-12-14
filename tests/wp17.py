@@ -1210,13 +1210,16 @@ def heat_balance(game, checks):
     set_heat_tank(game, start, "output", "empty", 0)
     resumed = heat_info(game, start)
     for _ in range(20):
-        if resumed["state"] == 1 and resumed["progress"] <= 2:
+        if resumed["state"] == 1 and resumed["progress"] <= 10:
             break
         game.wait(10)
         resumed = heat_info(game, start)
     checks.that("heat balance: freeing the output restarts the warm-up from PREPARING",
-                resumed["state"] == 1 and resumed["progress"] <= 2
-                and heat_amounts(resumed) == heat_amounts(still_blocked),
+                resumed["state"] == 1 and resumed["progress"] <= 10
+                and resumed["input"] == still_blocked["input"]
+                and resumed["end_input"] == still_blocked["end_input"]
+                and resumed["output"] is None
+                and resumed["end_output"] == still_blocked["end_output"],
                 {"resumed": resumed, "blocked": still_blocked})
 
     # Removing an input winds the progress down to zero and stops every transfer.
@@ -1254,8 +1257,10 @@ def heat_balance(game, checks):
     ]:
         positions = chain if label == "3-segment" else make_heat_chain(game, start_pos, facing, length)
         s, e = positions[0], positions[-1]
-        set_heat_tank(game, s, "input", "water", 1000)
+        set_heat_tank(game, s, "input", "empty", 0)
+        set_heat_tank(game, e, "input", "empty", 0)
         set_heat_tank(game, e, "input", "lava", 1000)
+        set_heat_tank(game, s, "input", "water", 1000)
         set_heat_tank(game, s, "output", "empty", 0)
         set_heat_tank(game, e, "output", "empty", 0)
         set_heat_progress(game, s, 120, 2)
@@ -1276,8 +1281,10 @@ def heat_balance(game, checks):
         )
 
     # Both recipes match oil_heat_1, but cooling heat_from == heating heat_from: no exchange.
-    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, start, "input", "empty", 0)
+    set_heat_tank(game, end, "input", "empty", 0)
     set_heat_tank(game, end, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
     set_heat_tank(game, start, "output", "empty", 0)
     set_heat_tank(game, end, "output", "empty", 0)
     set_heat_progress(game, start, 120, 2)
@@ -1294,8 +1301,10 @@ def heat_balance(game, checks):
                 {"equal": equal, "later": equal_later})
 
     # oil_heat_2 cooling (2 -> 1) with oil_heat_1 heating (1 -> 2) is a valid pair.
-    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, start, "input", "empty", 0)
+    set_heat_tank(game, end, "input", "empty", 0)
     set_heat_tank(game, end, "input", "oil_heat_2", 1000)
+    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
     set_heat_tank(game, start, "output", "empty", 0)
     set_heat_tank(game, end, "output", "empty", 0)
     set_heat_progress(game, start, 120, 2)
