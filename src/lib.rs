@@ -201,8 +201,15 @@ impl Hooks for BuildCraft {
         gui::menu::extra_data(host, event)
     }
 
+    /// A menu a mod opened closed: the pipe menus forget which window was theirs.
+    fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
+        transport::menu::closed(host, event);
+    }
+
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
+        transport::behaviour::reset_client();
+        transport::menu::reset_cursor();
         transport::plug::render::reset();
         energy::reset();
         gui::reset();
@@ -213,7 +220,13 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-        if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) { Flow::Cancel } else { Flow::Continue }
+        if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) {
+            return Flow::Cancel;
+        }
+        if transport::menu::screen_press(host, event.screen, event.button) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
@@ -238,11 +251,18 @@ impl Hooks for BuildCraft {
 
     fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
         gui::closing();
+        transport::menu::reset_cursor();
     }
 
     /// Behind a menu of ours, vanilla's own dark background in place of the game's fill.
     fn screen_transparent_background(&self, host: &dyn ClientHost, event: &mut ScreenTransparentBackgroundEvent<'_>) -> Flow {
         if gui::background(host, event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// A pipe menu opened without a block (its block state carries the pipe kind, not a menu
+    /// type) draws its panel through the global screen hooks.
+    fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        transport::menu::render_background(host, event.draw, event.screen);
     }
 
     /// Help outlines and ghost slots' highlight, over the host's slot items.
@@ -253,22 +273,32 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         core::marker::client::refresh(host);
         transport::client::tick();
+        transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
     }
 
+    /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a
+    /// menu opened without a block has no server-side menu handle to read it from).
+    fn container_click_sent(&self, host: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
+        transport::menu::click_sent(host, event);
+    }
+
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));
     }
 
     /// The models the pipes' parts are drawn with, each turned to every face at baking.
     fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         transport::plug::render::standalone_models(&mut event.forms);
+        transport::body::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
+        transport::body::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.

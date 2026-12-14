@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Imports what wp09's pipes and the filtered buffer need from BCCE.
+
+ - the two pipes R0 left without an item: lapis (sixteen colours) and daizuli (sixteen colours
+   and a filled arm), with their block models, item models and names;
+ - the filled and clear arm variants the block entity draws: a wooden pipe's pulling arm, an
+   iron pipe's open arm, and daizuli's facing arm;
+ - the GUI panels and buttons of the three pipe menus and of the filtered buffer;
+ - the filtered buffer's block, item, model, loot and recipe;
+ - the names, appended to the language files slice1 wrote.
+
+Run after tools/import-slice1:  tools/import-wp09
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from import_resources import json_bytes, load_json, write  # noqa: E402
+import slice1_assets as s1  # noqa: E402
+
+NS = "buildcrafttransport"
+GENERATED = ".bc-generated-wp09.json"
+DYES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+        "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")
+GUI_TEXTURES = ("filter", "pipe_emerald", "pipe_emerald_button", "pipe_emzuli",
+                "filtered_buffer", "empty_filtered_buffer_slot", "nothing_filtered_buffer_slot")
+PAINTBRUSH = "buildcraftcore:paintbrush/"
+
+
+def localizations(source):
+    folder = ROOT / ".build-localizations"
+    commit = (ROOT.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+    if not (folder / "buildcraft/lang/zh_cn.json").is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / ".git").is_dir():
+            subprocess.run(["git", "init", "-q", str(folder)], check=True)
+        subprocess.run(["git", "-C", str(folder), "fetch", "-q", "--depth=1",
+                        "https://github.com/BCCE-team/Localizations.git", commit], check=True)
+        subprocess.run(["git", "-C", str(folder), "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+    return {"en_us": load_json((source / "assets/buildcraft/lang/en_us.json").read_bytes()),
+            "zh_cn": load_json((folder / "buildcraft/lang/zh_cn.json").read_bytes())}
+
+
+def item(files, name, key, block=None):
+    model = {"model": {"type": "minecraft:model", "model": f"{NS}:item/{name}_all"}}
+    files[Path("assets", NS, "items", f"{name}.json")] = json_bytes(model)
+    data = {"template": s1.ITEM_TEMPLATE, "components": s1.named(key)}
+    if block:
+        data["block"] = block
+    files[Path("data", NS, "horizon", "item", f"{name}.json")] = json_bytes(data)
+
+
+def pipe_models(files, sprites, kind, base, colours=("",)):
+    """The core and six arms of `kind` for each suffix, with a name of `<kind><suffix>`."""
+    for suffix in colours:
+        texture = f"buildcrafttransport:pipes/{base}{suffix}"
+        stem = f"{kind}{suffix}"
+        files[Path("assets", NS, "models/block/pipe", f"{stem}_core.json")] = json_bytes(
+            s1.pipe_model(sprites, texture, s1.core_quads()))
+        for side in range(6):
+            files[Path("assets", NS, "models/block/pipe", f"{stem}_{s1.DIRS[side]}.json")] = json_bytes(
+                s1.pipe_model(sprites, texture, s1.arm_quads(side)))
+    return
+
+
+def main():
+    source = Path(subprocess.check_output([sys.executable, "-B", str(ROOT / "tools/bcce_source.py")], text=True).strip())
+    resources = source / "src/main/resources"
+    transport = resources / "assets" / NS
+    files = {}
+    sprites = s1.Sprites(resources)
+
+    # The coloured pipes. Their block-state model is the white one; the block entity draws the
+    # others when the wrench has changed the colour (all colours, so the client never needs a
+    # model that was not baked).
+    coloured = []
+    for dye in DYES:
+        coloured.append((dye, f"_{dye}"))
+    pipe_models(files, sprites, "lapis_item", "lapis_item", [suffix for _, suffix in coloured])
+    pipe_models(files, sprites, "daizuli_item", "daizuli_item", [suffix for _, suffix in coloured])
+    for dye in DYES:
+        for side in range(6):
+            files[Path("assets", NS, "models/block/pipe", f"daizuli_item_{dye}_{s1.DIRS[side]}_filled.json")] = json_bytes(
+                s1.pipe_model(sprites, "buildcrafttransport:pipes/daizuli_item_filled", s1.arm_quads(side)))
+
+    # The filled and clear arms a block entity draws over the static model.
+    for kind in ("wood_item", "diamond_wood_item", "emzuli_item"):
+        for suffix in ("_clear", "_filled"):
+            for side in range(6):
+                files[Path("assets", NS, "models/block/pipe", f"{kind}_{s1.DIRS[side]}{suffix}.json")] = json_bytes(
+                    s1.pipe_model(sprites, f"buildcrafttransport:pipes/{kind}{suffix}", s1.arm_quads(side)))
+    for suffix in ("_clear", "_filled"):
+        files[Path("assets", NS, "models/block/pipe", f"iron_item{suffix}_core.json")] = json_bytes(
+            s1.pipe_model(sprites, f"buildcrafttransport:pipes/iron_item{suffix}", s1.core_quads()))
+        for side in range(6):
+            files[Path("assets", NS, "models/block/pipe", f"iron_item_{s1.DIRS[side]}{suffix}.json")] = json_bytes(
+                s1.pipe_model(sprites, f"buildcrafttransport:pipes/iron_item{suffix}", s1.arm_quads(side)))
+
+    # The block-state of a lapis or daizuli pipe: its white body and six arms.
+    blockstate = load_json((ROOT / "assets" / NS / "blockstates/pipe_holder.json").read_bytes())
+    for kind in ("lapis_item", "daizuli_item"):
+        blockstate["multipart"].append({"when": {"kind": kind},
+                                       "apply": {"model": f"{NS}:block/pipe/{kind}_white_core"}})
+        for side in range(6):
+            blockstate["multipart"].append({"when": {"AND": [{"kind": kind}, {s1.DIRS[side]: "true"}]},
+                                           "apply": {"model": f"{NS}:block/pipe/{kind}_white_{s1.DIRS[side]}"}})
+    # Iron's static body is the filled one: with no facing every face is `_filled` in BCCE.
+    for entry in blockstate["multipart"]:
+        model = entry.get("apply", {}).get("model", "")
+        if model.endswith("iron_item_core") or model.endswith("iron_item_core_filled"):
+            entry["apply"]["model"] = model.replace("iron_item_core_filled", "iron_item_filled_core").replace("iron_item_core", "iron_item_filled_core")
+        if "/iron_item_" in model and not model.endswith(("_clear", "_filled", "_filled_core")):
+            entry["apply"]["model"] = model + "_filled"
+    files[Path("assets", NS, "blockstates/pipe_holder.json")] = json_bytes(blockstate)
+
+    # Items, block models and names.
+    for kind in ("lapis_item", "daizuli_item"):
+        files[Path("assets", NS, "models/item", f"{kind}_all.json")] = json_bytes(
+            {"parent": "minecraft:block/block",
+             **s1.pipe_model(sprites, f"buildcrafttransport:pipes/{kind}_white",
+                             s1.core_quads() + [quad for side in range(6) for quad in s1.arm_quads(side)])})
+        item(files, kind, f"pipe.{NS}.{kind}", s1.PIPE_BLOCK)
+
+    # The filtered buffer: BCCE's model, its textures, its item and block-state.
+    for model in ("block/filtered_buffer", "item/filtered_buffer"):
+        body = load_json((transport / "models" / f"{model}.json").read_bytes())
+        files[Path("assets", NS, "models", f"{model}.json")] = json_bytes(body)
+        for texture in body.get("textures", {}).values():
+            if texture.startswith("#"):
+                continue
+            path = texture.split(":")[-1]
+            png = transport / "textures" / f"{path}.png"
+            if png.is_file():
+                sprites.files[Path("assets", NS, "textures", f"{path}.png")] = png.read_bytes()
+    files[Path("assets", NS, "blockstates/filtered_buffer.json")] = json_bytes({"variants": {
+        "": {"model": f"{NS}:block/filtered_buffer"}}})
+    files[Path("assets", NS, "items/filtered_buffer.json")] = json_bytes(
+        {"model": {"type": "minecraft:model", "model": f"{NS}:item/filtered_buffer"}})
+    files[Path("data", NS, "horizon/item/filtered_buffer.json")] = json_bytes({
+        "template": s1.ITEM_TEMPLATE, "block": f"{NS}:filtered_buffer",
+        "components": s1.named(f"block.{NS}.filtered_buffer")})
+    files[Path("data", NS, "loot_table/blocks/filtered_buffer.json")] = (
+        resources / "data" / NS / "loot_table/blocks/filtered_buffer.json").read_bytes()
+    files[Path("data", NS, "recipe/filtered_buffer.json")] = (
+        resources / "data" / NS / "recipe/filtered_buffer.json").read_bytes()
+
+    # The pipe loot and creative tab now know the two items.
+    loot_path = Path("data", NS, "loot_table/blocks/pipe_holder.json")
+    loot = load_json((ROOT / loot_path).read_bytes())
+    for kind in ("lapis_item", "daizuli_item"):
+        entry = {"type": "minecraft:item", "name": f"{NS}:{kind}",
+                 "condition": {"type": "minecraft:block_state_property", "block": s1.PIPE_BLOCK,
+                               "properties": {"kind": kind}}}
+        if entry not in loot["pools"][0]["entries"]:
+            loot["pools"][0]["entries"].append(entry)
+    files[loot_path] = json_bytes(loot)
+    tab_path = Path("data/buildcraftcore/horizon/creative_tab/pipes.json")
+    tab = load_json((ROOT / tab_path).read_bytes())
+    for kind in ("lapis_item", "daizuli_item"):
+        if f"{NS}:{kind}" not in tab["items"]:
+            tab["items"].append(f"{NS}:{kind}")
+    if f"{NS}:filtered_buffer" not in tab["items"]:
+        tab["items"].append(f"{NS}:filtered_buffer")
+    files[tab_path] = json_bytes(tab)
+    pickaxe_path = Path("data/minecraft/tags/block/mineable/pickaxe.json")
+    pickaxe = load_json((ROOT / pickaxe_path).read_bytes())
+    values = list(pickaxe.get("values", []))
+    if f"{NS}:filtered_buffer" not in values:
+        values.append(f"{NS}:filtered_buffer")
+    files[pickaxe_path] = json_bytes({"replace": False, "values": values})
+
+    # The menus' panels and buttons, and the paintbrushes' icons.
+    for name in GUI_TEXTURES:
+        files[Path("assets", NS, "textures/gui", f"{name}.png")] = (transport / "textures/gui" / f"{name}.png").read_bytes()
+    files[Path("assets", NS, "textures/pipes/colour_item_box.png")] = (
+        transport / "textures/pipes/colour_item_box.png").read_bytes()
+    for dye in DYES:
+        files[Path("assets/buildcraftcore", "textures/gui/items/paintbrush", f"{dye}.png")] = (
+            resources / "assets/buildcraftcore/textures/items/paintbrush" / f"{dye}.png").read_bytes()
+
+    # The names.
+    keys = [f"pipe.{NS}.{kind}" for kind in ("lapis_item", "daizuli_item")]
+    keys += [f"block.{NS}.filtered_buffer"]
+    keys += ["gui.pipes.emerald.title", "gui.pipes.emzuli.title", "gui.pipes.emzuli.nopaint",
+             "gui.pipes.emzuli.paint", "gui.inventory",
+             "tip.PipeItemsEmerald.whitelist", "tip.PipeItemsEmerald.blacklist",
+             "tip.PipeItemsEmerald.roundrobin", "tip.PipeItemsEmerald.blocking"]
+    keys += [f"buildcraft.help.pipe.diamond.filters.{part}" for part in ("title", "desc")]
+    keys += [f"buildcraft.help.pipe.emerald.{part}" for part in ("filters.title", "filters.desc", "mode.title", "mode.desc")]
+    keys += [f"buildcraft.help.pipe.emzuli.{part}" for part in ("filter.title", "filter.desc", "paint.title", "paint.desc")]
+    keys += [f"buildcraft.help.filtered_buffer.{part}" for part in ("filters.title", "filters.desc", "inventory.title", "inventory.desc")]
+    names = localizations(resources)
+    missing = []
+    for language, table in names.items():
+        path = Path("assets/buildcraft/lang", f"{language}.json")
+        merged = dict(load_json((ROOT / path).read_bytes())) if (ROOT / path).is_file() else {}
+        added = 0
+        for key in keys:
+            if key in table:
+                merged.setdefault(key, table[key])
+                added += 1
+            elif language == "en_us":
+                missing.append(key)
+        if added:
+            files[path] = json_bytes(merged)
+    if missing:
+        raise SystemExit("BCCE has no name for: " + ", ".join(missing))
+
+    files.update(sprites.files)
+    manifest = ROOT / GENERATED
+    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    for path in previous - {path.as_posix() for path in files}:
+        (ROOT / path).unlink(missing_ok=True)
+    for path, content in sorted(files.items()):
+        write(ROOT / path, content)
+    write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
+    print(json.dumps({"files": len(files), "colours": len(DYES),
+                      "lang_keys": {language: sum(key in load_json((ROOT / "assets/buildcraft/lang" / f"{language}.json").read_bytes())
+                                                  for key in keys) for language in names}}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

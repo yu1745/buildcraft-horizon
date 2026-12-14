@@ -200,6 +200,10 @@ pub enum Look {
     /// its other states to the right of it in the same row, with the `size - 2` square at
     /// `icon` of the same sheet drawn inside it.
     Image { sheet: &'static str, frame: [f32; 2], icon: [f32; 2], size: f32 },
+    /// One part of `sheet` while off and another while on: BCCE's `GuiButtonDrawable` with an
+    /// `active` drawable, which its Emzuli paint buttons use (the pressed frame is below the
+    /// plain one there, not to its right).
+    Sprite { sheet: &'static str, normal: [f32; 4], active: Option<[f32; 4]> },
     /// The game's own button (`Button`: the label on `widget/button`).
     Vanilla,
 }

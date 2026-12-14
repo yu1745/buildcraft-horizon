@@ -21,19 +21,97 @@ pub const EXTRACT_SPEED: f32 = 0.08;
 pub const MJ_PER_ITEM: i64 = 1_000_000;
 /// Where no behaviour sets one, BCCE's `PipeFlowItems` eases the speed toward 0.03 by 0.008.
 const DEFAULT_EASE: (f32, f32) = (0.03, 0.008);
+/// The side an obsidian pipe puts a sucked item in at (`INSERT_SPEED`).
+pub const OBSIDIAN_SPEED: f32 = 0.04;
+/// MicroMJ an obsidian pipe pays to suck one item, on top of a quarter MJ a block of distance
+/// (`POWER_PER_ITEM`, `POWER_PER_METRE` in `PipeBehaviourObsidian`).
+pub const OBSIDIAN_PER_ITEM: i64 = 500_000;
+pub const OBSIDIAN_PER_METRE: i64 = 250_000;
+
+/// What an obsidian pipe pays to suck one item `distance` blocks from it
+/// (`PipeBehaviourObsidian.trySuckEntity`): half a MJ, and a quarter for every block, at least one.
+pub fn obsidian_cost(distance: f64) -> i64 {
+    (distance.max(1.0) * OBSIDIAN_PER_METRE as f64) as i64 + OBSIDIAN_PER_ITEM
+}
 
 /// One pipe material, as BCCE's pipe behaviours see them, in the order `MATERIALS` lists them.
 pub struct Material {
     pub id: &'static str,
-    /// 0 for a pipe that joins every pipe, another number for a kind that joins only itself and 0
-    /// (`PipeBehaviourSeparate`: cobblestone and stone never meet).
+    /// What the pipe joins: `OPEN` joins every pipe, `WOOD` no other wooden pipe, `OBSIDIAN` no
+    /// other obsidian pipe, `STONE`/`COBBLE`/`QUARTZ` only their own kind (`PipeBehaviourSeparate`),
+    /// `STRUCTURE` only structure pipes, `NOT_ITEM` nothing (a fluid or power pipe).
     pub family: u8,
     /// The speed items are eased to at this pipe's centre, blocks a tick, and the most it changes by there.
     pub speed: Option<(f32, f32)>,
     /// Takes items out of the inventory it faces when powered (a wooden pipe).
     pub extracts: bool,
-    /// Routes by its filters (a diamond pipe).
-    pub filters: bool,
+    /// What it does with an item at its centre.
+    pub router: Router,
+    /// Joins blocks that hold items (`PipeBehaviour.canConnect(face, BlockEntity)`).
+    pub to_inventory: bool,
+}
+
+/// What an item's arrival at a pipe's centre asks of the pipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Router {
+    /// Every allowed side, one picked at random (the fallback of every plain pipe).
+    Plain,
+    /// Only the side it faces; it bounces back where it came from when there is nothing else
+    /// (`PipeBehaviourIron`).
+    Iron,
+    /// The facing side for items of its own colour, every other side for the rest
+    /// (`PipeBehaviourDaizuli`).
+    Daizuli,
+    /// Routes by six sets of filter slots (`PipeBehaviourDiamondItem`).
+    Diamond,
+    /// Wooden pipe with one filter list for what it pulls out (`PipeBehaviourWoodDiamond`).
+    WoodDiamond,
+    /// Wooden pipe with four coloured presets (`PipeBehaviourEmzuli`).
+    Emzuli,
+    /// Paints what comes through (`PipeBehaviourLapis`).
+    Lapis,
+    /// Destroys what comes through (`PipeBehaviourVoid`).
+    Void,
+    /// Prefers sides that join an inventory (`PipeBehaviourClay`).
+    Clay,
+    /// Sucks dropped items in front of its one open face (`PipeBehaviourObsidian`).
+    Obsidian,
+    /// A structure pipe: joins only structure pipes and carries no items.
+    Structure,
+}
+
+/// Filter modes of a diamond wooden pipe (`PipeBehaviourWoodDiamond.FilterMode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FilterMode {
+    #[default]
+    WhiteList,
+    BlackList,
+    RoundRobin,
+    RoundRobinBlocking,
+}
+
+impl FilterMode {
+    pub fn from_index(index: u8) -> Self {
+        match index {
+            1 => Self::BlackList,
+            2 => Self::RoundRobin,
+            3 => Self::RoundRobinBlocking,
+            _ => Self::WhiteList,
+        }
+    }
+
+    pub fn index(self) -> u8 {
+        match self {
+            Self::WhiteList => 0,
+            Self::BlackList => 1,
+            Self::RoundRobin => 2,
+            Self::RoundRobinBlocking => 3,
+        }
+    }
+
+    pub fn round_robin(self) -> bool {
+        matches!(self, Self::RoundRobin | Self::RoundRobinBlocking)
+    }
 }
 
 pub const WOOD_ITEM: u8 = 0;
@@ -41,32 +119,140 @@ pub const STONE_ITEM: u8 = 1;
 pub const COBBLESTONE_ITEM: u8 = 2;
 pub const GOLD_ITEM: u8 = 3;
 pub const DIAMOND_ITEM: u8 = 4;
-/// Every other kind: joined to all, no filter, the default speed, until its package ports it.
-pub const OTHER: u8 = 5;
-pub const MATERIALS: [Material; 6] = [
-    Material { id: "wood_item", family: 0, speed: None, extracts: true, filters: false },
-    Material { id: "stone_item", family: 1, speed: Some((0.01, 0.008)), extracts: false, filters: false },
-    Material { id: "cobblestone_item", family: 2, speed: Some((0.01, 0.02)), extracts: false, filters: false },
-    Material { id: "gold_item", family: 0, speed: Some((0.25, 0.07)), extracts: false, filters: false },
-    Material { id: "diamond_item", family: 0, speed: None, extracts: false, filters: true },
-    Material { id: "other", family: 0, speed: None, extracts: false, filters: false },
-];
-/// The kinds a wooden pipe is: `PipeBehaviourWood` extracts items, fluids or power alike.
-pub const WOODEN: [&str; 3] = ["wood_item", "wood_fluid", "wood_power"];
+pub const QUARTZ_ITEM: u8 = 5;
+pub const SANDSTONE_ITEM: u8 = 6;
+pub const IRON_ITEM: u8 = 7;
+pub const DIAMOND_WOOD_ITEM: u8 = 8;
+pub const CLAY_ITEM: u8 = 9;
+pub const VOID_ITEM: u8 = 10;
+pub const OBSIDIAN_ITEM: u8 = 11;
+pub const LAPIS_ITEM: u8 = 12;
+pub const DAIZULI_ITEM: u8 = 13;
+pub const EMZULI_ITEM: u8 = 14;
+pub const STRUCTURE: u8 = 15;
+/// Every kind with no item flow of its own (fluid, power, FE, stripes): joins nothing here.
+pub const OTHER: u8 = 16;
 
-/// The material of the pipe kind BCCE registers under `kind`.
+pub const OPEN: u8 = 0;
+pub const WOOD: u8 = 1;
+pub const OBSIDIAN_FAMILY: u8 = 2;
+pub const STONE: u8 = 3;
+pub const COBBLE: u8 = 4;
+pub const QUARTZ: u8 = 5;
+pub const STRUCTURE_FAMILY: u8 = 6;
+pub const NOT_ITEM: u8 = 7;
+
+pub const MATERIALS: [Material; 17] = [
+    Material { id: "wood_item", family: WOOD, speed: None, extracts: true, router: Router::Plain, to_inventory: true },
+    Material { id: "stone_item", family: STONE, speed: Some((0.01, 0.008)), extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "cobblestone_item", family: COBBLE, speed: Some((0.01, 0.02)), extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "gold_item", family: OPEN, speed: Some((0.25, 0.07)), extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "diamond_item", family: OPEN, speed: None, extracts: false, router: Router::Diamond, to_inventory: true },
+    Material { id: "quartz_item", family: QUARTZ, speed: Some((0.01, 0.002)), extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "sandstone_item", family: OPEN, speed: Some((0.01, 0.008)), extracts: false, router: Router::Plain, to_inventory: false },
+    Material { id: "iron_item", family: OPEN, speed: None, extracts: false, router: Router::Iron, to_inventory: true },
+    Material { id: "diamond_wood_item", family: WOOD, speed: None, extracts: true, router: Router::WoodDiamond, to_inventory: true },
+    Material { id: "clay_item", family: OPEN, speed: None, extracts: false, router: Router::Clay, to_inventory: true },
+    Material { id: "void_item", family: OPEN, speed: None, extracts: false, router: Router::Void, to_inventory: true },
+    Material { id: "obsidian_item", family: OBSIDIAN_FAMILY, speed: None, extracts: false, router: Router::Obsidian, to_inventory: true },
+    Material { id: "lapis_item", family: OPEN, speed: None, extracts: false, router: Router::Lapis, to_inventory: true },
+    Material { id: "daizuli_item", family: OPEN, speed: None, extracts: false, router: Router::Daizuli, to_inventory: true },
+    Material { id: "emzuli_item", family: WOOD, speed: None, extracts: true, router: Router::Emzuli, to_inventory: true },
+    Material { id: "structure", family: STRUCTURE_FAMILY, speed: None, extracts: false, router: Router::Structure, to_inventory: false },
+    Material { id: "other", family: NOT_ITEM, speed: None, extracts: false, router: Router::Plain, to_inventory: false },
+];
+/// The material of an item pipe kind. A fluid, power or FE pipe has no item material; its
+/// behaviour is [`behaviour`]'s, and [`flow`] keeps it out of item connections.
 pub fn material(kind: &str) -> u8 {
-    if WOODEN.contains(&kind) {
-        WOOD_ITEM
+    MATERIALS.iter().position(|material| material.id == kind).map_or(OTHER, |index| index as u8)
+}
+
+/// The transport a pipe carries. Two pipes of different flows never join, however alike their
+/// behaviour: BCCE compares `PipeFlow` before `PipeBehaviour`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flow {
+    Item,
+    Fluid,
+    Power,
+    Fe,
+    Structure,
+}
+
+/// The flow a pipe kind carries.
+pub fn flow(kind: &str) -> Flow {
+    if kind == "structure" {
+        Flow::Structure
+    } else if kind.ends_with("_fluid") {
+        Flow::Fluid
+    } else if kind.ends_with("_power") {
+        Flow::Power
+    } else if kind.ends_with("_fe") {
+        Flow::Fe
     } else {
-        MATERIALS.iter().position(|material| material.id == kind).map_or(OTHER, |index| index as u8)
+        Flow::Item
     }
 }
 
-/// Whether two pipe kinds join: two wooden pipes never do, and each of the others must accept the other.
+/// The behaviour family a kind has, whatever its flow: the wooden pipes do not join each other,
+/// the separate pipes only their own kind, and the rest are open. This is the second layer,
+/// after [`flow`], of BCCE's connection test.
+pub fn behaviour(kind: &str) -> u8 {
+    match kind {
+        "structure" => STRUCTURE_FAMILY,
+        "wood_item" | "wood_fluid" | "wood_power"
+        | "diamond_wood_item" | "diamond_wood_fluid" | "diamond_wood_power" | "diamond_wood_fe"
+        | "emzuli_item" => WOOD,
+        "stone_item" | "stone_fluid" | "stone_power" => STONE,
+        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" => COBBLE,
+        "quartz_item" | "quartz_fluid" | "quartz_power" => QUARTZ,
+        "obsidian_item" => OBSIDIAN_FAMILY,
+        "gold_item" | "gold_fluid" | "gold_power"
+        | "sandstone_item" | "sandstone_fluid" | "sandstone_power"
+        | "iron_item" | "iron_fluid" | "iron_power" | "iron_fe"
+        | "diamond_item" | "diamond_fluid" | "diamond_power" | "diamond_fe"
+        | "clay_item" | "clay_fluid"
+        | "void_item" | "void_fluid"
+        | "lapis_item" | "daizuli_item" | "stripes_item" => OPEN,
+        _ => NOT_ITEM,
+    }
+}
+
+/// Whether two pipe kinds join: the same flow first, then the behaviours' own rules.
+pub fn connects_kinds(a: &str, b: &str) -> bool {
+    if flow(a) != flow(b) {
+        return false;
+    }
+    if flow(a) == Flow::Structure {
+        return true;
+    }
+    connects_families(behaviour(a), behaviour(b))
+}
+
+/// Whether two behaviour families join: two wooden pipes never do, and each of the separate
+/// pipes must meet its own kind.
 pub fn connects(a: u8, b: u8) -> bool {
-    let (a, b) = (&MATERIALS[a as usize], &MATERIALS[b as usize]);
-    !(a.extracts && b.extracts) && (a.family == 0 || b.family == 0 || a.family == b.family)
+    connects_families(MATERIALS[a as usize].family, MATERIALS[b as usize].family)
+}
+
+pub fn connects_families(a: u8, b: u8) -> bool {
+    if a == STRUCTURE_FAMILY || b == STRUCTURE_FAMILY {
+        return a == STRUCTURE_FAMILY && b == STRUCTURE_FAMILY;
+    }
+    if a == NOT_ITEM || b == NOT_ITEM {
+        return false;
+    }
+    match (a, b) {
+        (WOOD, WOOD) | (OBSIDIAN_FAMILY, OBSIDIAN_FAMILY) => false,
+        (STONE, STONE) | (COBBLE, COBBLE) | (QUARTZ, QUARTZ) => true,
+        (STONE | COBBLE | QUARTZ, STONE | COBBLE | QUARTZ) => false,
+        _ => true,
+    }
+}
+
+/// Whether two pipes' paints let them join (`Pipe.canColoursConnect`): a pipe with no paint joins
+/// any, and two painted ones must be the same dye.
+pub fn colours_connect(a: Option<u8>, b: Option<u8>) -> bool {
+    a.is_none() || b.is_none() || a == b
 }
 
 /// What a pipe holds: a stack with its count, and what makes two of them the same item. The
@@ -89,8 +275,12 @@ pub struct Item<S> {
     pub finishes: i64,
     /// Blocks a tick.
     pub speed: f32,
-    /// The sides a refusal closed, and the one the item came from (`TravellingItem.tried`).
+    /// The sides a refused hand-off closed (`TravellingItem.tried`). The side the item came
+    /// from is not in it: BCCE adds that only when an exit refuses the item.
     pub tried: u8,
+    /// The dye a lapis or an emzuli pipe gave it (`TravellingItem.colour`), 0 to 15; `None` for no
+    /// colour. A daizuli pipe routes by it.
+    pub colour: Option<u8>,
 }
 
 pub struct Pipe<S> {
@@ -98,9 +288,32 @@ pub struct Pipe<S> {
     /// Bit `i` when side `i` is connected.
     pub mask: u8,
     pub items: Vec<Item<S>>,
-    pub filters: Box<Filters<S>>,
-    /// The side a wooden pipe takes from (`currentDir`), or -1 for none.
+    /// The side a directional pipe faces (`currentDir`), or -1 for the centre: a wooden pipe takes
+    /// from it, an iron or daizuli pipe sends to it.
     pub dir: i8,
+    /// The colour a lapis or daizuli pipe has (`PipeBehaviourLapis`/`Daizuli.colour`), a dye's id.
+    pub colour: u8,
+    /// The dye the pipe itself was painted (`Pipe.colour`), or `None`: a painted pipe joins only
+    /// pipes of the same paint or unpainted ones (`Pipe.canColoursConnect`).
+    pub paint: Option<u8>,
+    /// A diamond pipe's six sets of nine slots; a diamond wooden pipe's first nine, an emzuli
+    /// pipe's first four.
+    pub filters: Box<Filters<S>>,
+    /// A diamond wooden pipe's mode.
+    pub mode: FilterMode,
+    /// The filter slot a diamond wooden or emzuli pipe is on, or -1.
+    pub current: i8,
+    /// Whether the current filter slot holds something (`filterValid`).
+    pub valid: bool,
+    /// An emzuli pipe's four preset colours, `None` for a slot with no paint.
+    pub slot_colours: [Option<u8>; 4],
+    /// The emzuli presets active now, and how many ticks each lasts (`activatedTtl`), which is not
+    /// saved (BCCE keeps it out of NBT too).
+    pub active: u8,
+    pub active_ttl: [u8; 4],
+    /// A field of this pipe changed outside a menu or wrench (it turned, its filter cursor
+    /// advanced, a preset expired): the level writes it back to the block entity and syncs it.
+    pub state_dirty: bool,
 }
 
 impl<S> Pipe<S> {
@@ -109,9 +322,101 @@ impl<S> Pipe<S> {
             kind: OTHER,
             mask: 0,
             items: Vec::new(),
-            filters: Box::new(std::array::from_fn(|_| [const { None }; route::SLOTS])),
             dir: -1,
+            filters: Box::new(std::array::from_fn(|_| [const { None }; route::SLOTS])),
+            colour: 0,
+            paint: None,
+            mode: FilterMode::WhiteList,
+            current: -1,
+            valid: false,
+            slot_colours: [None; 4],
+            active: 0,
+            active_ttl: [0; 4],
+            state_dirty: false,
         }
+    }
+}
+
+impl<S> Pipe<S> {
+    /// A diamond wooden pipe's filter slots (`WoodDiamond.filters`, nine).
+    pub fn filter9(&self) -> [Option<S>; 9]
+    where
+        S: Clone,
+    {
+        std::array::from_fn(|index| self.filters[0][index].clone())
+    }
+
+    /// The emzuli pipe's four filter slots.
+    pub fn preset(&self, index: usize) -> Option<&S> {
+        self.filters[0][index.min(3)].as_ref()
+    }
+
+    /// Whether any of its filter slots holds something (`filterValid`).
+    pub fn any_filter(&self, count: usize) -> bool {
+        (0..count).any(|index| self.filters[0][index].is_some())
+    }
+
+    /// `advanceFilter`: the next non-empty filter slot, from `current`; the slot does not move when
+    /// none holds anything. Whether it moved.
+    pub fn advance_filter(&mut self, count: usize) -> bool {
+        let last = self.current.max(0) as usize % count;
+        let mut at = last;
+        loop {
+            at = (at + 1) % count;
+            if self.filters[0][at].is_some() {
+                let moved = at != last || self.current != at as i8;
+                self.valid = true;
+                self.current = at as i8;
+                self.state_dirty |= moved;
+                return moved;
+            }
+            if at == last {
+                let valid = self.filters[0][at].is_some();
+                self.state_dirty |= self.valid != valid;
+                self.valid = valid;
+                return false;
+            }
+        }
+    }
+
+    /// An emzuli preset activated (`onActionActivate`): active for this tick and the next.
+    pub fn activate_preset(&mut self, index: usize) {
+        let index = index.min(3);
+        self.state_dirty |= self.active & (1 << index) == 0;
+        self.active |= 1 << index;
+        self.active_ttl[index] = 2;
+    }
+
+    /// One tick of an emzuli pipe: the presets not activated again go away, and the cursor moves
+    /// off one that did (`PipeBehaviourEmzuli.onTick`).
+    fn tick_presets(&mut self) {
+        for index in 0..4 {
+            if self.active_ttl[index] > 0 {
+                self.active_ttl[index] -= 1;
+            }
+            if self.active_ttl[index] == 0 {
+                if self.active & (1 << index) != 0 {
+                    self.active &= !(1 << index);
+                    self.state_dirty = true;
+                }
+                if self.current == index as i8 {
+                    self.current = self.next_preset().map_or(-1, |slot| slot as i8);
+                    self.state_dirty = true;
+                }
+            }
+        }
+    }
+
+    /// `getNextSlot`: the next active preset that holds a filter, from the current one round.
+    fn next_preset(&self) -> Option<usize> {
+        let from = if (0..4).contains(&self.current) { self.current as usize } else { 3 };
+        for step in 1..=4 {
+            let at = (from + step) % 4;
+            if self.active & (1 << at) != 0 && self.filters[0][at].is_some() {
+                return Some(at);
+            }
+        }
+        None
     }
 }
 
@@ -126,6 +431,8 @@ pub struct Stats {
     pub extracted: u64,
     pub delivered: u64,
     pub dropped: u64,
+    /// What a void pipe destroyed.
+    pub voided: u64,
     /// Half-pipe crossings begun: each one a line to every client that sees the pipe.
     pub starts: u64,
 }
@@ -150,6 +457,9 @@ pub trait Sink {
     /// (`PipeFlowItems.tryExtractItems`): what was taken, or with `execute` false what a real call
     /// would take. None when there is nothing to take.
     fn extract(&mut self, pos: Pos, side: u8, max: u32, execute: bool) -> Option<Self::Stack>;
+    /// As [`Sink::extract`], only of a stack `wanted` names (`PipeBehaviourWoodDiamond`'s filter,
+    /// `PipeBehaviourEmzuli`'s preset).
+    fn extract_matching(&mut self, pos: Pos, side: u8, max: u32, execute: bool, wanted: &dyn Fn(&Self::Stack) -> bool) -> Option<Self::Stack>;
 }
 
 /// Told of every half-pipe crossing as it begins: the server sends each on to its clients.
@@ -171,6 +481,40 @@ pub fn offset(pos: Pos, side: u8) -> Pos {
 
 pub fn opposite(side: u8) -> u8 {
     side ^ 1
+}
+
+/// BCCE's `ROTATION_ORDER`: `VanillaRotationHandlers.ROTATE_FACING` (east, south, down, west,
+/// north, up).
+const ROTATE_FACING: [u8; 6] = [5, 3, 0, 4, 2, 1];
+
+/// `PipeBehaviourDirectional.advanceFacing`: the first joinable side after `dir` in
+/// `ROTATE_FACING`'s order, starting after the centre as BCCE starts it (west first), or -1.
+pub fn next_facing(dir: i8, valid: impl Fn(usize) -> bool) -> i8 {
+    let start = if (0..6).contains(&dir) {
+        ROTATE_FACING.iter().position(|side| *side == dir as u8).unwrap_or(0)
+    } else {
+        // `OrderedEnumMap.indexOf(null)` is DOWN's place, so the first side tried is WEST.
+        ROTATE_FACING.iter().position(|side| *side == 0).unwrap_or(0)
+    };
+    for step in 1..=6 {
+        let side = ROTATE_FACING[(start + step) % 6];
+        if valid(side as usize) {
+            return side as i8;
+        }
+    }
+    -1
+}
+
+/// `advanceFilter`: the next filter slot holding something, from `current` round; the same slot
+/// when none does.
+fn next_filter<S>(filters: &[Option<S>; route::SLOTS], current: usize) -> usize {
+    for offset in 1..=route::SLOTS {
+        let index = (current + offset) % route::SLOTS;
+        if filters[index].is_some() {
+            return index;
+        }
+    }
+    current
 }
 
 /// Ticks one half of a pipe takes at `speed` (`TravellingItem.genTimings` over half a block).
@@ -199,7 +543,7 @@ pub fn position(item: &Item<impl Stack>, through: f32) -> [f32; 3] {
 impl<S: Stack> Item<S> {
     /// An item entering the pipe from `side` (`PipeFlowItems.addTravellingItem`).
     pub fn enter(stack: S, side: u8, speed: f32, now: i64, uid: i64) -> Self {
-        Self { stack, uid, to_center: true, side, started: now, finishes: now + half_ticks(speed), speed, tried: 1 << side }
+        Self { stack, uid, to_center: true, side, started: now, finishes: now + half_ticks(speed), speed, tried: 0, colour: None }
     }
 
     /// The same stack starting the other half toward or away from the centre.
@@ -209,10 +553,11 @@ impl<S: Stack> Item<S> {
     }
 
     /// The saved form, little-endian: which half, side, tried sides, the speed, then the tick each half
-    /// starts and ends at. (`started` and `finishes` are game ticks, which a save keeps.)
+    /// starts and ends at. (`started` and `finishes` are game ticks, which a save keeps.) The first
+    /// byte's bits 1.. hold the colour's id + 1, so a save from before colours reads as none.
     pub fn encode(&self) -> [u8; 24] {
         let mut bytes = [0u8; 24];
-        bytes[0] = u8::from(self.to_center);
+        bytes[0] = u8::from(self.to_center) | self.colour.map_or(0, |colour| (colour.min(15) + 1) << 1);
         bytes[1] = self.side;
         bytes[2] = self.tried;
         bytes[3..7].copy_from_slice(&self.speed.to_le_bytes());
@@ -227,9 +572,13 @@ impl<S: Stack> Item<S> {
         (0.001..=1.0).contains(&speed).then(|| Self {
             stack,
             uid: 0,
-            to_center: bytes[0] != 0,
+            to_center: bytes[0] & 1 != 0,
             side: bytes[1] % 6,
             tried: bytes[2],
+            colour: match bytes[0] >> 1 {
+                0 => None,
+                code => Some((code - 1).min(15)),
+            },
             speed,
             started: i64::from_le_bytes(bytes[8..16].try_into().expect("eight bytes")),
             finishes: i64::from_le_bytes(bytes[16..].try_into().expect("eight bytes")),
@@ -327,15 +676,23 @@ impl<S: Stack> Net<S> {
         started: &mut impl Observer<S>,
     ) -> i64 {
         let Some(pipe) = self.pipes.get(&pos) else { return micro };
+        let kind = pipe.kind;
+        let router = MATERIALS[kind as usize].router;
         let Some(side) = usize::try_from(pipe.dir).ok().filter(|side| *side < 6) else { return micro };
-        if !MATERIALS[pipe.kind as usize].extracts || micro <= 0 {
+        if !MATERIALS[kind as usize].extracts || micro <= 0 {
             return micro;
         }
         let max = u32::try_from(micro / MJ_PER_ITEM).unwrap_or(u32::MAX);
         if max == 0 {
             return micro;
         }
-        let Some(stack) = sink.extract(pos, side as u8, max, execute) else { return micro };
+        let side = side as u8;
+        let (stack, colour, moved) = match router {
+            Router::WoodDiamond => self.pull_wood_diamond(pos, side, max, execute, sink),
+            Router::Emzuli => self.pull_emzuli(pos, side, max, execute, sink),
+            _ => (sink.extract(pos, side, max, execute), None, 0),
+        };
+        let Some(stack) = stack else { return micro };
         let taken = stack.count();
         if taken == 0 {
             return micro;
@@ -345,9 +702,121 @@ impl<S: Stack> Net<S> {
             let uid = self.next_uid;
             self.next_uid += 1;
             // `tryExtractItems` takes one stack of one kind; it becomes one travelling stack.
-            self.push(pos, Item::enter(stack, side as u8, EXTRACT_SPEED, now, uid), started);
+            let mut item = Item::enter(stack, side, EXTRACT_SPEED, now, uid);
+            item.colour = colour;
+            self.push(pos, item, started);
         }
+        let _ = moved;
         micro - i64::from(taken).saturating_mul(MJ_PER_ITEM)
+    }
+
+    /// `PipeBehaviourWoodDiamond.extractItems`: one item of the filter it is on, by its mode. What
+    /// it took and the filter slot the cursor moved to, written back to the pipe.
+    fn pull_wood_diamond(&mut self, pos: Pos, side: u8, _max: u32, execute: bool, sink: &mut impl Sink<Stack = S>) -> (Option<S>, Option<u8>, i32) {
+        let Some(pipe) = self.pipes.get(&pos) else { return (None, None, 0) };
+        let filters = pipe.filters[0].clone();
+        let mode = pipe.mode;
+        let mut current = usize::try_from(pipe.current).unwrap_or(0) % route::SLOTS;
+        let present = filters.iter().any(Option::is_some);
+        let mut valid = pipe.valid;
+        let same = |filter: &S, stack: &S| filter.same_item(stack);
+        let taken = match mode {
+            FilterMode::WhiteList | FilterMode::BlackList => {
+                if filters[current].is_none() {
+                    current = next_filter(&filters, current);
+                    valid = filters[current].is_some();
+                }
+                if mode == FilterMode::WhiteList {
+                    if !present {
+                        sink.extract(pos, side, 1, execute)
+                    } else {
+                        // `getStackFilter`'s WHITE_LIST is a `DelegatingItemHandlerFilter`
+                        // over all nine slots: any one matching filter lets the item out.
+                        let wanted: Vec<S> = filters.iter().flatten().cloned().collect();
+                        sink.extract_matching(pos, side, 1, execute, &|stack| {
+                            wanted.iter().any(|filter| same(filter, stack))
+                        })
+                    }
+                } else if !present {
+                    sink.extract(pos, side, 1, execute)
+                } else {
+                    sink.extract_matching(pos, side, 1, execute, &|stack| {
+                        !filters.iter().flatten().any(|filter| same(filter, stack))
+                    })
+                }
+            }
+            FilterMode::RoundRobin | FilterMode::RoundRobinBlocking => {
+                if filters[current].is_none() {
+                    current = next_filter(&filters, current);
+                    valid = filters[current].is_some();
+                }
+                if !valid {
+                    None
+                } else if mode == FilterMode::RoundRobinBlocking {
+                    let wanted = filters[current].clone();
+                    let taken = wanted.clone().and_then(|filter| {
+                        sink.extract_matching(pos, side, 1, execute, &|stack| same(&filter, stack))
+                    });
+                    if execute && taken.is_some() {
+                        current = next_filter(&filters, current);
+                        valid = filters[current].is_some();
+                    }
+                    taken
+                } else {
+                    let mut found = None;
+                    for offset in 0..route::SLOTS {
+                        let index = (current + offset) % route::SLOTS;
+                        let Some(filter) = filters[index].clone() else { continue };
+                        if let Some(stack) = sink.extract_matching(pos, side, 1, execute, &|stack| same(&filter, stack)) {
+                            if execute {
+                                current = index;
+                                current = next_filter(&filters, current);
+                                valid = filters[current].is_some();
+                            }
+                            found = Some(stack);
+                            break;
+                        }
+                    }
+                    found
+                }
+            }
+        };
+        if let Some(pipe) = self.pipes.get_mut(&pos) {
+            pipe.state_dirty |= pipe.current != current as i8 || pipe.valid != valid;
+            pipe.current = current as i8;
+            pipe.valid = valid;
+        }
+        (taken, None, current as i32)
+    }
+
+    /// `PipeBehaviourEmzuli.extractItems`: one item of the current active preset, in its colour.
+    fn pull_emzuli(&mut self, pos: Pos, side: u8, max: u32, execute: bool, sink: &mut impl Sink<Stack = S>) -> (Option<S>, Option<u8>, i32) {
+        let Some(pipe) = self.pipes.get(&pos) else { return (None, None, 0) };
+        let filters = pipe.filters[0].clone();
+        let colours = pipe.slot_colours;
+        let mut current = pipe.current;
+        if !(0..4).contains(&current) && pipe.active != 0 {
+            current = self.pipes.get(&pos).and_then(|pipe| pipe.next_preset()).map_or(-1, |slot| slot as i8);
+        }
+        if !(0..4).contains(&current) {
+            if let Some(pipe) = self.pipes.get_mut(&pos) {
+                pipe.state_dirty |= pipe.current != -1;
+                pipe.current = -1;
+            }
+            return (None, None, -1);
+        }
+        let index = current as usize;
+        let Some(filter) = filters[index].clone() else { return (None, None, current as i32) };
+        let taken = sink.extract_matching(pos, side, max, execute, &|stack| filter.same_item(stack));
+        if execute && taken.is_some() {
+            let next = self.pipes.get(&pos).and_then(|pipe| pipe.next_preset()).map_or(-1, |slot| slot as i8);
+            if let Some(pipe) = self.pipes.get_mut(&pos) {
+                pipe.state_dirty |= pipe.current != next;
+                pipe.current = next;
+            }
+            return (taken, colours[index], next as i32);
+        }
+        (taken, colours[index], current as i32)
     }
 
     /// An item that got to the end of its half: the centre of `pos`, or the pipe's side.
@@ -359,27 +828,39 @@ impl<S: Stack> Net<S> {
         }
     }
 
-    /// The pipe at `pos` turns to a side it can take from when the one it faces is gone
-    /// (`PipeBehaviourDirectional.onTick`).
+    /// The pipe at `pos` turns to a side it can face when the one it faces is gone
+    /// (`PipeBehaviourDirectional.onTick`): a wooden pipe faces inventories only, an iron or
+    /// daizuli pipe any joined side.
     fn face_somewhere(&mut self, pos: Pos) {
-        let (kind, faces) = {
-            let Some(pipe) = self.pipes.get(&pos) else { return };
-            (pipe.kind, pipe.mask & !self.pipe_sides(pos, pipe.mask))
-        };
-        if !MATERIALS[kind as usize].extracts {
+        let Some(pipe) = self.pipes.get(&pos) else { return };
+        let kind = pipe.kind;
+        let material = &MATERIALS[kind as usize];
+        if !matches!(material.router, Router::Plain | Router::Iron | Router::Daizuli | Router::WoodDiamond | Router::Emzuli) || !material.extracts && !matches!(material.router, Router::Iron | Router::Daizuli) {
             return;
         }
+        let tile_only = material.extracts;
+        let faces = if tile_only {
+            pipe.mask & !self.pipe_sides(pos, pipe.mask)
+        } else {
+            pipe.mask
+        };
         let valid = |side: usize| side < 6 && faces & (1 << side) != 0;
         let Some(pipe) = self.pipes.get_mut(&pos) else { return };
         if !usize::try_from(pipe.dir).is_ok_and(valid) {
-            let from = pipe.dir.max(0) as usize;
-            pipe.dir = (1..=6).map(|step| (from + step) % 6).find(|side| valid(*side)).map_or(-1, |side| side as i8);
+            let next = next_facing(pipe.dir, valid);
+            pipe.state_dirty |= pipe.dir != next;
+            pipe.dir = next;
         }
     }
 
     /// Advances the pipe at `pos` to game tick `now`.
     fn tick_pipe(&mut self, pos: Pos, now: i64, sink: &mut impl Sink<Stack = S>, started: &mut impl Observer<S>) {
         self.face_somewhere(pos);
+        if let Some(pipe) = self.pipes.get_mut(&pos)
+            && MATERIALS[pipe.kind as usize].router == Router::Emzuli
+        {
+            pipe.tick_presets();
+        }
         let due = match self.pipes.get_mut(&pos) {
             Some(pipe) => {
                 let (due, kept): (Vec<Item<S>>, Vec<Item<S>>) =
@@ -405,32 +886,77 @@ impl<S: Stack> Net<S> {
             self.leave(pos, item, now, mask, sink, started);
             return;
         }
-        let Item { stack, uid, side: from, speed, tried, .. } = item;
-        // At the centre: never back the way it came, nor out a side that refused it.
-        let candidates = mask & !(1 << from) & !tried;
+        let Item { stack, uid, side: from, speed, tried, mut colour, .. } = item;
         let material = &MATERIALS[kind as usize];
-        let (sides, shares): (Vec<u8>, Vec<u32>) = if material.filters {
-            let (allowed, weights) = {
+        // `ReachCenter`: a lapis pipe paints the item, a void pipe destroys it.
+        if material.router == Router::Lapis {
+            colour = Some(self.pipes[&pos].colour);
+        }
+        if material.router == Router::Void {
+            let count = u64::from(stack.count());
+            self.stats.voided += count;
+            let _ = count;
+            return;
+        }
+        // At the centre: never back the way it came, nor out a side that refused it.
+        let mut candidates = mask & !(1 << from) & !tried;
+        match material.router {
+            Router::Iron => {
+                candidates = usize::try_from(self.pipes[&pos].dir)
+                    .ok()
+                    .filter(|dir| *dir < 6)
+                    .map_or(0, |dir| candidates & (1 << dir));
+            }
+            Router::Daizuli => {
+                let dir = usize::try_from(self.pipes[&pos].dir).ok().filter(|dir| *dir < 6).map_or(0, |dir| 1 << dir);
+                if colour == Some(self.pipes[&pos].colour) {
+                    candidates &= dir;
+                } else {
+                    candidates &= !dir;
+                }
+            }
+            Router::Diamond => {
                 let filters = &self.pipes[&pos].filters;
                 let same = |filter: &S| filter.same_item(&stack);
-                (route::side_check(filters, candidates, same), route::weights(filters, same, S::count))
-            };
-            let sides: Vec<u8> = (0..6u8).filter(|side| allowed & (1 << side) != 0).collect();
-            if sides.len() < 2 {
-                (sides, vec![stack.count()])
-            } else {
-                let weights: Vec<u32> = sides.iter().map(|side| weights[*side as usize]).collect();
-                let shares = route::split(stack.count(), &weights, |total| (self.next_random() % u64::from(total)) as u32);
-                (sides, shares)
+                candidates &= route::side_check(filters, candidates, same);
             }
+            Router::Clay => {
+                // `orderSides` raises every side that joins an inventory above the pipes.
+                let pipes = self.pipe_sides(pos, mask);
+                let to_inventory = candidates & !pipes;
+                if to_inventory != 0 {
+                    candidates = to_inventory;
+                }
+            }
+            _ => {}
+        }
+        let (sides, shares): (Vec<u8>, Vec<u32>) = if material.router == Router::Diamond && candidates.count_ones() > 1 {
+            let filters = &self.pipes[&pos].filters;
+            let same = |filter: &S| filter.same_item(&stack);
+            let weights = route::weights(filters, same, S::count);
+            let sides: Vec<u8> = (0..6u8).filter(|side| candidates & (1 << side) != 0).collect();
+            let weights: Vec<u32> = sides.iter().map(|side| weights[*side as usize]).collect();
+            let shares = route::split(stack.count(), &weights, |total| (self.next_random() % u64::from(total)) as u32);
+            (sides, shares)
         } else if candidates == 0 {
             (Vec::new(), Vec::new())
+        } else if material.router == Router::Iron || material.router == Router::Daizuli || material.router == Router::Diamond {
+            (vec![self.pick(candidates)], vec![stack.count()])
         } else {
             (vec![self.pick(candidates)], vec![stack.count()])
         };
         if sides.is_empty() {
-            // Nowhere to go and, without an iron pipe, nowhere to bounce to either: back out where it came from.
-            self.spill(sink, pos, opposite(from), stack);
+            // `TryBounce`: only an iron pipe lets an item go back where it came from; every other
+            // pipe drops it out of the side it entered by. BCCE checks only that the side is still
+            // connected, not the `tried` set (the side it came from is never in that set).
+            let bounce = material.router == Router::Iron && mask & (1 << from) != 0;
+            if !bounce {
+                self.spill(sink, pos, opposite(from), stack);
+                return;
+            }
+            let speed = ease(speed, DEFAULT_EASE.0, DEFAULT_EASE.1);
+            let finishes = now + half_ticks(speed);
+            self.push(pos, Item { stack, uid, to_center: false, side: from, started: now, finishes, speed, tried, colour }, started);
             return;
         }
         let speed = match material.speed {
@@ -443,7 +969,7 @@ impl<S: Stack> Net<S> {
             let share = share.min(left);
             if let Some(part) = stack.with_count(share).filter(|_| share > 0) {
                 left -= share;
-                let outbound = Item { stack: part, uid, to_center: false, side, started: now, finishes, speed, tried };
+                let outbound = Item { stack: part, uid, to_center: false, side, started: now, finishes, speed, tried, colour };
                 self.push(pos, outbound, started);
             }
         }
@@ -454,7 +980,7 @@ impl<S: Stack> Net<S> {
 
     /// Out of the centre toward the item's side: into the next pipe, an inventory, or back when refused.
     fn leave(&mut self, pos: Pos, item: Item<S>, now: i64, mask: u8, sink: &mut impl Sink<Stack = S>, started: &mut impl Observer<S>) {
-        let Item { stack, uid, side, speed, tried, .. } = item;
+        let Item { stack, uid, side, speed, tried, colour, .. } = item;
         if mask & (1 << side) == 0 {
             // The end opened while the item travelled: out of that side.
             self.spill(sink, pos, side, stack);
@@ -464,14 +990,14 @@ impl<S: Stack> Net<S> {
         let next = offset(pos, side);
         if self.has(next) {
             // A fresh start in the next pipe: only the side it comes in by is closed there.
-            self.push(next, Item { stack, uid, to_center: true, side: opposite(side), started: now, finishes, speed, tried: 1 << opposite(side) }, started);
+            self.push(next, Item { stack, uid, to_center: true, side: opposite(side), started: now, finishes, speed, tried: 1 << opposite(side), colour }, started);
         } else {
             let tried = tried | (1 << side);
             let count = stack.count();
             match sink.insert(next, opposite(side), stack) {
                 None => self.stats.delivered += u64::from(count),
                 Some(rest) => {
-                    let back = Item { stack: rest, uid, to_center: true, side, started: now, finishes, speed, tried };
+                    let back = Item { stack: rest, uid, to_center: true, side, started: now, finishes, speed, tried, colour };
                     self.push(pos, back, started);
                 }
             }
@@ -535,6 +1061,21 @@ mod tests {
         fn extract(&mut self, pos: Pos, side: u8, max: u32, execute: bool) -> Option<TestStack> {
             let slot = self.slots.get_mut(&offset(pos, side))?;
             let index = slot.iter().position(|stack| stack.count() > 0)?;
+            let taken = slot[index].with_count(slot[index].count().min(max))?;
+            if execute {
+                match slot[index].with_count(slot[index].count() - taken.count()) {
+                    Some(rest) => slot[index] = rest,
+                    None => {
+                        slot.remove(index);
+                    }
+                }
+            }
+            Some(taken)
+        }
+
+        fn extract_matching(&mut self, pos: Pos, side: u8, max: u32, execute: bool, wanted: &dyn Fn(&TestStack) -> bool) -> Option<TestStack> {
+            let slot = self.slots.get_mut(&offset(pos, side))?;
+            let index = slot.iter().position(|stack| stack.count() > 0 && wanted(stack))?;
             let taken = slot[index].with_count(slot[index].count().min(max))?;
             if execute {
                 match slot[index].with_count(slot[index].count() - taken.count()) {
@@ -670,14 +1211,15 @@ mod tests {
         let half = MJ_PER_ITEM / 2;
         assert_eq!(net.powered([1, 0, 0], 200, half, true, &mut chests, &mut Silent), half);
         // Asked, not paid: the answer is what a real push would leave, and the chest keeps its items.
-        // With nothing to guide it the pipe faces the first inventory round from up: south.
+        // With nothing to guide it the pipe faces the first inventory in BCCE's `ROTATE_FACING`
+        // order from the centre, which starts at west.
         let asked = net.powered([1, 0, 0], 201, 512 * MJ_PER_ITEM, false, &mut chests, &mut Silent);
         assert_eq!(asked, (512 - 5) * MJ_PER_ITEM);
         assert_eq!(total(&chests, south), 5);
-        // Paid: five MJ take the five items of the chest it faces and leave nothing over.
+        // Paid: five MJ take the five items of the west chest and leave nothing over.
         assert_eq!(net.powered([1, 0, 0], 202, 5 * MJ_PER_ITEM, true, &mut chests, &mut Silent), 0);
-        assert_eq!(total(&chests, south), 0);
-        assert_eq!(total(&chests, west), 5);
+        assert_eq!(total(&chests, west), 0);
+        assert_eq!(total(&chests, south), 5);
         assert_eq!((net.stats.extracted, net.items()), (5, 5));
     }
 
@@ -691,7 +1233,7 @@ mod tests {
             net.random = seed.wrapping_mul(2_654_435_761) | 1;
             line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST, SOUTH])]);
             inject(&mut net, [0, 0, 0], TestStack(3, 2), WEST, 0.05);
-            run(&mut net, &mut chests, 0, 80);
+            run(&mut net, &mut chests, 0, 120);
             assert_eq!(chests.slots.get(&open), Some(&vec![TestStack(3, 2)]), "seed {seed}: {:?}", chests.dropped);
             assert!(chests.slots.get(&full).is_none(), "seed {seed}");
             assert_eq!(net.stats.dropped, 0, "seed {seed}");
@@ -710,7 +1252,7 @@ mod tests {
         inject(&mut net, [0, 0, 0], TestStack(3, 2), WEST, 0.05);
         run(&mut net, &mut chests, 0, 80);
         // Refused by the empty east side, it goes back to the centre, where nothing is left: out the way it came.
-        assert_eq!(chests.dropped, [([0, 0, 0], WEST, TestStack(3, 2))]);
+        assert_eq!(chests.dropped, [([0, 0, 0], EAST, TestStack(3, 2))]);
         assert_eq!((net.stats.delivered, net.items()), (0, 0));
     }
 
@@ -868,5 +1410,301 @@ mod tests {
         }
         assert_eq!(net.stats.extracted, u64::from(net.stats.delivered) + net.stats.dropped + net.items());
         assert_eq!(total(&chests, [3, 0, 1]), 0, "a full chest keeps an item out");
+    }
+
+    #[test]
+    fn an_iron_pipe_sends_only_the_way_it_faces() {
+        let (west, east) = ([0, 0, 0], [2, 0, 0]);
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![]);
+        chests.slots.insert(east, vec![]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], IRON_ITEM, &[WEST, EAST])]);
+        net.pipes.get_mut(&[1, 0, 0]).expect("the iron pipe").dir = EAST as i8;
+        // In from the north, which it is not joined to: a straight line west to east.
+        net.pipes.get_mut(&[1, 0, 0]).expect("the iron pipe").mask |= 1 << NORTH;
+        inject(&mut net, [1, 0, 0], TestStack(1, 3), NORTH, 0.05);
+        run(&mut net, &mut chests, 0, 40);
+        assert_eq!(total(&chests, east), 3, "the facing side takes it");
+        assert_eq!(total(&chests, west), 0, "the other side never does");
+        assert_eq!(net.stats.dropped, 0);
+    }
+
+    #[test]
+    fn an_iron_pipe_bounces_back_where_it_came_from_once() {
+        // The iron pipe's only side is the way the item came. It turns to face it, the side check
+        // has nothing left, and `TryBounce` sends the item back into the stone pipe it came from,
+        // which takes it on to the chest behind. It bounces; it is not dropped.
+        let home = [-1, 0, 0];
+        let mut chests = Chests {
+            slots: BTreeMap::from([(home, vec![])]),
+            ..Default::default()
+        };
+        let mut net = Net::default();
+        line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST]), ([1, 0, 0], IRON_ITEM, &[WEST])]);
+        inject(&mut net, [1, 0, 0], TestStack(1, 2), WEST, 0.05);
+        run(&mut net, &mut chests, 0, 80);
+        assert_eq!(total(&chests, home), 2, "it went back into the pipe it came from");
+        assert_eq!(chests.dropped, [], "a bounce is not a drop");
+        assert_eq!((net.items(), net.stats.delivered), (0, 2));
+    }
+
+    #[test]
+    fn an_iron_pipe_keeps_retrying_a_full_exit_and_enters_when_it_opens() {
+        let (home, full) = ([-1, 0, 0], [2, 0, 0]);
+        let mut chests = Chests {
+            slots: BTreeMap::from([(home, vec![]), (full, vec![])]),
+            full: BTreeSet::from([full]),
+            ..Default::default()
+        };
+        let mut net = Net::default();
+        line(&mut net, &[([0, 0, 0], STONE_ITEM, &[WEST, EAST]), ([1, 0, 0], IRON_ITEM, &[WEST, EAST])]);
+        net.pipes.get_mut(&[1, 0, 0]).expect("the iron pipe").dir = EAST as i8;
+        inject(&mut net, [1, 0, 0], TestStack(1, 2), WEST, 0.05);
+        run(&mut net, &mut chests, 0, 80);
+        assert_eq!(net.items(), 2, "the refused stack stays in the iron pipe");
+        assert_eq!(chests.dropped, [], "a full exit does not drop it");
+        assert_eq!(total(&chests, home), 0, "it does not go back through the entry pipe");
+        chests.full.clear();
+        run(&mut net, &mut chests, 80, 80);
+        assert_eq!(total(&chests, full), 2, "it enters as soon as there is room");
+        assert_eq!((net.items(), net.stats.dropped), (0, 0));
+    }
+
+    #[test]
+    fn a_diamond_wooden_pipe_whitelists_any_filter_slot() {
+        let west = [0, 0, 0];
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![TestStack(2, 3)]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the diamond wooden pipe");
+            pipe.dir = WEST as i8;
+            pipe.filters[0][0] = Some(TestStack(1, 1));
+            pipe.filters[0][1] = Some(TestStack(2, 1));
+            pipe.current = 0;
+            pipe.valid = true;
+        }
+        assert_eq!(net.powered([1, 0, 0], 0, MJ_PER_ITEM, true, &mut chests, &mut Silent), 0);
+        assert_eq!(net.pipes[&[1, 0, 0]].items[0].stack, TestStack(2, 1), "the second slot's filter matches");
+        assert_eq!(total(&chests, west), 2);
+    }
+
+    #[test]
+    fn an_automatic_facing_or_filter_step_marks_the_pipe_dirty() {
+        let west = [0, 0, 0];
+        let mut chests = Chests { slots: BTreeMap::from([(west, vec![TestStack(1, 1)])]), ..Default::default() };
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        net.tick(0, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.dir, WEST as i8, "it turned to the chest on its own");
+        assert!(pipe.state_dirty, "the turn is written back and synced");
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").state_dirty = false;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").filters[0][0] = Some(TestStack(1, 1));
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").filters[0][1] = Some(TestStack(2, 1));
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").current = 0;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").valid = true;
+        net.powered([1, 0, 0], 1, MJ_PER_ITEM, true, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.current, 0, "the whitelist keeps the cursor still; only round robin moves it");
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").mode = FilterMode::RoundRobin;
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").state_dirty = false;
+        chests.slots.insert(west, vec![TestStack(1, 3)]);
+        net.powered([1, 0, 0], 2, MJ_PER_ITEM, true, &mut chests, &mut Silent);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the pipe");
+        assert_eq!(pipe.current, 1, "round robin advances from the cursor");
+        assert!(pipe.state_dirty, "the cursor step is written back and synced");
+    }
+
+    #[test]
+    fn a_daizuli_pipe_sends_its_own_colour_one_way_and_the_rest_the_other() {
+        let (west, east) = ([0, 0, 0], [2, 0, 0]);
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![]);
+        chests.slots.insert(east, vec![]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DAIZULI_ITEM, &[WEST, EAST, NORTH])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the daizuli pipe");
+            pipe.dir = EAST as i8;
+            pipe.colour = 11; // blue
+        }
+        inject(&mut net, [1, 0, 0], TestStack(1, 1), NORTH, 0.05);
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").items[0].colour = Some(11);
+        run(&mut net, &mut chests, 0, 40);
+        assert_eq!(total(&chests, east), 1, "its colour goes the way it faces");
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").items.clear();
+        inject(&mut net, [1, 0, 0], TestStack(2, 1), NORTH, 0.05);
+        run(&mut net, &mut chests, 40, 40);
+        assert_eq!(total(&chests, west), 1, "anything else goes elsewhere");
+    }
+
+    #[test]
+    fn a_lapis_pipe_paints_what_crosses_it() {
+        let mut chests = Chests::default();
+        let mut net = Net::default();
+        line(&mut net, &[([0, 0, 0], LAPIS_ITEM, &[WEST, EAST]), ([1, 0, 0], STONE_ITEM, &[WEST, EAST])]);
+        net.pipes.get_mut(&[0, 0, 0]).expect("the lapis pipe").colour = 11;
+        inject(&mut net, [0, 0, 0], TestStack(1, 1), WEST, 0.05);
+        // The centre is tick 10 at 0.05; the outbound half keeps the paint.
+        run(&mut net, &mut chests, 0, 11);
+        let pipe = net.pipes.get(&[0, 0, 0]).expect("the lapis pipe");
+        let outbound = pipe.items.first().expect("the outbound half");
+        assert_eq!(outbound.colour, Some(11));
+        assert!(!outbound.to_center);
+    }
+
+    #[test]
+    fn a_void_pipe_destroys_what_reaches_its_centre() {
+        let mut chests = Chests::default();
+        let mut net = Net::default();
+        line(&mut net, &[([0, 0, 0], VOID_ITEM, &[WEST, EAST])]);
+        inject(&mut net, [0, 0, 0], TestStack(1, 4), WEST, 0.05);
+        run(&mut net, &mut chests, 0, 30);
+        assert_eq!((net.items(), net.stats.dropped, net.stats.delivered), (0, 0, 0));
+        assert_eq!(net.stats.voided, 4);
+        assert!(chests.dropped.is_empty());
+    }
+
+    #[test]
+    fn an_emzuli_pipe_pulls_by_its_active_preset_in_that_colour() {
+        let west = [0, 0, 0];
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![TestStack(1, 3), TestStack(2, 3)]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], EMZULI_ITEM, &[WEST, EAST])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the emzuli pipe");
+            pipe.dir = WEST as i8;
+            pipe.filters[0][0] = Some(TestStack(2, 1));
+            pipe.slot_colours[0] = Some(14); // red
+        }
+        // A preset does nothing until a gate action activates it.
+        assert_eq!(net.powered([1, 0, 0], 0, 3 * MJ_PER_ITEM, true, &mut chests, &mut Silent), 3 * MJ_PER_ITEM);
+        assert_eq!(net.stats.extracted, 0);
+        net.pipes.get_mut(&[1, 0, 0]).expect("the pipe").activate_preset(0);
+        net.tick(1, &mut chests, &mut Silent);
+        assert_eq!(net.powered([1, 0, 0], 1, MJ_PER_ITEM, true, &mut chests, &mut Silent), 0);
+        let pipe = net.pipes.get(&[1, 0, 0]).expect("the emzuli pipe");
+        let item = pipe.items.first().expect("the pulled item");
+        assert_eq!(item.stack, TestStack(2, 1), "only the preset's item");
+        assert_eq!(item.colour, Some(14));
+        assert_eq!(total(&chests, west), 5, "three of one, two of the other");
+    }
+
+    #[test]
+    fn a_diamond_wooden_pipe_pulls_one_item_through_its_filter() {
+        let west = [0, 0, 0];
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![TestStack(1, 5), TestStack(2, 5)]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the diamond wooden pipe");
+            pipe.dir = WEST as i8;
+            pipe.filters[0][0] = Some(TestStack(2, 1));
+            pipe.current = 0;
+            pipe.valid = true;
+        }
+        assert_eq!(net.powered([1, 0, 0], 0, 5 * MJ_PER_ITEM, true, &mut chests, &mut Silent), 4 * MJ_PER_ITEM);
+        assert_eq!(net.stats.extracted, 1, "one item a push, whatever the power");
+        assert_eq!(net.pipes[&[1, 0, 0]].items[0].stack, TestStack(2, 1));
+        assert_eq!(total(&chests, west), 9);
+    }
+
+    #[test]
+    fn a_diamond_wooden_pipe_blacklists_the_items_of_its_filters() {
+        let west = [0, 0, 0];
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![TestStack(1, 2), TestStack(2, 2)]);
+        let mut net = Net::default();
+        line(&mut net, &[([1, 0, 0], DIAMOND_WOOD_ITEM, &[WEST, EAST])]);
+        {
+            let pipe = net.pipes.get_mut(&[1, 0, 0]).expect("the diamond wooden pipe");
+            pipe.dir = WEST as i8;
+            pipe.mode = FilterMode::BlackList;
+            pipe.filters[0][0] = Some(TestStack(2, 1));
+            pipe.current = 0;
+            pipe.valid = true;
+        }
+        assert_eq!(net.powered([1, 0, 0], 0, MJ_PER_ITEM, true, &mut chests, &mut Silent), 0);
+        assert_eq!(net.pipes[&[1, 0, 0]].items[0].stack, TestStack(1, 1), "the one not blacklisted");
+    }
+
+    #[test]
+    fn only_sandstone_and_structure_pipes_keep_inventories_out() {
+        assert!(!MATERIALS[SANDSTONE_ITEM as usize].to_inventory);
+        assert!(!MATERIALS[STRUCTURE as usize].to_inventory);
+        assert!(connects(SANDSTONE_ITEM, SANDSTONE_ITEM));
+        assert!(connects(SANDSTONE_ITEM, WOOD_ITEM));
+        assert!(!connects(STRUCTURE, WOOD_ITEM));
+        assert!(!connects(WOOD_ITEM, STRUCTURE));
+        assert!(connects(STRUCTURE, STRUCTURE));
+        assert!(!connects(WOOD_ITEM, OTHER), "a fluid or power pipe carries no items");
+    }
+
+    #[test]
+    fn a_clay_pipe_prefers_a_side_that_joins_an_inventory() {
+        let (west, east) = ([0, 0, 0], [3, 0, 0]);
+        let mut chests = Chests::default();
+        chests.slots.insert(west, vec![]);
+        chests.slots.insert(east, vec![]);
+        let mut net = Net::default();
+        line(&mut net, &[
+            ([1, 0, 0], CLAY_ITEM, &[WEST, EAST, NORTH]),
+            ([2, 0, 0], STONE_ITEM, &[WEST, EAST]),
+        ]);
+        for now in 0..40 {
+            if net.pipes.get(&[1, 0, 0]).is_some_and(|pipe| pipe.items.is_empty()) {
+                inject(&mut net, [1, 0, 0], TestStack(1, 1), NORTH, 0.05);
+            }
+            net.tick(now, &mut chests, &mut Silent);
+        }
+        assert!(total(&chests, west) > 0);
+        assert_eq!(total(&chests, east), 0, "the pipe toward the east chest never takes one");
+    }
+
+    #[test]
+    fn an_obsidian_pipe_pays_half_a_megajoule_a_block() {
+        assert_eq!(obsidian_cost(0.5), OBSIDIAN_PER_ITEM + OBSIDIAN_PER_METRE);
+        assert_eq!(obsidian_cost(2.0), OBSIDIAN_PER_ITEM + 2 * OBSIDIAN_PER_METRE);
+        assert_eq!(obsidian_cost(1.0), OBSIDIAN_PER_ITEM + OBSIDIAN_PER_METRE);
+    }
+
+    #[test]
+    fn flows_never_join_and_behaviour_still_separates_within_one() {
+        assert!(!connects_kinds("stone_item", "stone_fluid"), "items and fluids do not join");
+        assert!(connects_kinds("wood_power", "gold_power"), "a wooden power pipe joins a gold one");
+        assert!(!connects_kinds("iron_fe", "gold_power"), "FE and MJ power do not join");
+        assert!(connects_kinds("stone_fluid", "stone_fluid"));
+        assert!(!connects_kinds("stone_fluid", "cobblestone_fluid"), "separate fluid pipes still separate");
+        assert!(connects_kinds("wood_fluid", "gold_fluid"), "a wooden fluid pipe joins a gold one");
+        assert!(!connects_kinds("wood_fluid", "wood_fluid"), "two wooden fluid pipes never join");
+        assert!(connects_kinds("structure", "structure"));
+        assert!(!connects_kinds("structure", "stone_item"));
+    }
+
+    #[test]
+    fn every_speed_pipe_eases_to_its_own_target_at_its_centre() {
+        for (kind, target, delta) in [
+            (STONE_ITEM, 0.01, 0.008),
+            (COBBLESTONE_ITEM, 0.01, 0.02),
+            (QUARTZ_ITEM, 0.01, 0.002),
+            (GOLD_ITEM, 0.25, 0.07),
+            (SANDSTONE_ITEM, 0.01, 0.008),
+        ] {
+            let mut chests = Chests::default();
+            let mut net = Net::default();
+            line(&mut net, &[([0, 0, 0], kind, &[WEST, EAST])]);
+            inject(&mut net, [0, 0, 0], TestStack(1, 1), WEST, 0.5);
+            net.tick(0, &mut chests, &mut Silent);
+            net.tick(1, &mut chests, &mut Silent);
+            let item = net.pipes[&[0, 0, 0]].items.first().expect("the outbound half");
+            let expected = ease(0.5, target, delta);
+            assert!((item.speed - expected).abs() < 1e-6, "{}: {} vs {expected}", MATERIALS[kind as usize].id, item.speed);
+            assert_eq!(item.finishes - item.started, half_ticks(expected), "{} takes its speed's ticks", MATERIALS[kind as usize].id);
+        }
     }
 }

@@ -39,7 +39,7 @@ impl Sink for World<'_> {
         let normal = sim::NORMAL[side as usize];
         let [x, y, z] = pos.map(f64::from);
         let at = std::array::from_fn::<f64, 3, _>(|axis| [x, y, z][axis] + 0.5 + f64::from(normal[axis]) * 0.5);
-        let _ = self.level.spawn_item_with_motion(
+        let spawned = self.level.spawn_item_with_motion(
             self.host,
             at[0],
             at[1],
@@ -48,6 +48,10 @@ impl Sink for World<'_> {
             normal.map(|value| f64::from(value) * 0.1),
             10,
         );
+        if let Ok(Some(entity)) = spawned {
+            let now = self.level.game_time(self.host).unwrap_or(0);
+            super::note_dropped(entity, now + 20, now);
+        }
     }
 
     fn extract(&mut self, pos: Pos, side: u8, max: u32, execute: bool) -> Option<ItemStack> {
@@ -57,6 +61,34 @@ impl Sink for World<'_> {
         for index in 0..handler.size(self.host) {
             let Some(resource) = handler.resource(self.host, index) else { continue };
             // Asked: the same take in a transaction that is abandoned again.
+            let mut taken = 0;
+            let _ = self.host.transaction(|host, tx| -> Result<(), ()> {
+                taken = handler.extract(host, tx, index, &resource, max);
+                Err(())
+            });
+            if taken == 0 {
+                continue;
+            }
+            if execute {
+                taken = self
+                    .host
+                    .transaction(|host, tx| Ok::<u32, ()>(handler.extract(host, tx, index, &resource, taken)))
+                    .unwrap_or(0);
+            }
+            return (taken > 0).then(|| resource.to_stack(taken)).flatten();
+        }
+        None
+    }
+
+    fn extract_matching(&mut self, pos: Pos, side: u8, max: u32, execute: bool, wanted: &dyn Fn(&ItemStack) -> bool) -> Option<ItemStack> {
+        let around = sim::offset(pos, side);
+        let face = Some(Direction::ALL[sim::opposite(side) as usize]);
+        let handler = self.level.capability(self.host, &ITEMS, around, face)?;
+        for index in 0..handler.size(self.host) {
+            let Some(resource) = handler.resource(self.host, index) else { continue };
+            if !resource.to_stack(1).is_some_and(|one| wanted(&one)) {
+                continue;
+            }
             let mut taken = 0;
             let _ = self.host.transaction(|host, tx| -> Result<(), ()> {
                 taken = handler.extract(host, tx, index, &resource, max);

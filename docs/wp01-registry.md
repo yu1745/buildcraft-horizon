@@ -9,11 +9,11 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 90 |
-| 方块 | 66 | 6 |
+| 物品 | 186 | 93 |
+| 方块 | 66 | 7 |
 | 创造栏 | 6 | 3 |
-| 配方 | 325 | 48 |
-| 战利品表 | 32 | 5 |
+| 配方 | 325 | 49 |
+| 战利品表 | 32 | 6 |
 | 方块/物品标签 | 16 | 9 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
@@ -48,7 +48,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 05 | — | — |
 | 06 | 1/1 | 1/1 |
 | 08 | 17/17 | — |
-| 09 | 18/15 | — |
+| 09 | 18/18 | 1/1 |
 | 10 | 12/11 | — |
 | 11 | 18/12 | — |
 | 12 | — | — |
@@ -195,7 +195,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:redstone_chipset/gold` | 12/24 | 无 | 物品归 12，组装配方归 24 |
 | `buildcraftsilicon:redstone_chipset/quartz` | 12/24 | 无 | 物品归 12，组装配方归 24 |
 | `buildcraftsilicon:redstone_chipset/diamond` | 12/24 | 无 | 物品归 12，组装配方归 24 |
-| `buildcrafttransport:filtered_buffer` | 09 | 无 |  |
+| `buildcrafttransport:filtered_buffer` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:waterproof` | 10 | 无 | 流体管的防水剂 |
 | `buildcrafttransport:plug_blocker` | 08 | 已有 |  |
 | `buildcrafttransport:plug_power_adaptor` | 13 | 无 |  |
@@ -228,8 +228,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:obsidian_item` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_item` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_wood_item` | 09 | 已有（模型断链） |  |
-| `buildcrafttransport:lapis_item` | 09 | 无 |  |
-| `buildcrafttransport:daizuli_item` | 09 | 无 |  |
+| `buildcrafttransport:lapis_item` | 09 | 已有（模型断链） |  |
+| `buildcrafttransport:daizuli_item` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:emzuli_item` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:stripes_item` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:wood_fluid` | 10 | 已有（模型断链） |  |
@@ -330,7 +330,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:integration_table` | 25 | 无 |  |
 | `buildcraftsilicon:advanced_crafting_table` | 25 | 无 |  |
 | `buildcraftsilicon:programming_table` | 25 | 无 |  |
-| `buildcrafttransport:filtered_buffer` | 09 | 无 |  |
+| `buildcrafttransport:filtered_buffer` | 09 | 已有 |  |
 | `buildcrafttransport:pipe_holder` | R0 | 已有 |  |
 
 ## 创造栏
@@ -358,7 +358,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:pipes`（itemGroup.buildcraft.pipes）
 
-- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 38）（本移植的栏是 `buildcraftcore:pipes`）
+- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 41）（本移植的栏是 `buildcraftcore:pipes`）
 
 - 1. `buildcrafttransport:waterproof`，2. `buildcrafttransport:structure`，3. `buildcrafttransport:wood_item`，4. `buildcrafttransport:cobblestone_item`，5. `buildcrafttransport:stone_item`，6. `buildcrafttransport:quartz_item`
 - 7. `buildcrafttransport:iron_item`，8. `buildcrafttransport:gold_item`，9. `buildcrafttransport:clay_item`，10. `buildcrafttransport:sandstone_item`，11. `buildcrafttransport:void_item`，12. `buildcrafttransport:obsidian_item`
@@ -444,7 +444,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:cobblestone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:cobblestone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 已有 | — |
 | `buildcrafttransport:cobblestone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:daizuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:daizuli_item` | 09 | 等 09 | — |
+| `buildcrafttransport:daizuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:daizuli_item` | 09 | 可导入 | — |
 | `buildcrafttransport:diamond_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:diamond_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 已有 | — |
 | `buildcrafttransport:diamond_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
@@ -453,14 +453,14 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:diamond_wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:emzuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:emzuli_item` | 09 | 自定义（buildcrafttransport:pipe upgrade） | — |
 | `buildcrafttransport:emzuli_item_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:filtered_buffer` | `minecraft:crafting_shaped` | `buildcrafttransport:filtered_buffer` | 09 | 等 09 | — |
+| `buildcrafttransport:filtered_buffer` | `minecraft:crafting_shaped` | `buildcrafttransport:filtered_buffer` | 09 | 已有 | — |
 | `buildcrafttransport:gold_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:gold_item` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 已有 | — |
 | `buildcrafttransport:gold_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:iron_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:iron_item` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 已有 | — |
 | `buildcrafttransport:iron_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:lapis_item` | `buildcrafttransport:pipe` | `buildcrafttransport:lapis_item` | 09 | 等 09 | — |
+| `buildcrafttransport:lapis_item` | `buildcrafttransport:pipe` | `buildcrafttransport:lapis_item` | 09 | 可导入 | — |
 | `buildcrafttransport:obsidian_item` | `buildcrafttransport:pipe` | `buildcrafttransport:obsidian_item` | 09 | 已有 | — |
 | `buildcrafttransport:quartz_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:quartz_item` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 已有 | — |
@@ -789,7 +789,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:blocks/integration_table` | 25 | 无 |
 | `buildcraftsilicon:blocks/laser` | 24 | 无 |
 | `buildcraftsilicon:blocks/programming_table` | 25 | 无 |
-| `buildcrafttransport:blocks/filtered_buffer` | 09 | 无 |
+| `buildcrafttransport:blocks/filtered_buffer` | 09 | 已有 |
 
 ## 标签
 

@@ -724,7 +724,7 @@
    "id": "buildcrafttransport:filtered_buffer",
    "owner": "09",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:waterproof",
@@ -922,13 +922,13 @@
    "id": "buildcrafttransport:lapis_item",
    "owner": "09",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:daizuli_item",
    "owner": "09",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:emzuli_item",
@@ -1506,7 +1506,7 @@
    "id": "buildcrafttransport:filtered_buffer",
    "owner": "09",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcrafttransport:pipe_holder",
@@ -2369,6 +2369,7 @@
     "buildcraftcore:paintbrush/white",
     "buildcraftcore:map_location",
     "buildcraftfactory:tank",
+    "buildcrafttransport:filtered_buffer",
     "buildcraftcore:redstone_control_module",
     "buildcraftcore:volume_box"
    ]
@@ -2429,7 +2430,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:pipes",
-   "now": "不一致（图标 buildcrafttransport:wood_item，条目 38）",
+   "now": "不一致（图标 buildcrafttransport:wood_item，条目 41）",
    "expected": [
     "buildcrafttransport:structure",
     "buildcrafttransport:wood_item",
@@ -2444,6 +2445,8 @@
     "buildcrafttransport:obsidian_item",
     "buildcrafttransport:diamond_item",
     "buildcrafttransport:diamond_wood_item",
+    "buildcrafttransport:lapis_item",
+    "buildcrafttransport:daizuli_item",
     "buildcrafttransport:emzuli_item",
     "buildcrafttransport:stripes_item",
     "buildcrafttransport:wood_fluid",
@@ -6076,7 +6079,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -6346,7 +6349,7 @@
     "minecraft:piston"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6604,7 +6607,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -7421,7 +7424,7 @@
   {
    "id": "buildcrafttransport:blocks/filtered_buffer",
    "owner": "09",
-   "now": "无"
+   "now": "已有"
   }
  ],
  "tags": [
@@ -7760,6 +7763,7 @@
    "buildcrafttransport:cobblestone_fluid",
    "buildcrafttransport:cobblestone_item",
    "buildcrafttransport:cobblestone_power",
+   "buildcrafttransport:daizuli_item",
    "buildcrafttransport:diamond_fe",
    "buildcrafttransport:diamond_fluid",
    "buildcrafttransport:diamond_item",
@@ -7769,6 +7773,7 @@
    "buildcrafttransport:diamond_wood_item",
    "buildcrafttransport:diamond_wood_power",
    "buildcrafttransport:emzuli_item",
+   "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:gold_fluid",
    "buildcrafttransport:gold_item",
    "buildcrafttransport:gold_power",
@@ -7776,6 +7781,7 @@
    "buildcrafttransport:iron_fluid",
    "buildcrafttransport:iron_item",
    "buildcrafttransport:iron_power",
+   "buildcrafttransport:lapis_item",
    "buildcrafttransport:obsidian_item",
    "buildcrafttransport:plug_blocker",
    "buildcrafttransport:quartz_fluid",
@@ -7827,6 +7833,7 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
+   "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],
   "tabs": {
@@ -7914,7 +7921,10 @@
      "buildcrafttransport:void_fluid",
      "buildcrafttransport:obsidian_item",
      "buildcrafttransport:emzuli_item",
-     "buildcrafttransport:stripes_item"
+     "buildcrafttransport:stripes_item",
+     "buildcrafttransport:lapis_item",
+     "buildcrafttransport:daizuli_item",
+     "buildcrafttransport:filtered_buffer"
     ]
    },
    "buildcrafttransport:plugs": {
@@ -7989,6 +7999,7 @@
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
+   "buildcrafttransport:",
    "buildcrafttransport:"
   ],
   "loot": [
@@ -8005,6 +8016,7 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
+   "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],
   "tags": [

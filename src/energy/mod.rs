@@ -93,6 +93,12 @@ static ITEMS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| M
 /// The engine block's key, from registration.
 static ENGINE: OnceLock<BlockKey> = OnceLock::new();
 
+/// Whether `block` is the engine block: a pipe does not join it as an item inventory, as BCCE's
+/// engines do not expose their fuel slot to pipes.
+pub fn is_engine_block(block: BlockKey) -> bool {
+    ENGINE.get().is_some_and(|engine| *engine == block)
+}
+
 /// Engines a push passes through before it reaches what it is for (`getMaxChainLength`).
 const CHAIN: usize = 2;
 

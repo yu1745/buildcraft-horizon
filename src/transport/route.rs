@@ -87,6 +87,73 @@ pub fn split(count: u32, weights: &[u32], mut roll: impl FnMut(u32) -> u32) -> V
     shares
 }
 
+/// BCCE's `PipeRouteWeights`: the sides a route may use, in order, with a weight each. A
+/// `PipeRouteComponent` multiplies the weight of the sides it wants more of and sets one to zero to
+/// close it (`applyRouteDecision`); `order` turns what is left into a random order, side by side
+/// (`WeightedOrder.order`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RouteWeights {
+    sides: Vec<(u8, u64)>,
+}
+
+impl RouteWeights {
+    /// Every candidate at weight 1, first seen first; a side named twice is kept once.
+    pub fn new(candidates: impl IntoIterator<Item = u8>) -> Self {
+        let mut sides: Vec<(u8, u64)> = Vec::new();
+        for side in candidates {
+            if side < 6 && !sides.iter().any(|(known, _)| *known == side) {
+                sides.push((side, 1));
+            }
+        }
+        Self { sides }
+    }
+
+    /// Multiplies the weight of each side a decision names; a decision of zero closes the side.
+    /// Sides not in the list are ignored, and the product saturates (`applyRouteDecision`).
+    pub fn apply(&mut self, decision: &[(u8, u32)]) {
+        for (side, multiplier) in decision {
+            if let Some((_, weight)) = self.sides.iter_mut().find(|(known, _)| known == side) {
+                *weight = if *multiplier == 0 {
+                    0
+                } else {
+                    weight.saturating_mul(u64::from(*multiplier))
+                };
+            }
+        }
+    }
+
+    /// The sides still open, in their order (`activeDirections`).
+    pub fn active(&self) -> Vec<u8> {
+        self.sides.iter().filter(|(_, weight)| *weight > 0).map(|(side, _)| *side).collect()
+    }
+
+    /// A random order of the open sides, each chosen in proportion to its weight and taken out
+    /// (`WeightedOrder.order`): the first is what an item goes by. `random` gives longs.
+    pub fn order(&self, mut random: impl FnMut() -> u64) -> Vec<u8> {
+        let mut remaining: Vec<(u8, u64)> = self.sides.iter().copied().filter(|(_, weight)| *weight > 0).collect();
+        let mut ordered = Vec::with_capacity(remaining.len());
+        while !remaining.is_empty() {
+            let total = remaining.iter().fold(0u64, |sum, (_, weight)| sum.saturating_add(*weight));
+            if total == 0 {
+                break;
+            }
+            let choice = random() % total;
+            let mut cursor = 0u64;
+            let mut selected = 0;
+            for (index, (_, weight)) in remaining.iter().enumerate() {
+                let next = cursor.saturating_add(*weight);
+                if next == u64::MAX || choice < next {
+                    selected = index;
+                    break;
+                }
+                cursor = next;
+            }
+            ordered.push(remaining.remove(selected).0);
+        }
+        ordered
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +228,43 @@ mod tests {
         }
         let ratio = heavy as f64 / light as f64;
         assert!((2.9..3.1).contains(&ratio), "{heavy} vs {light}");
+    }
+
+    #[test]
+    fn route_weights_multiply_close_and_ignore_sides_they_do_not_know() {
+        let mut weights = RouteWeights::new([2, 3, 4, 3]);
+        assert_eq!(weights.active(), [2, 3, 4]);
+        weights.apply(&[(3, 3), (4, 0), (5, 9)]);
+        assert_eq!(weights.active(), [2, 3]);
+        weights.apply(&[(3, 0)]);
+        assert_eq!(weights.active(), [2]);
+        weights.apply(&[(2, u32::MAX), (2, u32::MAX)]);
+        assert_eq!(weights.active(), [2], "a saturating product stays open");
+        assert_eq!(RouteWeights::new([]).active(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn a_weighted_order_keeps_every_open_side_once_and_follows_the_weights() {
+        let mut weights = RouteWeights::new([0, 1, 2]);
+        weights.apply(&[(0, 3), (1, 1), (2, 0)]);
+        let mut seen = [0u32; 6];
+        for seed in 0..10_000u64 {
+            // splitmix64: a different, well-spread long each call.
+            let mut state = seed;
+            let order = weights.order(|| {
+                state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^ (z >> 31)
+            });
+            assert_eq!(order.len(), 2);
+            assert!(order.contains(&0) && order.contains(&1), "{order:?}");
+            assert!(!order.contains(&2), "a closed side never comes up");
+            seen[usize::from(order[0])] += 1;
+        }
+        let ratio = f64::from(seen[0]) / f64::from(seen[1]);
+        assert!((2.7..3.3).contains(&ratio), "3:1 first picks: {seen:?}");
+        assert_eq!(RouteWeights::new([0, 1]).order(|| 0), [0, 1]);
     }
 }
