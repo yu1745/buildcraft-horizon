@@ -59,6 +59,11 @@ chunk() {
     rustc "$rustc" --edition 2024 --test "$root/tests/chunk.rs" -o "$out/chunk-tests"
     "$out/chunk-tests"
 }
+# The snapshot data, rules, rotation and security (wp20); no Horizon type.
+builders() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/builders.rs" -o "$out/builders-tests"
+    "$out/builders-tests"
+}
 # The bake tool as the importer runs it: five engine shells and the gate's 240 states.
 bake() {
     rm -rf -- "$out/bake-tool"
@@ -73,7 +78,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|builders|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -89,5 +94,6 @@ else
     mj
     marker
     chunk
+    builders
     bake
 fi

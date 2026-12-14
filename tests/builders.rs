@@ -1,0 +1,236 @@
+//! Host tests for work package 20's snapshot data: the byte codec, rotation, rules, required
+//! items and the security filters. No Horizon type is involved.
+
+#[path = "../src/models/json.rs"]
+pub mod json_impl;
+mod models {
+    pub use super::json_impl as json;
+}
+#[path = "../src/builders/snapshot/mod.rs"]
+mod snapshot;
+
+use std::collections::BTreeMap;
+
+use snapshot::nbt::Nbt;
+use snapshot::rules::{Lookup, RuleSet, Stack};
+use snapshot::schematic::{self, BlockKind, SchematicBlock};
+use snapshot::snap::{Header, Snapshot};
+
+struct Mock;
+
+impl Lookup for Mock {
+    fn item_for_block(&self, place: &str, _state: &str) -> Option<String> {
+        (!place.is_empty() && place != "minecraft:air").then(|| place.to_owned())
+    }
+
+    fn item_from_nbt(&self, tag: &Nbt) -> Option<Stack> {
+        let compound = tag.as_compound()?;
+        let id = compound.get("id").and_then(Nbt::as_str)?.to_owned();
+        let count = compound.get("Count").and_then(Nbt::as_i64).unwrap_or(1) as i32;
+        Some(Stack { item: id, count, data: None })
+    }
+
+    fn fluid_from_nbt(&self, tag: &Nbt) -> Option<(String, u32)> {
+        let compound = tag.as_compound()?;
+        Some((
+            compound.get("Fluid").and_then(Nbt::as_str)?.to_owned(),
+            compound.get("Amount").and_then(Nbt::as_i64).unwrap_or(1000) as u32,
+        ))
+    }
+}
+
+const RULES: &str = r#"[
+  {
+    "selectors": ["minecraft:chest", "minecraft:trapped_chest"],
+    "requiredExtractors": [
+      {"type": "item_from_block"},
+      {"type": "items_list", "path": ["Items"]}
+    ]
+  },
+  {
+    "selectors": ["minecraft:oak_door[half=lower]"],
+    "requiredExtractors": [{"type": "constant", "items": [{"item": "minecraft:oak_door"}]}]
+  },
+  {
+    "selectors": ["minecraft:oak_door[half=upper]"],
+    "requiredExtractors": []
+  },
+  {
+    "selectors": ["minecraft:oak_log"],
+    "requiredExtractors": [{"type": "constant", "items": [{"item": "minecraft:oak_log"}]}]
+  },
+  {
+    "selectors": ["minecraft:command_block"],
+    "ignore": true
+  }
+]"#;
+
+fn default_block(state: &str, place: &str, nbt: Option<Nbt>) -> SchematicBlock {
+    SchematicBlock {
+        kind: BlockKind::Default,
+        state: state.into(),
+        is_flowing: false,
+        required_offsets: Vec::new(),
+        ignored_properties: Vec::new(),
+        tile_nbt: nbt.map(|nbt| encode(&nbt)),
+        deferred: Vec::new(),
+        tile_rotation: 0,
+        place_block: place.into(),
+        update_offsets: Vec::new(),
+        replaceable: Vec::new(),
+    }
+}
+
+/// A minimal network NBT encoder for the tests: only compounds, strings, ints, bytes and lists.
+fn encode(tag: &Nbt) -> Vec<u8> {
+    fn type_of(tag: &Nbt) -> u8 {
+        match tag {
+            Nbt::Byte(_) => 1,
+            Nbt::Int(_) => 3,
+            Nbt::String(_) => 8,
+            Nbt::Compound(_) => 10,
+            Nbt::List(_) => 9,
+            _ => 0,
+        }
+    }
+    fn body(out: &mut Vec<u8>, tag: &Nbt) {
+        match tag {
+            Nbt::Byte(value) => out.push(*value as u8),
+            Nbt::Int(value) => out.extend_from_slice(&value.to_be_bytes()),
+            Nbt::String(text) => {
+                out.extend_from_slice(&(text.len() as u16).to_be_bytes());
+                out.extend_from_slice(text.as_bytes());
+            }
+            Nbt::Compound(entries) => {
+                for (key, value) in entries {
+                    out.push(type_of(value));
+                    out.extend_from_slice(&(key.len() as u16).to_be_bytes());
+                    out.extend_from_slice(key.as_bytes());
+                    body(out, value);
+                }
+                out.push(0);
+            }
+            Nbt::List(items) => {
+                out.push(items.first().map(type_of).unwrap_or(0));
+                out.extend_from_slice(&(items.len() as i32).to_be_bytes());
+                for item in items {
+                    body(out, item);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    out.push(10);
+    out.extend_from_slice(&0u16.to_be_bytes());
+    body(&mut out, tag);
+    out
+}
+
+fn decode(_: &[u8]) -> Option<Nbt> {
+    None
+}
+
+#[test]
+fn rules_match_properties_and_nbt() {
+    let rules = RuleSet::parse(RULES).unwrap();
+    let mut properties = BTreeMap::new();
+    properties.insert("half".into(), "lower".into());
+    assert_eq!(rules.matching("minecraft:oak_door", &properties, None).len(), 1);
+    properties.insert("half".into(), "upper".into());
+    assert_eq!(rules.matching("minecraft:oak_door", &properties, None).len(), 1);
+    assert!(rules.ignored("minecraft:command_block", &BTreeMap::new(), None));
+    let selector = snapshot::rules::Selector {
+        base: "minecraft:chest".into(),
+        expressions: vec![snapshot::rules::Expression {
+            key: vec!["Lock".into()],
+            operation: snapshot::rules::Compare::Equal,
+            value: Nbt::String("x".into()),
+        }],
+    };
+    let nbt = Nbt::compound([("Lock", Nbt::String("x".into()))]);
+    assert!(selector.matches("minecraft:chest", &BTreeMap::new(), Some(&nbt)));
+    assert!(!selector.matches("minecraft:chest", &BTreeMap::new(), None));
+}
+
+#[test]
+fn chest_contents_are_priced_and_stripped() {
+    let rules = RuleSet::parse(RULES).unwrap();
+    let mut properties = BTreeMap::new();
+    properties.insert("facing".into(), "north".into());
+    let matching = rules.matching("minecraft:chest", &properties, None);
+    assert_eq!(matching.len(), 1);
+    let paths = snapshot::rules::item_list_paths(&matching);
+    assert_eq!(paths, vec![vec!["Items".to_owned()]]);
+    let nbt = Nbt::compound([
+        ("Items", Nbt::List(vec![
+            Nbt::compound([("id", Nbt::String("minecraft:stone".into())), ("Count", Nbt::Byte(3))]),
+            Nbt::compound([("id", Nbt::String("minecraft:dirt".into())), ("Count", Nbt::Byte(1))]),
+        ])),
+        ("CustomName", Nbt::String("keep".into())),
+    ]);
+    let block = default_block("minecraft:chest[facing=north,type=single]", "minecraft:chest", Some(nbt.clone()));
+    let mut stripped = block.tile_nbt.as_deref().map(|_| nbt.clone()).unwrap();
+    schematic::strip_inventory_paths(&mut stripped, &paths);
+    assert!(stripped.get_path(&["Items".into()]).is_none());
+    assert!(stripped.get_path(&["CustomName".into()]).is_some());
+    let items = snapshot::rules::required_items(&matching, &block.state, &block.place_block, Some(&nbt), &Mock);
+    assert_eq!(items.len(), 3, "{items:?}");
+    let stone: i32 = items.iter().filter(|stack| stack.item == "minecraft:stone").map(|stack| stack.count).sum();
+    assert_eq!(stone, 3);
+    assert!(items.iter().any(|stack| stack.item == "minecraft:chest" && stack.count == 1));
+}
+
+#[test]
+fn doors_charge_once_and_never_for_the_upper_half() {
+    let rules = RuleSet::parse(RULES).unwrap();
+    let matching = rules.matching("minecraft:oak_door", &BTreeMap::from([("half".into(), "lower".into())]), None);
+    let block = default_block("minecraft:oak_door[facing=east,half=lower,hinge=left,open=false]", "minecraft:oak_door", None);
+    let items = schematic::block_required_items(&matching, &block, None, &Mock);
+    assert_eq!(items.iter().map(|stack| stack.count).sum::<i32>(), 1);
+    let upper = default_block("minecraft:oak_door[facing=east,half=upper,hinge=left,open=false]", "minecraft:oak_door", None);
+    assert!(schematic::block_required_items(&matching, &upper, None, &Mock).is_empty());
+    assert_eq!(schematic::second_half(&block.state), Some([0, 1, 0]));
+}
+
+#[test]
+fn blueprint_requirements_multiply_the_palette_count() {
+    let rules = RuleSet::parse(RULES).unwrap();
+    let mut blueprint = Snapshot::blueprint([2, 1, 2], 2);
+    blueprint.palette.push(default_block("minecraft:oak_log[axis=y]", "minecraft:oak_log", None));
+    for at in [[0, 0, 0], [1, 0, 0], [0, 0, 1]] {
+        blueprint.set_palette_index(at, 1);
+    }
+    blueprint.compute_key();
+    let items = blueprint.requirements(&rules, &Mock, &decode);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].item, "minecraft:oak_log");
+    assert_eq!(items[0].count, 3);
+}
+
+#[test]
+fn security_refuses_privileged_and_forged_blocks() {
+    let rules = RuleSet::parse(RULES).unwrap();
+    let command = default_block("minecraft:command_block[facing=up]", "minecraft:command_block", None);
+    assert!(schematic::validate_default(&command, &[], Some("minecraft:command_block".into())).is_err());
+    let log = default_block("minecraft:oak_log[axis=y]", "minecraft:oak_log", None);
+    let matching = rules.matching("minecraft:oak_log", &BTreeMap::new(), None);
+    assert!(schematic::validate_default(&log, &matching, Some("minecraft:oak_log".into())).is_ok());
+    let mut forged = log.clone();
+    forged.place_block = "minecraft:diamond_block".into();
+    assert!(schematic::validate_default(&forged, &matching, Some("minecraft:oak_log".into())).is_err());
+}
+
+#[test]
+fn header_survives_and_key_ignores_it() {
+    let mut snapshot = Snapshot::blueprint([1, 1, 1], 2);
+    snapshot.key.header = Some(Header { name: "named".into(), ..Header::default() });
+    snapshot.compute_key();
+    let bytes = snapshot.to_bytes();
+    let read = Snapshot::from_bytes(&bytes).unwrap();
+    assert_eq!(read.key.header.as_ref().unwrap().name, "named");
+    let mut renamed = read.clone();
+    renamed.key.header = Some(Header { name: "other".into(), ..Header::default() });
+    renamed.compute_key();
+    assert_eq!(renamed.key.hash, read.key.hash);
+}
