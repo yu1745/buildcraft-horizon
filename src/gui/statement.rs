@@ -117,7 +117,9 @@ pub fn popup_rects(rect: Rect, count: usize) -> Vec<Rect> {
     ];
     OFFSETS[..count.min(OFFSETS.len())]
         .iter()
-        .map(|[x, y]| Rect::new(rect.x + x * 18.0, rect.y + y * 18.0, 18.0, 18.0))
+        // `GuiElementStatementVariant.create`: the cells start one slot down and right of the
+        // target, then take `OFFSET_HOVER`'s steps.
+        .map(|[x, y]| Rect::new(rect.x + 18.0 + x * 18.0, rect.y + 18.0 + y * 18.0, 18.0, 18.0))
         .collect()
 }
 

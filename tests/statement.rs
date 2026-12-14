@@ -241,7 +241,7 @@ fn a_parameter_click_puts_the_cursor_item_in_and_takes_it_out_without_touching_t
 
     // The side-only parameter opens its two values, the current one first.
     let any = Parameter::GateSideOnly(false);
-    assert_eq!(any.possible(), vec![Parameter::GateSideOnly(true), Parameter::GateSideOnly(false)]);
+    assert_eq!(any.possible(), vec![Parameter::GateSideOnly(false), Parameter::GateSideOnly(true)]);
     assert!(any.on_click(None, Click::left(), 64).is_none());
 }
 
@@ -394,6 +394,10 @@ fn redstone_input_and_output_follow_the_gate_side_parameter() {
     assert!(!on.is_active(&mut world, ctx, &[]) && !off.is_active(&mut world, ctx, &[]));
 
     world.redstone = true;
+    // `StatementParamGateSideOnly`: the current value first, then the other, so the popup's
+    // first cell keeps it and the second on the parent slot switches.
+    assert_eq!(Parameter::GateSideOnly(false).possible(), [Parameter::GateSideOnly(false), Parameter::GateSideOnly(true)]);
+    assert_eq!(Parameter::GateSideOnly(true).possible(), [Parameter::GateSideOnly(true), Parameter::GateSideOnly(false)]);
     output.activate(&mut world, ctx, &[Some(Parameter::GateSideOnly(false))]);
     assert_eq!((world.output, world.output_side), (Some(15), None));
     output.activate(&mut world, ctx, &[Some(Parameter::GateSideOnly(true))]);

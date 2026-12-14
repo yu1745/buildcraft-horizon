@@ -89,10 +89,10 @@ pub fn flush(host: &mut dyn ClientHost) {
         return;
     }
     let Some(up) = UP.get() else { return };
-    let Some(token) = host
+    let token = host
         .screen_extra_data()
-        .and_then(|extra| extra.get(..4).and_then(|bytes| bytes.try_into().ok()).map(i32::from_le_bytes))
-    else {
+        .and_then(|extra| extra.get(..4).and_then(|bytes| bytes.try_into().ok()).map(i32::from_le_bytes));
+    let Some(token) = token else {
         return;
     };
     for (target, kind, data) in messages {

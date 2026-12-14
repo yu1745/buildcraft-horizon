@@ -276,10 +276,8 @@ impl Parameter {
     /// `IStatementParameter.getPossible`; `None` or an empty list means none.
     pub fn possible(&self) -> Vec<Parameter> {
         match self {
-            Self::GateSideOnly(specific) => vec![
-                Self::GateSideOnly(!specific),
-                Self::GateSideOnly(*specific),
-            ],
+            // `StatementParamGateSideOnly`: the current value first, then the other.
+            Self::GateSideOnly(specific) => vec![Self::GateSideOnly(*specific), Self::GateSideOnly(!specific)],
             Self::Custom { kind, .. } => parameter_types().get(kind).map_or_else(Vec::new, |ty| (ty.possible)(self)),
             _ => Vec::new(),
         }

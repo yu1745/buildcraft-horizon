@@ -296,7 +296,10 @@ class Game:
         self.wait(2)
         widgets = self.raw("ui", timeout=30)["widgets"]
         slot = next(widget for widget in widgets if widget["id"] == "slot-0")
-        self.origin = [slot["bounds"][0] - 8, slot["bounds"][1] - 208]
+        # `slot-0` is the player's first hotbar slot. A native screen draws its hotbar at
+        # `inventory_y + 58` (the host's `ContainerScreen` shift), and this panel's
+        # `inventory_y` is 236 - 82 = 154.
+        self.origin = [slot["bounds"][0] - 8, slot["bounds"][1] - 212]
         return widgets
 
     def at(self, x, y):
@@ -341,6 +344,21 @@ class Game:
                  for hook, calls, total, mean in re.findall(
                      r"(\S+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", report)}
         return {"report": report, "hooks": hooks}
+
+    def await_show(self, needle, timeout=10.0):
+        """The line of `bc statement show` once it contains `needle`.
+
+        A menu's statement edit travels as a payload; on the integrated server under load its
+        round trip is slower than a game tick, so a fixed `wait` cannot be used here.
+        """
+        deadline = time.monotonic() + timeout
+        line = ""
+        while time.monotonic() < deadline:
+            line = self.show()["line"]
+            if needle in line:
+                return line
+            time.sleep(0.1)
+        return line
 
 
 class Checks:
@@ -653,7 +671,7 @@ def params(game, checks):
     game.trigger("buildcraft:inventory.contains")
     game.open_menu()
     checks.that("params: the demo menu opens and the panel origin is the GUI baseline's position",
-                game.origin == [186, 66], game.origin)
+                game.origin == [186, 62], game.origin)
 
     game.given("minecraft:stone", 5)
     game.raw("click-slot", 0, timeout=30)
@@ -663,30 +681,34 @@ def params(game, checks):
                 held and held["item"] == "minecraft:stone" and held["count"] == 5, held)
     game.screenshot("params-before.png")
     game.click(28 + 9, 26 + 9)
-    game.wait(8)
     game.screenshot("params-after.png")
-    state = game.show()
+    line = game.await_show('stack:Some("minecraft:stone")x1')
     after = game.carried()
     checks.that("params: clicking the filter slot puts one stone in the parameter",
-                'stack:Some("minecraft:stone")x1' in state["line"], state["line"])
+                'stack:Some("minecraft:stone")x1' in line, line)
     checks.that("params: the cursor keeps all five stone", after and after["count"] == 5 and after["item"] == "minecraft:stone", after)
     game.raw("click-slot", 0, timeout=30)
     game.wait(3)
     checks.that("params: putting the stack back empties the cursor", game.carried() is None, game.carried())
     game.click(28 + 9, 26 + 9)
+    line = game.await_show("params=stack:Nonex0")
     checks.that("params: clicking again with an empty cursor clears the filter",
-                "params=stack:Nonex0" in game.show()["line"], game.show()["line"])
+                "params=stack:Nonex0" in line, line)
 
-    # GateSideOnly: the popup offers specific and any; both are chosen with a real click.
+    # GateSideOnly: BCCE's `GuiElementStatementVariant` puts the current value first, one slot
+    # down and right of the parameter, and the other value on the parameter itself.
     game.trigger("buildcraft:redstone.input.active", params=(("side", False),))
     game.click(28 + 9, 26 + 9)
+    game.wait(3)
     game.click(28 + 9, 26 + 9)
-    checks.that("params: the popup sets GateSideOnly to the specific side", "params=side:true" in game.show()["line"],
-                game.show()["line"])
+    line = game.await_show("params=side:true")
+    checks.that("params: the popup sets GateSideOnly to the specific side", "params=side:true" in line, line)
+    game.wait(6)
     game.click(28 + 9, 26 + 9)
-    game.click(28 - 9, 26 - 9)
-    checks.that("params: the popup switches GateSideOnly back to any side", "params=side:false" in game.show()["line"],
-                game.show()["line"])
+    game.wait(3)
+    game.click(28 + 9, 26 + 9)
+    line = game.await_show("params=side:false")
+    checks.that("params: the popup switches GateSideOnly back to any side", "params=side:false" in line, line)
 
     game.click(78 + 30, 26 + 7)
     once = game.show()["control"]
@@ -722,9 +744,10 @@ def persist(game, checks):
     checks.that("persist: statements, sides, parameters, control and work survive a new client",
                 same, {"before": before, "after": after})
     # The same values are in the block entity NBT, not just in the demo's menu.
-    raw = " ".join(game.raw("get-nbt", *DEMO, timeout=30).get("nbt", []))
+    raw = " ".join(game.command(f"data get block {DEMO[0]} {DEMO[1]} {DEMO[2]}"))
+    saved = before["trigger"][0]
     checks.that("persist: the saved NBT still holds the same trigger and action",
-                '"buildcraft:inventory.contains"' in raw or "buildcraft:inventory.contains" in raw, raw[:500])
+                saved in raw and before["action"][0] in raw, {"trigger": saved, "nbt": raw[:500]})
 
 
 def crop(image, box):
