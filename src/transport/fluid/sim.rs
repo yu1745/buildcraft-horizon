@@ -22,6 +22,39 @@ pub const DIRECTION_COOLDOWN: i32 = 60;
 pub const COOLDOWN_INPUT: i32 = -DIRECTION_COOLDOWN;
 pub const COOLDOWN_OUTPUT: i32 = DIRECTION_COOLDOWN;
 
+/// `PipeFlowFluids.FLOW_MULTIPLIER`: blocks a client tick the texture walks.
+pub const FLOW_MULTIPLIER: f64 = 0.016;
+
+/// Java's `Math.signum`: zero has no direction. Rust's `f64::signum` answers 1 for zero, which
+/// made a still pipe's centre texture walk.
+pub fn signed(value: f64) -> f64 {
+    if value > 0.0 {
+        1.0
+    } else if value < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
+/// The texture offset of one face's section after a client tick (`getOffsetsForRender`).
+pub fn face_offset(last: [f64; 3], ticks: i32, normal: [i32; 3]) -> [f64; 3] {
+    let mult = signed(f64::from(ticks));
+    std::array::from_fn(|axis| last[axis] + f64::from(normal[axis]) * (-FLOW_MULTIPLIER * mult))
+}
+
+/// The centre's offset: the sum of the six faces' directions, zero when they cancel.
+pub fn centre_offset(last: [f64; 3], ticks: [i32; 6]) -> [f64; 3] {
+    let mut direction = [0.0f64; 3];
+    for (face, value) in ticks.iter().enumerate() {
+        let normal = NORMAL[face];
+        for axis in 0..3 {
+            direction[axis] += f64::from(normal[axis]) * signed(f64::from(*value));
+        }
+    }
+    std::array::from_fn(|axis| last[axis] + signed(direction[axis]) * -FLOW_MULTIPLIER)
+}
+
 /// A fluid as a pipe holds it: comparable, cloneable, and able to say it is empty. The runtime
 /// type carries the game's id and components; the host tests use a bare name.
 pub trait Fluid: Clone + PartialEq + Debug {
@@ -1298,6 +1331,34 @@ mod tests {
         assert_ne!(pipe.snapshot(), base, "60 mB is not 50 mB");
         pipe.sections[0].amount = 50;
         assert_eq!(pipe.snapshot(), base, "back at 50 mB the saved state is the same again");
+    }
+
+    #[test]
+    fn a_still_pipe_does_not_scroll_its_texture() {
+        // Java's `Math.signum(0)` is 0; a face with no direction adds no offset, and a still
+        // centre composes to zero. This is the bug Rust's `f64::signum` hid.
+        assert_eq!(signed(0.0), 0.0);
+        assert_eq!(signed(1.0), 1.0);
+        assert_eq!(signed(-1.0), -1.0);
+        assert_eq!(face_offset([0.0; 3], 0, [1, 0, 0]), [0.0; 3]);
+        assert_eq!(centre_offset([0.0; 3], [0; 6]), [0.0; 3]);
+        // Equal and opposite flows cancel.
+        let mut ticks = [0; 6];
+        ticks[4] = 60; // west
+        ticks[5] = 60; // east
+        assert_eq!(centre_offset([0.0; 3], ticks), [0.0; 3]);
+    }
+
+    #[test]
+    fn an_east_flow_scrolls_only_x() {
+        let offset = face_offset([0.0; 3], 60, NORMAL[5]);
+        assert!(offset[0] < 0.0, "east walks -X: {offset:?}");
+        assert_eq!((offset[1], offset[2]), (0.0, 0.0), "no Y or Z scroll: {offset:?}");
+        let mut ticks = [0; 6];
+        ticks[5] = 60;
+        let centre = centre_offset([0.0; 3], ticks);
+        assert!(centre[0] < 0.0);
+        assert_eq!((centre[1], centre[2]), (0.0, 0.0));
     }
 
     #[test]

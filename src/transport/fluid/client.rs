@@ -12,7 +12,7 @@ use crate::transport::fluid::wire::{self, Entry};
 use crate::util::Pos;
 
 /// `PipeFlowFluids.FLOW_MULTIPLIER`: blocks a tick the texture walks.
-pub const FLOW_MULTIPLIER: f64 = 0.016;
+pub const FLOW_MULTIPLIER: f64 = super::sim::FLOW_MULTIPLIER;
 /// The most pipes a client keeps; the oldest leaves when it is full.
 const MAX_PIPES: usize = 8192;
 
@@ -67,33 +67,12 @@ impl Known {
                 continue;
             }
             if index == 6 {
-                let mut direction = [0.0f64; 3];
-                for face in 0..6 {
-                    if self.ticks[face] > 0 {
-                        let normal = crate::transport::fluid::sim::NORMAL[face];
-                        for axis in 0..3 {
-                            direction[axis] += f64::from(normal[axis]);
-                        }
-                    }
-                }
-                for face in 0..6 {
-                    if self.ticks[face] < 0 {
-                        let normal = crate::transport::fluid::sim::NORMAL[face];
-                        for axis in 0..3 {
-                            direction[axis] -= f64::from(normal[axis]);
-                        }
-                    }
-                }
-                for axis in 0..3 {
-                    direction[axis] = direction[axis].signum();
-                    self.offset[index][axis] += direction[axis] * -FLOW_MULTIPLIER;
-                }
+                let mut ticks = [0i32; 6];
+                ticks.copy_from_slice(&self.ticks[..6]);
+                self.offset[index] = super::sim::centre_offset(self.offset[index], ticks);
             } else {
-                let mult = self.ticks[index].signum() as f64;
-                let normal = crate::transport::fluid::sim::NORMAL[index];
-                for axis in 0..3 {
-                    self.offset[index][axis] = self.offset_last[index][axis] + f64::from(normal[axis]) * (-FLOW_MULTIPLIER * mult);
-                }
+                self.offset[index] =
+                    super::sim::face_offset(self.offset_last[index], self.ticks[index], super::sim::NORMAL[index]);
             }
             let mut wrap = [0.0f64; 3];
             for axis in 0..3 {
