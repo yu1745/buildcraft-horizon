@@ -247,8 +247,9 @@ class Game:
         if select:
             self.select(item)
 
-    def entities(self, radius=64):
-        return self.raw("entities", radius, timeout=30)["entities"]
+    def entities(self, radius=64, kind=None):
+        words = ["entities", radius] + ([kind] if kind else [])
+        return self.raw(*words, timeout=30)["entities"]
 
     def inventory(self):
         return self.raw("inventory", timeout=30)["counts"]
@@ -403,8 +404,8 @@ def robot_by_id(game, robot_id):
 
 def world_robot(game, entity_id=None, robot_id=None):
     query = entity_id if entity_id is not None else robot_id
-    for entity in game.entities(96):
-        if entity.get("kind", "").split(":")[-1] != "robot" and entity.get("kind") != ROBOT_KIND:
+    for entity in game.entities(96, ROBOT_KIND):
+        if entity.get("type") != ROBOT_KIND:
             continue
         if entity_id is not None and int(entity["id"]) != int(entity_id):
             continue
@@ -654,8 +655,8 @@ def chunk(game, checks):
     game.raw("tp", 4000.5, TOP, 4000.5, timeout=30)
     game.wait(60)
     checks.that("chunk: the chunk has unloaded (no robots within the old area after leaving)",
-                not [e for e in game.entities(32) if e.get("kind") == ROBOT_KIND],
-                game.entities(32))
+                not game.entities(32, ROBOT_KIND),
+                game.entities(32, ROBOT_KIND))
     game.raw("tp", 0.5, TOP, 6.5, timeout=30)
     game.hdb.loaded(300)
     game.wait(80)
@@ -982,7 +983,7 @@ def perf(game, checks):
         z = -10 + (index // 20)
         game.raw("summon", "minecraft:pig", x + 0.5, TOP, z + 0.5, "{NoAI:1b,Silent:1b}", timeout=30)
     game.wait(40)
-    pigs = [e for e in game.entities(64) if e.get("kind") in ("minecraft:pig", "pig")]
+    pigs = [e for e in game.entities(64, "minecraft:pig") if e.get("type") in ("minecraft:pig", "pig")]
     checks.that("perf: 200 vanilla mobs are present", len(pigs) >= 190, len(pigs))
 
     def profile(ticks=200):

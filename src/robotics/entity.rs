@@ -1052,7 +1052,7 @@ pub fn spawn(host: &mut dyn ServerHost, pos: [i32; 3], board: &str, energy: i64,
     let id = summon_centered(host, &dimension, center)?;
     let entity = host.entity(id)?;
     with_state(host, entity, |state| {
-        state.board_id = board_by_id(board).id.to_owned();
+        state.board_id = board_by_key(board).id.to_owned();
         state.battery.set_stored(energy);
         state.asleep = !awake;
         state.target = None;
