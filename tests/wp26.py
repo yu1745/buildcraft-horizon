@@ -896,13 +896,15 @@ def look(game, checks):
     game.raw("fill", -8, TOP, -8, 24, TOP + 12, 24, "minecraft:air", timeout=60)
     game.raw("fill", -8, TOP, -8, 24, TOP + 8, -7, "minecraft:black_concrete", timeout=60)
     game.raw("time", 18000)
-    # Stand a little to the side so the HUD crosshair never sits on the robot: the
-    # appearance comparisons must see RenderRobot's pixels, not the HUD overlay.
-    game.stand(6.3, TOP, 9.5)
-    game.raw("look", "180", "8", timeout=30)
+    # A level side view: the camera stands at the robot's centre height (the 8x8x8 top
+    # face is edge-on and invisible) and pitches down so the HUD crosshair lands below
+    # the robot instead of on it.
+    game.stand(4.5, TOP, 9.5)
+    game.raw("camera", "pose", 4.5, TOP + 0.5, 9.5, 180, 10, timeout=30)
+    game.wait(4)
     # Four directions of the same board.
     yaws = {"north": 180.0, "south": 0.0, "east": -90.0, "west": 90.0}
-    robot_box = (470, 300, 560, 430)
+    robot_box = (600, 210, 680, 300)
     for name, yaw in yaws.items():
         rid = spawn(game, (4, TOP, 2), "miner", CAPACITY)
         game.bc("robot", "aim", rid, yaw, 0)
@@ -1009,6 +1011,8 @@ def look(game, checks):
             palette_detail.update({"ours": ours, "baseline_pixels": base})
     checks.that("look: the station pixels use BCCE's robot_station palette, also present in the baseline",
                 palette_ok, palette_detail)
+    game.raw("camera", "off", timeout=30)
+    game.wait(2)
 
 
 def perf(game, checks):

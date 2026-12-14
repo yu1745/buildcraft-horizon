@@ -261,3 +261,45 @@ fn render_look_is_continuous_and_hidden_when_asleep_or_empty() {
     assert!(render_look(50_100, 100_000, false).red - half.red <= 1);
     assert_eq!(red_overlay_tint(128), 0x808080);
 }
+
+#[test]
+fn draw_input_has_only_body_and_overlays_never_cargo_or_wearables() {
+    // The renderer's only input is the fixed 40-byte RobotView: board, energy, sleep and aim.
+    // It has no cargo, held item, wearables, fluid, laser or itemActive fields, so none can
+    // reach RenderRobot's draw list.
+    let full = RobotView {
+        board_index: 6,
+        energy: 100_000,
+        capacity: 100_000,
+        ..RobotView::default()
+    };
+    assert_eq!(full.encode().len(), 40);
+    assert_eq!(RobotView::decode(&full.encode()), Some(full));
+    let layers = render_layers(&full);
+    assert_eq!(layers.body.kind, RenderLayerKind::Body);
+    assert_eq!(layers.body.texture, "robot_miner");
+    assert_eq!(layers.body.tint, 0xFFFFFF);
+    assert!(!layers.body.full_bright);
+    let red = layers.red.expect("full awake robot draws the red side overlay");
+    assert_eq!(red.kind, RenderLayerKind::RedOverlay);
+    // RenderRobot's brightness is a grey vertex colour multiplying the red overlay texture.
+    assert_eq!((red.texture, red.tint, red.full_bright), ("overlay_side", 0xFFFFFF, true));
+    let cyan = layers.cyan.expect("full awake robot draws the cyan bottom overlay");
+    assert_eq!(
+        (cyan.kind, cyan.texture, cyan.tint, cyan.full_bright),
+        (RenderLayerKind::CyanOverlay, "overlay_bottom", 0xFFFFFF, true)
+    );
+    // Asleep and zero charge draw the body alone.
+    let asleep = render_layers(&RobotView { asleep: true, ..full });
+    assert!(asleep.red.is_none() && asleep.cyan.is_none());
+    let empty = render_layers(&RobotView { energy: 0, ..full });
+    assert!(empty.red.is_none() && empty.cyan.is_none());
+    // The cube geometry is RenderRobot.renderRobotCube's six 8x8x8 faces.
+    assert_eq!(CUBE_FACES.len(), 6);
+    assert_eq!(CUBE_FACES[2].uv, [4.0, 8.0, 8.0, 4.0]);
+    for face in CUBE_FACES {
+        for corner in face.corners {
+            assert!(corner.iter().all(|value| value.abs() <= 0.25));
+        }
+    }
+}

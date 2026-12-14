@@ -1074,6 +1074,96 @@ pub fn red_overlay_tint(red: u8) -> u32 {
     red | (red << 8) | (red << 16)
 }
 
+/// The six faces of BCCE `RenderRobot.renderRobotCube` in Horizon's corner order and UV layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CubeFace {
+    pub corners: [[f32; 3]; 4],
+    pub uv: [f32; 4],
+}
+
+const MIN: f32 = -4.0 / 16.0;
+const MAX: f32 = 4.0 / 16.0;
+
+pub const CUBE_FACES: [CubeFace; 6] = [
+    CubeFace {
+        corners: [[MIN, MAX, MIN], [MIN, MAX, MAX], [MAX, MAX, MAX], [MAX, MAX, MIN]],
+        uv: [8.0, 4.0, 12.0, 0.0],
+    },
+    CubeFace {
+        corners: [[MIN, MIN, MAX], [MIN, MIN, MIN], [MAX, MIN, MIN], [MAX, MIN, MAX]],
+        uv: [4.0, 4.0, 8.0, 0.0],
+    },
+    CubeFace {
+        corners: [[MIN, MIN, MIN], [MIN, MAX, MIN], [MAX, MAX, MIN], [MAX, MIN, MIN]],
+        uv: [4.0, 8.0, 8.0, 4.0],
+    },
+    CubeFace {
+        corners: [[MAX, MIN, MAX], [MAX, MAX, MAX], [MIN, MAX, MAX], [MIN, MIN, MAX]],
+        uv: [12.0, 8.0, 16.0, 4.0],
+    },
+    CubeFace {
+        corners: [[MIN, MIN, MAX], [MIN, MAX, MAX], [MIN, MAX, MIN], [MIN, MIN, MIN]],
+        uv: [0.0, 8.0, 4.0, 4.0],
+    },
+    CubeFace {
+        corners: [[MAX, MIN, MIN], [MAX, MAX, MIN], [MAX, MAX, MAX], [MAX, MIN, MAX]],
+        uv: [8.0, 8.0, 12.0, 4.0],
+    },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RenderLayerKind {
+    Body,
+    RedOverlay,
+    CyanOverlay,
+}
+
+/// One cube layer the renderer submits: its texture under `entity/`, its 0xRRGGBB tint, and
+/// whether it is drawn at full bright. The only inputs are the robot's board and
+/// [`RenderLook`]; BCCE `RenderRobot` does not draw held items, wearables, lasers or fluid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderLayer {
+    pub kind: RenderLayerKind,
+    pub texture: &'static str,
+    pub tint: u32,
+    pub full_bright: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderLayers {
+    pub body: RenderLayer,
+    pub red: Option<RenderLayer>,
+    pub cyan: Option<RenderLayer>,
+}
+
+pub fn render_layers(view: &RobotView) -> RenderLayers {
+    let look = view.look();
+    let body = RenderLayer {
+        kind: RenderLayerKind::Body,
+        texture: view.board().robot_texture,
+        tint: 0xFFFFFF,
+        full_bright: false,
+    };
+    if !look.overlays {
+        return RenderLayers { body, red: None, cyan: None };
+    }
+    RenderLayers {
+        body,
+        red: Some(RenderLayer {
+            kind: RenderLayerKind::RedOverlay,
+            texture: "overlay_side",
+            tint: red_overlay_tint(look.red),
+            full_bright: true,
+        }),
+        cyan: look.cyan.then_some(RenderLayer {
+            kind: RenderLayerKind::CyanOverlay,
+            texture: "overlay_bottom",
+            tint: 0xFFFFFF,
+            full_bright: true,
+        }),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RobotView {
     pub board_index: u8,

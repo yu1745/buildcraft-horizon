@@ -10,11 +10,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
-use super::core::{red_overlay_tint, RobotView};
+use super::core::{render_layers, CubeFace, RobotView, CUBE_FACES};
 use super::entity::{MOD, VIEW};
 
-const MIN: f32 = -0.25;
-const MAX: f32 = 0.25;
 /// Horizon packs light as `sky | block << 8`, 16 per light level (`mobs::render::FULL_BRIGHT`).
 const FULL_BRIGHT: u32 = 0xF0_F0;
 
@@ -53,25 +51,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
 }
 
 fn cube(draw: &mut dyn BlockEntityDrawContext, sprite: &str, tint: u32) {
-    // RenderRobot.renderRobotCube's six quads, converted to Horizon's corner order and UV layout:
-    // Horizon maps corner 0..3 to (u0,v0), (u0,v1), (u1,v1), (u1,v0), and takes the face normal
-    // from (c1-c0) x (c2-c0). Taking BCCE's [v1, v4, v3, v2] with its UV rectangle V-flipped gives
-    // every world corner the same texel as RenderRobot and an outward normal.
-    let faces: [([[f32; 3]; 4], [f32; 4]); 6] = [
-        // up: BCCE corners (MIN,MAX,MIN) (MAX,MAX,MIN) (MAX,MAX,MAX) (MIN,MAX,MAX), UV 16,0..24,8
-        ([[MIN, MAX, MIN], [MIN, MAX, MAX], [MAX, MAX, MAX], [MAX, MAX, MIN]], [8.0, 4.0, 12.0, 0.0]),
-        // down: UV 8,0..16,8
-        ([[MIN, MIN, MAX], [MIN, MIN, MIN], [MAX, MIN, MIN], [MAX, MIN, MAX]], [4.0, 4.0, 8.0, 0.0]),
-        // north: UV 8,8..16,16
-        ([[MIN, MIN, MIN], [MIN, MAX, MIN], [MAX, MAX, MIN], [MAX, MIN, MIN]], [4.0, 8.0, 8.0, 4.0]),
-        // south: UV 24,8..32,16
-        ([[MAX, MIN, MAX], [MAX, MAX, MAX], [MIN, MAX, MAX], [MIN, MIN, MAX]], [12.0, 8.0, 16.0, 4.0]),
-        // west: UV 0,8..8,16
-        ([[MIN, MIN, MAX], [MIN, MAX, MAX], [MIN, MAX, MIN], [MIN, MIN, MIN]], [0.0, 8.0, 4.0, 4.0]),
-        // east: UV 16,8..24,16
-        ([[MAX, MIN, MIN], [MAX, MAX, MIN], [MAX, MAX, MAX], [MAX, MIN, MAX]], [8.0, 8.0, 12.0, 4.0]),
-    ];
-    for (corners, uv) in faces {
+    for CubeFace { corners, uv } in CUBE_FACES {
         let _ = draw.quad(sprite, corners, uv, tint);
     }
 }
@@ -85,20 +65,20 @@ impl EntityRenderer for RobotRenderer {
             .ok()
             .and_then(|shown| shown.get(&entity.id).copied())
             .unwrap_or_default();
-        let board = view.board();
-        let texture = format!("{MOD}:entity/{}", board.robot_texture);
+        let layers = render_layers(&view);
 
         draw.push();
         // The entity's feet are 0.25 below the 8x8x8 cube's centre.
         draw.translate([0.0, 0.25, 0.0]);
         draw.rotate_about([0.0, 1.0, 0.0], 180.0 - entity.yaw, [0.0; 3]);
-        cube(draw, &texture, 0xFFFFFF);
-        let look = view.look();
-        if look.overlays {
+        cube(draw, &format!("{MOD}:entity/{}", layers.body.texture), layers.body.tint);
+        if let Some(red) = layers.red {
             let light = draw.light();
             draw.set_light(FULL_BRIGHT);
-            cube(draw, &format!("{MOD}:entity/overlay_side"), red_overlay_tint(look.red));
-            cube(draw, &format!("{MOD}:entity/overlay_bottom"), 0xFFFFFF);
+            cube(draw, &format!("{MOD}:entity/{}", red.texture), red.tint);
+            if let Some(cyan) = layers.cyan {
+                cube(draw, &format!("{MOD}:entity/{}", cyan.texture), cyan.tint);
+            }
             draw.set_light(light);
         }
         draw.pop();
