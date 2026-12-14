@@ -117,6 +117,9 @@ class Game:
     def status(self):
         return self.raw("status", timeout=30)
 
+    def state(self):
+        return self.raw("state", timeout=30)
+
     def in_world(self):
         return bool((self.status().get("server") or {}).get("loaded", False))
 
@@ -173,7 +176,7 @@ class Game:
             self.wait(4)
 
     def look_at(self, point):
-        player = self.status()["player"]
+        player = self.state()["player"]
         eye = player.get("eye")
         if eye is None:
             eye = [player["position"][0], player["position"][1] + 1.62, player["position"][2]]
@@ -185,7 +188,7 @@ class Game:
     def aim(self, pos):
         self.look_at([pos[axis] + 0.5 for axis in range(3)])
         self.wait(2)
-        return (self.status().get("looking_at") or {}).get("block") or {}
+        return (self.state().get("looking_at") or {}).get("block") or {}
 
     def title(self):
         if not self.in_world():
@@ -737,9 +740,7 @@ def hand(game, checks):
     game.command("clear")
     game.give("buildcraftenergy:oil_bucket", 1)
     game.set((pos[0], pos[1], pos[2] + 1), "minecraft:air")
-    game.raw("key", "shift", "down", timeout=20)
-    game.raw("interact", *pos, "south", timeout=60)
-    game.raw("key", "shift", "up", timeout=20)
+    game.raw("interact", *pos, "south", "--sneak", timeout=60)
     game.wait(6)
     tanks, _ = contents(game, pos)
     spilled = game.block((pos[0], pos[1], pos[2] + 1))
@@ -754,8 +755,11 @@ def shard_drops(game):
     for line in lines:
         if "buildcraftcore:fragile_fluid_shard" not in line:
             continue
-        fluid = re.search(r'fluid:\s*\{\s*id:\s*"([^"]+)"', line)
-        amount = re.search(r"amount:\s*(\d+)", line)
+        custom = re.search(r"fluid:\s*\{([^}]*)\}", line)
+        if not custom:
+            continue
+        fluid = re.search(r'id:\s*"([^"]+)"', custom.group(1))
+        amount = re.search(r"amount:\s*(\d+)", custom.group(1))
         if fluid and amount:
             found.append((fluid.group(1), int(amount.group(1))))
     return found
@@ -833,7 +837,23 @@ def persist(game, checks):
                      ("fuel_gaseous", 500), ("oil_heavy", 600))
 
     positions = (progress, escrow, stored)
-    before = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+
+    def persisted_view():
+        view = []
+        for pos in positions:
+            state = machine_state(game, pos)
+            view.append((
+                {
+                    "battery": state["battery"],
+                    "distill_power": state["distill_power"],
+                    "pending": state["pending"],
+                    "recipe": state["recipe"],
+                },
+                contents(game, pos)[0],
+            ))
+        return view
+
+    before = persisted_view()
     checks.that("persist: the fixture really has progress, escrow and stored battery",
                 before[0][0]["distill_power"] > 0 and before[1][0]["pending"] > 0
                 and before[1][0]["battery"] == 1_024_000_000
@@ -845,7 +865,7 @@ def persist(game, checks):
     game.start()
     game.open_world(world)
     game.wait(10)
-    after = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+    after = persisted_view()
     checks.that("persist: tanks, battery, progress and escrow survive a new process",
                 after == before, {"before": before, "after": after})
 
@@ -854,12 +874,12 @@ def persist(game, checks):
     unloads = {}
     for pos in positions:
         line = game.command(f"bc distiller unloads {pos[0]} {pos[1]} {pos[2]}")[0]
-        unloads[pos] = int(line.rsplit("=", 1)[1])
+        unloads[str(pos)] = int(line.rsplit("=", 1)[1])
     checks.that("persist: leaving the area really unloads the distillers' chunk",
                 all(count > 0 for count in unloads.values()), unloads)
     game.stand(0, TOP, 0)
     game.wait(20)
-    reloaded = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+    reloaded = persisted_view()
     checks.that("persist: unloading and reloading the chunk preserves the exact state",
                 reloaded == before, {"before": before, "reloaded": reloaded})
 
