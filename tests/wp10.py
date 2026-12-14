@@ -722,7 +722,7 @@ def plugged(game, checks):
     game.setblock(pipe_at, pipe("gold_fluid"))
     game.setblock(sink, TANK)
     game.wait(20)
-    game.bc("plug", *pipe_at, "east", f"{NS}:plug_blocker")
+    game.bc("plug", *pipe_at, "east", f"{NS}:blocker")
     game.wait(10)
     game.bc("fpipe", "seed", *pipe_at, "water", 1000)
     game.wait(200)

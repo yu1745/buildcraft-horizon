@@ -452,9 +452,10 @@ impl<F: Fluid> Pipe<F> {
     /// Whether fluid of this pipe may leave by `side` (`PipeEventFluid.SideCheck`): an iron pipe
     /// only its facing side, a wooden one every side but the one it draws from, a diamond pipe's
     /// sides as its filters say, and a clay pipe preferring containers (handled in the order).
+    /// A side the pipe does not join has no capability at all (`getCapabilityFromPipe`).
     pub fn output_allowed(&self, side: u8) -> bool {
         if self.connected & (1 << side) == 0 {
-            return true; // The capability check that follows decides; BCCE checks it separately.
+            return false;
         }
         match self.params.router {
             Router::Iron => usize::from(side) == usize::try_from(self.dir).unwrap_or(usize::MAX),
@@ -1203,6 +1204,23 @@ mod tests {
         assert_eq!(pipe.sections[0].amount, 0);
         assert_eq!(pipe.sections[1].amount + sink.taken[1], 40);
         assert_eq!(pipe.sections[5].amount, 0);
+    }
+
+    #[test]
+    fn an_unconnected_face_sends_nothing() {
+        // BCCE asks `getCapabilityFromPipe(side)`, which is null for a side the pipe does not
+        // join (a missing neighbour or a blocking pluggable). A sink that would take the fluid
+        // must not be reached through an unconnected face.
+        let mut pipe = pipe("gold_fluid");
+        pipe.connected = 0;
+        pipe.fluid = Some(WATER);
+        pipe.sections[5].fill_internal(80, 1000, true);
+        let mut sink = Barrel::new(1 << 5);
+        for _ in 0..10 {
+            pipe.tick(&mut sink);
+        }
+        assert_eq!(sink.taken[5], 0, "fluid crossed an unconnected face");
+        assert_eq!(pipe.total(), 80, "the fluid stayed inside the pipe");
     }
 
     #[test]

@@ -432,10 +432,16 @@ struct Push<'a> {
     source: &'static str,
     to_container: bool,
     current: Pos,
+    /// The pipe's own joined sides: a face it does not join has no capability (BCCE's
+    /// `getCapabilityFromPipe` also refuses a face with a blocking pluggable).
+    connected: u8,
 }
 
 impl sim::Push<PipeFluid> for Push<'_> {
     fn accepts(&mut self, side: u8, fluid: &PipeFluid) -> bool {
+        if self.connected & (1 << side) == 0 {
+            return false;
+        }
         let pos = self.pos(side);
         let Some(neighbour) = self.level.block_state(&*self.host, pos) else { return false };
         if neighbour.block() == crate::transport::block_key() {
@@ -456,6 +462,9 @@ impl sim::Push<PipeFluid> for Push<'_> {
     }
 
     fn push(&mut self, side: u8, fluid: &PipeFluid, amount: u32) -> u32 {
+        if self.connected & (1 << side) == 0 {
+            return 0;
+        }
         let pos = self.pos(side);
         let Some(neighbour) = self.level.block_state(&*self.host, pos) else { return 0 };
         if neighbour.block() == crate::transport::block_key() {
@@ -545,6 +554,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             }
             let source = pipe.params.name;
             let to_container = pipe.params.to_container;
+            let connected = pipe.connected;
             let step = {
                 let mut push = Push {
                     server: &mut server,
@@ -554,6 +564,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                     source,
                     to_container,
                     current: pos,
+                    connected,
                 };
                 pipe.tick(&mut push)
             };
