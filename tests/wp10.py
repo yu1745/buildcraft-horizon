@@ -1013,9 +1013,8 @@ def void(game, checks):
     for _ in range(120):
         game.wait(10)
         left = tank(game, source)["amount"]
-        if left <= 200 and probe(game, gold)["total"] == 0:
+        if left <= 200 and all(probe(game, pos)["total"] == 0 for pos in (pipe_at, gold, sink)):
             break
-    game.wait(20)
     shards = game.shards()
     checks.that("void: the source looses the water and the void pipe holds none",
                 left <= 200 and probe(game, sink).get("total", 0) == 0 and not shards,
@@ -1551,7 +1550,11 @@ def render(game, checks):
                 b_empty_diff is None or b_empty_diff[4] < 50, b_empty_diff)
     game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 320000")
     game.raw("container", *engine, "minecraft:coal", 64, timeout=30)
-    game.wait(60)
+    # One push a piston stroke, and a cold Stirling engine's first one takes about a hundred ticks.
+    for _ in range(120):
+        game.wait(5)
+        if all(probe(game, (x, TOP, 4))["total"] > 0 for x in (2, 3, 4, 5)):
+            break
     full = capture("horizontal", line_camera, line_point)
     blue_full = blue_mask(full)
     b_full = bbox(blue_full)
