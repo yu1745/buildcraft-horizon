@@ -224,9 +224,20 @@ pub fn can_build(
     let Some(world) = level.block_state(&*host, pos) else {
         return false;
     };
-    let empty = host
-        .block_state_string(world)
-        .is_some_and(|name| is_air_name(&name));
+    let world_name = host.block_state_string(world).unwrap_or_default();
+    let mut empty = is_air_name(&world_name);
+    if !empty && block.kind == BlockKind::Fluid {
+        // `SchematicBlockFluid.canBuild`: a flowing block of the same fluid is replaced; a
+        // source already there still counts as not empty for a flowing blueprint cell.
+        let (world_id, properties) = rules::split_state(&world_name);
+        if world_id == block.block_id() && properties.get("level").is_some_and(|level| level != "0")
+            && !block.is_flowing
+        {
+            empty = true;
+        } else if world_id == block.block_id() && block.is_flowing {
+            empty = true;
+        }
+    }
     if !empty {
         if template {
             if !host.block_states().replaceable(world).unwrap_or(false) {

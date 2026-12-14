@@ -168,42 +168,48 @@ fn unique_compare(
 }
 
 pub fn sort_break_order(positions: &[[i32; 3]], center: [f64; 3], builder_pos: [i32; 3]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..positions.len()).collect();
-    order.sort_by(|left, right| {
-        unique_compare(
-            positions[*left],
-            positions[*right],
-            break_order_key(positions[*left], center, builder_pos),
-            break_order_key(positions[*right], center, builder_pos),
-        )
+    let mut keyed: Vec<(f64, [i32; 3], usize)> = positions
+        .iter()
+        .enumerate()
+        .map(|(index, pos)| (break_order_key(*pos, center, builder_pos), *pos, index))
+        .collect();
+    keyed.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| left.1.cmp(&right.1))
     });
-    order
+    keyed.into_iter().map(|(_, _, index)| index).collect()
 }
 
 pub fn sort_place_order(positions: &[[i32; 3]], builder_pos: [i32; 3]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..positions.len()).collect();
-    order.sort_by(|left, right| {
-        unique_compare(
-            positions[*left],
-            positions[*right],
-            place_order_key(positions[*left], builder_pos),
-            place_order_key(positions[*right], builder_pos),
-        )
+    let mut keyed: Vec<(f64, [i32; 3], usize)> = positions
+        .iter()
+        .enumerate()
+        .map(|(index, pos)| (place_order_key(*pos, builder_pos), *pos, index))
+        .collect();
+    keyed.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| left.1.cmp(&right.1))
     });
-    order
+    keyed.into_iter().map(|(_, _, index)| index).collect()
 }
 
 pub fn sort_check_order(positions: &[[i32; 3]], center: [f64; 3]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..positions.len()).collect();
-    order.sort_by(|left, right| {
-        unique_compare(
-            positions[*left],
-            positions[*right],
-            check_order_key(positions[*left], center),
-            check_order_key(positions[*right], center),
-        )
+    let mut keyed: Vec<(f64, [i32; 3], usize)> = positions
+        .iter()
+        .enumerate()
+        .map(|(index, pos)| (check_order_key(*pos, center), *pos, index))
+        .collect();
+    keyed.sort_by(|left, right| {
+        left.0
+            .partial_cmp(&right.0)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| left.1.cmp(&right.1))
     });
-    order
+    keyed.into_iter().map(|(_, _, index)| index).collect()
 }
 
 /// `pendingSlice`: up to `TASK_SCAN_BUDGET` entries from `order`, starting at `cursor`, that

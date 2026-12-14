@@ -40,6 +40,7 @@ SCHEMATIC = "buildcraftbuilders:schematic_single"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 PARTS = {
     "probe": ("probe:", ("wp21-probe-",)),
+    "mixed": ("mixed:", ("wp21-mixed-",)),
 }
 
 
@@ -299,6 +300,15 @@ def scan_one(game, table, blank=BLUEPRINT, timeout=60):
     return None
 
 
+def snapshot_hash(game):
+    lines = game.command("bc snapshot")
+    for line in lines:
+        match = re.match(r"([0-9a-f]{64}) ", line)
+        if match:
+            return match.group(1)
+    return None
+
+
 def click_widget(game, widget, target=None):
     ui = game.ui()
     bounds = ui[widget]["bounds"]
@@ -318,6 +328,85 @@ def builder_state(game, pos):
             key, value = part.split("=", 1)
             out[key] = value
     return out
+
+
+def resource_counts(game, pos):
+    out = {}
+    for stack in game.slots(pos)[1:]:
+        if stack:
+            out[stack["item"]] = out.get(stack["item"], 0) + stack["count"]
+    return out
+
+
+def state_parts(text):
+    match = re.match(r"([^\[\s]+)(?:\[([^\]]*)\])?", text.strip())
+    if not match:
+        return "", {}
+    properties = {}
+    if match.group(2):
+        for pair in match.group(2).split(","):
+            key, value = pair.split("=", 1)
+            properties[key] = value
+    return match.group(1), properties
+
+
+def turn_dir(direction, turns):
+    ring = ["north", "east", "south", "west"]
+    return ring[(ring.index(direction) + turns) % 4] if direction in ring else direction
+
+
+STAND_FOR = {
+    "south": ((0.5, 2.5), "south"),
+    "north": ((0.5, -2.5), "north"),
+    "east": ((2.5, 0.5), "east"),
+    "west": ((-2.5, 0.5), "west"),
+}
+
+
+def place_builder(game, builder, facing):
+    (dx, dz), face = STAND_FOR[facing]
+    game.give(BUILDER)
+    game.stand(builder[0] + dx, TOP, builder[2] + dz)
+    hit = game.aim((builder[0], TOP - 1, builder[2]), "up")
+    if "block" not in hit:
+        raise SystemExit(f"could not aim at the floor under the builder for {facing}")
+    game.click()
+    game.wait(6)
+    state = game.block(*builder)
+    if not (state.startswith(BUILDER) and f"facing={facing}" in state):
+        raise SystemExit(f"builder did not face {facing}: {state}")
+    return face
+
+
+def open_builder(game, builder, face):
+    game.raw("look-at", "block", *builder, face, timeout=30)
+    game.raw("interact", *builder, face, "--hold", 0.3, timeout=30)
+    game.wait(5)
+
+
+def charge_full(game, builder):
+    game.bc("builder", "charge", *builder, 16000)
+
+
+def wait_done(game, builder, checks, name, limit=400, keep_full=False):
+    seen = ""
+    for _ in range(limit):
+        if keep_full:
+            charge_full(game, builder)
+        game.wait(3)
+        seen = game.bc("builder", *builder)
+        if "done=true" in seen:
+            return seen
+    checks.that(f"{name}: the builder finishes", False, seen)
+    return seen
+
+
+def entity_near(game, kind, pos, radius=0.3):
+    lines = game.command(
+        f"data get entity @e[type={kind},x={pos[0]},y={pos[1]},z={pos[2]},distance=..{radius},limit=1]"
+    )
+    text = " ".join(lines)
+    return None if "found no entity" in text.lower() or "no entity" in text.lower() else text
 
 
 def probe(game, checks):
@@ -344,7 +433,7 @@ def probe(game, checks):
     builder = (0, TOP, 2)
     game.give(BUILDER)
     game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
-    hit = game.aim((builder[0], TOP, builder[2] - 1), "up")
+    hit = game.aim((builder[0], TOP - 1, builder[2]), "up")
     checks.that("probe: crosshair is on the floor where the builder will be placed", "block" in hit, hit)
     game.click()
     game.wait(6)
@@ -369,6 +458,11 @@ def probe(game, checks):
     game.bc("builder", "charge", *builder, 2000)
     game.raw("container", *builder, "minecraft:stone", 27, timeout=30)
     game.wait(10)
+    started = builder_state(game, builder)
+    low = started.get("low")
+    high = started.get("high")
+    checks.that("probe: the builder reports its building box",
+                low is not None and high is not None, started)
     seen = ""
     for _ in range(200):
         game.wait(5)
@@ -376,21 +470,206 @@ def probe(game, checks):
         if "done=true" in seen or "status=3" in seen:
             break
     data = builder_state(game, builder)
-    checks.that("probe: the builder finishes the 3x3x3 blueprint", data.get("done") == "true", seen)
-    base = (builder[0], TOP, builder[2] - 1)
+    checks.that("probe: the builder finishes the 3x3x3 blueprint",
+                data.get("done") == "true" and int(data.get("spent", "0")) > 0, seen)
+    low = [int(v) for v in re.findall(r"-?\d+", data["low"])]
+    high = [int(v) for v in re.findall(r"-?\d+", data["high"])]
     mismatches = []
-    for y in range(3):
-        for z in range(3):
-            for x in range(3):
-                pos = (base[0] + x, base[1] + y, base[2] + z)
-                want = "minecraft:air" if (x, y, z) == (1, 1, 1) else "minecraft:stone"
+    for y in range(low[1], high[1] + 1):
+        for z in range(low[2], high[2] + 1):
+            for x in range(low[0], high[0] + 1):
+                pos = (x, y, z)
+                local = (x - low[0], y - low[1], z - low[2])
+                want = "minecraft:air" if local == (1, 1, 1) else "minecraft:stone"
                 got = game.block(*pos)
                 if not got.startswith(want):
                     mismatches.append((pos, got, want))
     checks.that("probe: every cell matches the 3x3x3 blueprint", not mismatches, mismatches[:6])
+    checks.that("probe: the builder clears snapshot_type when the job ends",
+                "snapshot_type=none" in game.block(*builder), game.block(*builder))
     checks.that("probe: the blueprint went back to the resource slots after completing",
                 any(stack and stack.get("item") == BLUEPRINT for stack in game.slots(builder)),
                 game.slots(builder))
+
+
+SOURCE_ORIGIN = (10, TOP, 0)
+
+
+def source_pos(x, y, z):
+    return (SOURCE_ORIGIN[0] + x, SOURCE_ORIGIN[1] + y, SOURCE_ORIGIN[2] + z)
+
+
+def build_mixed_source(game):
+    """A 3x3x3 source with stairs, a bed, a door, a sign, a chest with contents, an engine, a
+    pipe, an enclosed water source and an item frame holding a diamond."""
+    x0, y0, z0 = SOURCE_ORIGIN
+    game.command(f"fill {x0} {y0} {z0} {x0 + 2} {y0 + 2} {z0 + 2} minecraft:stone")
+    game.set(*source_pos(0, 0, 0), "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
+    game.set(*source_pos(1, 0, 0), "minecraft:red_bed[facing=east,part=foot,occupied=false]")
+    game.set(*source_pos(2, 0, 0), "minecraft:red_bed[facing=east,part=head,occupied=false]")
+    game.set(*source_pos(0, 0, 2), "minecraft:oak_door[facing=east,half=lower,hinge=left,open=false,powered=false]")
+    game.set(*source_pos(0, 1, 2), "minecraft:oak_door[facing=east,half=upper,hinge=left,open=false,powered=false]")
+    game.set(*source_pos(1, 0, 2), "minecraft:oak_sign[rotation=8,waterlogged=false]")
+    game.set(*source_pos(1, 2, 0), "minecraft:chest[facing=north,type=single,waterlogged=false]")
+    game.command(f'data merge block {source_pos(1, 2, 0)[0]} {source_pos(1, 2, 0)[1]} {source_pos(1, 2, 0)[2]} '
+                 '{Items:[{Slot:0b,id:"minecraft:stone",count:5},{Slot:1b,id:"minecraft:diamond",count:2}]}')
+    game.command(f'data merge block {source_pos(1, 0, 2)[0]} {source_pos(1, 0, 2)[1]} {source_pos(1, 0, 2)[2]} '
+                 '{front_text:{messages:["hello","","",""],color:"black"}}')
+    game.set(*source_pos(0, 2, 2), "buildcraftcore:engine[type=stone,facing=north]")
+    game.set(*source_pos(2, 2, 2), "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
+    # Summon the item frame on the south face of the stone at local (2,2,0), holding a diamond.
+    fx, fy, fz = source_pos(2, 2, 0)
+    game.command(
+        f"summon minecraft:item_frame {fx + 0.5} {fy} {fz + 0.5} "
+        f'{{Facing:3b,block_pos:[I;{fx},{fy},{fz}],Item:{{id:"minecraft:diamond",count:1}}}}'
+    )
+    game.wait(6)
+    # Water last, so the enclosed source does not flow before its walls exist.
+    game.set(*source_pos(1, 1, 1), "minecraft:water[level=0]")
+    game.wait(6)
+
+
+def scan_mixed(game, checks):
+    build_mixed_source(game)
+    make_architect(game, (10, TOP, 4))
+    game.command(f"data merge block 10 {TOP} 4 "
+                 f"{{Min:[I;{SOURCE_ORIGIN[0]},{SOURCE_ORIGIN[1]},{SOURCE_ORIGIN[2]}],"
+                 f"Max:[I;{SOURCE_ORIGIN[0] + 2},{SOURCE_ORIGIN[1] + 2},{SOURCE_ORIGIN[2] + 2}],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    used = scan_one(game, (10, TOP, 4), timeout=60)
+    checks.that("mixed: the 3x3x3 mixed blueprint scans", used is not None, used)
+    click_widget(game, "slot-301", "slot-0")
+    game.raw("close", timeout=30)
+    game.wait(3)
+    hsh = snapshot_hash(game)
+    if hsh:
+        entities = game.command(f"bc snapshot entities {hsh}")
+        checks.that("mixed: the scan keeps the item frame with its diamond",
+                    any("minecraft:item_frame" in line and "minecraft:diamond" in line for line in entities),
+                    entities)
+    return hsh
+
+
+def mixed(game, checks):
+    """The 3x3x3 mixed blueprint built once in each cardinal facing, with full material audit."""
+    turns_for = {"south": 0, "west": 1, "north": 2, "east": 3}
+    for facing in ("south", "west", "north", "east"):
+        game.new_world(f"mixed-{facing}")
+        scan_mixed(game, checks)
+        builder = (0, TOP, 2)
+        face = place_builder(game, builder, facing)
+        open_builder(game, builder, face)
+        click_widget(game, "slot-0", "slot-300")
+        game.wait(6)
+        game.raw("close", timeout=30)
+        game.wait(3)
+        charge_full(game, builder)
+        loaded = builder_state(game, builder)
+        checks.that(f"mixed {facing}: the blueprint is loaded before building",
+                    loaded.get("kind") == "blueprint" and loaded.get("cells") == "27", loaded)
+        supplied = {
+            "minecraft:stone": 25,
+            "minecraft:red_bed": 2,
+            "minecraft:oak_door": 2,
+            "minecraft:oak_stairs": 2,
+            "minecraft:oak_sign": 2,
+            "minecraft:chest": 2,
+            "buildcraftenergy:engine_stone": 2,
+            "minecraft:item_frame": 2,
+            "minecraft:diamond": 4,
+        }
+        for item, count in supplied.items():
+            game.raw("container", *builder, item, count, timeout=30)
+        game.bc("fluid", "put", *builder, "water", 2000)
+        game.wait(6)
+        started = builder_state(game, builder)
+        if "low" not in started:
+            checks.that(f"mixed {facing}: builder state is readable", False, started)
+            continue
+        wait_done(game, builder, checks, f"mixed {facing}", keep_full=True)
+        state = builder_state(game, builder)
+        checks.that(f"mixed {facing}: the blueprint finishes in place",
+                    state.get("done") == "true" and state.get("placed") == "26"
+                    and state.get("correct") == "27", state)
+        low = [int(v) for v in re.findall(r"-?\d+", state["low"])]
+        high = [int(v) for v in re.findall(r"-?\d+", state["high"])]
+        turns = turns_for[facing]
+
+        def at(x, y, z):
+            local = [x, y, z]
+            turned = {
+                0: local,
+                1: [2 - z, y, x],
+                2: [2 - x, y, 2 - z],
+                3: [z, y, 2 - x],
+            }[turns]
+            return (low[0] + turned[0], low[1] + turned[1], low[2] + turned[2])
+
+        bad = []
+        checks_wanted = {
+            (0, 0, 0): ("minecraft:oak_stairs", {"facing": turn_dir("east", turns), "half": "bottom"}),
+            (1, 0, 0): ("minecraft:red_bed", {"facing": turn_dir("east", turns), "part": "foot"}),
+            (2, 0, 0): ("minecraft:red_bed", {"facing": turn_dir("east", turns), "part": "head"}),
+            (0, 0, 2): ("minecraft:oak_door", {"facing": turn_dir("east", turns), "half": "lower"}),
+            (0, 1, 2): ("minecraft:oak_door", {"facing": turn_dir("east", turns), "half": "upper"}),
+            (1, 0, 2): ("minecraft:oak_sign", {}),
+            (1, 2, 0): ("minecraft:chest", {"facing": turn_dir("north", turns)}),
+            (0, 2, 2): ("buildcraftcore:engine", {"type": "stone", "facing": turn_dir("north", turns)}),
+            (2, 2, 2): ("buildcrafttransport:pipe_holder", {"kind": "wood_item"}),
+            (1, 1, 1): ("minecraft:water", {"level": "0"}),
+        }
+        for y in range(3):
+            for z in range(3):
+                for x in range(3):
+                    got = game.block(*at(x, y, z))
+                    ident, props = state_parts(got)
+                    wanted = checks_wanted.get((x, y, z), ("minecraft:stone", {}))
+                    if ident != wanted[0]:
+                        bad.append(((x, y, z), got, wanted[0]))
+                        continue
+                    for key, value in wanted[1].items():
+                        if props.get(key) != value:
+                            bad.append(((x, y, z), got, f"{key}={value}"))
+        checks.that(f"mixed {facing}: every block state matches the rotated blueprint", not bad, bad[:8])
+        sign_text = " ".join(game.command(f"data get block {at(1, 0, 2)[0]} {at(1, 0, 2)[1]} {at(1, 0, 2)[2]}"))
+        checks.that(f"mixed {facing}: the sign keeps its text block entity", "hello" in sign_text, sign_text[:200])
+        chest_slots = game.slots(at(1, 2, 0))
+        checks.that(f"mixed {facing}: the chest deferred contents arrived in their slots",
+                    chest_slots[:2] == [{"count": 5, "item": "minecraft:stone"},
+                                        {"count": 2, "item": "minecraft:diamond"}], chest_slots[:4])
+        # The scan recorded the frame at [2.5, 2.5, 0.03125]; Horizon's ItemFrame
+        # bounds put the center 0.03125 from the attached block along its facing.
+        frame_local = {
+            0: (2.5, 2.5, 0.03125),
+            1: (3.0 - 0.03125, 2.5, 2.5),
+            2: (3.0 - 2.5, 2.5, 3.0 - 0.03125),
+            3: (0.03125, 2.5, 3.0 - 2.5),
+        }[turns]
+        frame_pos = [low[0] + frame_local[0], low[1] + frame_local[1], low[2] + frame_local[2]]
+        frame_nbt = entity_near(game, "minecraft:item_frame", frame_pos, 0.4)
+        want_facing = [3, 4, 2, 5][turns]
+        checks.that(f"mixed {facing}: the item frame is spawned at its rotated position",
+                    frame_nbt is not None and f"Facing:{want_facing}b" in frame_nbt.replace(" ", "")
+                    and "minecraft:diamond" in frame_nbt,
+                    frame_nbt[:300] if frame_nbt else "missing")
+        left = resource_counts(game, builder)
+        expected_left = {
+            "minecraft:stone": 3,
+            "minecraft:red_bed": 1,
+            "minecraft:oak_door": 1,
+            "minecraft:oak_stairs": 1,
+            "minecraft:oak_sign": 1,
+            "minecraft:chest": 1,
+            "buildcraftenergy:engine_stone": 1,
+            "minecraft:item_frame": 1,
+            "minecraft:diamond": 1,
+            BLUEPRINT: 1,
+        }
+        checks.that(f"mixed {facing}: materials balance exactly (supplied = used + left)",
+                    left == expected_left, f"left={left} expected={expected_left}")
+        fluid = game.bc("fluid", "contents", *builder)
+        checks.that(f"mixed {facing}: 1000 mB of water is left in the tanks after placing 1000 mB",
+                    "water" in fluid and "1000" in fluid, fluid)
 
 
 def main():

@@ -6,6 +6,7 @@
 //! a snapshot key changes or the chunk loads; each active builder keeps one decoded `Arc`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -27,7 +28,7 @@ use super::rules;
 use super::snapshot::nbt::Nbt;
 use super::snapshot::rotate;
 use super::snapshot::rules::Lookup as _;
-use super::snapshot::schematic::{self, BlockKind, DeferredStack, SchematicBlock};
+use super::snapshot::schematic::{self, BlockKind, DeferredStack, SchematicBlock, SchematicEntity};
 use super::snapshot::snap::{self, Kind, Snapshot};
 use super::storage;
 use super::task::{self, BreakTask, PlaceTask};
@@ -284,6 +285,46 @@ fn read_battery(nbt: &Compound) -> MjBattery {
     MjBattery::with_stored(task::BATTERY_CAPACITY, stored)
 }
 
+/// Power the saved builder state says was withdrawn from the battery for active (or refund-pending)
+/// work. Stable across reloads so a cancelled job can never refund the same microMJ twice.
+fn saved_power_refund(nbt: &Compound) -> i64 {
+    let Some(Tag::Compound(state)) = nbt.get(&BUILDER_STATE.into()) else { return 0 };
+    let mut refund = long(state, PENDING_POWER_REFUND).max(0);
+    for key in [BREAK_TASKS, PLACE_TASKS] {
+        if let Some(Tag::List(tasks)) = state.get(&key.into()) {
+            for task in tasks {
+                if let Tag::Compound(task) = task {
+                    refund = refund.saturating_add(long(task, "reservedPower").max(0));
+                }
+            }
+        }
+    }
+    refund
+}
+
+/// Put up to `amount` back in the battery and return what could not fit.
+fn refund_to_battery(nbt: &mut Compound, amount: i64) -> i64 {
+    if amount <= 0 {
+        return 0;
+    }
+    let mut battery = read_battery(nbt);
+    let room = battery.room();
+    let accepted = amount.min(room);
+    battery.set_stored(battery.stored().saturating_add(accepted));
+    put_battery(nbt, &battery);
+    amount - accepted
+}
+
+fn store_pending_refund(nbt: &mut Compound, pending: i64) {
+    if pending > 0 {
+        let mut state = Compound::new();
+        put_long(&mut state, PENDING_POWER_REFUND, pending);
+        nbt.insert(BUILDER_STATE.into(), Tag::Compound(state));
+    } else {
+        nbt.remove(&BUILDER_STATE.into());
+    }
+}
+
 fn hash_of(bytes: &[u8]) -> Option<[u8; 32]> {
     bytes.try_into().ok()
 }
@@ -382,6 +423,8 @@ struct Runtime {
     deferred_pending: BTreeSet<usize>,
     deferred_cursor: usize,
     failed_entities: BTreeSet<usize>,
+    entities: Vec<SchematicEntity>,
+    entities_present: Vec<bool>,
     turned: Vec<Option<TurnedBlock>>,
     need_material: bool,
     can_rotate: bool,
@@ -871,6 +914,8 @@ fn init_runtime(
     let base0 = base_poses[base_index];
     let turns = if can_rotate { snapshot.turns_for(facing) } else { 0 };
     let size = snapshot.turned_size(turns);
+    let entities: Vec<SchematicEntity> = snapshot.entities.iter().map(|entity| entity.rotated(snapshot.size, turns)).collect();
+    let entities_present = vec![false; entities.len()];
     let offset0 = snapshot.offset_pos(base0, turns);
     let direction = STEPS[(facing as usize ^ 1) % 6];
     let low = task::shift_off_builder(offset0, size, at, direction);
@@ -880,7 +925,7 @@ fn init_runtime(
     let cells = snapshot.cells();
     let palette_len = snapshot.palette.len();
     let mut battery = read_battery(nbt);
-    let mut pending_power_refund = 0i64;
+    let mut pending_power_refund = saved_power_refund(nbt);
     let mut placed = long(nbt, PLACED_COUNT);
     let mut broken = long(nbt, BROKEN_COUNT);
     let mut skipped = long(nbt, SKIPPED_COUNT);
@@ -888,23 +933,6 @@ fn init_runtime(
     let _ = (&mut placed, &mut broken, &mut skipped, &mut stuck);
     // A reloaded job refunds every saved reservation and rechecks the live world. This is the
     // same rule as `SnapshotBuilder.deserializeNBT`; no stale target is trusted.
-    if let Some(Tag::Compound(state)) = nbt.get(&BUILDER_STATE.into()) {
-        pending_power_refund = long(state, PENDING_POWER_REFUND).max(0);
-        if let Some(Tag::List(tasks)) = state.get(&BREAK_TASKS.into()) {
-            for task in tasks {
-                if let Tag::Compound(task) = task {
-                    pending_power_refund = pending_power_refund.saturating_add(long(task, "reservedPower").max(0));
-                }
-            }
-        }
-        if let Some(Tag::List(tasks)) = state.get(&PLACE_TASKS.into()) {
-            for task in tasks {
-                if let Tag::Compound(task) = task {
-                    pending_power_refund = pending_power_refund.saturating_add(long(task, "reservedPower").max(0));
-                }
-            }
-        }
-    }
     if pending_power_refund > 0 {
         let free = battery.room();
         battery.set_stored(battery.stored().saturating_add(pending_power_refund.min(free)));
@@ -942,6 +970,8 @@ fn init_runtime(
         deferred_pending: BTreeSet::new(),
         deferred_cursor: 0,
         failed_entities: BTreeSet::new(),
+        entities,
+        entities_present,
         turned: vec![None; palette_len],
         need_material,
         can_rotate,
@@ -1150,7 +1180,19 @@ fn is_ready_to_place(host: &mut dyn ServerHost, level: LevelRef, runtime: &Runti
             let Some(block) = runtime.snapshot.palette.get(palette_index as usize) else { return false };
             let rotated = block.rotated(runtime.turns);
             let Some(pos) = runtime.world_of(index) else { return false };
-            for offset in &rotated.required_offsets {
+            let mut required = rotated.required_offsets.clone();
+            if rotated.kind == BlockKind::Fluid {
+                // `SchematicBlockFluid.getRequiredBlockOffsets`: horizontal walls and the block
+                // below must be built first, or a source would flow into unbuilt cells.
+                required.extend([
+                    [1, 0, 0],
+                    [-1, 0, 0],
+                    [0, 0, 1],
+                    [0, 0, -1],
+                    [0, -1, 0],
+                ]);
+            }
+            for offset in &required {
                 let other = [pos[0] + offset[0], pos[1] + offset[1], pos[2] + offset[2]];
                 if let Some(other_index) = runtime.index_of_world(other)
                     && runtime.check_results.get(other_index).copied() != Some(task::CHECK_CORRECT)
@@ -1795,6 +1837,253 @@ fn process_deferred_inventory(
     runtime.deferred_pending.is_empty()
 }
 
+static NEXT_ENTITY_UUID: AtomicU64 = AtomicU64::new(1);
+
+fn entity_world_pos(runtime: &Runtime, entity: &SchematicEntity) -> [f64; 3] {
+    [
+        f64::from(runtime.low[0]) + entity.pos[0],
+        f64::from(runtime.low[1]) + entity.pos[1],
+        f64::from(runtime.low[2]) + entity.pos[2],
+    ]
+}
+
+fn entity_in_box(runtime: &Runtime, position: [f64; 3]) -> bool {
+    (0..3).all(|axis| {
+        let low = f64::from(runtime.low[axis]);
+        let high = low + f64::from(runtime.size[axis]);
+        position[axis] >= low && position[axis] < high
+    })
+}
+
+fn entity_requirements(host: &dyn Host, entity: &SchematicEntity) -> Option<Vec<rules::Stack>> {
+    let tag = super::nbt_convert::decode(&entity.nbt)?;
+    let matching = rules::matching_entity(&entity.kind, Some(&tag));
+    if !matching.iter().any(|rule| rule.capture) {
+        return None;
+    }
+    let resolver = rules::Resolver { host };
+    let mut merged = Vec::new();
+    for stack in super::snapshot::rules::required_entity_items(&matching, &tag, &resolver) {
+        rules::merge_stack_public(&mut merged, stack);
+    }
+    Some(merged)
+}
+
+fn entity_uuid(index: usize, runtime: &Runtime) -> Nbt {
+    let serial = NEXT_ENTITY_UUID.fetch_add(1, Ordering::Relaxed) ^ (index as u64).rotate_left(17);
+    let mut words = [0u32; 4];
+    for (slot, word) in words.iter_mut().enumerate() {
+        let mut value = serial ^ (slot as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        for byte in &runtime.hash[(slot * 8)..(slot * 8 + 8)] {
+            value = (value ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
+        }
+        *word = (value ^ (value >> 32)) as u32;
+    }
+    // UUID version 4 / RFC 4122 variant bits.
+    words[1] = (words[1] & 0xffff_0fff) | 0x0000_4000;
+    words[2] = (words[2] & 0x3fff_ffff) | 0x8000_0000;
+    Nbt::IntArray(words.iter().map(|word| *word as i32).collect())
+}
+
+fn spawn_entity(
+    host: &mut dyn ServerHost,
+    runtime: &Runtime,
+    index: usize,
+    entity: &SchematicEntity,
+) -> Option<()> {
+    let position = entity_world_pos(runtime, entity);
+    let hanging = [
+        runtime.low[0] + entity.hanging_pos[0],
+        runtime.low[1] + entity.hanging_pos[1],
+        runtime.low[2] + entity.hanging_pos[2],
+    ];
+    let mut tag = super::nbt_convert::decode(&entity.nbt)?;
+    schematic::strip_entity(&mut tag);
+    let Nbt::Compound(compound) = &mut tag else { return None };
+    compound.insert(
+        "Pos".into(),
+        Nbt::List(vec![Nbt::Double(position[0]), Nbt::Double(position[1]), Nbt::Double(position[2])]),
+    );
+    compound.insert("UUID".into(), entity_uuid(index, runtime));
+    let uses_block_pos = matches!(compound.get("block_pos"), Some(Nbt::IntArray(values)) if values.len() == 3);
+    let is_hanging = ["TileX", "TileY", "TileZ", "Facing"]
+        .iter()
+        .all(|key| compound.contains_key(*key));
+    if uses_block_pos {
+        compound.insert("block_pos".into(), Nbt::IntArray(hanging.to_vec()));
+        if compound.contains_key("Facing") {
+            compound.insert("Facing".into(), Nbt::Byte(entity.hanging_facing as i8));
+        }
+        if compound.contains_key("facing") {
+            let two_d = match entity.hanging_facing {
+                3 => 0,
+                4 => 1,
+                2 => 2,
+                5 => 3,
+                other => other.rem_euclid(4),
+            };
+            compound.insert("facing".into(), Nbt::Byte(two_d as i8));
+        }
+    } else if is_hanging {
+        compound.insert("TileX".into(), Nbt::Int(hanging[0]));
+        compound.insert("TileY".into(), Nbt::Int(hanging[1]));
+        compound.insert("TileZ".into(), Nbt::Int(hanging[2]));
+        compound.insert("Facing".into(), Nbt::Byte(entity.hanging_facing as i8));
+    } else {
+        let (mut yaw, pitch) = match compound.get("Rotation") {
+            Some(Nbt::List(list)) if list.len() >= 2 => {
+                let yaw = match &list[0] {
+                    Nbt::Float(value) => f64::from(*value),
+                    Nbt::Double(value) => *value,
+                    _ => 0.0,
+                };
+                let pitch = match &list[1] {
+                    Nbt::Float(value) => f64::from(*value),
+                    Nbt::Double(value) => *value,
+                    _ => 0.0,
+                };
+                (yaw, pitch)
+            }
+            _ => (0.0, 0.0),
+        };
+        if runtime.turns % 4 != 0 {
+            yaw += 90.0 * f64::from(runtime.turns % 4);
+        }
+        compound.insert(
+            "Rotation".into(),
+            Nbt::List(vec![Nbt::Float(yaw as f32), Nbt::Float(pitch as f32)]),
+        );
+    }
+    let data = super::nbt_convert::nbt_to_compound(&tag)?;
+    host.summon(&runtime.dimension, &entity.kind, position, data)?;
+    Some(())
+}
+
+fn entity_is_present(host: &mut dyn ServerHost, level: LevelRef, runtime: &Runtime, entity: &SchematicEntity) -> bool {
+    let expected = entity_world_pos(runtime, entity);
+    let Some(entities) = level.all_entities(&*host) else { return false };
+    for handle in entities {
+        let Some((position, kind)) = mod_api::backend_of(&*host)
+            .map(|backend| (backend.entity_position(handle), backend.entity_kind(handle)))
+            .and_then(|(position, kind)| Some((position?, kind?)))
+        else {
+            continue;
+        };
+        if kind.id(&*host) != entity.kind {
+            continue;
+        }
+        let distance = (0..3).map(|axis| (position[axis] - expected[axis]).powi(2)).sum::<f64>();
+        if distance < 0.01 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Spawn missing snapshot entities, kill capturable extras, and report whether every entity is
+/// in place. Spawning and removal require a full battery (`entity_required_buffer_fraction = 1`).
+fn execute_entities(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    runtime: &mut Runtime,
+    items: &mut [Option<ItemStack>],
+) -> bool {
+    if runtime.entities.is_empty() {
+        runtime.entities_present.clear();
+        return true;
+    }
+    let existing = level.all_entities(&*host).unwrap_or_default();
+    let mut seen: Vec<([f64; 3], String, EntityRef)> = Vec::new();
+    for entity in existing {
+        let Some((position, kind)) = mod_api::backend_of(&*host)
+            .map(|backend| (backend.entity_position(entity), backend.entity_kind(entity)))
+            .and_then(|(position, kind)| Some((position?, kind?)))
+        else {
+            continue;
+        };
+        if !entity_in_box(runtime, position) {
+            continue;
+        }
+        let id = kind.id(&*host).to_string();
+        if matches!(id.as_str(), "minecraft:player" | "minecraft:item" | "minecraft:experience_orb") {
+            continue;
+        }
+        seen.push((position, id, entity));
+    }
+    let mut matched = vec![false; runtime.entities.len()];
+    let mut extra = Vec::new();
+    for (position, id, handle) in &seen {
+        let mut found = None;
+        for (index, entity) in runtime.entities.iter().enumerate() {
+            if entity.kind != *id {
+                continue;
+            }
+            let expected = entity_world_pos(runtime, entity);
+            let distance = (0..3).map(|axis| (position[axis] - expected[axis]).powi(2)).sum::<f64>();
+            if distance < 0.01 {
+                found = Some(index);
+                break;
+            }
+        }
+        if let Some(index) = found {
+            matched[index] = true;
+        } else if rules::matching_entity(id, None).iter().any(|rule| rule.capture)
+            && Identifier::parse(id).ok().and_then(|id| host.item_key(&id)).is_some()
+        {
+            extra.push(*handle);
+        }
+    }
+    let battery_full = runtime.battery.stored() >= runtime.battery.capacity();
+    if !extra.is_empty() && battery_full {
+        for entity in extra {
+            if let Some(backend) = mod_api::backend_mut_of(&mut *host) {
+                let _ = backend.entity_discard(entity);
+            }
+        }
+    }
+    let missing: Vec<usize> = (0..runtime.entities.len())
+        .filter(|index| !matched[*index] && !runtime.failed_entities.contains(index))
+        .collect();
+    if !missing.is_empty() && battery_full {
+        for index in missing {
+            let entity = runtime.entities[index].clone();
+            let Some(needs) = entity_requirements(&*host, &entity) else {
+                runtime.failed_entities.insert(index);
+                continue;
+            };
+            let taken = if runtime.need_material && !needs.is_empty() {
+                match take_place_items(host, level, runtime.pos, items, &needs) {
+                    Some(stacks) => Some(stacks),
+                    None => continue,
+                }
+            } else {
+                None
+            };
+            if spawn_entity(host, runtime, index, &entity).is_none() {
+                if let Some(stacks) = taken {
+                    refund_item_stacks(host, level, runtime.pos, items, stacks);
+                }
+                runtime.failed_entities.insert(index);
+                continue;
+            }
+            if !entity_is_present(host, level, runtime, &entity) {
+                if let Some(stacks) = taken {
+                    refund_item_stacks(host, level, runtime.pos, items, stacks);
+                }
+                runtime.failed_entities.insert(index);
+                continue;
+            }
+            matched[index] = true;
+            runtime.display_dirty = true;
+        }
+    }
+    if matched != runtime.entities_present {
+        runtime.entities_present = matched;
+        runtime.display_dirty = true;
+    }
+    runtime.entities_present.iter().all(|present| *present) && runtime.failed_entities.is_empty()
+}
+
 fn refresh_display(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -1857,6 +2146,19 @@ fn refresh_display(
                     let Some(stack) = decode_deferred_stack(&*host, entry) else { continue };
                     let key = (stack.item.clone(), stack.data.clone());
                     *counts.entry(key).or_insert(0) += missing as i32;
+                }
+            }
+            for (index, entity) in runtime.entities.clone().iter().enumerate() {
+                if runtime.entities_present.get(index).copied().unwrap_or(false)
+                    || runtime.failed_entities.contains(&index)
+                {
+                    continue;
+                }
+                if let Some(needs) = entity_requirements(&*host, entity) {
+                    for stack in needs {
+                        let key = (stack.item.clone(), stack.data.clone());
+                        *counts.entry(key).or_insert(0) += stack.count.max(0);
+                    }
                 }
             }
             for ((item, data), count) in counts {
@@ -2003,6 +2305,13 @@ fn configure_base(host: &mut dyn ServerHost, runtime: &mut Runtime, builder_pos:
         .unwrap_or(builder_pos);
     runtime.turns = if runtime.can_rotate { runtime.snapshot.turns_for(facing) } else { 0 };
     runtime.size = runtime.snapshot.turned_size(runtime.turns);
+    runtime.entities = runtime
+        .snapshot
+        .entities
+        .iter()
+        .map(|entity| entity.rotated(runtime.snapshot.size, runtime.turns))
+        .collect();
+    runtime.entities_present = vec![false; runtime.entities.len()];
     let offset0 = runtime.snapshot.offset_pos(base0, runtime.turns);
     let direction = STEPS[(facing as usize ^ 1) % 6];
     runtime.low = task::shift_off_builder(offset0, runtime.size, builder_pos, direction);
@@ -2118,10 +2427,8 @@ fn tick_builder(
                 refund = refund.saturating_add(task.task.reserved);
                 state.release_place_reservation(&task);
             }
-            let mut battery = read_battery(nbt);
-            let free = battery.room();
-            battery.set_stored(battery.stored().saturating_add(refund.min(free)));
-            put_battery(nbt, &battery);
+            let leftover = refund_to_battery(nbt, refund);
+            store_pending_refund(nbt, leftover);
             changed = true;
         }
     }
@@ -2134,16 +2441,25 @@ fn tick_builder(
             for task in old.place_tasks.drain(..) {
                 refund = refund.saturating_add(task.task.reserved);
             }
-            let mut battery = read_battery(nbt);
-            let free = battery.room();
-            battery.set_stored(battery.stored().saturating_add(refund.min(free)));
-            put_battery(nbt, &battery);
+            let leftover = refund_to_battery(nbt, refund);
+            store_pending_refund(nbt, leftover);
             changed = true;
+        } else {
+            let pending = saved_power_refund(nbt);
+            if pending > 0 {
+                let leftover = refund_to_battery(nbt, pending);
+                store_pending_refund(nbt, leftover);
+                if leftover < pending {
+                    changed = true;
+                }
+            }
         }
         if snapshot_type_of(nbt).is_some() {
             put_text(nbt, SNAPSHOT_TYPE, "none");
             nbt.remove(&SNAP_KEY.into());
-            let _ = host.set_block_property(at, "snapshot_type", "none");
+            changed = true;
+        }
+        if host.set_block_property(at, "snapshot_type", "none") {
             changed = true;
         }
         put_flag(nbt, NEED_SYNC, true);
@@ -2172,6 +2488,8 @@ fn tick_builder(
             put_int(nbt, STATUS, -1);
             return (true, crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
         };
+        let _ = host.set_block_property(at, "snapshot_type", snapshot_type_name(Some(kind)));
+        nbt.remove(&BUILDER_STATE.into());
         runtime = Some(init);
         changed = true;
     }
@@ -2344,11 +2662,17 @@ fn tick_builder(
                     }
                 }
                 let inventories_done = process_deferred_inventory(host, level, runtime, items);
+                let entities_done = if matches!(runtime.kind, Kind::Blueprint) {
+                    execute_entities(host, level, runtime, items)
+                } else {
+                    true
+                };
                 refresh_display(host, level, runtime, false);
                 if runtime.unknown == 0 && runtime.correct == runtime.cells()
                     && runtime.break_tasks.is_empty()
                     && runtime.place_tasks.is_empty()
                     && inventories_done
+                    && entities_done
                 {
                     if let Some(next) = next_base_index(runtime) {
                         runtime.base_index = next;
@@ -2669,22 +2993,37 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
             runtime.need_material,
             runtime.can_rotate,
             runtime.can_excavate,
+            runtime.low,
+            runtime.high,
         )
     }));
     if let Some(r) = runtime {
         return format!(
-            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} need_material={} can_rotate={} can_excavate={}",
+            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} need_material={} can_rotate={} can_excavate={} low=[{},{},{}] high=[{},{},{}]",
             match r.0 { Kind::Blueprint => "blueprint", Kind::Template => "template" },
-            r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14, r.15, r.16, r.17, r.18, r.19, r.20, r.21, r.22
+            r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14, r.15, r.16, r.17, r.18, r.19, r.20, r.21, r.22,
+            r.23[0], r.23[1], r.23[2], r.24[0], r.24[1], r.24[2]
         );
     }
     let Some(level) = host.level(&dimension) else { return "none".into() };
     let data = host.block_entity(level, at).and_then(|entity| entity.data(host)).unwrap_or_default();
     let battery = read_battery(&data);
+    let low = position(&data, LOW).unwrap_or([0; 3]);
+    let high = position(&data, HIGH).unwrap_or([0; 3]);
+    let kind = text(&data, SNAPSHOT_TYPE).unwrap_or_else(|| "none".into());
+    let status = int(&data, STATUS);
+    let done = flag(&data, DONE, false);
+    let paused = flag(&data, PAUSED, false);
+    let base_index = int(&data, BASE_INDEX);
+    let placed = long(&data, PLACED_COUNT);
+    let broken = long(&data, BROKEN_COUNT);
+    let received = long(&data, "EnergyReceived").max(0);
+    let spent = long(&data, "EnergySpent").max(0);
     format!(
-        "kind=none status=-1 paused=false done=false battery={} capacity={} received=0 spent=0 reserved=0 pending_refund=0",
+        "kind={kind} status={status} paused={paused} done={done} battery={} capacity={} received={received} spent={spent} reserved=0 pending_refund=0 base_index={base_index} bases=0 placed={placed} broken={broken} break_tasks=0 place_tasks=0 deferred=0 unknown=0 correct=0 cells=0 need_material=false can_rotate=false can_excavate=false low=[{},{},{}] high=[{},{},{}]",
         battery.stored(),
-        battery.capacity()
+        battery.capacity(),
+        low[0], low[1], low[2], high[0], high[1], high[2]
     )
 }
 
