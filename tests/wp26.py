@@ -14,12 +14,14 @@
            the robot's stored-energy delta, with the 20 MJ/tick request cap
   cleanup  breaking a pipe, removing a station and killing a robot leave no reservations and
            drop exactly the robot, station, pipe and cargo
+  damage   no-source, falling-block, enemy and docked hits are refused; player hits drain the
+           battery, armor reduces by BCCE's formula, and an empty battery converts to drops
   look     RenderRobot's cube in four directions, 0/50/100% charge, asleep/awake, two boards,
            cargo not drawn, and the station's four states against the BCCE baseline
   perf     200 vanilla mobs with and without robots (entity_tick_pre extra <= 0.3 ms/tick), and
            20 moving robots (server <= 1.5 ms/tick plus the client frame time)
 
-  tests/wp26.py [--task wp26] [--only place,persist,chunk,move,power,cleanup,look,perf]
+  tests/wp26.py [--task wp26] [--only place,persist,chunk,move,power,cleanup,damage,look,perf]
   BC_CLIENT_CPUS selects the client's cores (tests/wp09.py's convention); the client is started
   and stopped by its own pid, never by name. Evidence goes to evidence/wp26/.
 """
@@ -47,6 +49,7 @@ ROBOT_KIND = "buildcraftrobotics:robot"
 STATION = "buildcraftrobotics:robot_station"
 STATION_ITEM = "buildcraftrobotics:robot_station"
 PIPE = "buildcrafttransport:pipe_holder"
+PIPE_ITEM = "buildcrafttransport:wood_item"
 WRENCH = "buildcraftcore:wrench"
 TOP = 200
 UNITS_MJ = 100  # BCCE ENERGY_UNITS_PER_MJ
@@ -54,7 +57,7 @@ MICRO_PER_UNIT = 10_000
 CAPACITY = 100_000
 STEP = 0.15
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("place", "persist", "chunk", "move", "power", "cleanup", "look", "perf")
+PARTS = ("place", "persist", "chunk", "move", "power", "cleanup", "damage", "look", "perf")
 WAYS = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
 
 
@@ -842,6 +845,9 @@ def cleanup(game, checks):
     game.new_world("cleanup")
     station = (4, TOP, 4)
     setup_station(game, station, "up")
+    # Keep the block under the pipe unbreakable: the pickaxe keeps swinging one tick after the
+    # pipe gives way, and a stone floor would drop a stray cobblestone into the count.
+    game.set((station[0], TOP - 1, station[2]), "minecraft:bedrock")
     make_robot_item(game, "miner", 30_000)
     game.command("gamemode survival")
     game.wait(2)
@@ -863,7 +869,7 @@ def cleanup(game, checks):
                 broke and robot_list(game) and station_info(game, station).get("state") in ("none", "", None),
                 (broke, game.block(station), robot_list(game)))
     checks.that("cleanup: the pipe and station dropped exactly once",
-                after_hold.get(PIPE, 0) - before_hold.get(PIPE, 0) == 1
+                after_hold.get(PIPE_ITEM, 0) - before_hold.get(PIPE_ITEM, 0) == 1
                 and after_hold.get(STATION_ITEM, 0) - before_hold.get(STATION_ITEM, 0) == 1,
                 {"before": before_hold, "after": after_hold})
     registry = game.bc("robot", "registry")
@@ -906,7 +912,132 @@ def cleanup(game, checks):
                 {"before": before, "after": after})
     registry = game.bc("robot", "registry")
     checks.that("cleanup: killing the robot leaves no loaded id, station claim or resource",
-                "resources=0" in registry and "loaded=0" in registry, registry)
+                fields(registry).get("resources") == "0" and fields(registry).get("loaded") == "0", registry)
+
+
+def damage(game, checks):
+    game.new_world("damage")
+    game.command("gamemode survival")
+    game.wait(2)
+
+    def info(robot_id):
+        return world_robot(game, robot_id=robot_id)
+
+    def clear():
+        game.command(f"kill @e[type={ROBOT_KIND}]")
+        game.command("kill @e[type=minecraft:item]")
+        game.command("kill @e[type=minecraft:zombie]")
+        game.command("kill @e[type=minecraft:falling_block]")
+        game.wait(6)
+
+    # 1. Sources BCCE's hurt refuses: no causing entity, an Enemy and a FallingBlock.
+    rid = spawn(game, (4, TOP, 2), "miner", 30_000)
+    game.wait(4)
+    before = info(rid)["energy"]
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:generic")
+    game.wait(4)
+    checks.that("damage: a hit with no causing entity is refused without draining the battery",
+                info(rid)["energy"] == before and robot_by_id(game, rid) is not None, info(rid))
+    game.raw("summon", "minecraft:zombie", 4.5, TOP + 1, 4.5, "{NoAI:1b,Silent:1b,Tags:[\"attacker\"]}", timeout=30)
+    game.wait(2)
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:mob_attack by @e[tag=attacker,limit=1]")
+    game.wait(4)
+    checks.that("damage: a hit whose causing entity is an Enemy is refused",
+                info(rid)["energy"] == before, info(rid))
+    game.command("kill @e[tag=attacker]")
+    game.raw("summon", "minecraft:falling_block", 4.5, TOP + 2, 2.5,
+             '{BlockState:{Name:"minecraft:sand"},NoGravity:1b,Time:1b,Tags:["attacker"]}', timeout=30)
+    game.wait(2)
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:falling_block by @e[tag=attacker,limit=1]")
+    game.wait(4)
+    checks.that("damage: a falling-block hit is refused",
+                info(rid)["energy"] == before, info(rid))
+    game.command("kill @e[tag=attacker]")
+    # 2. A player hit drains 26 MJ (2600 internal units) per point of damage, every time.
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(4)
+    mid = info(rid)
+    checks.that("damage: one point of player damage drains 2600 internal units (26 MJ)",
+                mid is not None and mid["energy"] == before - 2_600, (before, mid))
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(4)
+    after = info(rid)
+    checks.that("damage: a second hit is not blocked by an invulnerability window and robot health stays 1",
+                after is not None and after["energy"] == before - 5_200, after)
+    # 3. 2601 units survives with exactly 1 left.
+    game.bc("robot", "battery", rid, 2_601)
+    game.wait(2)
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(4)
+    left = info(rid)
+    checks.that("damage: stored - cost > 0 keeps the robot alive with the difference",
+                left is not None and left["energy"] == 1, left)
+    clear()
+    # 4. A docked robot refuses every hit.
+    station = (4, TOP, 4)
+    setup_station(game, station, "up")
+    make_robot_item(game, "miner", 30_000)
+    game.select(ROBOT)
+    aim_and_click_station(game, station, "up", checks, "damage-dock")
+    game.wait(8)
+    docked = robot_list(game)[0]
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(4)
+    checks.that("damage: a docked robot refuses the hit and stays linked",
+                robot_by_id(game, int(docked["id"]))["energy"] == 30_000
+                and station_info(game, station)["state"] == "linked",
+                (robot_by_id(game, int(docked["id"])), station_info(game, station)))
+    clear()
+    # 5. Wearing a diamond chestplate (defense 8) scales 2600 to 520, applied by a real click.
+    rid = spawn(game, (4, TOP, 2), "miner", 30_000)
+    game.wait(4)
+    game.give("minecraft:diamond_chestplate", 1, select=True)
+    game.stand(6.5, TOP, 2.5)
+    game.look_at(info(rid)["center"])
+    game.wait(2)
+    aimed = game.aimed_entity()
+    checks.that("damage: the crosshair is on the robot before wearing the chestplate",
+                aimed.get("id") == int(info(rid)["entity"]), aimed)
+    game.click()
+    game.wait(4)
+    worn = game.inventory().get("minecraft:diamond_chestplate", 0) == 0
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(4)
+    armored = info(rid)
+    checks.that("damage: a diamond chestplate scales the hit to 520 units and consumes the item",
+                worn and armored is not None and armored["energy"] == 30_000 - 520,
+                (worn, armored))
+    # 6. Exactly enough armor-reduced energy: stored - energy == 0 converts to drops.
+    game.bc("robot", "battery", rid, 520)
+    game.bc("robot", "give", rid, "minecraft:stone", 3)
+    game.wait(4)
+    before = game.holdings()
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(20)
+    after = game.holdings()
+    checks.that("damage: an absorbed hit leaving exactly 0 converts the robot to its packed item, cargo and chestplate",
+                robot_by_id(game, rid) is None
+                and after.get(ROBOT, 0) - before.get(ROBOT, 0) == 1
+                and after.get("minecraft:stone", 0) - before.get("minecraft:stone", 0) == 3
+                and after.get("minecraft:diamond_chestplate", 0) - before.get("minecraft:diamond_chestplate", 0) == 1,
+                {"before": before, "after": after, "robots": robot_list(game)})
+    registry = game.bc("robot", "registry")
+    checks.that("damage: the converted robot is gone from the registry",
+                fields(registry).get("loaded") == "0" and fields(registry).get("resources") == "0", registry)
+    # 7. Less than the hit cost (unarmored): also converts to drops, with no leftover claims.
+    rid = spawn(game, (4, TOP, 2), "miner", 100)
+    game.bc("robot", "give", rid, "minecraft:dirt", 2)
+    game.wait(4)
+    before = game.holdings()
+    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    game.wait(20)
+    after = game.holdings()
+    checks.that("damage: a battery below the hit cost converts to the packed robot and its two dirt",
+                robot_by_id(game, rid) is None
+                and after.get(ROBOT, 0) - before.get(ROBOT, 0) == 1
+                and after.get("minecraft:dirt", 0) - before.get("minecraft:dirt", 0) == 2,
+                {"before": before, "after": after})
+    clear()
 
 
 def look(game, checks):
@@ -1116,7 +1247,8 @@ def main():
             if part == "persist" and args.skip_reenter:
                 continue
             {"place": place, "persist": persist, "chunk": chunk, "move": move,
-             "power": power, "cleanup": cleanup, "look": look, "perf": perf}[part](game, checks)
+             "power": power, "cleanup": cleanup, "damage": damage, "look": look,
+             "perf": perf}[part](game, checks)
     finally:
         try:
             game.delete_worlds()

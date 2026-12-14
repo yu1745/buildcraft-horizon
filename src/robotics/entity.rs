@@ -1429,13 +1429,18 @@ fn convert_to_items(host: &mut dyn ServerHost, dimension: &str, entity: EntityRe
 /// `Hooks::living_incoming_damage`: BCCE `EntityRobot.hurt`. Refuses sources with no causing
 /// entity, falling blocks, enemies and a docked robot; bills the hit to the battery after the
 /// wearables' armor reduction, or converts the robot to its drops when the battery cannot pay.
-/// The damage itself is always canceled so the 1-point mob health never drops; a conversion that
-/// needs the server host (spawning drops, discarding) is queued for the robot's next tick.
+/// An absorbed hit reaches the engine as zero damage with no invulnerability ticks, so the hit
+/// counts (hurt animation and `/damage`'s success) without touching the 1-point mob health; a
+/// conversion that needs the server host (spawning drops, discarding) is queued for the next tick.
+/// `/kill`'s `generic_kill` has no causing entity and is let through so `living_drops` runs.
 pub fn living_incoming_damage(
-    _level: &mut dyn LevelRandomHost,
+    level: &mut dyn LevelRandomHost,
     event: &mut LivingIncomingDamageEvent<'_>,
 ) -> Flow {
     if event.kind != KIND || event.cancelled {
+        return Flow::Continue;
+    }
+    if event.source.damage_type == "minecraft:generic_kill" {
         return Flow::Continue;
     }
     let Ok(entity_id) = u32::try_from(event.entity) else { return Flow::Continue };
@@ -1463,6 +1468,12 @@ pub fn living_incoming_damage(
     let energy = damage_units(amount, hot.wearables.iter().copied());
     if hot.state.battery.survives_hit(energy) {
         hot.state.battery.stored -= energy;
+        // The hook only gets the level's attachment store, not a Host, so change the saved
+        // compound's battery in place; the next tick re-saves the whole state from the hot table.
+        patch_saved_battery(level, entity_id, &hot.state);
+        let view = view_of(&hot.state);
+        let _ = VIEW.set(level.attachments(), Holder::Entity(entity_id), view.encode());
+        hot.view = Some(view);
         hot.dirty = true;
         put_hot(hot);
     } else {
@@ -1471,7 +1482,21 @@ pub fn living_incoming_damage(
         }
         put_hot(hot);
     }
-    Flow::Cancel
+    event.container.set_new_damage(0.0);
+    event.container.set_post_attack_invulnerability_ticks(0);
+    Flow::Continue
+}
+
+fn patch_saved_battery(level: &mut dyn LevelRandomHost, entity: u32, state: &RobotState) {
+    let store = level.attachments();
+    if let Ok(Some(mut data)) = STATE.get_existing(store, Holder::Entity(entity)) {
+        let mut battery = Compound::new();
+        battery.insert("stored".into(), Tag::Long(state.battery.stored));
+        battery.insert("capacity".into(), Tag::Long(state.battery.capacity));
+        data.insert("battery".into(), Tag::Compound(battery));
+        data.insert("chargeRemainder".into(), Tag::Long(state.battery.charge_remainder));
+        let _ = STATE.set(store, Holder::Entity(entity), data);
+    }
 }
 
 fn can_manage(state: &RobotState, host: &dyn Host, player: PlayerRef) -> bool {
