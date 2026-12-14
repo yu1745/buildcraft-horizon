@@ -292,7 +292,9 @@ pub fn scan_entities(host: &mut dyn ServerHost, level: LevelRef, snapshot: &mut 
         else {
             continue;
         };
-        if !(0..3).all(|axis| position[axis] >= low[axis] && position[axis] <= high[axis]) {
+        // The box is half-open, exactly what `Snapshot::sanitize` accepts: a point on the
+        // upper edge belongs to the neighbouring box, not this one.
+        if !(0..3).all(|axis| position[axis] >= low[axis] && position[axis] < high[axis]) {
             continue;
         }
         let id = kind.id(&*host).to_string();
@@ -317,19 +319,25 @@ pub fn scan_entities(host: &mut dyn ServerHost, level: LevelRef, snapshot: &mut 
                 tag.remove_path(&path);
             }
         }
-        let Some(nbt) = nbt_convert::encode(&tag) else { continue };
         let local = [
             position[0] - low[0],
             position[1] - low[1],
             position[2] - low[2],
         ];
-        let hanging_pos = [local[0].floor() as i32, local[1].floor() as i32, local[2].floor() as i32];
+        let fallback = [local[0].floor() as i32, local[1].floor() as i32, local[2].floor() as i32];
+        let (hanging, hanging_facing) = schematic::hanging_from_nbt(&tag, fallback);
+        let hanging_pos = [
+            hanging[0] - snapshot.offset[0],
+            hanging[1] - snapshot.offset[1],
+            hanging[2] - snapshot.offset[2],
+        ];
+        let Some(nbt) = nbt_convert::encode(&tag) else { continue };
         snapshot.entities.push(SchematicEntity {
             kind: id,
             nbt,
             pos: local,
             hanging_pos,
-            hanging_facing: 2,
+            hanging_facing,
             rotation: 0,
         });
     }
@@ -551,7 +559,14 @@ impl BlockEntityPart for ArchitectEntity {
                     job.snapshot = snapshot;
                 }
                 job.snapshot.compute_key();
-                if !storage::save(host, &job.snapshot) {
+                // The saved bytes are the only copy the library ever reads back. If they do not
+                // decode (an entity outside the box, a bad palette), fail the save and keep the
+                // input instead of writing a snapshot that vanishes on the next load.
+                let reloads = Snapshot::from_bytes(&job.snapshot.to_bytes()).is_some();
+                if !reloads {
+                    put_flag(&mut nbt, SAVE_FAILED, true);
+                    put_text(&mut nbt, "Error", "snapshot does not load back");
+                } else if !storage::save(host, &job.snapshot) {
                     put_flag(&mut nbt, SAVE_FAILED, true);
                     put_text(&mut nbt, "Error", "cannot save snapshot");
                 } else if let Some(stack) = output_stack(&*host, &job.snapshot) {

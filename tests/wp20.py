@@ -56,6 +56,7 @@ PARTS = {
     "template": ("template:", ("wp20-template-",)),
     "rotate": ("rotate:", ("wp20-rotate-",)),
     "unloaded": ("unloaded:", ("wp20-unloaded-",)),
+    "hanging": ("hanging:", ("wp20-hanging-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -696,6 +697,80 @@ def unloaded(game, checks):
                 " 401x1x1 " in line, line)
     far = game.bc("snapshot", "block", hsh, 400, 0, 0)
     checks.that("unloaded: the far cell kept its block", "minecraft:stone" in far, far)
+    game.command("forceload remove 0 0")
+
+
+def hanging(game, checks):
+    """Item frames and paintings keep their attachment block and facing; the box edge is open."""
+    game.new_world("hanging")
+    game.command("forceload add 0 0")
+    game.wait(4)
+    game.set(0, TOP - 1, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 {{Min:[I;0,{TOP},0],Max:[I;5,{TOP + 2},5],Valid:1b,MarkerBox:0b}}")
+    frames = [((1, TOP + 1, 1), 2), ((3, TOP + 1, 1), 3), ((1, TOP + 1, 3), 4), ((3, TOP + 1, 3), 5)]
+    for (x, y, z), facing in frames:
+        game.command(f"summon minecraft:item_frame {x + 0.5} {y} {z + 0.5} "
+                     f'{{Facing:{facing}b,block_pos:[I;{x},{y},{z}]}}')
+    paintings = [((0, TOP, 0), 0), ((5, TOP, 0), 1), ((0, TOP, 5), 2), ((5, TOP, 5), 3)]
+    for (x, y, z), facing in paintings:
+        game.command(f"summon minecraft:painting {x + 0.5} {y} {z + 0.5} "
+                     f'{{facing:{facing}b,block_pos:[I;{x},{y},{z}],variant:"minecraft:kebab"}}')
+    # Exactly on the upper edge: the neighbour's half-open box, never this snapshot.
+    game.command(f"summon minecraft:armor_stand 6.0 {TOP} 2.5")
+    game.wait(6)
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 0))
+    checks.that("hanging: the box with frames and paintings scans", used is not None, used)
+    hsh = snapshot_hash(game)
+    lines = game.command(f"bc snapshot entities {hsh}") if hsh else []
+    checks.that("hanging: the entity on the box edge is left out",
+                "minecraft:armor_stand" not in " ".join(lines), lines)
+    # Item frames: 3D Facings 2..5 are north, south, west, east.
+    for (x, y, z), facing in frames:
+        want = f"hanging=[{x}, {y - TOP}, {z}] facing={facing}"
+        checks.that(f"hanging: the item frame at {x},{z} keeps its attachment and facing",
+                    any("minecraft:item_frame" in line and want in line for line in lines), lines)
+    # Paintings: 2D facings 0..3 are south, west, north, east (3, 4, 2, 5 in 3D).
+    for (x, y, z), facing in paintings:
+        want = f"hanging=[{x}, 0, {z}] facing={[3, 4, 2, 5][facing]}"
+        checks.that(f"hanging: the painting at {x},{z} keeps its attachment and facing",
+                    any("minecraft:painting" in line and want in line for line in lines), lines)
+    game.command("forceload remove 0 0")
+
+    # A painting whose centre is inside but whose attachment block is outside cannot be stored
+    # and read back; the scan must fail to save and leave the blank blueprint alone.
+    game.new_world("hangingfail")
+    game.command("forceload add 0 0")
+    game.wait(4)
+    game.set(0, TOP - 1, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 {{Min:[I;0,{TOP},0],Max:[I;5,{TOP + 2},5],Valid:1b,MarkerBox:0b}}")
+    # The 1x2 painting's centre (y=TOP) is inside the box but its attachment block (TOP-1) is
+    # below it; the snapshot cannot represent it, so the save must fail.
+    game.command(f"summon minecraft:painting 0.5 {TOP - 1} 1.5 "
+                 f'{{facing:2b,block_pos:[I;0,{TOP - 1},1],variant:"minecraft:wanderer"}}')
+    game.wait(6)
+    game.empty_hand()
+    game.give(BLUEPRINT)
+    game.stand(0.5, TOP, 2.5)
+    game.raw("look-at", "block", 0, TOP, 0, "south", timeout=30)
+    game.raw("interact", 0, TOP, 0, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    ui = game.ui()
+    game.raw("click-at", *[round(ui["slot-0"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(2)
+    game.raw("click-at", *[round(ui["slot-300"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    data = ""
+    for _ in range(60):
+        game.wait(2)
+        data = architect_data(game, (0, TOP, 0))
+        if "SaveFailed: 1b" in data:
+            break
+    slots = game.slots((0, TOP, 0))
+    checks.that("hanging: an entity outside the box fails the save, not the load",
+                "SaveFailed: 1b" in data and slots[1] is None and slots[0] and slots[0].get("item") == BLUEPRINT,
+                f"data={data} slots={slots}")
     game.command("forceload remove 0 0")
 
 

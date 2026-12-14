@@ -37,6 +37,26 @@ fn palette_full_rejects_a_new_state_but_keeps_known_ones() {
 }
 
 #[test]
+fn hanging_entities_take_their_block_and_facing_from_nbt() {
+    let frame = Nbt::compound([
+        ("block_pos", Nbt::IntArray(vec![1, 2, 3])),
+        ("Facing", Nbt::Byte(5)),
+    ]);
+    assert_eq!(schematic::hanging_from_nbt(&frame, [9, 9, 9]), ([1, 2, 3], 5));
+    // A painting's `facing` is a 2D direction: south 0, west 1, north 2, east 3.
+    for (raw, want) in [(0i8, 3u8), (1, 4), (2, 2), (3, 5)] {
+        let painting = Nbt::compound([
+            ("block_pos", Nbt::IntArray(vec![-4, 7, 8])),
+            ("facing", Nbt::Byte(raw)),
+        ]);
+        assert_eq!(schematic::hanging_from_nbt(&painting, [0, 0, 0]), ([-4, 7, 8], want));
+    }
+    // Anything else has no attachment position of its own and faces north.
+    let plain = Nbt::compound([("id", Nbt::String("minecraft:armor_stand".into()))]);
+    assert_eq!(schematic::hanging_from_nbt(&plain, [4, 5, 6]), ([4, 5, 6], 2));
+}
+
+#[test]
 fn rotation_keeps_the_properties_vanilla_keeps() {
     use snapshot::rotate::rotate_state;
 

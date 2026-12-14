@@ -215,7 +215,11 @@ fn snapshot_entities(host: &mut dyn ServerHost, hash: &str) -> Answer {
     }
     let mut out = String::new();
     for (index, entity) in snapshot.entities.iter().enumerate() {
-        let _ = write!(out, "{index} {} at={:?} ", entity.kind, entity.pos);
+        let _ = write!(
+            out,
+            "{index} {} at={:?} hanging={:?} facing={} ",
+            entity.kind, entity.pos, entity.hanging_pos, entity.hanging_facing
+        );
         if let Some(nbt) = crate::builders::nbt_convert::decode(&entity.nbt) {
             out.push_str("nbt=");
             snbt(&nbt, &mut out);

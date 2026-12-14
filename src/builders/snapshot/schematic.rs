@@ -94,6 +94,31 @@ pub struct SchematicEntity {
     pub rotation: u8,
 }
 
+/// The hanging block and facing of a saved entity, as BCCE reads them from the entity itself:
+/// `block_pos` (relative to the world) and the item frame's 3D `Facing` byte or the painting's
+/// 2D `facing` byte. Non-hanging entities keep `fallback` and north, like
+/// `SchematicEntityDefault.init`.
+pub fn hanging_from_nbt(tag: &Nbt, fallback: [i32; 3]) -> ([i32; 3], u8) {
+    let Some(compound) = tag.as_compound() else {
+        return (fallback, 2);
+    };
+    let pos = match compound.get("block_pos") {
+        Some(Nbt::IntArray(values)) if values.len() == 3 => [values[0], values[1], values[2]],
+        _ => fallback,
+    };
+    // Direction.get3DDataValue: down 0, up 1, north 2, south 3, west 4, east 5.
+    let facing = if let Some(value) = compound.get("Facing").and_then(Nbt::as_i64) {
+        value.rem_euclid(6) as u8
+    } else if let Some(value) = compound.get("facing").and_then(Nbt::as_i64) {
+        // Direction.from2DDataValue: south 0, west 1, north 2, east 3.
+        const TWO_D: [u8; 4] = [3, 4, 2, 5];
+        TWO_D[value.rem_euclid(4) as usize]
+    } else {
+        2
+    };
+    (pos, facing)
+}
+
 impl SchematicEntity {
     pub fn rotated(&self, size: [i32; 3], turns: u8) -> Self {
         let mut out = self.clone();
