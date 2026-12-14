@@ -919,9 +919,17 @@ def damage(game, checks):
     game.new_world("damage")
     game.command("gamemode survival")
     game.wait(2)
+    target = f"@e[type={ROBOT_KIND},limit=1]"
 
     def info(robot_id):
         return world_robot(game, robot_id=robot_id)
+
+    def hit(amount, kind, by=None):
+        words = ["damage", target, amount, kind] + (["by", by] if by else [])
+        reply = game.command(" ".join(str(word) for word in words))
+        if any("Only one entity is allowed" in line or "Unknown or incomplete" in line for line in reply):
+            raise SystemExit(f"damage command did not run: {reply}")
+        return reply
 
     def clear():
         game.command(f"kill @e[type={ROBOT_KIND}]")
@@ -934,13 +942,13 @@ def damage(game, checks):
     rid = spawn(game, (4, TOP, 2), "miner", 30_000)
     game.wait(4)
     before = info(rid)["energy"]
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:generic")
+    hit(1, "minecraft:generic")
     game.wait(4)
     checks.that("damage: a hit with no causing entity is refused without draining the battery",
                 info(rid)["energy"] == before and robot_by_id(game, rid) is not None, info(rid))
     game.raw("summon", "minecraft:zombie", 4.5, TOP + 1, 4.5, "{NoAI:1b,Silent:1b,Tags:[\"attacker\"]}", timeout=30)
     game.wait(2)
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:mob_attack by @e[tag=attacker,limit=1]")
+    hit(1, "minecraft:mob_attack", "@e[tag=attacker,limit=1]")
     game.wait(4)
     checks.that("damage: a hit whose causing entity is an Enemy is refused",
                 info(rid)["energy"] == before, info(rid))
@@ -949,18 +957,18 @@ def damage(game, checks):
         'summon minecraft:falling_block 4.5 ' + str(TOP + 2) + ' 2.5 '
         '{BlockState:{Name:"minecraft:sand"},NoGravity:1b,Time:1b,Tags:["attacker"]}')
     game.wait(2)
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:falling_block by @e[tag=attacker,limit=1]")
+    hit(1, "minecraft:falling_block", "@e[tag=attacker,limit=1]")
     game.wait(4)
     checks.that("damage: a falling-block hit is refused",
                 info(rid)["energy"] == before, info(rid))
     game.command("kill @e[tag=attacker]")
     # 2. A player hit drains 26 MJ (2600 internal units) per point of damage, every time.
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     mid = info(rid)
     checks.that("damage: one point of player damage drains 2600 internal units (26 MJ)",
                 mid is not None and mid["energy"] == before - 2_600, (before, mid))
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     after = info(rid)
     checks.that("damage: a second hit is not blocked by an invulnerability window and robot health stays 1",
@@ -968,7 +976,7 @@ def damage(game, checks):
     # 3. 2601 units survives with exactly 1 left.
     game.bc("robot", "battery", rid, 2_601)
     game.wait(2)
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     left = info(rid)
     checks.that("damage: stored - cost > 0 keeps the robot alive with the difference",
@@ -982,7 +990,7 @@ def damage(game, checks):
     aim_and_click_station(game, station, "up", checks, "damage-dock")
     game.wait(8)
     docked = robot_list(game)[0]
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     checks.that("damage: a docked robot refuses the hit and stays linked",
                 robot_by_id(game, int(docked["id"]))["energy"] == 30_000
@@ -1002,7 +1010,7 @@ def damage(game, checks):
     game.click()
     game.wait(4)
     worn = game.inventory().get("minecraft:diamond_chestplate", 0) == 0
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     armored = info(rid)
     checks.that("damage: a diamond chestplate scales the hit to 520 units and consumes the item",
@@ -1013,7 +1021,7 @@ def damage(game, checks):
     game.bc("robot", "give", rid, "minecraft:stone", 3)
     game.wait(4)
     before = game.holdings()
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(20)
     after = game.holdings()
     checks.that("damage: an absorbed hit leaving exactly 0 converts the robot to its packed item, cargo and chestplate",
@@ -1030,7 +1038,7 @@ def damage(game, checks):
     game.bc("robot", "give", rid, "minecraft:dirt", 2)
     game.wait(4)
     before = game.holdings()
-    game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:player_attack by @p")
+    hit(1, "minecraft:player_attack", "@p")
     game.wait(20)
     after = game.holdings()
     checks.that("damage: a battery below the hit cost converts to the packed robot and its two dirt",
