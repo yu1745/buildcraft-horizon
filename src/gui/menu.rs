@@ -139,16 +139,6 @@ pub fn open_positions() -> BTreeSet<Pos> {
     OPENINGS.lock().unwrap().iter().map(|opening| opening.pos).collect()
 }
 
-/// Whether some player may still have this machine's menu open.
-pub fn open_at(pos: Pos) -> bool {
-    OPENINGS.lock().unwrap().iter().any(|opening| opening.pos == pos)
-}
-
-/// Who last opened this machine's menu: the player a quick move belongs to.
-pub fn player_at(pos: Pos) -> Option<u128> {
-    OPENINGS.lock().unwrap().iter().rev().find(|opening| opening.pos == pos).map(|opening| opening.player)
-}
-
 /// How far from a block a player may be and still have its menu open: the block interaction range
 /// and four blocks more, as the game's own rule for a block menu reads (`menu_still_valid`).
 fn reach(creative: bool) -> f64 {
@@ -271,17 +261,6 @@ pub fn reloaded(host: &dyn ServerHost, level: LevelRef, pos: Pos) {
 pub fn grown(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
     let marked = SHORT.lock().unwrap().remove(&(host.dimension().to_owned(), event.pos));
     if marked {
-        *event.reply = BlockEntityTickReply::Changed;
-    }
-}
-
-/// Like [`grown`], for a machine that skips its own tick: `/data merge block` can replace the
-/// block entity's item list with a shorter one and does not mark [`SHORT`] (that mark comes from
-/// the host's load hook). A list shorter than the container's slots would leave the container
-/// with no slot to insert into, so answer `Changed` once and the host pads it back.
-pub fn padded(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>, slots: usize) {
-    grown(host, event);
-    if event.entity.items.len() < slots {
         *event.reply = BlockEntityTickReply::Changed;
     }
 }

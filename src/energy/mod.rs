@@ -959,9 +959,6 @@ static LAST_TIME: AtomicI64 = AtomicI64::new(0);
 /// The engine fields each table write last put in its block entity: an update tag whose values
 /// are still these is our own write coming back, not an outside `/data merge`.
 static WRITTEN: LazyLock<Mutex<BTreeMap<Pos, Seen>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-/// Player slots a quick move used up completely: the API's stack refuses a zero count, so the
-/// last one is left and cleared at the next level tick.
-static CLEAR_SLOTS: LazyLock<Mutex<Vec<(u128, u32)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// Inside a write of the table's own: the block entity's `setChanged` notice is ours, not a
 /// player's menu edit.
 static WRITING: AtomicBool = AtomicBool::new(false);
@@ -1333,11 +1330,6 @@ enum Outcome {
 /// for an outside write and written only when something changed), and an engine that can rest
 /// leaves the set. An idle level costs one lock and one empty-map check.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    for (uuid, slot) in std::mem::take(&mut *CLEAR_SLOTS.lock().unwrap()) {
-        if let Some(player) = host.player(uuid) {
-            let _ = player.set_inventory_slot(host, slot, None);
-        }
-    }
     let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
     state.removed.clear();
     // Read the two small tables once for the whole level, not once for each engine: an empty
@@ -1884,7 +1876,7 @@ impl BlockEntityPart for EnginePart {
         }
         let kind = util::int(&event.entity.nbt, "Type");
         let pos = event.pos;
-        let player = gui::menu::player_at(pos).and_then(|uuid| host.player(uuid));
+        let player = host.players().acting_player();
         let creative = player.and_then(|player| player.is_creative(&*host)).unwrap_or(false);
         let inventory_slot = event.slot.checked_sub(event.container_slots).map(|n| if n < 27 { (9 + n) as u32 } else { (n - 27) as u32 });
         match kind {
@@ -1915,7 +1907,7 @@ impl BlockEntityPart for EnginePart {
                         }
                         event.entity.items[slot] = Some(one);
                         if event.stack.count() == 1 {
-                            clear_later(player, inventory_slot);
+                            clear_later(player, inventory_slot, event.stack);
                         } else {
                             let _ = event.stack.set_count(event.stack.count() - 1);
                         }
@@ -1959,7 +1951,7 @@ impl BlockEntityPart for EnginePart {
                         }
                     }
                     if moved == event.stack.count() {
-                        clear_later(player, inventory_slot);
+                        clear_later(player, inventory_slot, event.stack);
                     } else {
                         let _ = event.stack.set_count(event.stack.count() - moved);
                     }
@@ -1972,9 +1964,11 @@ impl BlockEntityPart for EnginePart {
     }
 }
 
-fn clear_later(player: Option<PlayerRef>, slot: Option<u32>) {
+/// The slot a quick move used up: the API's stack refuses a zero count, so it is emptied as the
+/// tick ends, if it still holds what the move left there.
+fn clear_later(player: Option<PlayerRef>, slot: Option<u32>, left: &ItemStack) {
     if let (Some(player), Some(slot)) = (player, slot) {
-        CLEAR_SLOTS.lock().unwrap().push((player.uuid(), slot));
+        crate::factory::tank::empty_slot(player.uuid(), slot, left.clone());
     }
 }
 
@@ -1995,7 +1989,7 @@ fn apply_quick_move(
         None => {
             // The API's stack refuses a zero count: leave it and have the next level tick clear
             // the player's slot.
-            clear_later(player, slot);
+            clear_later(player, slot, stack);
         }
     }
 }

@@ -160,8 +160,8 @@ pub fn from_tank(host: &mut dyn ServerHost, pos: Pos, index: usize, stack: &Item
     Some(kept(stack, Some(filled_stack), creative))
 }
 
-fn give(host: &mut dyn ServerHost, pos: Pos, extra: ItemStack) {
-    if let Some(player) = crate::gui::menu::player_at(pos).and_then(|uuid| host.player(uuid)) {
+fn give(host: &mut dyn ServerHost, extra: ItemStack) {
+    if let Some(player) = host.players().acting_player() {
         let _ = player.give_stack(host, extra);
     }
 }
@@ -173,7 +173,7 @@ pub fn click(host: &mut dyn ServerHost, pos: Pos, index: usize, stack: &mut Opti
     if let Some(moved) = into_tank(host, pos, index, &carried, creative) {
         *stack = moved.carried;
         if let Some(extra) = moved.extra {
-            give(host, pos, extra);
+            give(host, extra);
         }
         super::wake(host.dimension(), pos, false);
         return true;
@@ -181,7 +181,7 @@ pub fn click(host: &mut dyn ServerHost, pos: Pos, index: usize, stack: &mut Opti
     if let Some(moved) = from_tank(host, pos, index, &carried, creative) {
         *stack = moved.carried;
         if let Some(extra) = moved.extra {
-            give(host, pos, extra);
+            give(host, extra);
         }
         super::wake(host.dimension(), pos, false);
         return true;
