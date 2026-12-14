@@ -78,7 +78,11 @@ struct Known {
 
 #[derive(Default)]
 struct Client {
+    /// The client ticks since the level came up. `report` counts them, once a tick however many
+    /// machines there are: the smoothers measure the gap between two messages with it.
     now: i64,
+    /// What the last report said, so the same state is not told twice.
+    told: String,
     machines: BTreeMap<Pos, Known>,
     alpha: Alpha,
     draws: u32,
@@ -104,7 +108,6 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, block: BlockKey) {
     let told = store::told(host, pos);
     let tanks: Vec<&'static str> = store::declared(block).map(|spec| spec.tanks.iter().map(|tank| tank.name).collect()).unwrap_or_default();
     let mut client = lock();
-    client.now += 1;
     let now = client.now;
     if client.machines.len() >= MAX_MACHINES && !client.machines.contains_key(&pos) {
         if let Some(oldest) = client.machines.keys().next().copied() {
@@ -135,6 +138,7 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, block: BlockKey) {
 pub fn reset() {
     let mut client = lock();
     client.now = 0;
+    client.told.clear();
     client.machines.clear();
     client.draws = 0;
     client.last.clear();
@@ -258,18 +262,35 @@ pub fn register_payloads(r: &mut dyn Registrar) {
     let _ = REPORT.set(payloads.play_to_server_typed(PayloadId("buildcraft:fluid_report".to_owned()), receive));
 }
 
-/// Once a second the client tells the server what it drew.
+/// A client tick. Once a second, and only when something it would say has changed, the client
+/// tells the server what it drew. The engine hands payloads to a busy guest one a turn, in order,
+/// so a payload every tick holds back every other one the mod sends (the GUI's text waited
+/// seconds behind this report).
 pub fn report(host: &mut dyn ClientHost) {
-    let (now, draws, alpha, machines, tanks, last) = {
-        let client = lock();
+    let message = {
+        let mut client = lock();
+        client.now += 1;
+        if client.now % 20 != 0 || client.machines.is_empty() {
+            return;
+        }
         let tanks = client.machines.values().map(|known| known.tanks.len() as i32).sum();
-        (client.now, client.draws, client.alpha, client.machines.len() as i32, tanks, client.last.clone())
+        let message = Report {
+            draws: client.draws as i32,
+            alpha: u8::from(client.alpha == Alpha::Half),
+            machines: client.machines.len() as i32,
+            tanks,
+            now: client.now as i32,
+            last: client.last.clone(),
+        };
+        let said = format!("{} {} {} {}", message.alpha, message.machines, message.tanks, message.last);
+        if said == client.told {
+            return;
+        }
+        client.told = said;
+        message
     };
-    if now % 20 != 0 {
-        return;
-    }
     if let Some(token) = REPORT.get() {
-        let _ = token.send(host, &Report { draws: draws as i32, alpha: u8::from(alpha == Alpha::Half), machines, tanks, now: now as i32, last });
+        let _ = token.send(host, &message);
     }
 }
 
