@@ -472,6 +472,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let amount = integer(argument("amount"))?;
             energy::set_tank(host, pos, index, &fluid, amount).then_some("tank set".to_owned()).ok_or_else(|| "no such tank".to_owned())
         })(),
+        "distiller" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            crate::factory::distiller::debug_line(host, pos).ok_or_else(|| "no distiller there".to_owned())
+        })(),
         "boom" => (|| -> Answer {
             let pos = block_pos(argument("pos"))?;
             let radius = integer(argument("radius"))? as f32;
@@ -680,6 +684,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc distiller <pos:block_pos>",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",

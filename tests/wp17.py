@@ -239,18 +239,13 @@ def engine(game, pos):
 
 
 def machine_state(game, pos):
-    text = game.hdb.data(" ".join(str(value) for value in pos))
-
-    def first(pattern, default=0):
-        match = re.search(pattern, text)
-        return int(match.group(1)) if match else default
-
-    recipe_match = re.search(r'distillRecipeKey:(?:"([^"]*)"|([^,}]+))', text)
+    line = game.command(f"bc distiller {pos[0]} {pos[1]} {pos[2]}")[0]
+    fields = dict(re.findall(r"(\w+)=([^\s]+)", line))
     return {
-        "battery": first(r"battery:\{stored:(-?\d+)L?"),
-        "distill_power": first(r"distillPower:(-?\d+)L?"),
-        "pending": first(r"pendingPowerRefund:(-?\d+)L?"),
-        "recipe": (recipe_match.group(1) or recipe_match.group(2)).strip() if recipe_match else "",
+        "battery": int(fields["battery"]),
+        "distill_power": int(fields["distill_power"]),
+        "pending": int(fields["pending"]),
+        "recipe": fields["recipe"],
     }
 
 

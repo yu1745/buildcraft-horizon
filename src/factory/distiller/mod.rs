@@ -186,6 +186,27 @@ fn save_state(host: &mut dyn ServerHost, pos: Pos, state: &DistillerState) {
     let _ = STATE.set(host, holder(pos), state.clone());
 }
 
+/// Operator view for the real-client acceptance script; the state lives in attachments, which
+/// vanilla `/data get block` does not include.
+pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let state = load_state(host, pos);
+    let visible = read_visible(host, pos);
+    Some(format!(
+        "battery={} distill_power={} pending={} recipe={} active={} power_average={} power_max={}",
+        state.battery,
+        state.distill_power,
+        state.pending_refund,
+        if state.recipe_key.is_empty() { "-" } else { &state.recipe_key },
+        u8::from(visible.active),
+        visible.power_average,
+        visible.power_max,
+    ))
+}
+
 fn stored_stack<'a>(stored: &'a store::Stored, name: &str) -> Option<&'a GameStack> {
     stored.tanks.iter().find(|(tank, _)| tank == name).and_then(|(_, fluid)| fluid.as_ref())
 }
