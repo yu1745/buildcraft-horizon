@@ -152,7 +152,7 @@ fn snapshot_block(host: &mut dyn ServerHost, hash: &str, local: [i32; 3]) -> Ans
     }
     let index = snapshot.palette_index(local).ok_or("outside the box")?;
     let block = snapshot.palette.get(index as usize).ok_or("palette index out of range")?;
-    let mut out = format!("index={index} state={}", block.state);
+    let mut out = format!("index={index} state={} flowing={}", block.state, block.is_flowing);
     if let Some(nbt) = block.tile_nbt.as_deref().and_then(crate::builders::nbt_convert::decode) {
         out.push_str(" tile=");
         snbt(&nbt, &mut out);
@@ -573,6 +573,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let hash = word(argument("hash"))?;
                 snapshot_entities(host, hash)
             })(),
+            Some("tells") => Ok(format!("save_failed_tells={}", crate::builders::architect::save_failed_tells())),
             _ => snapshots(host),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
@@ -785,6 +786,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot block <hash:word> <x:integer> <y:integer> <z:integer>",
         "bc snapshot turn <hash:word> <turns:integer>",
         "bc snapshot entities <hash:word>",
+        "bc snapshot tells",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

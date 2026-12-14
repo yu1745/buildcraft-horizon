@@ -58,6 +58,8 @@ PARTS = {
     "unloaded": ("unloaded:", ("wp20-unloaded-",)),
     "hanging": ("hanging:", ("wp20-hanging-",)),
     "dimensions": ("dimensions:", ("wp20-dimensions-",)),
+    "fluid": ("fluid:", ("wp20-fluid-",)),
+    "slots": ("slots:", ("wp20-slots-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -531,6 +533,8 @@ def scan(game, checks):
     line = game.bc("snapshot")
     checks.that("scan: the library holds the 3x3x3 blueprint", hsh is not None and " 3x3x3 " in line and " blueprint " in line, line)
     blocks = snapshot_blocks(game, hsh, (3, 3, 3))
+    checks.that("scan: an air cell is palette zero, not a second air entry",
+                "index=0 state=minecraft:air" in blocks[(0, 1, 1)], blocks[(0, 1, 1)])
     checks.that("scan: the stairs keep their state",
                 "minecraft:oak_stairs[facing=east" in blocks[(1, 0, 0)], blocks[(1, 0, 0)])
     checks.that("scan: the sign keeps its text block entity", "front_text" in blocks[(0, 0, 0)], blocks[(0, 0, 0)])
@@ -547,6 +551,9 @@ def scan(game, checks):
                 " | ".join(entities)[:600])
     checks.that("scan: the item frame keeps the item shown", any("minecraft:stone" in line for line in entities),
                 " | ".join(entities)[:600])
+    advancement = game.bc("advancement")
+    checks.that("scan: the owner is granted buildcraftbuilders:architect",
+                "buildcraftbuilders:architect/code_trigger" in advancement, advancement)
     return hsh
 
 
@@ -777,6 +784,12 @@ def hanging(game, checks):
     checks.that("hanging: an entity outside the box fails the save, not the load",
                 "SaveFailed: 1b" in data and slots[1] is None and slots[0] and slots[0].get("item") == BLUEPRINT,
                 f"data={data} slots={slots}")
+    game.wait(10)
+    chat = game.raw("chat-log", 20, timeout=30).get("chat") or []
+    tells = game.bc("snapshot", "tells")
+    checks.that("hanging: the owner is told the save failed",
+                "save_failed_tells=" in tells and not tells.endswith("=0"),
+                f"{tells} chat={chat}")
     game.command("forceload remove 0 0")
 
 
@@ -860,6 +873,156 @@ def dimensions(game, checks):
     text = "\n".join(game.command("bc snapshot"))
     checks.that("dimensions: after the restart the nether has only the nether entry",
                 text.count(" blueprint ") == 1 and '"nether"' in text and '"over"' not in text, text)
+
+
+def fluid(game, checks):
+    """A flowing level is `!source`, not `falling`: a channel from one source must say so."""
+    game.new_world("fluid")
+    game.command("forceload add 0 0")
+    game.wait(4)
+    # A walled 3x1x1 channel, one source at its west end.
+    game.command(f"fill -1 {TOP - 1} -1 4 {TOP - 1} 1 minecraft:stone")
+    game.command(f"fill -1 {TOP} -1 4 {TOP} 1 minecraft:stone")
+    game.command(f"fill 0 {TOP} 0 2 {TOP} 0 minecraft:air")
+    game.set(0, TOP - 1, 2, "minecraft:stone")
+    game.set(0, TOP, 0, "minecraft:water[level=0]")
+    game.wait(40)
+    states = [game.block(x, TOP, 0) for x in range(3)]
+    checks.that("fluid: the source fills the channel with flowing levels",
+                states[0].startswith("minecraft:water[level=0") and any("level=1" in s or "level=2" in s for s in states[1:]),
+                states)
+    make_architect(game, (0, TOP, 2))
+    game.command(f"data merge block 0 {TOP} 2 {{Min:[I;0,{TOP},0],Max:[I;2,{TOP},0],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 2))
+    checks.that("fluid: the channel scans", used is not None, used)
+    hsh = snapshot_hash(game)
+    source = game.bc("snapshot", "block", hsh, 0, 0, 0)
+    checks.that("fluid: the source is not flowing", "flowing=false" in source and "state=minecraft:water" in source, source)
+    for x in (1, 2):
+        cell = game.bc("snapshot", "block", hsh, x, 0, 0)
+        checks.that(f"fluid: the level at x={x} is flowing", "flowing=true" in cell and "state=minecraft:water" in cell, cell)
+    game.command("forceload remove 0 0")
+
+
+def slots(game, checks):
+    """Slot filters: the architect input and the two library inputs refuse by item kind."""
+    game.new_world("slots")
+    game.command("forceload add 0 0")
+    game.wait(4)
+    game.set(0, TOP - 1, 0, "minecraft:stone")
+    game.set(3, TOP - 1, 2, "minecraft:stone")
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 {{Min:[I;0,{TOP},0],Max:[I;0,{TOP},0],Valid:1b,MarkerBox:0b}}")
+
+    def click(widget, hold=3):
+        bounds = game.ui()[widget]["bounds"]
+        game.raw("click-at", round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2), timeout=30)
+        game.wait(hold)
+
+    def slot(pos, index):
+        values = game.slots(pos)
+        return values[index] if index < len(values) else None
+
+    # The architect input takes a snapshot, not cobblestone, even from a shift click.
+    game.empty_hand()
+    game.give("minecraft:cobblestone")
+    game.stand(0.5, TOP, 2.5)
+    game.raw("look-at", "block", 0, TOP, 0, "south", timeout=30)
+    game.raw("interact", 0, TOP, 0, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    click("slot-0")
+    click("slot-300")
+    slots_now = game.slots((0, TOP, 0))
+    checks.that("slots: cobblestone is refused by the architect input", slot((0, TOP, 0), 0) is None, slots_now)
+    click("slot-0")
+    game.wait(2)
+    game.raw("key", "shift", "down", timeout=30)
+    game.wait(2)
+    click("slot-0", hold=2)
+    game.raw("key", "shift", "up", timeout=30)
+    game.wait(4)
+    counts = game.raw("inventory", timeout=30)["counts"]
+    checks.that("slots: a shift click cannot push cobblestone into the architect",
+                slot((0, TOP, 0), 0) is None and counts.get("minecraft:cobblestone") == 1,
+                f"slots={game.slots((0, TOP, 0))} counts={counts}")
+    game.raw("close", timeout=30)
+    game.wait(3)
+
+    # A real scan gives a used blueprint for the library's download tests.
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 0))
+    checks.that("slots: a blank blueprint is accepted and scanned", used is not None, used)
+    click("slot-301")
+    click("slot-0")
+    game.raw("close", timeout=30)
+    game.wait(3)
+
+    game.set(3, TOP, 2, LIBRARY)
+    game.stand(3.5, TOP, 4.5)
+    game.raw("look-at", "block", 3, TOP, 2, "south", timeout=30)
+    game.raw("interact", 3, TOP, 2, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    ui = game.ui()
+    origin = (ui["slot-300"]["bounds"][0] - 175, ui["slot-300"]["bounds"][1] - 67)
+    game.raw("click-at", round(origin[0] + 80), round(origin[1] + 42), timeout=30)
+    game.wait(3)
+
+    # A used blueprint may be downloaded; it may not be uploaded.
+    click("slot-0")
+    click("slot-302")
+    checks.that("slots: a used blueprint is refused by the upload input", slot((3, TOP, 2), 2) is None,
+                game.slots((3, TOP, 2)))
+    click("slot-0")
+    click("slot-0")
+    click("slot-301")
+    checks.that("slots: a used blueprint is accepted by the download input", slot((3, TOP, 2), 1) is not None,
+                game.slots((3, TOP, 2)))
+    click("slot-301")
+    click("slot-0")
+    game.wait(2)
+
+    # A blank blueprint may be uploaded; it may not be downloaded.
+    game.empty_hand()
+    game.give(BLUEPRINT)
+    click("slot-0")
+    click("slot-301")
+    checks.that("slots: a blank blueprint is refused by the download input", slot((3, TOP, 2), 1) is None,
+                game.slots((3, TOP, 2)))
+    click("slot-0")
+    click("slot-0")
+    click("slot-302")
+    checks.that("slots: a blank blueprint is accepted by the upload input", slot((3, TOP, 2), 2) is not None,
+                game.slots((3, TOP, 2)))
+    click("slot-302")
+    click("slot-0")
+    game.wait(2)
+
+    # Cobblestone is refused by both inputs, directly and by shift click.
+    game.empty_hand()
+    game.give("minecraft:cobblestone")
+    click("slot-0")
+    click("slot-301")
+    checks.that("slots: cobblestone is refused by the library download input", slot((3, TOP, 2), 1) is None,
+                game.slots((3, TOP, 2)))
+    click("slot-0")
+    click("slot-0")
+    click("slot-302")
+    checks.that("slots: cobblestone is refused by the library upload input", slot((3, TOP, 2), 2) is None,
+                game.slots((3, TOP, 2)))
+    click("slot-0")
+    game.wait(2)
+    game.raw("key", "shift", "down", timeout=30)
+    game.wait(2)
+    click("slot-0", hold=2)
+    game.raw("key", "shift", "up", timeout=30)
+    game.wait(4)
+    counts = game.raw("inventory", timeout=30)["counts"]
+    checks.that("slots: a shift click cannot push cobblestone into the library",
+                slot((3, TOP, 2), 1) is None and counts.get("minecraft:cobblestone") == 1,
+                f"slots={game.slots((3, TOP, 2))} counts={counts}")
+    game.raw("close", timeout=30)
+    game.command("forceload remove 0 0")
 
 
 def copy(game, checks):

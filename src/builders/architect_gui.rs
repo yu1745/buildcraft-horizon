@@ -91,7 +91,7 @@ impl Menu for ArchitectMenu {
 
     fn press(
         &self,
-        _: &mut dyn ServerHost,
+        host: &mut dyn ServerHost,
         event: &mut MenuButtonEvent<'_>,
         id: Id,
         _: crate::gui::widget::Click,
@@ -112,6 +112,12 @@ impl Menu for ArchitectMenu {
             EXCAVATE => settings ^ 0b100,
             _ => return false,
         };
+        // BCCE masks `allowCreative` with the acting player's right to use it, on every press:
+        // creative mode or permission 2. A player without it can never switch it back on.
+        let can_creative = host
+            .player(event.context.player)
+            .is_some_and(|player| super::architect::can_use_creative(&*host, player));
+        let next = if can_creative { next } else { next & !1 };
         event.entity.nbt.insert("AllowCreative".into(), Tag::Byte(i8::from(next & 1 != 0)));
         event.entity.nbt.insert("CanRotate".into(), Tag::Byte(i8::from(next & 0b10 != 0)));
         event.entity.nbt.insert("CanExcavate".into(), Tag::Byte(i8::from(next & 0b100 != 0)));

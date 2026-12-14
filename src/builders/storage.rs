@@ -104,6 +104,36 @@ struct Library {
     /// A change happened where the overworld attachment could not be written.
     pending: bool,
     loaded: bool,
+    /// Content changes; the sorted list and its row numbers are only rebuilt when it moves.
+    generation: u64,
+    sorted_generation: u64,
+    sorted: Vec<[u8; 32]>,
+    rows: BTreeMap<[u8; 32], usize>,
+}
+
+impl Library {
+    fn bump(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Sort by name and hash once per content change, keeping each row's content key.
+    fn ensure_sorted(&mut self) {
+        if self.sorted_generation == self.generation {
+            return;
+        }
+        let mut keys: Vec<([u8; 32], String)> = self
+            .snapshots
+            .iter()
+            .map(|(hash, snapshot)| {
+                let name = snapshot.key.header.as_ref().map_or_else(String::new, |header| header.name.clone());
+                (*hash, name.to_lowercase())
+            })
+            .collect();
+        keys.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+        self.rows = keys.iter().enumerate().map(|(index, (hash, _))| (*hash, index)).collect();
+        self.sorted = keys.into_iter().map(|(hash, _)| hash).collect();
+        self.sorted_generation = self.generation;
+    }
 }
 
 static LIBRARY: LazyLock<Mutex<Library>> = LazyLock::new(|| Mutex::new(Library::default()));
@@ -209,6 +239,7 @@ pub fn load(host: &mut dyn ServerHost, dimension: &str) {
         }
         library.dirty = true;
     }
+    library.bump();
     library.loaded = true;
 }
 
@@ -260,6 +291,7 @@ pub fn save(host: &mut dyn ServerHost, snapshot: &Snapshot) -> bool {
         _ => {}
     }
     library.snapshots.insert(hash, snapshot.clone());
+    library.bump();
     if store_record(&mut library.pages, hash, snapshot.to_bytes()) {
         library.dirty = true;
     }
@@ -283,13 +315,29 @@ pub fn has(host: &mut dyn ServerHost, key: &Key) -> bool {
 /// Every key, by name and then by hash, as BCCE's client library sorts.
 pub fn list(host: &mut dyn ServerHost) -> Vec<Key> {
     ensure_loaded(host);
-    let Ok(library) = LIBRARY.lock() else { return Vec::new() };
-    let mut keys: Vec<Key> = library.snapshots.values().map(|snapshot| snapshot.key.clone()).collect();
-    keys.sort_by(|a, b| {
-        let name = |key: &Key| key.header.as_ref().map_or_else(String::new, |header| header.name.clone());
-        name(a).to_lowercase().cmp(&name(b).to_lowercase()).then(a.hex().cmp(&b.hex()))
-    });
-    keys
+    let Ok(mut library) = LIBRARY.lock() else { return Vec::new() };
+    library.ensure_sorted();
+    let hashes = library.sorted.clone();
+    hashes
+        .iter()
+        .filter_map(|hash| library.snapshots.get(hash).map(|snapshot| snapshot.key.clone()))
+        .collect()
+}
+
+/// The row of a content key in [`list`], without cloning the list: the library screen asks this
+/// every tick and the sorted order only changes when the library does.
+pub fn row_of(host: &mut dyn ServerHost, hash: &[u8; 32]) -> Option<usize> {
+    ensure_loaded(host);
+    let mut library = LIBRARY.lock().ok()?;
+    library.ensure_sorted();
+    library.rows.get(hash).copied()
+}
+
+/// A snapshot's kind and size for a list row, without cloning its contents.
+pub fn content_info(host: &mut dyn ServerHost, hash: &[u8; 32]) -> Option<(u8, [i32; 3])> {
+    ensure_loaded(host);
+    let library = LIBRARY.lock().ok()?;
+    library.snapshots.get(hash).map(|snapshot| (snapshot.kind as u8, snapshot.size))
 }
 
 /// Removes a snapshot; the caller checks the owner/permission first.
@@ -301,6 +349,7 @@ pub fn remove(host: &mut dyn ServerHost, key: &Key) -> bool {
     };
     let removed = library.snapshots.remove(&key.hash).is_some();
     if removed {
+        library.bump();
         remove_record(&mut library.pages, &key.hash);
         library.dirty = true;
     }

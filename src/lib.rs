@@ -34,6 +34,8 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| builders::register(r));
+        // Every package has now declared its menus: give each its `SlotRules` part.
+        gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }

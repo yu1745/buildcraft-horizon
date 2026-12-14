@@ -218,9 +218,15 @@ impl Menu for LibraryMenu {
     ) -> bool {
         if i32::from(id.0) >= ROW_BASE {
             let index = i32::from(id.0) - ROW_BASE;
-            let entries = super::storage::list(host);
-            if let Some(key) = entries.get(index as usize) {
-                event.entity.nbt.insert("Selected".into(), Tag::String(key.hex().as_str().into()));
+            // The row is the place in the list this player was sent, so a library that changed
+            // since their screen drew it cannot make the press select another entry.
+            if let Some(player) = host.player(event.context.player)
+                && let Some(hash) = super::library::row_key(player, index as usize)
+            {
+                event.entity.nbt.insert(
+                    "Selected".into(),
+                    Tag::String(super::snapshot::sha256::hex(&hash).as_str().into()),
+                );
                 return true;
             }
             return false;
@@ -239,7 +245,7 @@ impl Menu for LibraryMenu {
             {
                 super::storage::remove(host, &snapshot.key);
                 event.entity.nbt.insert("Selected".into(), Tag::String("".into()));
-                super::library::send_list(host, player);
+                super::library::broadcast_list(host);
                 return true;
             }
         }

@@ -36,6 +36,21 @@ pub fn kind_of(_host: &dyn Host, stack: &ItemStack) -> Option<Kind> {
     }
 }
 
+/// Whether `stack` is a blueprint or template item (BCCE's `ItemSnapshot`), blank or used.
+pub fn is_snapshot_item(stack: &ItemStack) -> bool {
+    Some(stack.item()) == BLUEPRINT_KEY.get().copied() || Some(stack.item()) == TEMPLATE_KEY.get().copied()
+}
+
+/// A blueprint/template with a recorded key: only these fill a library's download slot.
+pub fn is_used_snapshot(stack: &ItemStack) -> bool {
+    is_snapshot_item(stack) && is_used(stack)
+}
+
+/// A blank blueprint/template: only these fill a library's upload slot.
+pub fn is_blank_snapshot(stack: &ItemStack) -> bool {
+    is_snapshot_item(stack) && !is_used(stack)
+}
+
 fn item_key(host: &dyn Host, kind: Kind) -> Option<ItemKey> {
     let key = match kind {
         Kind::Blueprint => BLUEPRINT_KEY.get().copied(),

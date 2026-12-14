@@ -7,7 +7,8 @@
 //! library), and the upload row turns a blank blueprint into the selected entry's used one. The
 //! transfer still runs at BCCE's 50 ticks.
 
-use std::sync::Mutex;
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -82,6 +83,9 @@ fn decode_list(bytes: &[u8]) -> Vec<Entry> {
 
 static CLIENT_LIST: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 static LIST_TOKEN: std::sync::OnceLock<ToClient<ListPayload>> = std::sync::OnceLock::new();
+/// The rows each player was last sent, by content key: a press names a row, never a live index
+/// into a list that may have changed since that player's screen drew it.
+static LAST_LIST: LazyLock<Mutex<BTreeMap<u128, Vec<[u8; 32]>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
 pub struct ListPayload {
@@ -117,23 +121,42 @@ pub fn register_payloads(r: &mut dyn Registrar) {
 
 /// Sends the library list to one player.
 pub fn send_list(host: &mut dyn ServerHost, player: PlayerRef) {
-    let entries: Vec<Entry> = storage::list(host)
-        .iter()
-        .filter_map(|key| {
-            let header = key.header.as_ref();
-            let snapshot = storage::get(host, key)?;
-            Some(Entry {
-                hash: key.hash,
-                kind: snapshot.kind as u8,
-                name: header.map_or_else(String::new, |header| header.name.clone()),
-                owner_name: header.map_or_else(String::new, |header| header.owner_name.clone()),
-                size: snapshot.size,
-            })
-        })
-        .collect();
+    let keys = storage::list(host);
+    let mut hashes = Vec::with_capacity(keys.len());
+    let mut entries = Vec::with_capacity(keys.len());
+    for key in &keys {
+        // Kind and size only: the list never needs the snapshot's contents.
+        let Some((kind, size)) = storage::content_info(host, &key.hash) else { continue };
+        let header = key.header.as_ref();
+        hashes.push(key.hash);
+        entries.push(Entry {
+            hash: key.hash,
+            kind,
+            name: header.map_or_else(String::new, |header| header.name.clone()),
+            owner_name: header.map_or_else(String::new, |header| header.owner_name.clone()),
+            size,
+        });
+    }
+    if let Ok(mut lists) = LAST_LIST.lock() {
+        lists.insert(player.uuid(), hashes);
+    }
     if let Some(token) = LIST_TOKEN.get() {
         let _ = token.send(host, player, &ListPayload { bytes: encode_list(&entries) });
     }
+}
+
+/// Every player with a library may show the changed rows: a deletion or a new scan must not
+/// leave a stale list whose row numbers select another entry.
+pub fn broadcast_list(host: &mut dyn ServerHost) {
+    let players = host.players().server_players();
+    for player in players {
+        send_list(host, player);
+    }
+}
+
+/// The content key of `player`'s row `index` in the list last sent to them.
+pub fn row_key(player: PlayerRef, index: usize) -> Option<[u8; 32]> {
+    LAST_LIST.lock().ok()?.get(&player.uuid()).and_then(|hashes| hashes.get(index).copied())
 }
 
 fn int(nbt: &Compound, key: &str) -> i32 {
@@ -160,6 +183,9 @@ fn put_text(nbt: &mut Compound, key: &str, value: &str) {
 
 pub fn reset() {
     client_reset();
+    if let Ok(mut lists) = LAST_LIST.lock() {
+        lists.clear();
+    }
 }
 
 pub struct LibraryEntity;
@@ -175,6 +201,17 @@ impl BlockEntityPart for LibraryEntity {
 
     fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
         crate::gui::menu::on_load(side, event);
+    }
+
+    /// BCCE's slot filters: the download input takes a used snapshot, the upload input a blank
+    /// one; both outputs and the library's own arrangement take no insertion.
+    fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        match event.slot {
+            0 | 3 => Some(false),
+            1 => Some(items::is_used_snapshot(event.stack)),
+            2 => Some(items::is_blank_snapshot(event.stack)),
+            _ => None,
+        }
     }
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
@@ -227,20 +264,20 @@ impl BlockEntityPart for LibraryEntity {
         let blank = up_in.as_ref().is_some_and(|stack| items::kind_of(&*host, stack).is_some() && items::key_of(&*host, stack).is_none());
         if blank || up != -1 {
             let same = selected_key.as_ref().is_some_and(|key| text_of(&nbt, "UpKey") == key.hex());
-            let snapshot = blank
-                .then(|| selected_key.as_ref().and_then(|key| storage::get(host, key)))
-                .flatten()
-                .filter(|_| up_out.is_none() && (up < 0 || same));
-            if let Some(snapshot) = snapshot {
+            let runs = blank
+                && up_out.is_none()
+                && (up < 0 || same)
+                && selected_key.as_ref().is_some_and(|key| storage::has(host, key));
+            if runs && let Some(key) = selected_key.as_ref() {
                 if up < 0 {
                     up = 0;
-                    if let Some(key) = &selected_key {
-                        put_text(&mut nbt, "UpKey", &key.hex());
-                    }
+                    put_text(&mut nbt, "UpKey", &key.hex());
                 }
                 up += 1;
                 if up >= TRANSFER_TIME {
-                    if let (Some(header), Some(stack)) = (snapshot.key.header.as_ref(), up_in.as_ref())
+                    // One read of the contents, when the arrow reaches the end, not per tick.
+                    if let Some(snapshot) = storage::get(host, key)
+                        && let (Some(header), Some(stack)) = (snapshot.key.header.as_ref(), up_in.as_ref())
                         && let Some(used) = items::used_stack(&*host, snapshot.kind, &snapshot.key, header)
                     {
                         event.entity.items.resize(4, None);
@@ -272,7 +309,7 @@ impl BlockEntityPart for LibraryEntity {
         } else {
             selected_key
                 .as_ref()
-                .and_then(|key| storage::list(host).iter().position(|known| known.hash == key.hash))
+                .and_then(|key| storage::row_of(host, &key.hash))
                 .map_or(-1, |index| index as i32)
         };
         let data = vec![down.max(0), up.max(0).min(TRANSFER_TIME), selected_row, 0];
@@ -349,7 +386,11 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&kind, LibraryEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, LibraryBlock);
     let _item = r.item_key(BLOCK);
-    let rules = crate::gui::menu::Rules { outputs: &[0, 3], ..Default::default() };
+    let rules = crate::gui::menu::Rules {
+        outputs: &[0, 3],
+        filters: &[(1, items::is_used_snapshot), (2, items::is_blank_snapshot)],
+        ..Default::default()
+    };
     crate::gui::menu::declare(BLOCK, MENU, rules);
     r.block_container(&block, rules.container(4, MENU));
     register_payloads(r);

@@ -57,6 +57,44 @@ fn hanging_entities_take_their_block_and_facing_from_nbt() {
 }
 
 #[test]
+fn tall_plants_and_falling_blocks_cover_the_121_ids() {
+    for name in [
+        "sunflower", "lilac", "rose_bush", "peony", "tall_grass", "large_fern", "pitcher_plant", "tall_seagrass",
+    ] {
+        let lower = format!("minecraft:{name}[half=lower]");
+        let upper = format!("minecraft:{name}[half=upper]");
+        assert!(!schematic::is_secondary_half(&lower), "{lower}");
+        assert!(schematic::is_secondary_half(&upper), "{upper}");
+        assert_eq!(schematic::second_half(&lower), Some([0, 1, 0]), "{lower}");
+        assert_eq!(schematic::virtual_required_offsets(&lower), vec![[0, -1, 0]], "{lower}");
+    }
+    for name in [
+        "sand",
+        "red_sand",
+        "gravel",
+        "dragon_egg",
+        "scaffolding",
+        "anvil",
+        "chipped_anvil",
+        "damaged_anvil",
+        "red_concrete_powder",
+    ] {
+        let state = format!("minecraft:{name}");
+        assert!(schematic::virtual_required_offsets(&state).contains(&[0, -1, 0]), "{state}");
+    }
+}
+
+#[test]
+fn a_blueprint_starts_with_air_at_palette_zero() {
+    let snapshot = Snapshot::blueprint([2, 1, 2], 2);
+    assert_eq!(snapshot.palette.len(), 1);
+    assert_eq!(snapshot.palette_index([0, 0, 0]), Some(0));
+    assert_eq!(snapshot.palette_index([1, 0, 1]), Some(0));
+    assert!(!snapshot.filled([0, 0, 0]));
+    assert!(!snapshot.filled([1, 0, 1]));
+}
+
+#[test]
 fn rotation_keeps_the_properties_vanilla_keeps() {
     use snapshot::rotate::rotate_state;
 

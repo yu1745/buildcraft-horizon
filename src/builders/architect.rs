@@ -6,8 +6,10 @@
 //! cells a tick, in the box iterator's XZY order; the finished snapshot is written to the
 //! library before the blank item is consumed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use mod_api::*;
 
@@ -51,11 +53,20 @@ struct ScanJob {
 }
 
 static JOBS: LazyLock<Mutex<BTreeMap<(String, Pos), ScanJob>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Tables opened by a player without creative mode or permission 2: their next tick clears
+/// `AllowCreative` in the saved data (`setSnapshotSettingsFromPlayer`'s cap).
+static NO_CREATIVE: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// How many save-failure lines the owner was actually sent (the tests' `bc snapshot tells`).
+static SAVE_FAILED_TELLS: AtomicU32 = AtomicU32::new(0);
 
 pub fn reset() {
     if let Ok(mut jobs) = JOBS.lock() {
         jobs.clear();
     }
+    if let Ok(mut tables) = NO_CREATIVE.lock() {
+        tables.clear();
+    }
+    SAVE_FAILED_TELLS.store(0, Ordering::Relaxed);
 }
 
 fn int(nbt: &Compound, key: &str) -> i32 {
@@ -169,7 +180,7 @@ pub fn scan_block(host: &mut dyn ServerHost, level: LevelRef, at: Pos) -> Option
     if is_fluid_block(&*host, &id) {
         let flowing = level
             .fluid_state(&*host, at)
-            .is_some_and(|fluid| fluid.falling);
+            .is_some_and(|fluid| !fluid.source);
         return Some(SchematicBlock {
             kind: BlockKind::Fluid,
             state: name,
@@ -422,6 +433,11 @@ impl BlockEntityPart for ArchitectEntity {
         crate::gui::menu::on_load(side, event);
     }
 
+    /// Only a blueprint or template goes into the input slot, for hoppers too.
+    fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        (event.slot == 0).then(|| items::is_snapshot_item(event.stack))
+    }
+
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         let at = event.pos;
@@ -430,10 +446,14 @@ impl BlockEntityPart for ArchitectEntity {
         let mut nbt = event.entity.nbt.clone();
         let input = event.entity.items.first().cloned().flatten();
         let output = event.entity.items.get(1).cloned().flatten();
+        let mut changed = false;
+        if NO_CREATIVE.lock().is_ok_and(|mut tables| tables.remove(&(dimension.clone(), at))) {
+            put_flag(&mut nbt, ALLOW_CREATIVE, false);
+            changed = true;
+        }
         let mut valid = flag(&nbt, VALID, false);
         let failed = flag(&nbt, SAVE_FAILED, false);
         let requested = input.as_ref().and_then(|stack| input_kind(&*host, stack));
-        let mut changed = false;
 
         let key = (dimension.clone(), at);
         let mut job_exists = JOBS.lock().is_ok_and(|jobs| jobs.contains_key(&key));
@@ -525,6 +545,7 @@ impl BlockEntityPart for ArchitectEntity {
             put_flag(&mut nbt, SCANNING, false);
             put_int(&mut nbt, PROGRESS, 0);
             put_text(&mut nbt, "Error", "snapshot palette is too large");
+            tell_save_failed(host, owner_of(&event.entity.nbt), at);
             changed = true;
         }
         if finished {
@@ -532,17 +553,10 @@ impl BlockEntityPart for ArchitectEntity {
             if let Some(job) = job.as_mut() {
                 let min = position(&nbt, MIN).unwrap_or([0; 3]);
                 job.snapshot.key.header = Some(Header {
-                    owner: event.entity.nbt.get(&OWNER.into()).and_then(|tag| match tag {
-                        Tag::IntArray(values) if values.len() == 4 => Some(
-                            (values[0] as u32 as u128)
-                                | ((values[1] as u32 as u128) << 32)
-                                | ((values[2] as u32 as u128) << 64)
-                                | ((values[3] as u32 as u128) << 96),
-                        ),
-                        _ => None,
-                    }).unwrap_or(0),
+                    owner: owner_of(&event.entity.nbt),
                     owner_name: text(&nbt, "OwnerName"),
-                created: current_millis(host, level),
+                    // Horizon exposes no wall clock: BCCE's `new Date()` is game ticks at 50 ms.
+                    created: current_millis(host, level),
                     name: text(&nbt, NAME),
                     allow_creative: flag(&nbt, ALLOW_CREATIVE, false),
                     can_rotate: flag(&nbt, CAN_ROTATE, true),
@@ -571,16 +585,21 @@ impl BlockEntityPart for ArchitectEntity {
                 if !reloads {
                     put_flag(&mut nbt, SAVE_FAILED, true);
                     put_text(&mut nbt, "Error", "snapshot does not load back");
+                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
                 } else if !storage::save(host, &job.snapshot) {
                     put_flag(&mut nbt, SAVE_FAILED, true);
                     put_text(&mut nbt, "Error", "cannot save snapshot");
+                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
                 } else if let Some(stack) = output_stack(&*host, &job.snapshot) {
                     event.entity.items.resize(2, None);
                     event.entity.items[0] = input.clone().and_then(|stack| stack.shrink(1));
                     event.entity.items[1] = Some(stack);
                     put_int(&mut nbt, PROGRESS, 1000);
+                    super::library::broadcast_list(host);
+                    award_architect(host, owner_of(&event.entity.nbt));
                 } else {
                     put_flag(&mut nbt, SAVE_FAILED, true);
+                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
                 }
             }
             put_flag(&mut nbt, SCANNING, false);
@@ -656,6 +675,57 @@ fn current_millis(host: &dyn ServerHost, level: LevelRef) -> i64 {
     level.game_time(host).map_or(0, |ticks| ticks.saturating_mul(50))
 }
 
+/// The owner's UUID as the table stores it (four big-endian unsigned words).
+fn owner_of(nbt: &Compound) -> u128 {
+    match nbt.get(&OWNER.into()) {
+        Some(Tag::IntArray(values)) if values.len() == 4 => {
+            (values[0] as u32 as u128)
+                | ((values[1] as u32 as u128) << 32)
+                | ((values[2] as u32 as u128) << 64)
+                | ((values[3] as u32 as u128) << 96)
+        }
+        _ => 0,
+    }
+}
+
+/// BCCE's `saveFailed` notice: BCCE only logs plus sends the owner a system line.
+fn tell_save_failed(host: &mut dyn ServerHost, owner: u128, at: Pos) {
+    let player = host.player(owner);
+    if let Some(player) = player {
+        let line = Text::translate(
+            "buildcraft.architect.save_failed",
+            vec![Text::literal(format!("{}, {}, {}", at[0], at[1], at[2]))],
+        );
+        if player.tell(host, line).unwrap_or(false) {
+            SAVE_FAILED_TELLS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+pub fn save_failed_tells() -> u32 {
+    SAVE_FAILED_TELLS.load(Ordering::Relaxed)
+}
+
+/// `AdvancementUtil.unlockAdvancement(owner, buildcraftbuilders:architect)`. Horizon exposes no
+/// direct grant, so the imported advancement names this mod trigger.
+fn award_architect(host: &mut dyn ServerHost, owner: u128) {
+    struct Always;
+    impl CriterionTest for Always {
+        fn test(&self, _: &dyn CriterionContext) -> Result<bool, CriterionTestError> {
+            Ok(true)
+        }
+    }
+    let Some(player) = host.player(owner) else { return };
+    if let Ok(trigger) = Identifier::parse("buildcraftbuilders:architect_scanned") {
+        let _ = player.trigger_criterion(host, &trigger, Arc::new(Always));
+    }
+}
+
+/// BCCE `canPlayerUseCreativeBlueprintMode`: creative mode or permission level 2.
+pub fn can_use_creative(host: &dyn Host, player: PlayerRef) -> bool {
+    player.is_creative(host) == Some(true) || player.permission_level(host).is_some_and(|level| level >= 2)
+}
+
 /// The table block: its front cell claims a volume box or takes a marker area on placement.
 pub struct ArchitectBlock;
 
@@ -674,6 +744,12 @@ impl BlockPart for ArchitectBlock {
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let level = host.player(event.click.player)?.level(host)?;
         let pos: Pos = event.click.pos;
+        if let Some(player) = host.player(event.click.player)
+            && !can_use_creative(&*host, player)
+            && let Ok(mut tables) = NO_CREATIVE.lock()
+        {
+            tables.insert((host.dimension().to_owned(), pos));
+        }
         if let Some(entity) = host.block_entity(level, pos) {
             let data = entity.data(&*host).unwrap_or_default();
             // The data slots are built in the tick; give the host an empty list so the menu opens.
@@ -803,7 +879,11 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_part(block, ArchitectBlock);
     let item = r.item_key(BLOCK);
     r.item_part(item, ArchitectItem);
-    let rules = crate::gui::menu::Rules { outputs: &[1], ..Default::default() };
+    let rules = crate::gui::menu::Rules {
+        outputs: &[1],
+        filters: &[(0, items::is_snapshot_item)],
+        ..Default::default()
+    };
     crate::gui::menu::declare(BLOCK, MENU, rules);
     r.block_container(&block, rules.container(2, MENU));
     Ok(())
