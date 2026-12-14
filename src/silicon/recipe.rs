@@ -5,14 +5,16 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ingredient {
     Item { item: String, count: u32 },
-    Tag { tag: String, count: u32 },
-    StrictNbt { item: String, count: u32, nbt: String },
+    Tag { tag: String, count: u32, members: Vec<String> },
+    StrictNbt { item: String, count: u32, nbt: String, components: Option<String> },
+    Any { members: Vec<Ingredient>, count: u32 },
 }
 
 impl Ingredient {
     pub fn count(&self) -> u32 {
         match self {
-            Self::Item { count, .. } | Self::Tag { count, .. } | Self::StrictNbt { count, .. } => *count,
+            Self::Item { count, .. } | Self::Tag { count, .. } | Self::StrictNbt { count, .. }
+            | Self::Any { count, .. } => *count,
         }
     }
 }
@@ -34,7 +36,8 @@ pub struct RecipeDef {
     pub result: ResultSpec,
 }
 
-/// A slot's contents as the pure matcher sees them.
+/// A slot's contents as the pure matcher sees them. `nbt` is the canonical text of the stack's
+/// component patch (including damage), empty for a stack with no patch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StackView {
     pub item: String,
@@ -47,9 +50,11 @@ pub struct StackView {
 pub fn matches_ingredient(ingredient: &Ingredient, stack: &StackView) -> bool {
     match ingredient {
         Ingredient::Item { item, .. } => *item == stack.item,
-        // Tags are resolved by the host before matching.
-        Ingredient::Tag { .. } => false,
-        Ingredient::StrictNbt { item, nbt, .. } => *item == stack.item && stack.nbt.as_deref() == Some(nbt.as_str()),
+        Ingredient::Tag { members, .. } => members.iter().any(|member| member == &stack.item),
+        Ingredient::StrictNbt { item, components, .. } => {
+            *item == stack.item && stack.nbt.as_deref() == components.as_deref()
+        }
+        Ingredient::Any { members, .. } => members.iter().any(|member| matches_ingredient(member, stack)),
     }
 }
 

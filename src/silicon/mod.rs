@@ -31,6 +31,10 @@ pub const LASER_ENTITY: &str = "laser";
 pub const TABLE_BLOCK: &str = "buildcraftsilicon:assembly_table";
 pub const TABLE_ENTITY: &str = "assembly_table";
 pub const RECIPE_TYPE: &str = "buildcraftsilicon:assembly";
+pub const FACADE_RECIPE: &str = "buildcraftsilicon:special/facade";
+pub const FACADE_ITEM: &str = "buildcraftsilicon:plug/facade";
+pub const STRUCTURE_PIPE_ITEM: &str = "buildcrafttransport:structure";
+pub const FACADE_ENERGY: i64 = 64_000_000;
 
 pub const INPUT_SLOTS: usize = 12;
 pub const TABLE_BLOCKS: [&str; 5] = [
@@ -128,14 +132,25 @@ impl LaserRuntime {
 struct TableRuntime {
     base: LaserTableBase,
     state: TableState,
+    last_slots: Vec<Option<StackView>>,
+    last_check_time: i64,
+    states_dirty: bool,
+    advancement_owner: Option<String>,
 }
 
 impl TableRuntime {
     fn new() -> Self {
-        Self { base: LaserTableBase::new(), state: TableState::new() }
+        Self {
+            base: LaserTableBase::new(),
+            state: TableState::new(),
+            last_slots: Vec::new(),
+            last_check_time: i64::MIN,
+            states_dirty: true,
+            advancement_owner: None,
+        }
     }
 
-    fn from_nbt(nbt: &Compound, recipes: &[RecipeDef]) -> Self {
+    fn from_nbt(host: &mut dyn ServerHost, nbt: &Compound, recipes: &[RecipeDef]) -> Self {
         let mut runtime = Self::new();
         runtime.base = LaserTableBase::from_power(util::long(nbt, "power"));
         if let Some(Tag::List(entries)) = nbt.get(&"recipes_states".into()) {
@@ -144,7 +159,28 @@ impl TableRuntime {
                 let Some(recipe_id) = util::text(entry, "recipe") else { continue };
                 let ordinal = util::int(entry, "state");
                 let Some(state) = RecipeState::from_ordinal(ordinal) else { continue };
-                if let Some(recipe) = recipes.iter().find(|recipe| recipe.id == recipe_id) {
+                let saved_output = match entry.get(&"output".into()) {
+                    Some(Tag::Compound(output)) => Some(output),
+                    _ => None,
+                };
+                let found = recipes.iter().find(|recipe| {
+                    if recipe.id != recipe_id {
+                        return false;
+                    }
+                    match (saved_output, build_result(host, &recipe.result)) {
+                        (Some(saved), Some(stack)) => {
+                            stack.to_nbt(host).is_some_and(|built| &built == saved)
+                        }
+                        (Some(_), None) => false,
+                        (None, _) => true,
+                    }
+                });
+                let fallback = if found.is_none() && recipe_id == FACADE_RECIPE {
+                    saved_output.and_then(|output| facade_recipe_from_output(host, output))
+                } else {
+                    None
+                };
+                if let Some(recipe) = found.cloned().or(fallback) {
                     runtime.state.entries.push(table::Instruction { recipe: recipe.clone(), state });
                 }
             }
@@ -217,30 +253,7 @@ fn parse_recipe(id: &str, json_text: &str) -> Option<RecipeDef> {
     let mut ingredients = Vec::new();
     for (index, value) in root.get("ingredients")?.array()?.iter().enumerate() {
         let count = counts.get(index).copied().unwrap_or(1).max(1);
-        let ingredient = match value {
-            Json::String(item) => Ingredient::Item { item: item.clone(), count },
-            Json::Object(_) => {
-                if let Some(item) = json_id(value) {
-                    let item_count = json_count(value, count);
-                    if value.get("type").and_then(Json::string) == Some("buildcraftlib:strict_nbt") {
-                        Ingredient::StrictNbt {
-                            item: item.to_owned(),
-                            count: item_count,
-                            nbt: value.get("nbt").and_then(Json::string).unwrap_or("").to_owned(),
-                        }
-                    } else if let Some(tag) = value.get("tag").and_then(Json::string) {
-                        Ingredient::Tag { tag: tag.to_owned(), count: item_count }
-                    } else {
-                        Ingredient::Item { item: item.to_owned(), count: item_count }
-                    }
-                } else if let Some(tag) = value.get("tag").and_then(Json::string) {
-                    Ingredient::Tag { tag: tag.to_owned(), count }
-                } else {
-                    return None;
-                }
-            }
-            _ => return None,
-        };
+        let ingredient = parse_ingredient(value, count)?;
         ingredients.push(ingredient);
     }
     let result = root.get("result")?;
@@ -252,6 +265,95 @@ fn parse_recipe(id: &str, json_text: &str) -> Option<RecipeDef> {
     Some(RecipeDef { id: id.to_owned(), energy, ingredients, result })
 }
 
+fn parse_ingredient(value: &Json, count: u32) -> Option<Ingredient> {
+    match value {
+        Json::String(item) => Some(match item.strip_prefix('#') {
+            Some(tag) => Ingredient::Tag { tag: tag.to_owned(), count, members: Vec::new() },
+            None => Ingredient::Item { item: item.clone(), count },
+        }),
+        Json::Array(values) => {
+            let mut members = Vec::new();
+            for value in values {
+                members.push(parse_ingredient(value, count)?);
+            }
+            Some(Ingredient::Any { members, count })
+        }
+        Json::Object(_) => {
+            if value.get("type").and_then(Json::string) == Some("buildcraftlib:strict_nbt") {
+                let item = json_id(value)?.to_owned();
+                let item_count = json_count(value, count);
+                let nbt = value.get("nbt").and_then(Json::string).unwrap_or("").to_owned();
+                Some(Ingredient::StrictNbt { item, count: item_count, nbt, components: None })
+            } else if let Some(tag) = value.get("tag").and_then(Json::string) {
+                Some(Ingredient::Tag { tag: tag.to_owned(), count: json_count(value, count), members: Vec::new() })
+            } else {
+                Some(Ingredient::Item {
+                    item: json_id(value)?.to_owned(),
+                    count: json_count(value, count),
+                })
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The canonical text of a stack's component patch (damage included), or `None` for a plain stack.
+/// `Tag`'s compound is ordered, and its debug form keeps every numeric tag width.
+fn components_key(host: &dyn Host, stack: &ItemStack) -> Option<String> {
+    let nbt = stack.to_nbt(host)?;
+    nbt.get(&"components".into()).map(|tag| format!("{tag:?}"))
+}
+
+fn result_snbt(result: &ResultSpec) -> String {
+    match result.nbt.as_deref().map(str::trim) {
+        Some(nbt) if !nbt.is_empty() && nbt != "{}" => format!(
+            "{{id:\"{}\",count:{},components:{{\"minecraft:custom_data\":{}}}}}",
+            result.item, result.count, nbt
+        ),
+        _ => format!("{{id:\"{}\",count:{}}}", result.item, result.count),
+    }
+}
+
+fn build_result(host: &mut dyn ServerHost, result: &ResultSpec) -> Option<ItemStack> {
+    host.item_from_snbt(&result_snbt(result))
+}
+
+fn strict_expected(host: &mut dyn ServerHost, item: &str, count: u32, nbt: &str) -> Option<String> {
+    let spec = ResultSpec { item: item.to_owned(), count, nbt: (!nbt.trim().is_empty()).then(|| nbt.to_owned()) };
+    let stack = build_result(host, &spec)?;
+    components_key(host, &stack)
+}
+
+fn resolve_ingredient(host: &mut dyn ServerHost, ingredient: &mut Ingredient) {
+    match ingredient {
+        Ingredient::Item { .. } => {}
+        Ingredient::Tag { tag, members, .. } => {
+            members.clear();
+            let name = if tag.contains(':') { tag.clone() } else { format!("minecraft:{tag}") };
+            if let Ok(id) = Identifier::parse(&name)
+                && let Some(key) = host.tags().key(&id)
+                && let Some(items) = host.tags().items(key)
+            {
+                members.extend(items.into_iter().map(|item| item.id(&*host)));
+            }
+        }
+        Ingredient::StrictNbt { item, count, nbt, components } => {
+            *components = strict_expected(host, item, *count, nbt);
+        }
+        Ingredient::Any { members, .. } => {
+            for member in members {
+                resolve_ingredient(host, member);
+            }
+        }
+    }
+}
+
+fn resolve_recipe(host: &mut dyn ServerHost, recipe: &mut RecipeDef) {
+    for ingredient in &mut recipe.ingredients {
+        resolve_ingredient(host, ingredient);
+    }
+}
+
 fn load_recipes(host: &mut dyn ServerHost) -> Vec<RecipeDef> {
     if let Some(recipes) = RECIPES.lock().unwrap().as_ref() {
         return recipes.clone();
@@ -260,7 +362,8 @@ fn load_recipes(host: &mut dyn ServerHost) -> Vec<RecipeDef> {
     let mut parsed = Vec::new();
     for recipe in raw.iter() {
         let text = recipe.json.to_string();
-        if let Some(def) = parse_recipe(&recipe.id, &text) {
+        if let Some(mut def) = parse_recipe(&recipe.id, &text) {
+            resolve_recipe(host, &mut def);
             parsed.push(def);
         }
     }
@@ -274,8 +377,128 @@ fn load_recipes(host: &mut dyn ServerHost) -> Vec<RecipeDef> {
     parsed
 }
 
-fn stack_view(host: &dyn ServerHost, stack: &ItemStack) -> StackView {
-    StackView { item: stack.item().id(host), count: stack.count(), nbt: None }
+/// The SNBT text of a facade item's custom data, as BCCE's `FacadeInstance.writeToNbt` writes it.
+fn facade_custom_data(host: &dyn Host, state: BlockState, hollow: bool) -> Option<String> {
+    let text = host.block_state_string(state)?;
+    let (name, properties) = match text.split_once('[') {
+        Some((name, rest)) => (name, rest.strip_suffix(']')?),
+        None => (text.as_str(), ""),
+    };
+    let state_tag = if properties.is_empty() {
+        format!("{{Name:\"{name}\"}}")
+    } else {
+        let props: Vec<String> = properties
+            .split(',')
+            .filter_map(|pair| pair.split_once('='))
+            .map(|(key, value)| format!("\"{key}\":\"{value}\""))
+            .collect();
+        format!("{{Name:\"{name}\",Properties:{{{}}}}}", props.join(","))
+    };
+    Some(format!(
+        "{{facade:{{states:[{{state:{state_tag}}}],isHollow:{}b}}}}",
+        i8::from(hollow)
+    ))
+}
+
+fn facade_recipe(
+    host: &mut dyn ServerHost,
+    material: &str,
+    state: BlockState,
+    hollow: bool,
+) -> Option<RecipeDef> {
+    let nbt = facade_custom_data(host, state, hollow)?;
+    Some(RecipeDef {
+        id: FACADE_RECIPE.to_owned(),
+        energy: FACADE_ENERGY,
+        ingredients: vec![
+            Ingredient::Item { item: STRUCTURE_PIPE_ITEM.to_owned(), count: 3 },
+            Ingredient::Item { item: material.to_owned(), count: 1 },
+        ],
+        result: ResultSpec { item: FACADE_ITEM.to_owned(), count: 6, nbt: Some(nbt) },
+    })
+}
+
+/// `FacadeAssemblyRecipes.getOutputs`: three structure pipes in one slot plus a full-cube block
+/// in another give the six normal and six hollow facades for that block's state.
+fn dynamic_facade_recipes(host: &mut dyn ServerHost, slots: &[Option<StackView>]) -> Vec<RecipeDef> {
+    let has_pipes = slots.iter().flatten().any(|stack| {
+        stack.item == STRUCTURE_PIPE_ITEM && stack.count >= 3
+    });
+    if !has_pipes {
+        return Vec::new();
+    }
+    let air = host.block_key("minecraft:air");
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for stack in slots.iter().flatten() {
+        let Some(id) = identifier(&stack.item) else { continue };
+        let Some(item_key) = host.item_key(&id) else { continue };
+        let Some(block) = host.item_block(item_key) else { continue };
+        if Some(block) == air {
+            continue;
+        }
+        let Some(state) = host.block_state_default(block) else { continue };
+        if host.block_states().has_block_entity(state) != Some(false) {
+            continue;
+        }
+        let full_cube = host.state_outline(state).is_some_and(|boxes| {
+            boxes.len() == 1
+                && boxes[0].iter().zip([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]).all(|(a, b)| (a - b).abs() < 1e-6)
+        });
+        if !full_cube {
+            continue;
+        }
+        let Some(material_key) = host.block_item(block) else { continue };
+        let material = material_key.id(&*host);
+        for hollow in [false, true] {
+            if let Some(recipe) = facade_recipe(host, &material, state, hollow) {
+                if seen.insert(recipe.result.nbt.clone().unwrap_or_default()) {
+                    out.push(recipe);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Rebuild a saved facade recipe from the persisted output stack.
+fn facade_recipe_from_output(host: &mut dyn ServerHost, output: &Compound) -> Option<RecipeDef> {
+    let Tag::Compound(components) = output.get(&"components".into())? else { return None };
+    let Tag::Compound(data) = components.get(&"minecraft:custom_data".into())? else { return None };
+    let Tag::Compound(facade) = data.get(&"facade".into())? else { return None };
+    let hollow = matches!(facade.get(&"isHollow".into()), Some(Tag::Byte(value)) if *value != 0);
+    let Tag::List(states) = facade.get(&"states".into())? else { return None };
+    let first = states.first()?;
+    let Tag::Compound(first) = first else { return None };
+    let Tag::Compound(state_tag) = first.get(&"state".into())? else { return None };
+    let name = match state_tag.get(&"Name".into())? {
+        Tag::String(name) => name.to_string_lossy(),
+        _ => return None,
+    };
+    let mut state_text = name.clone();
+    if let Some(Tag::Compound(properties)) = state_tag.get(&"Properties".into()) {
+        let pairs: Vec<String> = properties
+            .iter()
+            .filter_map(|(key, value)| match value {
+                Tag::String(value) => Some(format!("{}={}", key.to_string_lossy(), value.to_string_lossy())),
+                _ => None,
+            })
+            .collect();
+        if !pairs.is_empty() {
+            state_text.push('[');
+            state_text.push_str(&pairs.join(","));
+            state_text.push(']');
+        }
+    }
+    let state = host.block_state_id(&state_text)?;
+    let block_key = host.block_key(&name)?;
+    let material_key = host.block_item(block_key)?;
+    let material = material_key.id(&*host);
+    facade_recipe(host, &material, state, hollow)
+}
+
+fn stack_view(host: &dyn Host, stack: &ItemStack) -> StackView {
+    StackView { item: stack.item().id(host), count: stack.count(), nbt: components_key(host, stack) }
 }
 
 fn slots_view(host: &dyn ServerHost, items: &[Option<ItemStack>]) -> Vec<Option<StackView>> {
@@ -343,7 +566,7 @@ fn ensure_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
     }
     let nbt = host.block_entity(level, pos)?.data(host)?;
     let recipes = load_recipes(host);
-    let runtime = TableRuntime::from_nbt(&nbt, &recipes);
+    let runtime = TableRuntime::from_nbt(host, &nbt, &recipes);
     TABLES.lock().unwrap().insert(key, runtime.clone());
     Some(runtime)
 }
@@ -558,9 +781,37 @@ fn tick_lasers(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     }
 }
 
+fn shuffled_sides(host: &mut dyn ServerHost, level: LevelRef) -> [usize; 6] {
+    level
+        .with_random(host, |rng| {
+            let mut sides = [0usize, 1, 2, 3, 4, 5];
+            for index in (1..6).rev() {
+                let bound = (index + 1) as i32;
+                let pick = rng.next_int_bound(bound).unwrap_or(0) as usize % (index + 1);
+                sides.swap(index, pick);
+            }
+            sides
+        })
+        .unwrap_or([0, 1, 2, 3, 4, 5])
+}
+
+/// `InventoryUtil.addToBestAcceptor`: random faces for `IInjectable` first, then random faces for
+/// item containers, then drop at the block.
 fn deliver_output(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut stack: ItemStack) {
+    for side in shuffled_sides(host, level) {
+        let neighbour: Pos = std::array::from_fn(|axis| pos[axis] + util::NORMAL[side][axis]);
+        let Some(accepted) = crate::transport::inject_item(host, level, neighbour, (side ^ 1) as u8, stack.clone()) else {
+            continue;
+        };
+        if accepted > 0 {
+            stack = match stack.shrink(accepted) {
+                Some(left) => left,
+                None => return,
+            };
+        }
+    }
     let resource = ItemResource::of(&stack);
-    for side in 0..6 {
+    for side in shuffled_sides(host, level) {
         let neighbour: Pos = std::array::from_fn(|axis| pos[axis] + util::NORMAL[side][axis]);
         let face = Some(Direction::ALL[side ^ 1]);
         let Some(cap) = level.capability(host, &ITEMS, neighbour, face) else { continue };
@@ -585,7 +836,7 @@ fn deliver_output(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut stac
     );
 }
 
-fn write_table_nbt(nbt: &mut Compound, runtime: &TableRuntime) -> bool {
+fn write_table_nbt(host: &mut dyn ServerHost, nbt: &mut Compound, runtime: &TableRuntime) -> bool {
     let mut changed = false;
     if util::long(nbt, "power") != runtime.base.power {
         util::put(nbt, "power", Tag::Long(runtime.base.power));
@@ -595,6 +846,11 @@ fn write_table_nbt(nbt: &mut Compound, runtime: &TableRuntime) -> bool {
     for entry in &runtime.state.entries {
         let mut item = Compound::new();
         util::put(&mut item, "recipe", Tag::String(entry.recipe.id.as_str().into()));
+        if let Some(stack) = build_result(host, &entry.recipe.result)
+            && let Some(output) = stack.to_nbt(host)
+        {
+            util::put(&mut item, "output", Tag::Compound(output));
+        }
         util::put(&mut item, "state", Tag::Int(entry.state as i32));
         list.push(Tag::Compound(item));
     }
@@ -613,37 +869,70 @@ fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut 
         event.entity.items.resize(INPUT_SLOTS, None);
     }
     let recipes = load_recipes(host);
-    let mut runtime = TABLES.lock().unwrap().remove(&key).unwrap_or_else(|| TableRuntime::from_nbt(&event.entity.nbt, &recipes));
+    let mut runtime = TABLES
+        .lock()
+        .unwrap()
+        .remove(&key)
+        .unwrap_or_else(|| TableRuntime::from_nbt(host, &event.entity.nbt, &recipes));
     runtime.base.tick();
     let slots = slots_view(&*host, &event.entity.items);
-    let mut changed = runtime.state.discover(&recipes, &slots);
-    changed |= runtime.state.refresh(&slots, true);
+    let now = level.game_time(&*host).unwrap_or(0);
+    let inventory_changed = runtime.last_slots != slots;
+    if inventory_changed {
+        runtime.last_slots = slots.clone();
+        runtime.states_dirty = true;
+    }
+    let check_due = runtime.last_check_time == i64::MIN
+        || now < runtime.last_check_time
+        || now.wrapping_sub(runtime.last_check_time) >= 20;
+    let check_all = runtime.states_dirty || check_due || inventory_changed;
+    let mut changed = false;
+    if check_all {
+        let mut all = recipes;
+        all.extend(dynamic_facade_recipes(host, &slots));
+        changed |= runtime.state.discover(&all, &slots);
+        changed |= runtime.state.refresh(&slots, true);
+        runtime.last_check_time = now;
+        runtime.states_dirty = false;
+    } else if runtime.state.entries.iter().any(|entry| entry.recipe.id == FACADE_RECIPE) {
+        // Addon/dynamic recipes re-evaluate their inputs every update.
+        changed |= runtime.state.refresh(&slots, true);
+    }
     let target = runtime.state.target();
     runtime.base.set_target(target);
     if target <= 0 {
         runtime.base.power = 0;
         runtime.base.average.clear();
     }
+    if target > 0 {
+        let owner = util::text(&event.entity.nbt, "Owner").unwrap_or_default();
+        if !owner.is_empty()
+            && runtime.advancement_owner.as_deref() != Some(owner.as_str())
+            && crate::energy::advance::grant(host, &owner, "buildcraftsilicon:precision_crafting")
+        {
+            runtime.advancement_owner = Some(owner);
+        }
+    }
     let mut items_changed = false;
     if target > 0 && runtime.base.power >= target {
         if let Some(active) = runtime.state.active().cloned() {
             if consume_items(&*host, &active.recipe, &mut event.entity.items, false, false) {
                 items_changed = true;
-                if let Some(item_key) = identifier(&active.recipe.result.item).and_then(|id| host.item_key(&id)) {
-                    if let Some(stack) = ItemStack::new(item_key, active.recipe.result.count) {
-                        deliver_output(host, level, pos, stack);
-                    }
+                if let Some(stack) = build_result(host, &active.recipe.result) {
+                    deliver_output(host, level, pos, stack);
                 }
                 runtime.base.power -= target;
                 runtime.state.activate_next();
                 let after_slots = slots_view(&*host, &event.entity.items);
                 runtime.state.refresh(&after_slots, true);
+                runtime.last_slots = after_slots;
                 runtime.base.set_target(runtime.state.target());
+                runtime.states_dirty = true;
                 changed = true;
             }
         }
     }
-    let nbt_changed = write_table_nbt(&mut event.entity.nbt, &runtime);
+    let nbt_changed = write_table_nbt(host, &mut event.entity.nbt, &runtime);
     runtime.base.set_target(runtime.state.target());
     TABLES.lock().unwrap().insert(key, runtime);
     if changed || items_changed || nbt_changed {
@@ -805,6 +1094,25 @@ pub struct TableBlock;
 #[mod_api::horizon_part]
 impl BlockPart for TableBlock {}
 
+pub struct TableItem;
+
+#[mod_api::horizon_part]
+impl ItemPart for TableItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some(level) = host.level(host.dimension()) else { return };
+        let Some(placer) = event.placer else { return };
+        let Some(entity) = host.block_entity(level, event.pos) else { return };
+        let Some(nbt) = entity.data(&*host) else { return };
+        if util::text(&nbt, "Owner").is_some_and(|owner| !owner.is_empty()) {
+            return;
+        }
+        let Some(name) = placer.name(&*host) else { return };
+        let mut data = Compound::new();
+        util::put(&mut data, "Owner", Tag::String(name.as_str().into()));
+        let _ = entity.merge_data(host, data);
+    }
+}
+
 pub struct TableEntity;
 
 #[mod_api::horizon_part]
@@ -823,7 +1131,7 @@ impl BlockEntityPart for TableEntity {
         let Some(name) = level.dimension().id(&*host) else { return };
         let recipes = load_recipes(host);
         let Some(nbt) = event.entity.data(&*host) else { return };
-        let runtime = TableRuntime::from_nbt(&nbt, &recipes);
+        let runtime = TableRuntime::from_nbt(host, &nbt, &recipes);
         TABLES.lock().unwrap().insert(machine_key(&name, pos), runtime);
     }
 
@@ -848,9 +1156,11 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_capability(&energy::MJ, &laser, |_, at, _, _| Some(Box::new(LaserPort { at }) as Box<dyn MjHandler>));
 
     let table = r.block_key(TABLE_BLOCK);
+    let table_item = r.item_key(TABLE_BLOCK);
     let table_entity = r.block_entity_type(TABLE_ENTITY).blocks(&[TABLE_BLOCK]).build();
     r.block_entity_part(&table_entity, TableEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(table, TableBlock);
+    r.item_part(table_item, TableItem);
     r.block_container(&table, LAYOUT.container());
     host::expose(r, &table_entity, &LAYOUT);
     r.block_capability(&energy::MJ, &table, |_, at, _, _| Some(Box::new(TablePort { at }) as Box<dyn MjHandler>));
@@ -904,6 +1214,13 @@ pub fn server_stopped() {
     *RECIPES.lock().unwrap() = None;
 }
 
+/// Data or tags reloaded: rebuild the recipe cache and let loaded tables load their saved states
+/// again against the new recipe table.
+pub fn tags_updated() {
+    *RECIPES.lock().unwrap() = None;
+    TABLES.lock().unwrap().clear();
+}
+
 fn command_pos(event: &RunModCommandEvent<'_>) -> Result<Pos, String> {
     match event.command.argument("pos") {
         Some(CommandArgumentValue::BlockPos(pos)) => Ok(*pos),
@@ -948,6 +1265,7 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
                     return Err("recipe is not discovered at that table".into());
                 };
                 entry.state = RecipeState::Saved;
+                runtime.states_dirty = true;
                 Ok(format!("saved {recipe_id} at {pos:?}"))
             }
             Some("laser") => {

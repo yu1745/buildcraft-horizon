@@ -206,6 +206,10 @@ impl Hooks for BuildCraft {
         silicon::server_stopped();
     }
 
+    fn tags_updated(&self, _: HostSide<'_>, _: &mut TagsUpdatedEvent) {
+        silicon::tags_updated();
+    }
+
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
     fn player_advancement_progress(&self, _: &mut dyn ServerHost, event: &mut PlayerAdvancementProgressEvent<'_>) {
         core::marker::record_advancement(event.advancement, event.criterion, event.progress_type == ProgressType::Grant);

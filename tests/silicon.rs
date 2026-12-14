@@ -135,7 +135,37 @@ fn table_states_activate_and_rotate() {
     state.refresh(&empty, true);
     assert_eq!(state.target(), 0);
     assert!(state.entries.iter().all(|entry| entry.state == RecipeState::Saved));
-    let _ = (Ingredient::Tag { tag: "c:stone".into(), count: 1 },);
+    let tag = Ingredient::Tag {
+        tag: "minecraft:stone_tool_materials".into(),
+        count: 1,
+        members: vec!["minecraft:cobblestone".into(), "minecraft:stone".into()],
+    };
+    assert!(recipe::matches_ingredient(&tag, &StackView {
+        item: "minecraft:stone".into(),
+        count: 1,
+        nbt: None,
+    }));
+    assert!(!recipe::matches_ingredient(&tag, &StackView {
+        item: "minecraft:dirt".into(),
+        count: 1,
+        nbt: None,
+    }));
+    let strict = Ingredient::StrictNbt {
+        item: "buildcraftsilicon:plug/gate".into(),
+        count: 1,
+        nbt: "{gate:{logic:0b,material:1b,modifier:0b}}".into(),
+        components: Some("gate0".into()),
+    };
+    assert!(recipe::matches_ingredient(&strict, &StackView {
+        item: "buildcraftsilicon:plug/gate".into(),
+        count: 1,
+        nbt: Some("gate0".into()),
+    }));
+    assert!(!recipe::matches_ingredient(&strict, &StackView {
+        item: "buildcraftsilicon:plug/gate".into(),
+        count: 1,
+        nbt: Some("gate1".into()),
+    }));
 }
 
 #[test]
