@@ -1118,6 +1118,204 @@ def heat_flows(game, checks):
                     {"before": a, "after": b, "after_info": after})
 
 
+def heat_rate(game, start, end, input_start, input_end, rate_start, rate_end, ticks=3):
+    """Run a chain for `ticks` and return (dt, before, after)."""
+    set_heat_tank(game, start, "input", input_start, 1000)
+    set_heat_tank(game, end, "input", input_end, 1000)
+    set_heat_tank(game, start, "output", "empty", 0)
+    set_heat_tank(game, end, "output", "empty", 0)
+    set_heat_progress(game, start, 120, 2)
+    game.wait(1)
+    before = heat_info(game, start)
+    game.wait(ticks)
+    after = heat_info(game, start)
+    return after["time"] - before["time"], before, after
+
+
+def heat_balance(game, checks):
+    game.new_world("heatbalance")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, end = chain[0], chain[-1]
+
+    # Natural 120-tick warm-up: the progress tracks game time tick for tick and nothing moves
+    # before the state turns RUNNING.
+    set_heat_tank(game, start, "input", "oil", 1800)
+    set_heat_tank(game, end, "input", "oil_heat_1", 1800)
+    set_heat_tank(game, start, "output", "empty", 0)
+    set_heat_tank(game, end, "output", "empty", 0)
+    set_heat_progress(game, start, 0, 0)
+    game.wait(1)
+    first = heat_info(game, start)
+    checks.that("heat balance: a fed chain enters PREPARING with clean tanks",
+                first["state"] == 1 and first["progress"] <= 2
+                and heat_amounts(first) == {
+                    "start_input": 1800, "start_output": 0, "end_input": 1800, "end_output": 0,
+                },
+                first)
+    p0, t0 = first["progress"], first["time"]
+    saw_preparing = saw_running = False
+    running_moved = None
+    for _ in range(20):
+        sample = heat_info(game, start)
+        d = sample["time"] - t0
+        amounts = heat_amounts(sample)
+        if sample["state"] == 1:
+            saw_preparing = True
+            if sample["progress"] != min(120, p0 + d):
+                break
+            if amounts != heat_amounts(first):
+                break
+        elif sample["state"] == 2:
+            saw_running = True
+            ticks_transferred = max(0, d + p0 - 119)
+            running_moved = 5 * ticks_transferred
+            break
+        if d > 200:
+            break
+        game.wait(10)
+    checks.that("heat balance: warm-up advances one tick per tick to 120 with no transfer while PREPARING",
+                saw_preparing and saw_running and running_moved is not None
+                and sample["state"] == 2 and sample["progress"] == 120
+                and heat_amounts(sample) == {
+                    "start_input": 1800 - running_moved,
+                    "start_output": running_moved,
+                    "end_input": 1800 - running_moved,
+                    "end_output": running_moved,
+                },
+                {"first": first, "sample": sample, "expected_moved": running_moved})
+    game.wait(3)
+    second = heat_info(game, start)
+    dt = second["time"] - sample["time"]
+    second_amounts = heat_amounts(second)
+    checks.that("heat balance: after warm-up both sides move 5 mB/t in step",
+                running_moved is not None and dt > 0 and second["state"] == 2
+                and second_amounts["start_input"] == 1800 - running_moved - 5 * dt
+                and second_amounts["end_input"] == 1800 - running_moved - 5 * dt
+                and second_amounts["start_output"] == running_moved + 5 * dt
+                and second_amounts["end_output"] == running_moved + 5 * dt,
+                {"dt": dt, "sample": sample, "second": second})
+
+    # A full output tank stops the exchange in STOPPING, then clearing it lets it prepare again.
+    set_heat_tank(game, start, "output", "oil", 2000)
+    game.wait(3)
+    blocked = heat_info(game, start)
+    game.wait(8)
+    still_blocked = heat_info(game, start)
+    checks.that("heat balance: a full cooled-output tank stops the exchange without moving fluid",
+                blocked["state"] == 3 and still_blocked["state"] == 3
+                and still_blocked["progress"] < blocked["progress"] <= 120
+                and heat_amounts(still_blocked) == heat_amounts(blocked)
+                and still_blocked["input"][0] == "buildcraftenergy:oil",
+                {"blocked": blocked, "later": still_blocked})
+    set_heat_tank(game, start, "output", "empty", 0)
+    resumed = heat_info(game, start)
+    for _ in range(20):
+        if resumed["state"] == 1 and resumed["progress"] <= 2:
+            break
+        game.wait(10)
+        resumed = heat_info(game, start)
+    checks.that("heat balance: freeing the output restarts the warm-up from PREPARING",
+                resumed["state"] == 1 and resumed["progress"] <= 2
+                and heat_amounts(resumed) == heat_amounts(still_blocked),
+                {"resumed": resumed, "blocked": still_blocked})
+
+    # Removing an input winds the progress down to zero and stops every transfer.
+    set_heat_progress(game, start, 120, 2)
+    set_heat_tank(game, start, "output", "empty", 0)
+    game.wait(1)
+    flowing = heat_info(game, start)
+    set_heat_tank(game, end, "input", "empty", 0)
+    game.wait(3)
+    stopping = heat_info(game, start)
+    before_stopping = heat_amounts(stopping)
+    game.wait(10)
+    later = heat_info(game, start)
+    checks.that("heat balance: losing one input enters STOPPING, decrements progress and stops flow",
+                stopping["state"] == 3 and 0 < stopping["progress"] < 120
+                and later["progress"] == max(0, stopping["progress"] - (later["time"] - stopping["time"]))
+                and heat_amounts(later) == before_stopping,
+                {"flowing": flowing, "stopping": stopping, "later": later})
+    reached_zero = False
+    for _ in range(20):
+        if later["progress"] == 0:
+            reached_zero = True
+            break
+        game.wait(15)
+        later = heat_info(game, start)
+    checks.that("heat balance: STOPPING winds all the way down to zero",
+                reached_zero and later["progress"] == 0 and later["state"] in (0, 3),
+                later)
+
+    # Lava/water are consumed; the exact BCCE solutions scale with the section count.
+    for label, start_pos, facing, length, lava_rate, water_rate in [
+        ("3-segment", (10, TOP, 2), "north", 3, 2, 4),
+        ("4-segment", (2, TOP, 8), "east", 4, 5, 10),
+        ("5-segment", (4, TOP, 11), "south", 5, 10, 20),
+    ]:
+        positions = chain if label == "3-segment" else make_heat_chain(game, start_pos, facing, length)
+        s, e = positions[0], positions[-1]
+        set_heat_tank(game, s, "input", "water", 1000)
+        set_heat_tank(game, e, "input", "lava", 1000)
+        set_heat_tank(game, s, "output", "empty", 0)
+        set_heat_tank(game, e, "output", "empty", 0)
+        set_heat_progress(game, s, 120, 2)
+        game.wait(1)
+        a = heat_info(game, s)
+        game.wait(3)
+        b = heat_info(game, s)
+        dt = b["time"] - a["time"]
+        aa, bb = heat_amounts(a), heat_amounts(b)
+        checks.that(
+            f"heat balance: {label} consumes {water_rate} water and {lava_rate} lava per tick (heat {water_rate} = {lava_rate * 2})",
+            dt > 0 and b["state"] == 2
+            and aa["start_input"] - bb["start_input"] == water_rate * dt
+            and aa["end_input"] - bb["end_input"] == lava_rate * dt
+            and bb["start_output"] == 0 and bb["end_output"] == 0
+            and water_rate * 1 == lava_rate * 2,
+            {"dt": dt, "before": a, "after": b, "rates": (water_rate, lava_rate)},
+        )
+
+    # Both recipes match oil_heat_1, but cooling heat_from == heating heat_from: no exchange.
+    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, end, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, start, "output", "empty", 0)
+    set_heat_tank(game, end, "output", "empty", 0)
+    set_heat_progress(game, start, 120, 2)
+    game.wait(3)
+    equal = heat_info(game, start)
+    game.wait(3)
+    equal_later = heat_info(game, start)
+    checks.that("heat balance: matching recipes with equal heat_from never exchange",
+                equal["state"] == 3 and equal_later["state"] == 3
+                and heat_amounts(equal_later) == heat_amounts(equal)
+                and heat_amounts(equal) == {
+                    "start_input": 1000, "start_output": 0, "end_input": 1000, "end_output": 0,
+                },
+                {"equal": equal, "later": equal_later})
+
+    # oil_heat_2 cooling (2 -> 1) with oil_heat_1 heating (1 -> 2) is a valid pair.
+    set_heat_tank(game, start, "input", "oil_heat_1", 1000)
+    set_heat_tank(game, end, "input", "oil_heat_2", 1000)
+    set_heat_tank(game, start, "output", "empty", 0)
+    set_heat_tank(game, end, "output", "empty", 0)
+    set_heat_progress(game, start, 120, 2)
+    game.wait(1)
+    a = heat_info(game, start)
+    game.wait(3)
+    b = heat_info(game, start)
+    dt = b["time"] - a["time"]
+    aa, bb = heat_amounts(a), heat_amounts(b)
+    checks.that("heat balance: oil_heat_2 cooling oil_heat_1 heating transfers 5 mB/t each way",
+                dt > 0 and b["state"] == 2
+                and aa["start_input"] - bb["start_input"] == 5 * dt
+                and aa["end_input"] - bb["end_input"] == 5 * dt
+                and bb["start_output"] - aa["start_output"] == 5 * dt
+                and bb["end_output"] - aa["end_output"] == 5 * dt
+                and b["output"][0] == "buildcraftenergy:oil_heat_1"
+                and b["end_output"][0] == "buildcraftenergy:oil_heat_2",
+                {"dt": dt, "before": a, "after": b})
+
+
 RUN = {
     "split": split,
     "recipes": recipes,
@@ -1129,6 +1327,7 @@ RUN = {
     "persist": persist,
     "heat_structure": heat_structure,
     "heat_flows": heat_flows,
+    "heat_balance": heat_balance,
 }
 
 
