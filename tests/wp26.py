@@ -464,6 +464,45 @@ def select_packed_robot(game):
     return None
 
 
+def pickup_packed_robot(game, timeout=40):
+    """Follow the dropped packed robot item and pick it up.
+
+    `EntityRobot.convertToItems` uses vanilla `spawnAtLocation`, whose ItemEntity has random
+    horizontal velocity. A fixed spot beside the station can therefore miss a drop that bounced
+    a block away; track the real item entity and stand in its pickup reach instead.
+    """
+    for _ in range(timeout):
+        items = game.entities(32, "minecraft:item") or []
+        target = None
+        for entry in items:
+            stack = entry.get("item") or {}
+            if stack.get("item") == ROBOT and "bc_packed_robot" in (stack.get("components") or ""):
+                target = entry
+                break
+        if target is None:
+            packed = select_packed_robot(game)
+            if packed is not None:
+                return packed
+            game.wait(1)
+            continue
+        x, _, z = target["pos"]
+        # The pipe at (4, 200, 4) is solid; if the item is still over it, stand on the nearest
+        # open side at ground height. Otherwise stand at the item's own column.
+        if 4.0 <= x < 5.0 and 4.0 <= z < 5.0:
+            sx = x
+            sz = 5.5 if z >= 4.5 else 3.5
+            if 4.0 <= sx < 5.0 and 4.0 <= sz < 5.0:
+                sx, sz = 4.5, 5.5
+        else:
+            sx, sz = x, z
+        game.stand(sx, TOP, sz)
+        game.wait(2)
+        packed = select_packed_robot(game)
+        if packed is not None:
+            return packed
+    return select_packed_robot(game)
+
+
 def make_robot_item(game, board, energy, count=1):
     line = game.bc("robot", "item", board, energy)
     if count > 1:
@@ -604,10 +643,7 @@ def place(game, checks):
                 world_robot(game, robot_id=int(robot["id"])) is None
                 and station_info(game, station)["state"] == "available",
                 station_info(game, station))
-    # The pipe at (4, 200, 4) is solid; stand beside it so the drops are in reach.
-    game.stand(4.5, TOP, 5.5)
-    game.wait(20)
-    packed = select_packed_robot(game)
+    packed = pickup_packed_robot(game)
     checks.that("place: the dismantled robot item was picked up",
                 packed is not None,
                 game.raw("inventory", timeout=30).get("hotbar"))
