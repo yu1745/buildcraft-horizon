@@ -26,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow")
+PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow", "energy")
 STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
@@ -1223,6 +1223,168 @@ def flow(game, checks):
     return world
 
 
+def engine_line(game, pos):
+    line = game.command(f"bc engine {pos[0]} {pos[1]} {pos[2]}")[0]
+    pushed = re.search(r"pushed=(-?\d+)", line)
+    gen = re.search(r"gen=(-?\d+)", line)
+    if pushed is None or gen is None:
+        raise SystemExit(f"no engine data at {pos}: {line!r}")
+    return {"pushed": int(pushed.group(1)), "gen": int(gen.group(1)), "line": line}
+
+
+def place_engine(game, pos, facing):
+    game.set(pos, f"buildcraftcore:engine[type=wood,facing={facing}]")
+    game.command(f"data merge block {pos[0]} {pos[1]} {pos[2]} {{Manual:1b}}")
+    below = (pos[0], pos[1] - 1, pos[2])
+    game.set(below, "minecraft:redstone_block")
+    game.wait(2)
+
+
+def freeze_engine(game, pos):
+    game.raw("command", f"bc freeze {pos[0]} {pos[1]} {pos[2]}", timeout=30)
+    game.wait(3)
+
+
+def energy(game, checks):
+    world = game.new_world("energy")
+    MICRO = 1_000_000
+
+    # 1. One laser, one table and one real redstone engine: the engine's pushed counter, what the
+    # laser takes, and what the table receives must be the same microMJ total.
+    table = (0, TOP, 0)
+    laser = (-2, TOP, 0)
+    engine = (-3, TOP, 0)
+    blocker = (-1, TOP, 0)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center minecraft:redstone 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not fill the redstone chipset inputs: {filled}")
+    game.wait(10)
+    game.command(
+        f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/redstone_chipset")
+    game.wait(5)
+    target = mj_line(game, table)
+    checks.that("energy: the redstone chipset recipe has a 10000 MJ target", target == (0, 10_000_000_000), target)
+    game.set(blocker, "minecraft:stone")
+    place_engine(game, engine, "east")
+    game.set(laser, "buildcraftsilicon:laser[facing=east]")
+    game.wait(4)
+    first_engine = engine_line(game, engine)
+    for _ in range(40):
+        game.wait(20)
+        first_engine = engine_line(game, engine)
+        if first_engine["pushed"] >= 2 * MICRO:
+            break
+    freeze_engine(game, engine)
+    first_frozen = engine_line(game, engine)
+    first_laser = parse_laser(game, laser)
+    first_table = mj_line(game, table)
+    checks.that("energy: one redstone engine pays exactly what the blocked laser stores",
+                first_frozen["pushed"] >= MICRO
+                and first_laser["battery"] == first_frozen["pushed"]
+                and first_laser["target"] is None and first_table == (0, 10_000_000_000),
+                (first_engine["line"], first_frozen["line"], first_laser["line"], first_table))
+    game.set(blocker, "minecraft:air")
+    game.wait(20)
+    game.set(blocker, "minecraft:stone")
+    game.wait(6)
+    first_after_laser = parse_laser(game, laser)
+    first_after_table = mj_line(game, table)
+    checks.that("energy: the laser's stored energy becomes the table's received energy with nothing lost",
+                first_after_laser["battery"] < first_laser["battery"]
+                and first_after_table[0] > 0
+                and first_after_table[0] + first_after_laser["battery"] == first_frozen["pushed"],
+                (first_laser["battery"], first_after_laser["line"], first_after_table))
+    for pos in (engine, (engine[0], TOP - 1, engine[2]), laser, table, blocker):
+        game.set(pos, "minecraft:air")
+    game.wait(5)
+
+    # 2. Four lasers around one table, each fed by its own redstone engine.
+    center = (0, TOP, 5)
+    chest = (0, TOP - 1, 5)
+    rigs = [
+        ((center[0] - 2, TOP, center[2]), "east", (center[0] - 3, TOP, center[2]), (center[0] - 1, TOP, center[2])),
+        ((center[0] + 2, TOP, center[2]), "west", (center[0] + 3, TOP, center[2]), (center[0] + 1, TOP, center[2])),
+        ((center[0], TOP, center[2] - 2), "south", (center[0], TOP, center[2] - 3), (center[0], TOP, center[2] - 1)),
+        ((center[0], TOP, center[2] + 2), "north", (center[0], TOP, center[2] + 3), (center[0], TOP, center[2] + 1)),
+    ]
+    game.set(center, "buildcraftsilicon:assembly_table")
+    game.set(chest, "minecraft:chest")
+    game.wait(3)
+    filled = game.command(f"bc inv fill {center[0]} {center[1]} {center[2]} center minecraft:redstone 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not fill the four-laser table: {filled}")
+    game.wait(10)
+    game.command(
+        f"bc silicon save {center[0]} {center[1]} {center[2]} buildcraftsilicon:assembly/redstone_chipset")
+    game.wait(5)
+    for laser_pos, facing, _, blocker_pos in rigs:
+        game.set(blocker_pos, "minecraft:stone")
+        game.set(laser_pos, f"buildcraftsilicon:laser[facing={facing}]")
+    for _, facing, engine_pos, _ in rigs:
+        place_engine(game, engine_pos, facing)
+    game.wait(4)
+    for _ in range(40):
+        game.wait(20)
+        pushed = [engine_line(game, rig[2])["pushed"] for rig in rigs]
+        if min(pushed) >= 2 * MICRO:
+            break
+    for rig in rigs:
+        freeze_engine(game, rig[2])
+    frozen_engines = [engine_line(game, rig[2]) for rig in rigs]
+    blocked_lasers = [parse_laser(game, rig[0]) for rig in rigs]
+    center_before = mj_line(game, center)
+    sum_paid = sum(entry["pushed"] for entry in frozen_engines)
+    sum_laser = sum(entry["battery"] for entry in blocked_lasers)
+    checks.that("energy: four engines pay exactly what the four blocked lasers store",
+                all(entry["pushed"] >= MICRO for entry in frozen_engines)
+                and all(entry["battery"] > 0 and entry["target"] is None for entry in blocked_lasers)
+                and sum_laser == sum_paid and center_before == (0, 10_000_000_000),
+                ([entry["line"] for entry in frozen_engines], [entry["line"] for entry in blocked_lasers],
+                 sum_paid, sum_laser, center_before))
+    for rig in rigs:
+        game.set(rig[3], "minecraft:air")
+    game.wait(30)
+    for rig in rigs:
+        game.set(rig[3], "minecraft:stone")
+    game.wait(6)
+    delivered_lasers = [parse_laser(game, rig[0]) for rig in rigs]
+    center_after = mj_line(game, center)
+    residual = sum(entry["battery"] for entry in delivered_lasers)
+    checks.that("energy: the four lasers' deliveries and their remainder add up to the four engines' output",
+                center_after[0] > 0 and residual < sum_laser
+                and center_after[0] + residual == sum_paid
+                and center_after[0] < 10_000_000_000,
+                (center_before, center_after, [entry["line"] for entry in delivered_lasers],
+                 sum_paid, residual))
+    chest_before = stack_ids(game.raw("container", *chest, timeout=30)["slots"])
+    checks.that("energy: no recipe finishes before the full 10000 MJ are received", not chest_before, chest_before)
+    # Finish the 10 GJ baseline directly into the table and check the total and the output.
+    remaining = 10_000_000_000 - center_after[0]
+    direct = 0
+    while remaining > 0:
+        amount = min(remaining, 2_000_000_000)
+        reply = push(game, center, "up", amount)
+        if reply.get("accepted") != amount:
+            raise SystemExit(f"the table refused {amount} of the remaining {remaining}: {reply}")
+        direct += reply["accepted"]
+        remaining -= amount
+    baseline = center_after[0] + direct
+    wait_chest(game, chest, "buildcraftsilicon:redstone_chipset")
+    chest_dump = inv_dump(game, chest)
+    center_done = table_state(game, center)
+    checks.that("energy: the redstone chipset completes exactly at the 10000 MJ baseline",
+                baseline == 10_000_000_000
+                and "buildcraftsilicon:redstone_chipset/red" in chest_dump
+                and "power=0" in center_done and "target=0" in center_done,
+                (center_after, direct, baseline, chest_dump, center_done))
+    for rig in rigs:
+        for pos in (rig[0], rig[2], (rig[2][0], TOP - 1, rig[2][2]), rig[3]):
+            game.set(pos, "minecraft:air")
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -1255,6 +1417,8 @@ def main():
             persist(game, checks)
         if "flow" in parts:
             flow(game, checks)
+        if "energy" in parts:
+            energy(game, checks)
     finally:
         try:
             game.delete_worlds()
