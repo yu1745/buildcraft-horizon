@@ -731,18 +731,23 @@ def obsidian(game, checks):
     here, chest, motor = (0, TOP, 4), (1, TOP, 4), (0, TOP, 3)
     game.setblock(chest, "minecraft:chest")
     game.setblock(here, pipe("obsidian_item"))
-    game.setblock(motor, "buildcraftcore:engine[type=stone]")
+    # A redstone engine beside the pipe: BCCE registers ItemHandler.BLOCK only for the
+    # Stirling engine, so a Stirling here would be a second item connection and the obsidian
+    # pipe would have no single open face. The redstone engine answers MJ only.
+    game.setblock(motor, "buildcraftcore:engine[type=wood,facing=south]")
     game.setblock((1, TOP, 3), "minecraft:redstone_block")
     game.wait(8)
     probe = game.bc("probe", *here)
-    # The engine beside it is not an item face: its one connected side is still the chest, so the
-    # open face is west. Three ingots lie in the box west.
+    # The redstone engine beside it is not an item face: its one connected side is still the
+    # chest, so the open face is west. Three ingots lie in the box west.
     checks.that("obsidian: the engine beside it is not counted as an item connection",
                 "east+" in probe and "up-" in probe, probe)
+    # Stand clear of the dropped items: a redstone engine takes a few dozen ticks to push its
+    # first MJ, and a player standing on the pipe would pick the ingots up first.
+    game.stand(0.5, TOP, 7.5)
     for drop in range(3):
         game.command(f'summon minecraft:item -1.5 200.5 4.5 {{Item:{{id:"minecraft:gold_ingot",count:1}},Age:{drop * 2}}}')
     game.wait(20)
-    game.raw("container", *motor, "minecraft:coal", 4, timeout=30)
     power = ""
     for _ in range(80):
         game.wait(10)
@@ -752,7 +757,7 @@ def obsidian(game, checks):
     game.wait(30)
     got = game.chest(chest, "minecraft:gold_ingot")
     checks.that("obsidian: a real engine pushes MJ and the pipe sucks 3 dropped items through its one open face",
-                got == 3 and "east+" in probe and "pumping=1" in power, f"{probe} {power} chest={got}")
+                got == 3 and "east+" in probe and game.pushed(motor) > 0, f"{probe} {power} chest={got}")
     # Each costs half a MJ and a quarter a block; a stroke that finds nothing draws one MJ.
     checks.that("obsidian: the engine paid for the items it sucked", game.pushed(motor) >= 3 * 750_000, game.pushed(motor))
 
