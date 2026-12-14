@@ -1303,7 +1303,8 @@ def recipes(game, checks):
     made = craft_one("buildcraftenergy:oil_residue_bucket")
     checks.that("recipes: a cool residue bucket makes eight waterproof",
                 made.get("result") == {"item": "buildcrafttransport:waterproof", "count": 8}
-                and made.get("gained") == {"buildcrafttransport:waterproof": 8}
+                and (made.get("gained") or {}).get("buildcrafttransport:waterproof") == 8
+                and (made.get("gained") or {}).get("minecraft:bucket") == 1
                 and not made.get("left_in_grid"),
                 made)
     game.raw("close", timeout=20)
