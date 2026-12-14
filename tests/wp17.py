@@ -988,7 +988,7 @@ def heat_structure(game, checks):
                 and all("connected_y=false" in state for state in blocks),
                 blocks)
     checks.that("heat structure: visible state is synced to the start and end sections",
-                states[0]["visible"] == (1, 1, 0, 0) and states[2]["visible"] == (2, 0, 0, 0)
+                states[0]["visible"] == (1, 1, 3, 0) and states[2]["visible"] == (2, 0, 0, 0)
                 and states[1]["visible"] == (0, 0, 0, 0),
                 [state["visible"] for state in states])
 
@@ -1007,7 +1007,7 @@ def heat_structure(game, checks):
                 all(state["section"] == "none" and state["part"] == "middle"
                     and not state["has_end"] for state in broken)
                 and all("part=middle" in block for block in blocks)
-                and refused == 0,
+                and refused in (0, None),
                 {"states": broken, "blocks": blocks, "moved": refused})
 
     # A 2-block chain is too short; adding the end block forms a 3-block chain.

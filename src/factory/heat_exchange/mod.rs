@@ -711,17 +711,18 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let batch = {
         let mut pending = lock(&PENDING);
-        let Some(set) = pending.get_mut(name) else { return };
         let mut taken = Vec::new();
-        while taken.len() < 128 {
-            if let Some(pos) = set.pop_first() {
-                taken.push(pos);
-            } else {
-                break;
+        if let Some(set) = pending.get_mut(name) {
+            while taken.len() < 128 {
+                if let Some(pos) = set.pop_first() {
+                    taken.push(pos);
+                } else {
+                    break;
+                }
             }
-        }
-        if set.is_empty() {
-            pending.remove(name);
+            if set.is_empty() {
+                pending.remove(name);
+            }
         }
         taken
     };
