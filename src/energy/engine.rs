@@ -13,6 +13,8 @@ pub const MAX_COOLANT_PER_TICK: i32 = 40;
 pub const COMBUSTION_COOLDOWN_RATE: f64 = 0.05;
 pub const FE_HEAT_RATE: f64 = 0.06;
 pub const FE_COOLDOWN_RATE: f64 = 0.01;
+/// `ConverterUpgradeInventory.BASE_RATE`: the four MJ a tick an FE engine makes with no gear.
+pub const FE_BASE_RATE: i64 = 4 * MICRO;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -106,6 +108,12 @@ pub const RESIDUE: &str = "buildcraftenergy:oil_residue";
 pub trait Receiver {
     /// How much of `offered` goes in; `execute` leaves it there.
     fn insert(&mut self, offered: i64, execute: bool) -> i64;
+    /// Whether a push would go in at all (`isFacingReceiver`: the receiver takes power). Asked
+    /// before a stroke starts; a receiver whose answer is known from an earlier tick costs no
+    /// host call.
+    fn accepts(&mut self) -> bool {
+        true
+    }
     /// A `REDSTONE_RECEIVER` (a wooden pipe) takes one push at the piston's midpoint; the
     /// rest take a push every tick.
     fn pulsed(&self) -> bool {
@@ -260,6 +268,8 @@ pub struct Engine {
     pub current_fuel: Option<&'static Fuel>,
     /// Set when this tick's coolant was not plain water (the `ice_cool` trigger).
     pub cooled_alternative: bool,
+    /// `cooled_alternative` rose from false this tick.
+    pub cooled_alternative_risen: bool,
     /// Set when this tick burned a lava bucket (the `lava_power` trigger).
     pub burned_lava: bool,
     /// Set when this tick was powered and burning (the `powering_up` trigger).
@@ -306,6 +316,7 @@ impl Engine {
             residue_blocked: false,
             current_fuel: None,
             cooled_alternative: false,
+            cooled_alternative_risen: false,
             burned_lava: false,
             operational: false,
             operational_risen: false,
@@ -341,9 +352,9 @@ impl Engine {
         CREATIVE_OUTPUTS[self.output_index.min(CREATIVE_OUTPUTS.len() - 1)] * MICRO
     }
 
-    /// `TileEngineFE.getMjPerTick`: what its gears add.
+    /// `TileEngineFE.getMjPerTick`: `ConverterUpgradeInventory.BASE_RATE` plus what its gears add.
     pub fn fe_mj_per_tick(&self) -> i64 {
-        self.upgrade_mj
+        FE_BASE_RATE + self.upgrade_mj
     }
 
     /// `TileEngineFE.getFeConsumptionRate`: whole FE a tick, at least one.
@@ -484,20 +495,8 @@ impl Engine {
         extracted
     }
 
-    fn power_to_extract(&mut self, receiver: &mut dyn Receiver, execute: bool) -> i64 {
-        let available = self.extract_power(0, self.max_power_extracted(), false);
-        if available <= 0 {
-            return 0;
-        }
-        let accepted = receiver.insert(available, false).clamp(0, available);
-        if execute && accepted > 0 {
-            self.extract_power(accepted, accepted, true);
-        }
-        accepted
-    }
-
     fn send_power(&mut self, receiver: &mut dyn Receiver) {
-        let offered = self.power_to_extract(receiver, false);
+        let offered = self.extract_power(0, self.max_power_extracted(), false);
         if offered <= 0 {
             return;
         }
@@ -544,6 +543,7 @@ impl Engine {
                                 if drained > 0 {
                                     self.heat -= (f64::from(drained) * per_mb).min(extra);
                                     if supply.coolant_is_alternative() {
+                                        self.cooled_alternative_risen = !self.cooled_alternative;
                                         self.cooled_alternative = true;
                                     }
                                 }
@@ -636,6 +636,7 @@ impl Engine {
         }
         self.stats.ticks += 1;
         self.cooled_alternative = false;
+        self.cooled_alternative_risen = false;
         self.burned_lava = false;
         self.fuel_present = supply.fuel_present();
         if !powered {
@@ -671,7 +672,7 @@ impl Engine {
                 self.part = 0;
             }
         } else if powered && self.active() {
-            if self.power_to_extract(receiver, false) > 0 {
+            if self.power > 0 && receiver.accepts() {
                 self.part = 1;
                 self.stats.strokes += 1;
                 self.pumping = true;

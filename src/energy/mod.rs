@@ -26,6 +26,7 @@ pub mod render;
 pub mod tank_gui;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -42,8 +43,6 @@ pub const MJ: CapabilityKey<dyn MjHandler> = CapabilityKey::new("buildcraft:mj")
 pub const BLOCK: &str = "buildcraftcore:engine";
 /// The menu the Stirling engine opens.
 pub const MENU: &str = "buildcraftenergy:engine_stone";
-/// The Stirling engine's `type`.
-const STIRLING: &str = "stone";
 
 /// What holds MJ (`IMjConnector`), amounts in microMJ. A handler keeps no borrow of the game:
 /// each call is given the host.
@@ -156,11 +155,17 @@ struct GameReceiver<'a> {
     level: LevelRef,
     at: Pos,
     facing: usize,
-    chain: usize,
     mj: Option<Capability<dyn MjHandler>>,
     fe: Option<Capability<dyn EnergyHandler>>,
     room: i64,
     pulsed: bool,
+    /// The endpoint was resolved by an earlier tick and can be pushed to without walking the
+    /// chain again; `found` says whether a capability answered then.
+    cached: bool,
+    found: bool,
+    takes_hint: bool,
+    /// `find` ran for this tick.
+    resolved: bool,
 }
 
 impl<'a> GameReceiver<'a> {
@@ -177,39 +182,63 @@ impl<'a> GameReceiver<'a> {
             // The final non-engine endpoint holds the last slot; an engine there means the pair
             // is too different or the chain is one link too long.
             if length >= chain || next_kind != kind || next_facing != facing {
-                return Self { host, mj: None, fe: None, room: 0, pulsed: false, chain, at, level, facing };
+            return Self { host, mj: None, fe: None, room: 0, pulsed: false, cached: false, found: false, takes_hint: false, resolved: false, at, level, facing };
             }
             at = offset(at, facing);
         }
         let pulsed = Ahead::at(&*host, level, at) == Some(Ahead::WoodenPipe);
-        Self { host, mj: None, fe: None, room: 0, pulsed, chain, at, level, facing }
+        Self { host, mj: None, fe: None, room: 0, pulsed, cached: false, found: false, takes_hint: false, resolved: false, at, level, facing }
+    }
+
+    /// The same push target as an earlier tick resolved, without walking the chain again.
+    fn cached(host: &'a mut dyn ServerHost, level: LevelRef, pos: Pos, kind: &'static str, facing: usize, cache: Option<Target>) -> Self {
+        match cache {
+            Some(target) if target.facing == facing && target.found => Self {
+                host,
+                level,
+                at: target.at,
+                facing,
+                mj: None,
+                fe: None,
+                room: 0,
+                pulsed: target.pulsed,
+                cached: true,
+                found: target.found,
+                takes_hint: target.takes,
+                resolved: false,
+            },
+            _ => Self::new(host, level, pos, kind, facing),
+        }
+    }
+
+    fn remember(&self) -> Target {
+        Target {
+            facing: self.facing,
+            at: self.at,
+            pulsed: self.pulsed,
+            found: if self.resolved { self.mj.is_some() || self.fe.is_some() } else { self.found },
+            takes: self.takes_hint,
+        }
     }
 
     /// Whether the block takes power, and how much one push gets in (`getPortToPower`).
     fn find(&mut self) -> bool {
+        self.resolved = true;
         // The target is asked through the face of its own that touches the engine.
         let side = Some(Direction::ALL[self.facing ^ 1]);
         let (level, at) = (self.level, self.at);
         if let Some(handler) = level.capability(self.host, &MJ, at, side) {
-            // "How much it can still take" is an insert that is rolled back, not a capacity
-            // subtraction: a receiver may have per-tick limits below its capacity.
-            let mut room = 0;
-            let _ = self.host.transaction(|host, tx| {
-                room = handler.insert(host, tx, i64::MAX);
-                Err::<(), ()>(())
-            });
-            self.room = room.max(0);
+            // The push below asks the receiver for the real amount inside its own transaction;
+            // a second rolled-back insert here only to measure room would double the host calls
+            // a running engine makes every tick.
+            self.room = i64::MAX;
+            self.takes_hint = true;
             self.mj = Some(handler);
             return true;
         }
         if let Some(handler) = level.capability(self.host, &ENERGY, at, side) {
-            // Asked in a transaction that is abandoned again.
-            let mut room = 0;
-            let _ = self.host.transaction(|host, tx| {
-                room = handler.insert(host, tx, u32::MAX);
-                Err::<(), ()>(())
-            });
-            self.room = i64::from(room) * crate::mj::MICRO_PER_FE;
+            self.room = i64::from(u32::MAX) * crate::mj::MICRO_PER_FE;
+            self.takes_hint = true;
             self.fe = Some(handler);
             return true;
         }
@@ -229,10 +258,19 @@ impl<'a> GameReceiver<'a> {
 }
 
 impl Receiver for GameReceiver<'_> {
+    fn accepts(&mut self) -> bool {
+        if self.cached || self.resolved {
+            return self.takes_hint;
+        }
+        self.find() && self.takes()
+    }
+
     fn insert(&mut self, offered: i64, execute: bool) -> i64 {
         // Asked of the world the first time the engine has something to push.
-        if self.mj.is_none() && self.fe.is_none() && !self.find() {
-            return 0;
+        if self.mj.is_none() && self.fe.is_none() {
+            if !self.find() {
+                return 0;
+            }
         }
         let accepted = offered.min(self.room).max(0);
         if !execute || accepted <= 0 {
@@ -309,16 +347,16 @@ fn placement_facing(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: 
 
 /// The Stirling engine's fuel slot (`TileEngineStone_BC8`'s), read before a tick and written
 /// back after it.
-struct Supply<'a> {
-    fuel: &'a mut [Option<ItemStack>],
+struct Supply {
+    item: Option<ItemStack>,
     burn: i32,
     taken: bool,
     lava: bool,
 }
 
-impl engine::Supply for Supply<'_> {
+impl engine::Supply for Supply {
     fn fuel_item(&mut self, take: bool) -> i32 {
-        if take && self.burn > 0 && self.fuel.first().is_some_and(Option::is_some) {
+        if take && self.burn > 0 && self.item.is_some() {
             self.taken = true;
         }
         self.burn
@@ -339,7 +377,7 @@ impl engine::Supply for Supply<'_> {
 
 /// The three tanks of a combustion engine, loaded once for a tick so reading or writing one does
 /// not decode the attachment on every milli bucket.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 struct IronTanks {
     fuel: Option<(String, i32)>,
     coolant: Option<(String, i32)>,
@@ -470,7 +508,8 @@ pub fn set_tank(host: &mut dyn ServerHost, pos: Pos, index: usize, fluid: &str, 
         tank.set_fluid(stack);
     }).is_some();
     if changed {
-        IDLE.get_mut().remove(&pos);
+        let name = host.dimension().to_owned();
+        wake(&name, pos, false);
     }
     changed
 }
@@ -696,9 +735,12 @@ impl Menu {
 /// One engine's piston on the client: its guess between the server's updates.
 #[derive(Clone, Copy, Default)]
 struct Anim {
-    piston: piston::PistonAnimation,
-    phase: f32,
-    previous: f32,
+    /// The server's phase when `snapshot` last changed, and the animation clock then; the piston
+    /// is drawn from these at each frame, so the client needs no block entity tick per engine.
+    base: f32,
+    base_time: f64,
+    speed: f64,
+    pumping: bool,
     seen: Option<Snapshot>,
 }
 
@@ -710,65 +752,434 @@ struct Snapshot {
     speed: f32,
 }
 
-// The module is single-threaded (the host runs every hook on its one thread), and a
-// `std::sync::Mutex` lock or a `thread_local!` access each cost more than a whole engine tick
-// here, so the hot tables are plain single-threaded globals (`util::Local`).
-static ANIMS: crate::util::Local<BTreeMap<Pos, Anim>> = crate::util::Local::new(BTreeMap::new());
-/// Engines a test holds still, to read one value at a time (`bc freeze`).
-static FROZEN: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
-/// The redstone input last told by a neighbour change, and the engines that can be skipped
-/// until the next one (`BC8` caches `isRedstonePowered` the same way).
-static POWERED: crate::util::Local<BTreeMap<(String, Pos), bool>> = crate::util::Local::new(BTreeMap::new());
-/// Idle engines, by position only: the NBT check is the real gate, so an engine at the same
-/// position in another dimension can only cost one extra full tick, never a skipped one.
-static IDLE: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
-/// Engines a neighbour woke since their last full tick, by position for the same reason.
-static WAKE: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
-/// Engines whose neighbour changed: `rotateIfInvalid` runs on the next tick, where capabilities
-/// can be read (`neighbor_changed` only has the tick host).
-static ROTATE: crate::util::Local<BTreeSet<(String, Pos)>> = crate::util::Local::new(BTreeSet::new());
-/// Engines whose coolant tank was last filled from a solid coolant (the `ice_cool` trigger).
-static SOLID: crate::util::Local<BTreeSet<(String, Pos)>> = crate::util::Local::new(BTreeSet::new());
+/// Ticks between two writes of an engine's state to its block entity
+/// (`TileEngineBase_BC8.markPersistentStateIfNeeded`).
+const WRITE_EVERY: u32 = 20;
 
-pub fn is_frozen(pos: Pos) -> bool {
-    FROZEN.get().contains(&pos)
+/// The engine's saved fields, as the block entity holds them. Comparing the values a read gives
+/// with the ones the table last wrote is how an outside write (`/data merge`, a paste) is
+/// noticed at the engine's next tick; the items are read where they are used.
+#[derive(Clone, Copy, PartialEq)]
+struct Seen {
+    heat: u64,
+    power: i64,
+    progress: u32,
+    part: i32,
+    pumping: i8,
+    output: i64,
+    burn: i32,
+    total: i32,
+    esum: i64,
+    penalty: i32,
+    was_powered: i8,
+    paid: u64,
+    active_power: i64,
+    active_heat: i64,
+    residue: u64,
+    blocked: i8,
+    index: i32,
+    fe: i32,
+    free: i8,
+    ticks: i64,
+    generated: i64,
+    pushed: i64,
+    strokes: i64,
+    manual: i8,
+    owner: u64,
+    solid: i8,
 }
 
-pub fn set_frozen(pos: Pos, frozen: bool) {
-    let held = FROZEN.get_mut();
-    if frozen {
-        held.insert(pos);
-    } else {
-        held.remove(&pos);
+impl Seen {
+    fn of(nbt: &Compound) -> Self {
+        Self {
+            heat: util::double(nbt, "Heat").unwrap_or(engine::MIN_HEAT).to_bits(),
+            power: util::long(nbt, "Power"),
+            progress: util::float(nbt, "Progress").to_bits(),
+            part: util::int(nbt, "Part"),
+            pumping: util::byte(nbt, "Pumping"),
+            output: util::long(nbt, "Output"),
+            burn: util::int(nbt, "Burn"),
+            total: util::int(nbt, "Total"),
+            esum: util::long(nbt, "Esum"),
+            penalty: util::int(nbt, "Penalty"),
+            was_powered: util::byte(nbt, "WasPowered"),
+            paid: util::double(nbt, "BurnTime").unwrap_or(0.0).to_bits(),
+            active_power: util::long(nbt, "ActivePower"),
+            active_heat: util::long(nbt, "ActiveHeat"),
+            residue: util::double(nbt, "Residue").unwrap_or(0.0).to_bits(),
+            blocked: util::byte(nbt, "ResidueBlocked"),
+            index: util::int(nbt, "CurrentOutputIndex"),
+            fe: util::int(nbt, "CurrentFE"),
+            free: util::byte(nbt, "FreePowerGiven"),
+            ticks: util::long(nbt, "Ticks"),
+            generated: util::long(nbt, "Gen"),
+            pushed: util::long(nbt, "Pushed"),
+            strokes: util::long(nbt, "Strokes"),
+            manual: util::byte(nbt, "Manual"),
+            owner: util::text_hash(nbt, "Owner"),
+            solid: util::byte(nbt, "SolidCoolant"),
+        }
+    }
+
+    fn of_entry(entry: &Entry) -> Self {
+        let engine = &entry.engine;
+        Self {
+            heat: engine.heat.to_bits(),
+            power: engine.power,
+            progress: engine.progress.to_bits(),
+            part: i32::from(engine.part),
+            pumping: i8::from(engine.pumping),
+            output: engine.output,
+            burn: engine.burn_time,
+            total: engine.total_burn_time,
+            esum: engine.esum,
+            penalty: engine.penalty_cooling,
+            was_powered: i8::from(engine.was_powered),
+            paid: engine.paid_ticks.to_bits(),
+            active_power: engine.active_power,
+            active_heat: engine.active_heat,
+            residue: engine.residue_mb.to_bits(),
+            blocked: i8::from(engine.residue_blocked),
+            index: engine.output_index as i32,
+            fe: engine.current_fe,
+            free: i8::from(engine.free_power_given),
+            ticks: engine.stats.ticks as i64,
+            generated: engine.stats.generated,
+            pushed: engine.stats.pushed,
+            strokes: engine.stats.strokes as i64,
+            manual: i8::from(entry.manual),
+            owner: crate::util::text_hash_of(&entry.owner),
+            solid: i8::from(entry.solid_coolant),
+        }
     }
 }
 
-/// A new level came up: no engine of the old one is remembered, and none is held.
-pub fn reset() {
-    ANIMS.get_mut().clear();
-    FROZEN.get_mut().clear();
-    POWERED.get_mut().clear();
-    IDLE.get_mut().clear();
-    WAKE.get_mut().clear();
-    ROTATE.get_mut().clear();
-    SOLID.get_mut().clear();
+/// Where the engine's push goes and what it met there, kept from one tick to the next so the
+/// chain of engines in front is not walked again.
+#[derive(Clone, Copy, PartialEq)]
+struct Target {
+    facing: usize,
+    at: Pos,
+    pulsed: bool,
+    found: bool,
+    takes: bool,
+}
+
+/// One engine, kept by the level that holds it. This is the truth the simulation reads; the
+/// block entity is its saved copy, written when something changed and the engine rests.
+struct Entry {
+    engine: Engine,
+    facing: usize,
+    powered: bool,
+    manual: bool,
+    owner: String,
+    solid_coolant: bool,
+    /// `TileEngineIron_BC8.getBiomeTempScalar`'s input, read once when the engine loads.
+    biome: f32,
+    seen: Seen,
+    target: Option<Target>,
+    /// The block entity changed outside the table: read it before the next tick.
+    reload: bool,
+    /// A neighbour changed: `rotateIfInvalid` runs at the next tick.
+    rotate: bool,
+    dirty: bool,
+    since_write: u32,
+    /// Nothing has ticked it yet: its client wants a sync.
+    first: bool,
+    /// Its five container slots are in the item list again (a `/data merge` trims them).
+    slots_padded: bool,
+}
+
+/// One dimension's engines. `active` is the set that advances this tick; an engine that can rest
+/// leaves it, and only an event puts it back.
+#[derive(Default)]
+struct Level {
+    engines: BTreeMap<Pos, Entry>,
+    active: BTreeSet<Pos>,
+    /// Blocks that became an engine since the last tick (a `/setblock` need not have run the
+    /// block entity's load hook): read into the table by the next level tick.
+    pending_load: BTreeSet<Pos>,
+    /// Neighbour changes told while no tick could read a capability.
+    pending_power: BTreeMap<Pos, bool>,
+    pending_rotate: BTreeSet<Pos>,
+    pending_solid: BTreeSet<Pos>,
+}
+
+static ENGINES: LazyLock<Mutex<BTreeMap<String, Level>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Engines a test holds still, to read one value at a time (`bc freeze`).
+static FROZEN: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static ANIMS: LazyLock<Mutex<BTreeMap<Pos, Anim>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Engines whose block entity the server is sending to clients: `/data merge block` and the
+/// other saved-data writers mark them updated, and `block_entity_update_tag` is the only hook
+/// that sees it. The next tick adopts the block entity's new values.
+static OUTSIDE: LazyLock<Mutex<BTreeSet<Pos>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// The engine fields each table write last put in its block entity: an update tag whose values
+/// are still these is our own write coming back, not an outside `/data merge`.
+static WRITTEN: LazyLock<Mutex<BTreeMap<Pos, Seen>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Player slots a quick move used up completely: the API's stack refuses a zero count, so the
+/// last one is left and cleared at the next level tick.
+static CLEAR_SLOTS: LazyLock<Mutex<Vec<(u128, u32)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// Inside a write of the table's own: the block entity's `setChanged` notice is ours, not a
+/// player's menu edit.
+static WRITING: AtomicBool = AtomicBool::new(false);
+
+pub fn is_frozen(dimension: &str, pos: Pos) -> bool {
+    FROZEN.lock().unwrap().get(dimension).is_some_and(|held| held.contains(&pos))
+}
+
+pub fn set_frozen(dimension: &str, pos: Pos, frozen: bool) {
+    let mut held = FROZEN.lock().unwrap();
+    if frozen {
+        held.entry(dimension.to_owned()).or_default().insert(pos);
+    } else if let Some(positions) = held.get_mut(dimension) {
+        positions.remove(&pos);
+    }
+}
+
+/// A new level came up on the client: its piston animations are not the last level's.
+pub fn client_reset() {
+    ANIMS.lock().unwrap().clear();
+}
+
+/// The server stopped: no engine of any level is remembered.
+pub fn server_reset() {
+    ENGINES.lock().unwrap().clear();
+    FROZEN.lock().unwrap().clear();
+    ANIMS.lock().unwrap().clear();
+    OUTSIDE.lock().unwrap().clear();
+    WRITTEN.lock().unwrap().clear();
     dynamo_block::reset();
 }
 
-/// The engine's redstone input: the last neighbour notification, or a fresh read when none came.
-fn powered_at(host: &dyn ServerHost, level: LevelRef, pos: Pos, name: &str) -> bool {
-    if let Some(powered) = POWERED.get().get(&(name.to_owned(), pos)).copied() {
-        return powered;
-    }
-    let powered = level.has_neighbor_signal(host, pos);
-    POWERED.get_mut().insert((name.to_owned(), pos), powered);
-    powered
+/// A chunk left the level: its engines are not ticking any more, and the chunk was saved before
+/// it unloaded. Their table rows go with it.
+pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
+    let mut all = ENGINES.lock().unwrap();
+    let Some(state) = all.get_mut(name) else { return };
+    state.engines.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    state.active.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    state.pending_load.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    state.pending_power.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    state.pending_rotate.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    state.pending_solid.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+    WRITTEN.lock().unwrap().retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
 }
 
-fn set_powered(name: &str, pos: Pos, powered: bool) {
-    POWERED.get_mut().insert((name.to_owned(), pos), powered);
-    IDLE.get_mut().remove(&pos);
-    WAKE.get_mut().insert(pos);
+/// A level went away: its last save had heard `level_save`, so nothing more is written.
+pub fn level_gone(name: &str) {
+    ENGINES.lock().unwrap().remove(name);
+    FROZEN.lock().unwrap().remove(name);
+}
+
+/// `Hooks::level_save`: every engine with something to say writes its block entity before the
+/// level (its chunks) is saved.
+pub fn save_level(host: &mut dyn ServerHost, name: &str) {
+    let Some(level) = host.level(name) else { return };
+    let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
+    for (pos, entry) in state.engines.iter_mut() {
+        if entry.dirty {
+            let _ = write_entry(host, level, *pos, entry);
+        }
+    }
+    let mut all = ENGINES.lock().unwrap();
+    match all.get_mut(name) {
+        Some(existing) => {
+            existing.engines.extend(state.engines);
+            existing.active.extend(state.active);
+            existing.pending_load.extend(state.pending_load);
+            existing.pending_power.extend(state.pending_power);
+            existing.pending_rotate.extend(state.pending_rotate);
+            existing.pending_solid.extend(state.pending_solid);
+        }
+        None => {
+            all.insert(name.to_owned(), state);
+        }
+    }
+}
+
+/// The server is about to stop: save every level's engines before the world's last save.
+pub fn save_all(host: &mut dyn ServerHost) {
+    let names: Vec<String> = ENGINES.lock().unwrap().keys().cloned().collect();
+    for name in names {
+        save_level(host, &name);
+    }
+}
+
+/// Puts an engine back in the active set, and asks the next tick to read the block entity first
+/// when an event outside the table touched it.
+pub fn wake(name: &str, pos: Pos, reload: bool) {
+    let mut all = ENGINES.lock().unwrap();
+    let level = all.entry(name.to_owned()).or_default();
+    level.active.insert(pos);
+    if reload && let Some(entry) = level.engines.get_mut(&pos) {
+        entry.reload = true;
+    }
+}
+
+/// `Hooks::block_changed` for engines: a block that became one is read into the table at the
+/// next tick; one that stopped being one leaves it.
+pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
+    if WRITING.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(engine) = ENGINE.get().copied() else { return };
+    let (was, is) = (old.block() == engine, new.block() == engine);
+    if was == is {
+        // `BlockDataAccessor.setData` (`/data merge block`, `/data modify block`) re-sets the
+        // block state and marks the block entity changed; the state may be the same but the
+        // entity's saved data is not. Ask the next tick to adopt it.
+        if is {
+            let mut all = ENGINES.lock().unwrap();
+            let state = all.entry(name.to_owned()).or_default();
+            match state.engines.get_mut(&pos) {
+                Some(entry) => entry.reload = true,
+                None => {
+                    state.pending_load.insert(pos);
+                }
+            }
+            state.active.insert(pos);
+        }
+        return;
+    }
+    let mut all = ENGINES.lock().unwrap();
+    let state = all.entry(name.to_owned()).or_default();
+    if is {
+        state.pending_load.insert(pos);
+        state.active.insert(pos);
+    } else {
+        state.engines.remove(&pos);
+        state.active.remove(&pos);
+        state.pending_load.remove(&pos);
+        state.pending_power.remove(&pos);
+        state.pending_rotate.remove(&pos);
+        state.pending_solid.remove(&pos);
+    }
+}
+
+/// `TileEngineIron_BC8.getBiomeTempScalar`'s input for the engine's biome.
+fn biome_temperature(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> f32 {
+    level
+        .biome_at(host, pos)
+        .and_then(|id| level.biome_properties(host, &id))
+        .map_or(1.0, |properties| properties.temperature)
+}
+
+/// A wrench (or a command) turned the shell: the table takes the state's new facing, aims
+/// nowhere and is marked manual, so the next tick does not turn a player's choice back.
+pub fn rotated(host: &dyn ServerHost, level: LevelRef, pos: Pos) {
+    let Some(name) = level.dimension().id(host) else { return };
+    let Some((_, facing)) = placed(host, level, pos) else { return };
+    let mut all = ENGINES.lock().unwrap();
+    let state = all.entry(name).or_default();
+    if let Some(entry) = state.engines.get_mut(&pos) {
+        entry.facing = facing;
+        entry.manual = true;
+        entry.target = None;
+        entry.rotate = false;
+        entry.dirty = true;
+    }
+    state.active.insert(pos);
+}
+
+/// The engine `type` a `Kind` is, as the block's property spells it.
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Redstone => "wood",
+        Kind::Stirling => "stone",
+        Kind::Combustion => "iron",
+        Kind::Creative => "creative",
+        Kind::Fe => "fe",
+    }
+}
+
+/// The five container slots exist again after a load or a `/data merge` trimmed the item list:
+/// writing the last slot (empty) grows it to the container's size. Nothing else writes items.
+fn ensure_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+    // Growing the list is the table's own bookkeeping, not a player's menu edit: its
+    // `setChanged` notice must not ask for another adoption next tick.
+    let previous = WRITING.swap(true, Ordering::Relaxed);
+    let padded = ensure_slots_inner(host, level, pos);
+    WRITING.store(previous, Ordering::Relaxed);
+    padded
+}
+
+fn ensure_slots_inner(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    // `set_item_slot` treats "slot missing" and "slot empty" alike (both are `None`), so writing
+    // an empty stack to a short list is a no-change and does not grow it. A slot with an item
+    // proves the list is already five long; otherwise a filler is written and cleared in one
+    // transaction, which grows a short list and leaves an already-long one as it was.
+    if matches!(entity.item_slot(&*host, 4), Ok(Some(_))) {
+        return true;
+    }
+    let Some(filler) = Identifier::parse("minecraft:stone").ok().and_then(|id| host.item_key(&id)) else { return false };
+    host.transaction(|host, tx| {
+        let set = entity.set_item_slot(host, tx, 4, ItemStack::new(filler, 1));
+        let grew = entity.item_slot(&*host, 4).ok().flatten().is_some();
+        let clear = entity.set_item_slot(host, tx, 4, None);
+        Ok::<bool, ()>(set.is_ok() && grew && clear.is_ok())
+    })
+    .unwrap_or(false)
+}
+
+/// Reads an engine from its block and block entity into a table entry, as a load or the first
+/// event after a placement does.
+fn load_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Entry> {
+    let (kind, facing) = placed(&*host, level, pos)?;
+    let kind = simulation(kind)?;
+    let entity = host.block_entity(level, pos)?;
+    let nbt = entity.data(&*host)?;
+    let mut engine = load_engine(&nbt, kind);
+    if engine.kind == Kind::Fe {
+        engine.upgrade_mj = fe_upgrade_mj(host, entity);
+    }
+    Some(Entry {
+        first: engine.stats.ticks == 0,
+        engine,
+        facing,
+        powered: level.has_neighbor_signal(&*host, pos),
+        manual: util::byte(&nbt, "Manual") != 0,
+        owner: util::text(&nbt, "Owner").unwrap_or_default(),
+        solid_coolant: util::byte(&nbt, "SolidCoolant") != 0,
+        biome: biome_temperature(&*host, level, pos),
+        seen: Seen::of(&nbt),
+        target: None,
+        reload: false,
+        rotate: false,
+        dirty: false,
+        since_write: 0,
+        slots_padded: false,
+    })
+}
+
+/// Writes the table's state into the block entity, once. The host's notice for this write is
+/// ours, so the menu handler does not wake an engine that is going to rest.
+fn write_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let mut data = Compound::new();
+    save_engine(&mut data, &entry.engine, entry.facing);
+    util::put(&mut data, "Type", Tag::Int(type_index(kind_name(entry.engine.kind))));
+    util::put(&mut data, "Manual", Tag::Byte(i8::from(entry.manual)));
+    util::put(&mut data, "SolidCoolant", Tag::Byte(i8::from(entry.solid_coolant)));
+    if !entry.owner.is_empty() {
+        util::put(&mut data, "Owner", Tag::String(entry.owner.as_str().into()));
+    }
+    WRITING.store(true, Ordering::Relaxed);
+    let written = entity.merge_data(host, data);
+    WRITING.store(false, Ordering::Relaxed);
+    if written.is_ok() {
+        // `merge_data` loads the whole entity again, and a saved `Items` list holds only the
+        // occupied slots: the five container slots are gone again. Put them back (the padding's
+        // own `setChanged` is suppressed by `ensure_slots`).
+        entry.slots_padded = ensure_slots(host, level, pos);
+        entry.seen = Seen::of_entry(entry);
+        WRITTEN.lock().unwrap().insert(pos, entry.seen);
+        entry.dirty = false;
+        entry.since_write = 0;
+        true
+    } else {
+        false
+    }
 }
 
 fn can_idle(engine: &Engine, powered: bool) -> bool {
@@ -781,68 +1192,6 @@ fn can_idle(engine: &Engine, powered: bool) -> bool {
         && engine.penalty_cooling == 0
         && engine.heat <= engine::MIN_HEAT
         && !engine.residue_blocked
-}
-
-/// The saved state of an engine that can be skipped: the same fields `can_idle` reads. If any
-/// of them changed behind the cache (a test's `/data merge`, a reloaded machine), the engine
-/// must tick again.
-fn nbt_can_idle(nbt: &Compound) -> bool {
-    // One reusable key: a lookup per field without allocating one, and without naming the SDK's
-    // key type (a clone of any stored key serves as the template).
-    let Some(mut key) = nbt.keys().next().cloned() else { return true };
-    macro_rules! get {
-        ($name:literal) => {{
-            key.0.clear();
-            key.0.extend($name.encode_utf16());
-            nbt.get(&key)
-        }};
-    }
-    let power = match get!("Power") {
-        Some(Tag::Long(value)) => *value,
-        Some(Tag::Int(value)) => i64::from(*value),
-        _ => 0,
-    };
-    let pumping = match get!("Pumping") {
-        Some(Tag::Byte(value)) => *value,
-        _ => 0,
-    };
-    let heat = match get!("Heat") {
-        Some(Tag::Double(bits)) => f64::from_bits(*bits),
-        _ => engine::MIN_HEAT,
-    };
-    let burn = match get!("Burn") {
-        Some(Tag::Int(value)) => *value,
-        _ => 0,
-    };
-    let paid = match get!("BurnTime") {
-        Some(Tag::Double(bits)) => f64::from_bits(*bits),
-        _ => 0.0,
-    };
-    let penalty = match get!("Penalty") {
-        Some(Tag::Int(value)) => *value,
-        _ => 0,
-    };
-    let blocked = match get!("ResidueBlocked") {
-        Some(Tag::Byte(value)) => *value,
-        _ => 0,
-    };
-    let part = match get!("Part") {
-        Some(Tag::Int(value)) => *value,
-        _ => 0,
-    };
-    let progress = match get!("Progress") {
-        Some(Tag::Float(bits)) => f32::from_bits(*bits),
-        _ => 0.0,
-    };
-    power == 0
-        && pumping == 0
-        && heat <= engine::MIN_HEAT
-        && burn == 0
-        && paid == 0.0
-        && penalty == 0
-        && blocked == 0
-        && part == 0
-        && progress == 0.0
 }
 
 fn is_iron_at(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
@@ -886,17 +1235,22 @@ pub(crate) fn add_solid_coolant(host: &mut dyn ServerHost, pos: Pos, water: i32)
         (accepted > 0).then_some(()).ok_or(())
     });
     if moved.is_ok() {
-        SOLID.get_mut().insert((host.dimension().to_owned(), pos));
+        let name = host.dimension().to_owned();
+        {
+            let mut all = ENGINES.lock().unwrap();
+            let level = all.entry(name.clone()).or_default();
+            level.pending_solid.insert(pos);
+            level.active.insert(pos);
+        }
     }
     moved.is_ok()
 }
 
 /// The engine advancements BCCE unlocks from the block entity's own tick.
-fn grant_progress(host: &mut dyn ServerHost, level: LevelRef, owner: &str, engine: &mut Engine) {
+fn grant_progress(host: &mut dyn ServerHost, owner: &str, engine: &mut Engine, time: i64) {
     match engine.kind {
         Kind::Redstone => {
-            let now = level.game_time(host).unwrap_or(0);
-            if now.rem_euclid(16) == 0
+            if time.rem_euclid(16) == 0
                 && engine.pumping
                 && !engine.free_power_given
                 && advance::grant(host, owner, "buildcraftcore:free_power")
@@ -913,7 +1267,7 @@ fn grant_progress(host: &mut dyn ServerHost, level: LevelRef, owner: &str, engin
             }
         }
         Kind::Combustion => {
-            if engine.cooled_alternative {
+            if engine.cooled_alternative_risen {
                 let _ = advance::grant(host, owner, "buildcraftenergy:ice_cool");
             }
             if engine.operational_risen {
@@ -931,6 +1285,406 @@ fn stage_of(nbt: &Compound) -> usize {
     util::int(nbt, "Stage").clamp(0, 4) as usize
 }
 
+/// What one engine's tick did.
+enum Outcome {
+    Active,
+    Idle,
+    Gone,
+}
+
+/// `Hooks::level_tick_post` for engines. One lock takes the level's table out; the active set is
+/// advanced one engine at a time (each is a plain `Engine::tick`, with the block entity read once
+/// for an outside write and written only when something changed), and an engine that can rest
+/// leaves the set. An idle level costs one lock and one empty-map check.
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    for (uuid, slot) in std::mem::take(&mut *CLEAR_SLOTS.lock().unwrap()) {
+        if let Some(player) = host.player(uuid) {
+            let _ = player.set_inventory_slot(host, slot, None);
+        }
+    }
+    let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
+    // Read the two small tables once for the whole level, not once for each engine: an empty
+    // freeze set or no open menu must not cost a lock a tick per engine.
+    let frozen = FROZEN.lock().unwrap().get(name).cloned().unwrap_or_default();
+    let watched_positions = gui::menu::open_positions();
+    let outside = std::mem::take(&mut *OUTSIDE.lock().unwrap());
+    let time = level.game_time(host).unwrap_or(0);
+    // Neighbour notifications came without a host that could read a capability; apply them now.
+    for pos in std::mem::take(&mut state.pending_load) {
+        if state.engines.contains_key(&pos) {
+            continue;
+        }
+        if let Some(entry) = load_entry(host, level, pos) {
+            state.engines.insert(pos, entry);
+            state.active.insert(pos);
+        }
+    }
+    for (pos, powered) in std::mem::take(&mut state.pending_power) {
+        match state.engines.get_mut(&pos) {
+            Some(entry) => {
+                entry.powered = powered;
+                // A placed or broken neighbour may be the engine's new push target.
+                entry.target = None;
+            }
+            None => {
+                if let Some(mut entry) = load_entry(host, level, pos) {
+                    entry.powered = powered;
+                    state.engines.insert(pos, entry);
+                }
+            }
+        }
+        state.active.insert(pos);
+    }
+    for pos in std::mem::take(&mut state.pending_rotate) {
+        if let Some(entry) = state.engines.get_mut(&pos) {
+            entry.rotate = true;
+        }
+        state.active.insert(pos);
+    }
+    for pos in std::mem::take(&mut state.pending_solid) {
+        if let Some(entry) = state.engines.get_mut(&pos) {
+            entry.solid_coolant = true;
+            entry.dirty = true;
+        }
+        state.active.insert(pos);
+    }
+    let mut gone = Vec::new();
+    let mut next_active = BTreeSet::new();
+    while let Some(pos) = state.active.pop_first() {
+        let mut entry = match state.engines.remove(&pos) {
+            Some(entry) => entry,
+            None => match load_entry(host, level, pos) {
+                Some(entry) => entry,
+                None => continue,
+            },
+        };
+        match tick_engine(host, level, pos, &mut entry, &frozen, &outside, time) {
+            Outcome::Active => {
+                state.engines.insert(pos, entry);
+                next_active.insert(pos);
+            }
+            Outcome::Idle => {
+                state.engines.insert(pos, entry);
+            }
+            Outcome::Gone => gone.push(pos),
+        }
+    }
+    state.active = next_active;
+    for pos in &gone {
+        state.engines.remove(pos);
+    }
+    // A menu still sees its engine every tick, resting or not (`ContainerEngineIron_BC8`).
+    let watched: Vec<Pos> = state.engines.iter().filter(|(pos, _)| watched_positions.contains(*pos)).map(|(pos, _)| *pos).collect();
+    for pos in watched {
+        if let Some(entry) = state.engines.get(&pos) {
+            send_menu(host, level, pos, entry);
+        }
+    }
+    let mut all = ENGINES.lock().unwrap();
+    match all.get_mut(name) {
+        Some(existing) => {
+            existing.engines.extend(state.engines);
+            existing.active.extend(state.active);
+            existing.pending_load.extend(state.pending_load);
+            existing.pending_power.extend(state.pending_power);
+            existing.pending_rotate.extend(state.pending_rotate);
+            existing.pending_solid.extend(state.pending_solid);
+        }
+        None => {
+            all.insert(name.to_owned(), state);
+        }
+    }
+}
+
+/// The menu's data slots for one engine, as the tank's `set_data_slots` writes them.
+fn send_menu(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &Entry) {
+    let Some(entity) = host.block_entity(level, pos) else { return };
+    let mut data = Vec::with_capacity(64);
+    menu_data_for(host, pos, kind_name(entry.engine.kind), &entry.engine, &entry.owner, None, &mut data);
+    let _ = entity.set_data_slots(host, data);
+}
+
+/// What a reader (`bc engine`, another machine asking an engine's capability) sees. A resting
+/// engine is read from its block entity, which outside writes may have changed; an active one is
+/// the table's, which the tick keeps current.
+pub struct View {
+    pub engine: Engine,
+    pub facing: usize,
+    pub manual: bool,
+    pub owner: String,
+    pub biome: f32,
+    pub powered: bool,
+}
+
+impl View {
+    fn of(entry: &Entry) -> Self {
+        Self {
+            engine: entry.engine.clone(),
+            facing: entry.facing,
+            manual: entry.manual,
+            owner: entry.owner.clone(),
+            biome: entry.biome,
+            powered: entry.powered,
+        }
+    }
+}
+
+pub fn view(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> Option<View> {
+    let (active, reload) = {
+        let all = ENGINES.lock().unwrap();
+        let Some(state) = all.get(name) else { return view_resting(host, level, name, pos) };
+        (state.active.contains(&pos), state.engines.get(&pos).is_some_and(|entry| entry.reload))
+    };
+    if !active {
+        return view_resting(host, level, name, pos);
+    }
+    if !reload {
+        let all = ENGINES.lock().unwrap();
+        return all.get(name)?.engines.get(&pos).map(View::of);
+    }
+    // A `/data merge` or a menu write since the last tick: take the entry out and adopt the block
+    // entity now, so a debug read sees it as the next tick would.
+    let mut entry = {
+        let mut all = ENGINES.lock().unwrap();
+        all.get_mut(name)?.engines.remove(&pos)?
+    };
+    let adopted = adopt(host, level, pos, &mut entry);
+    let view = adopted.then(|| View::of(&entry));
+    ENGINES.lock().unwrap().entry(name.to_owned()).or_default().engines.insert(pos, entry);
+    view
+}
+
+/// A resting engine is read from its block entity, as the table has nothing new to say.
+fn view_resting(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> Option<View> {
+    let nbt = host.block_entity(level, pos)?.data(&*host)?;
+    let (kind, facing) = placed(&*host, level, pos)?;
+    let engine = load_engine(&nbt, simulation(kind)?);
+    let manual = util::byte(&nbt, "Manual") != 0;
+    let owner = util::text(&nbt, "Owner").unwrap_or_default();
+    let solid = util::byte(&nbt, "SolidCoolant") != 0;
+    if let Some(entry) = ENGINES.lock().unwrap().get_mut(name).and_then(|state| state.engines.get_mut(&pos)) {
+        entry.engine = engine.clone();
+        entry.facing = facing;
+        entry.manual = manual;
+        entry.owner = owner.clone();
+        entry.solid_coolant = solid;
+        entry.seen = Seen::of(&nbt);
+        WRITTEN.lock().unwrap().insert(pos, entry.seen);
+    }
+    Some(View { engine, facing, manual, owner, biome: biome_temperature(&*host, level, pos), powered: level.has_neighbor_signal(&*host, pos) })
+}
+
+/// The block entity wins over the table: a load event, a `/data merge`, a paste or a menu write.
+/// Counters the simulation owns stay monotonic (the block entity's copy is up to `WRITE_EVERY`
+/// ticks old). False when the entity or its saved data is gone.
+fn adopt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let Some(nbt) = entity.data(&*host) else { return false };
+    adopt_nbt(host, level, pos, entry, &nbt);
+    true
+}
+
+fn adopt_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry, nbt: &Compound) {
+    // A changed `type` reloads the simulation with the new kind.
+    if let Some((kind, facing)) = placed(&*host, level, pos)
+        && let Some(kind) = simulation(kind)
+    {
+        if kind != entry.engine.kind {
+            entry.engine = load_engine(nbt, kind);
+            entry.target = None;
+            entry.first = true;
+        }
+        entry.facing = facing;
+    }
+    let stats = entry.engine.stats.clone();
+    entry.engine = load_engine(nbt, entry.engine.kind);
+    entry.engine.stats = stats;
+    if entry.engine.kind == Kind::Fe {
+        let Some(entity) = host.block_entity(level, pos) else { return };
+        entry.engine.upgrade_mj = fe_upgrade_mj(host, entity);
+    }
+    entry.manual = util::byte(nbt, "Manual") != 0;
+    entry.owner = util::text(nbt, "Owner").unwrap_or_default();
+    entry.solid_coolant = util::byte(nbt, "SolidCoolant") != 0;
+    entry.seen = Seen::of(nbt);
+    WRITTEN.lock().unwrap().insert(pos, entry.seen);
+    entry.reload = false;
+    entry.target = None;
+    entry.slots_padded = false;
+}
+
+/// The four upgrade slots' MJ a tick: an iron gear adds 2, a gold gear 3.
+fn fe_upgrade_mj(host: &mut dyn ServerHost, entity: BlockEntityRef) -> i64 {
+    (1..=4u32)
+        .filter_map(|slot| entity.item_slot(&*host, slot).ok().flatten())
+        .map(|stack| {
+            if Some(stack.item()) == dynamo_block::IRON_GEAR.get().copied() {
+                2 * MICRO
+            } else if Some(stack.item()) == dynamo_block::GOLD_GEAR.get().copied() {
+                3 * MICRO
+            } else {
+                0
+            }
+        })
+        .sum()
+}
+
+fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry, frozen: &BTreeSet<Pos>, outside: &BTreeSet<Pos>, time: i64) -> Outcome {
+    let adopted = entry.reload || outside.contains(&pos);
+    if adopted {
+        let Some(entity) = host.block_entity(level, pos) else { return Outcome::Gone };
+        let Some(nbt) = entity.data(&*host) else { return Outcome::Gone };
+        adopt_nbt(host, level, pos, entry, &nbt);
+    }
+    if !entry.slots_padded {
+        entry.slots_padded = ensure_slots(host, level, pos);
+    }
+    let first = entry.first;
+    entry.first = false;
+    if first
+        && let Some((_, facing)) = placed(&*host, level, pos)
+    {
+        // A placement's block entity can load before its final state is written; the first
+        // tick sees the state players and the client's model will use.
+        entry.facing = facing;
+    }
+    if frozen.contains(&pos) {
+        send_menu(host, level, pos, entry);
+        return if can_idle(&entry.engine, entry.powered) { Outcome::Idle } else { Outcome::Active };
+    }
+    if entry.rotate {
+        entry.rotate = false;
+        if !entry.manual
+            && let Some(found) = rotate_if_invalid(host, level, pos, kind_name(entry.engine.kind), entry.facing)
+            && host.set_block_property(pos, "facing", util::SIDES[found])
+        {
+            entry.facing = found;
+            entry.target = None;
+            entry.dirty = true;
+        }
+    }
+    let powered = entry.powered;
+    let biome = entry.biome;
+    let (was_pumping, was_part, was_stage, was_facing) =
+        (entry.engine.pumping, entry.engine.part, entry.engine.stage, entry.facing);
+    let kind = kind_name(entry.engine.kind);
+    let entity = match entry.engine.kind {
+        Kind::Stirling => match host.block_entity(level, pos) {
+            Some(entity) => Some(entity),
+            None => return Outcome::Gone,
+        },
+        _ => None,
+    };
+    let mut taken = false;
+    match entry.engine.kind {
+        Kind::Redstone | Kind::Creative => {
+            let mut supply = engine::NoSupply;
+            let mut target = GameReceiver::cached(host, level, pos, kind, entry.facing, entry.target);
+            entry.engine.tick(powered, time, biome, &mut supply, &mut target);
+            entry.target = Some(target.remember());
+        }
+        Kind::Stirling => {
+            let item = entity.and_then(|entity| entity.item_slot(&*host, 0).ok().flatten());
+            let burn = item.as_ref().and_then(|stack| host.item_burn_time(stack.item())).unwrap_or(0);
+            let lava = item.as_ref().is_some_and(|stack| stack.item().id(&*host) == "minecraft:lava_bucket");
+            let mut supply = Supply { item, burn, taken: false, lava };
+            let mut target = GameReceiver::cached(host, level, pos, kind, entry.facing, entry.target);
+            entry.engine.tick(powered, time, biome, &mut supply, &mut target);
+            entry.target = Some(target.remember());
+            taken = supply.taken;
+        }
+        Kind::Combustion => {
+            let mut tanks = IronTanks::load(host, pos);
+            tanks.solid_coolant = entry.solid_coolant;
+            let before = tanks.clone();
+            let mut target = GameReceiver::cached(host, level, pos, kind, entry.facing, entry.target);
+            entry.engine.tick(powered, time, biome, &mut tanks, &mut target);
+            entry.target = Some(target.remember());
+            if tanks != before {
+                tanks.save(host, pos);
+            }
+            if tanks.coolant.as_ref().is_none_or(|(_, amount)| *amount <= 0) {
+                entry.solid_coolant = false;
+            }
+        }
+        Kind::Fe => {
+            let mut supply = engine::NoSupply;
+            let mut target = GameReceiver::cached(host, level, pos, kind, entry.facing, entry.target);
+            entry.engine.tick(powered, time, biome, &mut supply, &mut target);
+            entry.target = Some(target.remember());
+        }
+    }
+    if entry.engine.exploded {
+        let [x, y, z] = pos.map(f64::from);
+        let blast = level.explode(
+            host,
+            None,
+            [x + 0.5, y + 0.5, z + 0.5],
+            entry.engine.explosion_range(),
+            false,
+            ExplosionInteraction::Block,
+            ExplosionSettings {
+                calculator: Some(ExplosionCalculator {
+                    explodes_blocks: true,
+                    damages_entities: true,
+                    knockback_multiplier: None,
+                    immune_blocks: None,
+                }),
+                ..ExplosionSettings::default()
+            },
+        );
+        if let Err(error) = blast {
+            util::log(host, format_args!("engine pos={pos:?} explosion failed: {error:?}"));
+        }
+        // `TileEngineBase_BC8.explodeIfOverheated`: the engine is still in place for the blast,
+        // and removed after it if the explosion did not take it.
+        if level.block(&*host, pos).is_some_and(is_engine_block) {
+            let _ = level.remove_block(host, pos, false);
+        }
+        util::log(host, format_args!("engine pos={pos:?} EXPLODED heat={:.1}", entry.engine.heat));
+        return Outcome::Gone;
+    }
+    // The Stirling engine's fuel slot gave up one of what it held.
+    if taken
+        && let Some(entity) = entity
+        && let Ok(Some(stack)) = entity.item_slot(&*host, 0)
+    {
+        let remainder = host.item_crafting_remainder(&stack);
+        let left = stack.shrink(1);
+        let new = left.or(remainder);
+        let previous = WRITING.swap(true, Ordering::Relaxed);
+        let _ = host.transaction(|host, tx| {
+            let _ = entity.set_item_slot(host, tx, 0, new.clone());
+            Ok::<(), ()>(())
+        });
+        WRITING.store(previous, Ordering::Relaxed);
+        entry.dirty = true;
+    }
+    if !entry.owner.is_empty() {
+        grant_progress(host, &entry.owner, &mut entry.engine, time);
+    }
+    let visual = first
+        || adopted
+        || entry.facing != was_facing
+        || entry.engine.pumping != was_pumping
+        || (entry.engine.part == 1 && was_part == 0)
+        || entry.engine.stage != was_stage;
+    entry.dirty |= Seen::of_entry(entry) != entry.seen;
+    entry.since_write += 1;
+    let resting = can_idle(&entry.engine, powered);
+    if visual || (entry.dirty && (entry.since_write >= WRITE_EVERY || resting)) {
+        let _ = write_entry(host, level, pos, entry);
+    }
+    if visual {
+        host.block_entity_sync(pos);
+    }
+    if resting && !entry.dirty {
+        Outcome::Idle
+    } else {
+        Outcome::Active
+    }
+}
+
 /// The engine's block entity: its tick, what clients are told, its piston and its screen. Its
 /// menus open through `gui::menu::open`, and it keeps to that module's rules for machines with
 /// slots (`ARCHITECTURE.md` 3.12).
@@ -942,13 +1696,22 @@ impl BlockPart for EnginePart {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for EnginePart {
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
     /// The engine's item list arrived trimmed to its last occupied slot (`gui::menu`).
-    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
-        gui::menu::on_load(side, event);
+    fn block_entity_on_load(&self, mut side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
+        gui::menu::on_load(side.reborrow(), event);
+        let HostSide::Server(host) = side else { return };
+        let Some(level) = event.entity.level(&*host) else { return };
+        let Some(pos) = event.entity.position(&*host) else { return };
+        let Some(name) = level.dimension().id(&*host) else { return };
+        ensure_slots(host, level, pos);
+        let Some(mut entry) = load_entry(host, level, pos) else { return };
+        // Give the block entity its `Type` (and the rest) before a menu can ask it a slot rule:
+        // a fresh placement has no saved `Type` yet, and `/data merge` may have trimmed it.
+        let _ = write_entry(host, level, pos, &mut entry);
+        let mut all = ENGINES.lock().unwrap();
+        let state = all.entry(name).or_default();
+        state.engines.insert(pos, entry);
+        state.active.insert(pos);
     }
 
     /// Slot 0 is the Stirling fuel slot; slots 1..4 are the FE upgrades.
@@ -964,222 +1727,13 @@ impl BlockEntityPart for EnginePart {
         })
     }
 
-    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        *event.reply = BlockEntityTickReply::Unchanged;
-        let pos = event.pos;
-        // The fast idle path: no host call at all. `neighbor_changed` puts a power or rotation
-        // change into `WAKE`, and an open menu or a trimmed item list (a `/data merge block`)
-        // falls through to the full path once.
-        if IDLE.get().contains(&pos)
-            && !WAKE.get().contains(&pos)
-            && !gui::menu::open_at(pos)
-            && event.entity.items.len() == 5
-            && nbt_can_idle(&event.entity.nbt)
-        {
-            return;
-        }
-        // The hook is told no level: the one the host is in is the engine's.
-        let name = host.dimension().to_owned();
-        let Some(level) = host.level(&name) else { return };
-        let Some((kind, mut facing)) = placed(&*host, level, pos) else { return };
-        let facing_before = facing;
-        // Which engine this is, for the slot's rule: written before anything else, and changed
-        // with the reply, or the write would be dropped.
-        let typed = util::int(&event.entity.nbt, "Type") != type_index(kind);
-        let turned = util::int(&event.entity.nbt, "Facing") != facing as i32;
-        if typed {
-            util::put(&mut event.entity.nbt, "Type", Tag::Int(type_index(kind)));
-        }
-        // The client draws the moving parts by these two, whoever turns the shell (a wrench, the
-        // engine's own turning): so they follow the block, not the simulation.
-        if turned || typed {
-            util::put(&mut event.entity.nbt, "Facing", Tag::Int(facing as i32));
-            *event.reply = BlockEntityTickReply::Changed;
-            host.block_entity_sync(pos);
-        }
-        let Some(simulation) = simulation(kind) else {
-            gui::menu::grown(host, event);
-            return;
-        };
-        let key = (name.clone(), pos);
-        WAKE.get_mut().remove(&pos);
-        let powered = powered_at(&*host, level, pos, &name);
-        // An engine with nothing to do and no signal is skipped: its neighbour hook wakes it
-        // again (`POWERED`), and a menu still sees its saved state.
-        if IDLE.get().contains(&pos)
-            && !powered
-            && !gui::menu::open_at(pos)
-            && nbt_can_idle(&event.entity.nbt)
-        {
-            // A `/data merge block` trims the item list and, unlike a load, does not mark it
-            // short: pad the five container slots before skipping the tick again.
-            gui::menu::padded(host, event, 5);
-            return;
-        }
-        IDLE.get_mut().remove(&pos);
-        if is_frozen(pos) {
-            // Held still, it still tells its menu what it holds.
-            let held = load_engine(&event.entity.nbt, simulation);
-            let tanks = (kind == "iron").then(|| IronTanks::load(host, pos));
-            let nbt = &mut event.entity.nbt;
-            let owner = util::text(nbt, "Owner").unwrap_or_default();
-            let mut data = Vec::with_capacity(64);
-            menu_data_for(host, pos, kind, &held, &owner, tanks.as_ref(), &mut data);
-            event.entity.data = data;
-            *event.reply = BlockEntityTickReply::Changed;
-            return;
-        }
-        let time = level.game_time(host).unwrap_or(0);
-        let mut engine = load_engine(&event.entity.nbt, simulation);
-        let first = engine.stats.ticks == 0;
-        // `rotateIfInvalid` runs once after a neighbour change, not every tick. A wrench turn
-        // (`Manual`) keeps its direction.
-        let rotate = ROTATE.get_mut().remove(&key);
-        let manual = util::byte(&event.entity.nbt, "Manual") != 0;
-        if rotate && !manual
-            && let Some(found) = rotate_if_invalid(host, level, pos, kind, facing)
-            && host.set_block_property(pos, "facing", util::SIDES[found])
-        {
-            facing = found;
-            POWERED.get_mut().remove(&key);
-        }
-        let mut fuel = std::mem::take(&mut event.entity.items);
-        let (was_pumping, was_part, was_stage) = (engine.pumping, engine.part, engine.stage);
-        let biome = level.biome_at(host, pos)
-            .and_then(|id| level.biome_properties(host, &id))
-            .map_or(1.0, |properties| properties.temperature);
-        let mut taken = false;
-        let mut iron = None;
-        let mut exploded = false;
-        {
-            match simulation {
-                Kind::Redstone | Kind::Creative => {
-                    let mut supply = engine::NoSupply;
-                    let mut target = GameReceiver::new(host, level, pos, kind, facing);
-                    engine.tick(powered, time, biome, &mut supply, &mut target);
-                }
-                Kind::Stirling => {
-                    let stack = fuel.first().and_then(Option::as_ref);
-                    let burn = stack.and_then(|stack| host.item_burn_time(stack.item())).unwrap_or(0);
-                    let lava = stack.is_some_and(|stack| stack.item().id(&*host) == "minecraft:lava_bucket");
-                    let mut supply = Supply { fuel: &mut fuel, burn, taken: false, lava };
-                    let mut target = GameReceiver::new(host, level, pos, kind, facing);
-                    engine.tick(powered, time, biome, &mut supply, &mut target);
-                    taken = supply.taken;
-                }
-                Kind::Combustion => {
-                    let mut tanks = IronTanks::load(host, pos);
-                    tanks.solid_coolant = util::byte(&event.entity.nbt, "SolidCoolant") != 0
-                        || SOLID.get().contains(&key);
-                    let mut target = GameReceiver::new(host, level, pos, kind, facing);
-                    engine.tick(powered, time, biome, &mut tanks, &mut target);
-                    exploded = engine.exploded;
-                    iron = Some(tanks);
-                }
-                Kind::Fe => {
-                    engine.upgrade_mj = fuel
-                        .iter()
-                        .skip(1)
-                        .take(4)
-                        .flatten()
-                        .map(|stack| {
-                            if Some(stack.item()) == dynamo_block::IRON_GEAR.get().copied() {
-                                2 * MICRO
-                            } else if Some(stack.item()) == dynamo_block::GOLD_GEAR.get().copied() {
-                                3 * MICRO
-                            } else {
-                                0
-                            }
-                        })
-                        .sum();
-                    let mut supply = engine::NoSupply;
-                    let mut target = GameReceiver::new(host, level, pos, kind, facing);
-                    engine.tick(powered, time, biome, &mut supply, &mut target);
-                }
-            }
-        }
-        event.entity.items = fuel;
-        if exploded {
-            let [x, y, z] = pos.map(f64::from);
-            // The host's blast rays charge a block's resistance on every 0.3-block step, not once
-            // per block as vanilla does. An engine's own resistance 10 therefore eats a 4-power
-            // blast before it leaves the engine cell and the explosion removes nothing (the
-            // engine is removed by the following call anyway). Remove the engine first so the
-            // BCCE 4-block explosion is the one players see and the acceptance can measure.
-            let _ = level.remove_block(host, pos, false);
-            let blast = level.explode(
-                host,
-                None,
-                [x + 0.5, y + 0.5, z + 0.5],
-                engine.explosion_range(),
-                false,
-                ExplosionInteraction::Block,
-                ExplosionSettings {
-                    calculator: Some(ExplosionCalculator {
-                        explodes_blocks: true,
-                        damages_entities: true,
-                        knockback_multiplier: None,
-                        immune_blocks: None,
-                    }),
-                    ..ExplosionSettings::default()
-                },
-            );
-            if let Err(error) = blast {
-                util::log(host, format_args!("engine pos={pos:?} explosion failed: {error:?}"));
-            }
-            util::log(host, format_args!("engine pos={pos:?} EXPLODED heat={:.1}", engine.heat));
-            IDLE.get_mut().remove(&pos);
-            POWERED.get_mut().remove(&key);
-            return;
-        }
-        if let Some(tanks) = &iron {
-            tanks.save(host, pos);
-        }
-        // The Stirling engine's fuel slot gave up one of what it held.
-        if taken
-            && let Some(slot) = event.entity.items.first_mut()
-            && let Some(stack) = slot.take()
-        {
-            let remainder = host.item_crafting_remainder(&stack);
-            let left = stack.shrink(1);
-            *slot = left.or(remainder);
-        }
-        let nbt = &mut event.entity.nbt;
-        let solid_left = iron.as_ref().is_some_and(|tanks| tanks.solid_coolant)
-            && iron.as_ref().is_some_and(|tanks| tanks.coolant.as_ref().is_some_and(|(_, amount)| *amount > 0));
-        util::put(nbt, "SolidCoolant", Tag::Byte(i8::from(solid_left)));
-        if !solid_left {
-            SOLID.get_mut().remove(&key);
-        }
-        save_engine(nbt, &engine, facing);
-        if let Some(nbt_owner) = util::text(nbt, "Owner") {
-            grant_progress(host, level, &nbt_owner, &mut engine);
-        }
-        let owner = util::text(nbt, "Owner").unwrap_or_default();
-        let mut data = Vec::with_capacity(64);
-        menu_data_for(host, pos, kind, &engine, &owner, iron.as_ref(), &mut data);
-        if data != event.entity.data {
-            event.entity.data = data;
-        }
-        if first
-            || facing != facing_before
-            || engine.pumping != was_pumping
-            || (engine.part == 1 && was_part == 0)
-            || engine.stage != was_stage
-        {
-            // The client draws the stroke from these: when one starts, the pumping changes or the
-            // stage turns.
-            host.block_entity_sync(pos);
-        }
-        if can_idle(&engine, powered) {
-            IDLE.get_mut().insert(pos);
-        } else {
-            IDLE.get_mut().remove(&pos);
-        }
-        *event.reply = BlockEntityTickReply::Changed;
-    }
-
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let seen = Seen::of(&event.entity.nbt);
+        let ours = WRITING.load(Ordering::Relaxed)
+            || WRITTEN.lock().unwrap().get(&event.pos) == Some(&seen);
+        if !ours {
+            OUTSIDE.lock().unwrap().insert(event.pos);
+        }
         let nbt = &event.entity.nbt;
         let mut tag = Compound::new();
         util::put(&mut tag, "Type", Tag::Int(util::int(nbt, "Type")));
@@ -1192,46 +1746,42 @@ impl BlockEntityPart for EnginePart {
         Some(tag)
     }
 
-    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_client_tick(&self, _: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
+    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         let nbt = &event.entity.nbt;
+        let (facing, stage) = (util::int(nbt, "Facing").clamp(0, 5) as usize, stage_of(nbt));
+        let kind = TYPES[util::int(nbt, "Type").clamp(0, 4) as usize].0;
         let snapshot = Snapshot {
             progress: util::float(nbt, "Progress"),
             part: util::int(nbt, "Part"),
             pumping: util::byte(nbt, "Pumping") != 0,
             speed: util::float(nbt, "Speed"),
         };
-        {
-            let anim = ANIMS.get_mut().entry(event.pos).or_default();
-            if anim.seen.is_none() {
-                anim.phase = snapshot.progress;
-                anim.previous = anim.phase;
-            }
+        // `ClientPistonAnimation`'s travel is a function of time since the server's last sync,
+        // so the shared animation clock can draw it every frame without a client tick per engine.
+        let now = event.draw.animation_time();
+        let phase = {
+            let mut anims = ANIMS.lock().unwrap();
+            let anim = anims.entry(event.pos).or_default();
             if anim.seen != Some(snapshot) {
-                anim.phase = anim.piston.synchronize(anim.phase, snapshot.progress, snapshot.pumping);
                 anim.seen = Some(snapshot);
+                anim.base = snapshot.progress.clamp(0.0, 1.0);
+                anim.base_time = now;
+                anim.speed = if snapshot.speed > 0.0 {
+                    f64::from(snapshot.speed)
+                } else {
+                    STAGE_SPEED[stage]
+                };
+                anim.pumping = snapshot.pumping;
             }
-            let speed = if snapshot.speed > 0.0 { f64::from(snapshot.speed) } else { STAGE_SPEED[stage_of(nbt)] };
-            anim.previous = anim.phase;
-            anim.phase = anim.piston.tick(anim.phase, snapshot.pumping, speed);
-        }
-    }
-
-    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        let nbt = &event.entity.nbt;
-        let (facing, stage) = (util::int(nbt, "Facing").clamp(0, 5) as usize, stage_of(nbt));
-        let kind = TYPES[util::int(nbt, "Type").clamp(0, 4) as usize].0;
-        let (phase, previous, pumping) = ANIMS.get().get(&event.pos).map_or(
-            (util::float(nbt, "Progress"), util::float(nbt, "Progress"), util::byte(nbt, "Pumping") != 0),
-            |anim| (anim.phase, anim.previous, anim.seen.is_some_and(|seen| seen.pumping)),
-        );
-        let progress = piston::interpolated_progress(previous, phase, event.draw.partial());
-        render::draw_moving(event.draw, kind, facing, stage, piston::render_progress(progress));
+            if anim.pumping {
+                (f64::from(anim.base) + (now - anim.base_time) * anim.speed).rem_euclid(1.0) as f32
+            } else {
+                snapshot.progress
+            }
+        };
+        render::draw_moving(event.draw, kind, facing, stage, piston::render_progress(phase));
         // At rest the plate is not drawn again until the server syncs, the state or the light changes.
-        if !pumping && phase == 0.0 && previous == 0.0 {
+        if !snapshot.pumping && phase == 0.0 {
             event.draw.keep();
         }
     }
@@ -1268,11 +1818,13 @@ impl BlockEntityPart for EnginePart {
         let pos = event.pos;
         let player = gui::menu::player_at(pos).and_then(|uuid| host.player(uuid));
         let creative = player.and_then(|player| player.is_creative(&*host)).unwrap_or(false);
+        let inventory_slot = event.slot.checked_sub(event.container_slots).map(|n| if n < 27 { (9 + n) as u32 } else { (n - 27) as u32 });
         match kind {
             2 => {
                 for index in 0..3 {
                     if let Some(moved) = tank_gui::into_tank(host, pos, index, event.stack, creative) {
-                        apply_quick_move(host, event.stack, moved, player);
+                        apply_quick_move(host, event.stack, moved, player, inventory_slot);
+                        wake(host.dimension(), pos, false);
                         return Flow::Cancel;
                     }
                 }
@@ -1289,12 +1841,17 @@ impl BlockEntityPart for EnginePart {
                 for slot in 1..5usize {
                     if event.entity.items.get(slot).map_or(true, |held| held.is_none()) {
                         let mut one = event.stack.clone();
-                        one.set_count(1);
+                        let _ = one.set_count(1);
                         if event.entity.items.len() <= slot {
                             event.entity.items.resize(slot + 1, None);
                         }
                         event.entity.items[slot] = Some(one);
-                        event.stack.set_count(event.stack.count() - 1);
+                        if event.stack.count() == 1 {
+                            clear_later(player, inventory_slot);
+                        } else {
+                            let _ = event.stack.set_count(event.stack.count() - 1);
+                        }
+                        wake(host.dimension(), pos, false);
                         return Flow::Cancel;
                     }
                 }
@@ -1302,13 +1859,43 @@ impl BlockEntityPart for EnginePart {
             }
             1 => {
                 let burn = host.item_burn_time(event.stack.item()).unwrap_or(0);
-                if burn > 0 && event.entity.items.first().map_or(true, |held| held.is_none()) {
-                    let stack = event.stack.clone();
-                    if event.entity.items.is_empty() {
-                        event.entity.items.resize(5, None);
+                if burn <= 0 {
+                    return Flow::Cancel;
+                }
+                // `moveItemStackTo` merges into the same item already in the slot first, then puts
+                // what is left in an empty one, up to the slot's stack limit.
+                let limit = host.max_stack_size(event.stack.item()).unwrap_or(64).max(1);
+                if event.entity.items.is_empty() {
+                    event.entity.items.resize(5, None);
+                }
+                let held = event.entity.items[0].clone();
+                let moved = match &held {
+                    Some(held) if held.item() == event.stack.item() && held.count() < limit => {
+                        limit - held.count()
                     }
-                    event.entity.items[0] = Some(stack);
-                    event.stack.set_count(0);
+                    Some(_) => 0,
+                    None => limit,
+                }
+                .min(event.stack.count());
+                if moved > 0 {
+                    match &held {
+                        Some(held) => {
+                            let mut grown = held.clone();
+                            let _ = grown.set_count(held.count() + moved);
+                            event.entity.items[0] = Some(grown);
+                        }
+                        None => {
+                            let mut stack = event.stack.clone();
+                            let _ = stack.set_count(moved);
+                            event.entity.items[0] = Some(stack);
+                        }
+                    }
+                    if moved == event.stack.count() {
+                        clear_later(player, inventory_slot);
+                    } else {
+                        let _ = event.stack.set_count(event.stack.count() - moved);
+                    }
+                    wake(host.dimension(), pos, false);
                 }
                 Flow::Cancel
             }
@@ -1317,7 +1904,19 @@ impl BlockEntityPart for EnginePart {
     }
 }
 
-fn apply_quick_move(host: &mut dyn ServerHost, stack: &mut ItemStack, moved: tank_gui::Transfer, player: Option<PlayerRef>) {
+fn clear_later(player: Option<PlayerRef>, slot: Option<u32>) {
+    if let (Some(player), Some(slot)) = (player, slot) {
+        CLEAR_SLOTS.lock().unwrap().push((player.uuid(), slot));
+    }
+}
+
+fn apply_quick_move(
+    host: &mut dyn ServerHost,
+    stack: &mut ItemStack,
+    moved: tank_gui::Transfer,
+    player: Option<PlayerRef>,
+    slot: Option<u32>,
+) {
     if let Some(extra) = moved.extra
         && let Some(player) = player
     {
@@ -1326,7 +1925,9 @@ fn apply_quick_move(host: &mut dyn ServerHost, stack: &mut ItemStack, moved: tan
     match moved.carried {
         Some(left) => *stack = left,
         None => {
-            let _ = stack.set_count(0);
+            // The API's stack refuses a zero count: leave it and have the next level tick clear
+            // the player's slot.
+            clear_later(player, slot);
         }
     }
 }
@@ -1345,15 +1946,38 @@ impl BlockPart for EngineBlock {
         }
         let name = event.dimension.key().id();
         let pos = [event.pos.x, event.pos.y, event.pos.z];
-        set_powered(name, pos, level.has_neighbor_signal(pos));
-        ROTATE.get_mut().insert((name.to_owned(), pos));
+        let powered = level.has_neighbor_signal(pos);
+        let mut all = ENGINES.lock().unwrap();
+        let state = all.entry(name.to_owned()).or_default();
+        state.pending_power.insert(pos, powered);
+        state.pending_rotate.insert(pos);
+        state.active.insert(pos);
     }
 
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let level = host.player(event.click.player)?.level(host)?;
-        (placed(&*host, level, event.click.pos).is_some_and(|(kind, _)| matches!(kind, "stone" | "iron" | "fe")))
-            .then(|| gui::menu::open(host, event.click, level))
-            .flatten()
+        if !placed(&*host, level, event.click.pos).is_some_and(|(kind, _)| matches!(kind, "stone" | "iron" | "fe")) {
+            return None;
+        }
+        // The host opens the menu after this hook; the item list must have its five container
+        // slots by then, or a menu opened for a `/data merge`-trimmed machine has none.
+        ensure_slots(host, level, event.click.pos);
+        gui::menu::open(host, event.click, level)
+    }
+
+    /// A menu slot write (`BlockEntity.setChanged`): the machine's items changed, so it ticks
+    /// again. The table's own writes are not the player's.
+    fn contents_changed(&self, host: &mut dyn ServerHost, event: &mut ContentsChangedEvent) {
+        if WRITING.load(Ordering::Relaxed) || !is_engine_block(event.state.block()) {
+            return;
+        }
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let Some(level) = host.level(host.dimension()) else { return };
+        if placed(&*host, level, pos).is_none() {
+            return;
+        }
+        // `/data merge` and a menu slot write land in the block entity; the next tick reads it.
+        wake(host.dimension(), pos, true);
     }
 
     fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
@@ -1377,7 +2001,7 @@ impl BlockPart for EngineBlock {
                 let entity = host.block_entity(level, event.click.pos)?;
                 let _ = entity.merge_data(host, data);
                 gui::menu::reloaded(&*host, level, event.click.pos);
-                IDLE.get_mut().remove(&event.click.pos);
+                wake(host.dimension(), event.click.pos, false);
                 if let Some(player) = host.player(event.click.player) {
                     let line = Text::translate(
                         "chat.pipe.power.iron.mode",
@@ -1401,7 +2025,7 @@ impl BlockPart for EngineBlock {
         {
             let Some(player) = host.player(event.click.player) else { return Some(InteractionResult::Pass) };
             let _ = tank_gui::interact(host, event.click.pos, stack, player);
-            IDLE.get_mut().remove(&event.click.pos);
+            wake(host.dimension(), event.click.pos, false);
             return Some(InteractionResult::SuccessServer);
         }
         // Anything else in hand on a Stirling engine: its menu, as an empty hand's. A block item
@@ -1528,23 +2152,12 @@ struct EnginePort {
 
 impl MjHandler for EnginePort {
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
-        host.block_entity(self.at.level, self.at.pos)
-            .and_then(|entity| entity.data(host))
-            .map_or(0, |data| util::long(&data, "Power"))
+        self.at.level.dimension().id(&*host).and_then(|name| view(host, self.at.level, &name, self.at.pos)).map_or(0, |view| view.engine.power)
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
-        let Some((kind, _)) = placed(&*host, self.at.level, self.at.pos) else { return 0 };
-        let Some(kind) = simulation(kind) else { return 0 };
-        let mut engine = Engine::new(kind);
-        if kind == Kind::Creative {
-            engine.output_index = host
-                .block_entity(self.at.level, self.at.pos)
-                .and_then(|entity| entity.data(host))
-                .map_or(0, |data| util::int(&data, "CurrentOutputIndex").max(0) as usize)
-                .min(engine::CREATIVE_OUTPUTS.len() - 1);
-        }
-        engine.max_power()
+        let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
+        view(host, self.at.level, &name, self.at.pos).map_or(0, |view| view.engine.max_power())
     }
 
     fn insert(&self, _: &mut dyn ServerHost, _: &Transaction, _: i64) -> i64 {
@@ -1595,6 +2208,9 @@ impl EnergyHandler for FePort {
         util::put(&mut data, "CurrentFE", Tag::Int(stored + accepted as i32));
         if entity.merge_data(host, data).is_err() {
             return 0;
+        }
+        if let Some(name) = self.at.level.dimension().id(&*host) {
+            wake(&name, self.at.pos, false);
         }
         accepted
     }

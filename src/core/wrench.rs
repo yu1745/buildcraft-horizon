@@ -55,8 +55,10 @@ impl ItemPart for Wrench {
             HostSide::Server(host) => {
                 let player = host.player(event.player)?;
                 let level = player.level(host)?;
-                if let Some(entity) = host.block_entity(level, event.pos)
-                    && entity.data(host).is_some_and(|data| crate::util::int(&data, "Stage") == 4)
+                let name = level.dimension().id(&*host);
+                if let Some(name) = name
+                    && crate::energy::view(host, level, &name, event.pos)
+                        .is_some_and(|view| view.engine.stage == crate::energy::engine::Stage::Overheat)
                 {
                     let _ = crate::energy::advance::grant_player(host, player, "buildcraftenergy:to_much_power");
                 }

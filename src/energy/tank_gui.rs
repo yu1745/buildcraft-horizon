@@ -175,6 +175,7 @@ pub fn click(host: &mut dyn ServerHost, pos: Pos, index: usize, stack: &mut Opti
         if let Some(extra) = moved.extra {
             give(host, pos, extra);
         }
+        super::wake(host.dimension(), pos, false);
         return true;
     }
     if let Some(moved) = from_tank(host, pos, index, &carried, creative) {
@@ -182,6 +183,7 @@ pub fn click(host: &mut dyn ServerHost, pos: Pos, index: usize, stack: &mut Opti
         if let Some(extra) = moved.extra {
             give(host, pos, extra);
         }
+        super::wake(host.dimension(), pos, false);
         return true;
     }
     false

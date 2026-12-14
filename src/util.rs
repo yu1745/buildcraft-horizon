@@ -3,29 +3,6 @@
 
 use mod_api::*;
 
-/// A single-threaded global. The host runs every hook of a module on its one thread (this WASM
-/// build has no threads, and `std::sync::Mutex` as well as a `thread_local!` access each cost
-/// more than an idle engine tick here), so the tables can be borrowed without synchronisation.
-pub struct Local<T>(std::cell::UnsafeCell<T>);
-
-// SAFETY: every access is on the module's one thread; no borrow is held across a host call that
-// could re-enter, and the tables are never shared between module instances (each has its own).
-unsafe impl<T> Sync for Local<T> {}
-
-impl<T> Local<T> {
-    pub const fn new(value: T) -> Self {
-        Self(std::cell::UnsafeCell::new(value))
-    }
-
-    pub fn get(&self) -> &T {
-        unsafe { &*self.0.get() }
-    }
-
-    pub fn get_mut(&self) -> &mut T {
-        unsafe { &mut *self.0.get() }
-    }
-}
-
 pub type Pos = [i32; 3];
 /// The six directions in `Direction`'s order (its ordinal): down, up, north, south, west, east.
 pub const SIDES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
@@ -94,6 +71,33 @@ pub fn text(nbt: &Compound, key: &str) -> Option<String> {
         Some(Tag::String(value)) => value.to_string().ok(),
         _ => None,
     }
+}
+
+/// A stable hash of `text`, for comparing a saved owner name without allocating one per tick.
+fn text_hash_units(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for unit in text.encode_utf16() {
+        hash ^= u64::from(unit);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The hash of a compound's string `key` (`0` when it is absent), without building the string.
+pub fn text_hash(nbt: &Compound, key: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    if let Some(Tag::String(value)) = field(nbt, key) {
+            for unit in &value.0 {
+                hash ^= u64::from(*unit);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+    }
+    hash
+}
+
+/// The same hash for a plain string.
+pub fn text_hash_of(text: &str) -> u64 {
+    text_hash_units(text)
 }
 
 pub fn put(nbt: &mut Compound, key: &str, value: Tag) {

@@ -313,6 +313,9 @@ fn rotate_engine(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> O
             && let Some(entity) = host.block_entity(level, pos)
         {
             let _ = entity.merge_data(host, Compound::from([("Manual".into(), Tag::Byte(1))]));
+            if host.block_states().name(state.block()).is_ok_and(|name| name == energy::BLOCK) {
+                energy::rotated(&*host, level, pos);
+            }
             crate::gui::menu::reloaded(&*host, level, pos);
         }
         Outcome::Rotated

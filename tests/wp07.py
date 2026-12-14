@@ -8,7 +8,7 @@
             and a lever switching a running engine off
   click     a real right click with buckets, an empty hand, a held block, ice, a wrench and a
             sneaking wrench
-  creative  the creative engine's eight outputs, a wrench changing the output and turning it
+  creative  the creative engine's nine outputs, a wrench changing the output and turning it
   progress  the five engine advancements (free_power, powering_up, lava_power, ice_cool,
             to_much_power), read from the acting player's saved advancement progress
   ui        the combustion and FE menus beside ui-baseline/bcce at 1280x720 and GUI scale 2,
@@ -365,6 +365,18 @@ def no_toasts(game):
         pass
 
 
+def select(game, item):
+    """Select `item` in the hotbar; `give` reaches the client's inventory a tick or two later."""
+    for attempt in range(10):
+        try:
+            game.raw("select", item, timeout=20)
+            return
+        except ControlError:
+            if attempt == 9:
+                raise
+            game.wait(2)
+
+
 def engine(game, pos):
     line = game.command(f"bc engine {pos[0]} {pos[1]} {pos[2]}")[0]
     found = dict(re.findall(r"(\w+)=([^\s]+)", line))
@@ -520,7 +532,7 @@ def iron(game, checks):
     expected_heat = 3.0 * 0.0023 * biome / 1.0
     checks.that("iron: oil burns at 3 MJ a tick", after["output"] == 3 * MICRO, (before, after))
     checks.that("iron: the biome-scaled heat curve is 3 MJ x 0.0023 x scalar",
-                abs(heat_rate - expected_heat) < expected_heat * 0.08 and ticks >= 15,
+                abs(heat_rate - expected_heat) <= expected_heat * 0.01 and ticks >= 15,
                 (before, after, heat_rate, expected_heat, biome))
     checks.that("iron: the fuel tank pays whole milli buckets",
                 1 <= before["fuel_amount"] - after["fuel_amount"] <= 3,
@@ -540,7 +552,7 @@ def iron(game, checks):
         checks.that(f"iron: {fluid} makes {power} MJ a tick",
                     last["output"] == power * MICRO, (first, last))
         checks.that(f"iron: {fluid} heats at its own registered rate",
-                    abs(rate - expected) < max(0.0005, expected * 0.08) and dt >= 7,
+                    abs(rate - expected) <= expected * 0.01 and dt >= 7,
                     (first, last, rate, expected))
 
     # Water cooling: 40 mB a tick, and the heat falls by 40 x 0.0023 / scalar.
@@ -562,17 +574,20 @@ def iron(game, checks):
                 (hot0["heat"], hot1["heat"], drop, expected_drop))
 
     # A full residue tank: no new fuel is taken once the pending residue cannot fit.
-    set_tank(game, pos, 0, "oil", 1000)
-    set_tank(game, pos, 1, "water", 1000)
+    set_tank(game, pos, 0, "empty", 0)
     set_tank(game, pos, 2, "oil_residue", 10000)
     reset_engine(game, pos, BurnTime="0.0d", Residue="0.875d")
+    set_tank(game, pos, 0, "oil", 1000)
+    set_tank(game, pos, 1, "water", 1000)
     game.wait(5)
     full = engine(game, pos)
     checks.that("iron: a full residue tank blocks new fuel", full["blocked"] == 1, full)
     checks.that("iron: a blocked engine takes no fuel", full["fuel_amount"] >= 999, full)
     checks.that("iron: a blocked engine makes no output", full["output"] == 0, full)
 
-    # Explosion: an engine with no coolant, glass inside and outside its 4-block blast.
+    # Explosion: an engine with no coolant. BCCE explodes with the engine still in place, whose
+    # resistance 10 eats the whole 4-block blast before it leaves the engine's cell: the engine
+    # goes, the glass around it stays, and only entities nearby are hurt.
     blast = (18, TOP, 12)
     span = 12
     game.raw("fill", blast[0] - span, TOP - 1, blast[2] - span,
@@ -587,17 +602,44 @@ def iron(game, checks):
         game.set(at, "minecraft:glass")
     game.set(blast, f"{ENGINE}[type=iron,facing=up]")
     game.set((blast[0], TOP - 1, blast[2]), "minecraft:redstone_block")
+    near = (blast[0] + 2, TOP, blast[2] + 2)
+    far = (blast[0] + 8, TOP, blast[2] + 8)
+    # Midnight: a zombie in the open daylight would burn and lose health.
+    game.command("time set 18000")
+    for at in (near, far):
+        game.command(f"summon minecraft:zombie {at[0] + 0.5} {TOP} {at[2] + 0.5} "
+                     "{NoAI:1b,PersistenceRequired:1b}")
+    game.wait(2)
+    near_before, far_before = zombie_health(game, near), zombie_health(game, far)
     game.command(f"data merge block {blast[0]} {blast[1]} {blast[2]} {{Heat:249.0d}}")
     game.wait(5)
     checks.that("iron: an uncooled overheat removes the engine",
                 game.block(*blast).startswith("minecraft:air"), game.block(*blast))
-    checks.that("iron: glass within 2 blocks of the blast is destroyed",
-                all(game.block(*at).startswith("minecraft:air") for at in inner),
+    checks.that("iron: glass within 2 blocks of the blast survives",
+                all(game.block(*at).startswith("minecraft:glass") for at in inner),
                 [game.block(*at) for at in inner])
     checks.that("iron: glass 7 blocks or more away survives",
                 all(game.block(*at).startswith("minecraft:glass") for at in outer),
                 [game.block(*at) for at in outer])
+    near_after, far_after = zombie_health(game, near), zombie_health(game, far)
+    checks.that("iron: a mob two blocks away is hurt by the blast",
+                near_before is not None and (near_after is None or near_after < near_before),
+                (near_before, near_after))
+    checks.that("iron: a mob eight blocks away is not hurt",
+                far_before is not None and far_after == far_before, (far_before, far_after))
     return game.worlds[-1]
+
+
+def zombie_health(game, at):
+    """The health of the zombie nearest `at`, or None when the blast removed it."""
+    found = game.raw("entities", 64, timeout=30).get("entities", [])
+    for entity in found:
+        if entity.get("type") != "minecraft:zombie":
+            continue
+        pos = entity.get("pos") or [0, 0, 0]
+        if abs(pos[0] - (at[0] + 0.5)) < 2.5 and abs(pos[2] - (at[2] + 0.5)) < 2.5:
+            return entity.get("health")
+    return None
 
 
 def make_fe(game, pos, gears=0, item=IRON_GEAR):
@@ -614,53 +656,53 @@ def make_fe(game, pos, gears=0, item=IRON_GEAR):
 
 def fe(game, checks):
     game.new_world("fe")
-    # No gear: one FE a tick becomes 0.1 MJ.
+    # `ConverterUpgradeInventory.BASE_RATE`: four MJ a tick for no gear, paid with 40 FE.
     pos = (3, TOP, 2)
     make_fe(game, pos, 0)
     before = engine(game, pos)
     game.wait(20)
     after = engine(game, pos)
     rate, ticks = tick_rate(before, after, "heat")
-    checks.that("fe: no gear eats 1 FE a tick and makes 0.1 MJ",
-                before["current_fe"] - after["current_fe"] == ticks
-                and after["output"] == MICRO // 10 and ticks >= 15,
+    checks.that("fe: no gear eats 40 FE a tick and makes 4 MJ",
+                before["current_fe"] - after["current_fe"] == 40 * ticks
+                and after["output"] == 4 * MICRO and ticks >= 15,
                 (before, after))
     # `updateHeatLevel` cools 0.01 C every tick, then `burn` adds 0.06 C: the net is 0.05 C.
     checks.that("fe: no gear heats 0.05 C a tick (0.06 gained, 0.01 cooled)",
                 abs(rate - 0.05) < 0.006, (before, after, rate))
 
-    # One iron gear: 20 FE a tick, 2 MJ.
+    # One iron gear: 60 FE a tick, 6 MJ.
     pos = (6, TOP, 2)
     make_fe(game, pos, 1)
     before = engine(game, pos)
     game.wait(10)
     after = engine(game, pos)
-    checks.that("fe: one iron gear eats 20 FE a tick",
-                before["current_fe"] - after["current_fe"] == 20 * (after["ticks"] - before["ticks"]),
+    checks.that("fe: one iron gear eats 60 FE a tick",
+                before["current_fe"] - after["current_fe"] == 60 * (after["ticks"] - before["ticks"]),
                 (before, after))
-    checks.that("fe: one iron gear makes 2 MJ a tick", after["output"] == 2 * MICRO, after)
+    checks.that("fe: one iron gear makes 6 MJ a tick", after["output"] == 6 * MICRO, after)
 
-    # Four iron gears: 80 FE a tick, 8 MJ.
+    # Four iron gears: 120 FE a tick, 12 MJ.
     pos = (9, TOP, 2)
     make_fe(game, pos, 4)
     before = engine(game, pos)
     game.wait(10)
     after = engine(game, pos)
-    checks.that("fe: four iron gears eat 80 FE a tick",
-                before["current_fe"] - after["current_fe"] == 80 * (after["ticks"] - before["ticks"]),
+    checks.that("fe: four iron gears eat 120 FE a tick",
+                before["current_fe"] - after["current_fe"] == 120 * (after["ticks"] - before["ticks"]),
                 (before, after))
-    checks.that("fe: four iron gears make 8 MJ a tick", after["output"] == 8 * MICRO, after)
+    checks.that("fe: four iron gears make 12 MJ a tick", after["output"] == 12 * MICRO, after)
 
-    # Four gold gears: 120 FE a tick, 12 MJ.
+    # Four gold gears: 160 FE a tick, 16 MJ.
     pos = (12, TOP, 2)
     make_fe(game, pos, 4, GOLD_GEAR)
     before = engine(game, pos)
     game.wait(10)
     after = engine(game, pos)
-    checks.that("fe: four gold gears eat 120 FE a tick",
-                before["current_fe"] - after["current_fe"] == 120 * (after["ticks"] - before["ticks"]),
+    checks.that("fe: four gold gears eat 160 FE a tick",
+                before["current_fe"] - after["current_fe"] == 160 * (after["ticks"] - before["ticks"]),
                 (before, after))
-    checks.that("fe: four gold gears make 12 MJ a tick", after["output"] == 12 * MICRO, after)
+    checks.that("fe: four gold gears make 16 MJ a tick", after["output"] == 16 * MICRO, after)
 
     # Heat stops at 200 C and cools 0.01 C a tick without power.
     pos = (15, TOP, 2)
@@ -688,6 +730,8 @@ def chain_rows(game, checks):
         game.set((x, TOP, target_z), CONVERTER)
         game.set((x, TOP - 1, target_z + 1 + count - 1), "minecraft:redstone_block")
         if fuel:
+            # `/data merge` trims the item list; the next tick puts the five container slots back.
+            game.wait(1)
             game.raw("container", x, TOP, target_z + count, "minecraft:coal", 1, timeout=30)
 
     stirling_row(4, 3, 7)   # first at 10, two intermediates 9, 8
@@ -775,6 +819,41 @@ def chain_rows(game, checks):
     game.wait(260)
     off = engine(game, lever_engine)
     checks.that("chain: a second click stops the engine", off["signal"] == 0 and not off["pumping"], off)
+
+    # The same position in two dimensions: the table is per dimension, so one level's wake must
+    # never take the other's engine out of its active set.
+    shared = (30, TOP, 30)
+    game.set(shared, f"{ENGINE}[type=wood,facing=up]")
+    game.set((shared[0], TOP + 1, shared[2]), CONVERTER)
+    game.set((shared[0], TOP, shared[2] + 2), "minecraft:stone")
+    game.command(f"execute in minecraft:the_nether run forceload add {shared[0]} {shared[2]}")
+    game.command(f"execute in minecraft:the_nether run setblock {shared[0]} {TOP} {shared[2] + 2} minecraft:stone")
+    game.command(f"execute in minecraft:the_nether run setblock {shared[0]} {TOP} {shared[2]} "
+                 f"{ENGINE}[type=wood,facing=up]")
+    game.command(f"execute in minecraft:the_nether run setblock {shared[0]} {TOP + 1} {shared[2]} {CONVERTER}")
+    game.command(f"execute in minecraft:the_nether run setblock {shared[0]} {TOP - 1} {shared[2]} "
+                 "minecraft:redstone_block")
+    game.wait(40)
+    game.command(f"execute in minecraft:the_nether run tp @s {shared[0] + 0.5} {TOP + 1} {shared[2] + 2.5}")
+    game.wait(5)
+    nether = engine(game, shared)
+    checks.that("chain: a nether engine at an overworld engine's position turns from its own wake",
+                nether["pumping"], nether)
+    game.command(f"execute in minecraft:overworld run tp @s {shared[0] + 0.5} {TOP + 1} {shared[2] + 2.5}")
+    game.wait(30)
+    overworld = engine(game, shared)
+    checks.that("chain: the overworld engine at the same position did not turn",
+                not overworld["pumping"] and overworld["power"] == 0, overworld)
+    game.command(f"execute in minecraft:the_nether run setblock {shared[0]} {TOP - 1} {shared[2]} minecraft:air")
+    game.set((shared[0], TOP - 1, shared[2]), "minecraft:redstone_block")
+    game.wait(40)
+    overworld = engine(game, shared)
+    checks.that("chain: the overworld engine then turns", overworld["pumping"], overworld)
+    game.command(f"execute in minecraft:the_nether run tp @s {shared[0] + 0.5} {TOP + 1} {shared[2] + 2.5}")
+    # A redstone engine at 20 C finishes its stroke at 0.005 of one a tick: wait it out.
+    game.wait(260)
+    nether = engine(game, shared)
+    checks.that("chain: the nether engine stopped with its own signal", not nether["pumping"], nether)
     return game.worlds[-1]
 
 
@@ -799,7 +878,7 @@ def click(game, checks):
 
     game.raw("give", "minecraft:stone", 5, timeout=20)
     game.wait(2)
-    game.raw("select", "minecraft:stone", timeout=20)
+    select(game, "minecraft:stone")
     game.wait(2)
     game.raw("interact", *pos, "south", timeout=30)
     game.wait(3)
@@ -816,7 +895,7 @@ def click(game, checks):
     game.command("clear @s")
     game.raw("give", "minecraft:ice", 3, timeout=20)
     game.wait(2)
-    game.raw("select", "minecraft:ice", timeout=20)
+    select(game, "minecraft:ice")
     game.wait(2)
     before = engine(game, pos)
     game.raw("interact", *pos, "south", timeout=30)
@@ -829,12 +908,58 @@ def click(game, checks):
                 before["coolant_amount"] == after["coolant_amount"], (before, after))
     game.close()
 
+    # Shift-clicks follow `BCMenuUtil.moveItemStackTo`: the Stirling fuel slot merges the same
+    # item into what it holds, and the FE gear slots take one gear each.
+    game.command("gamemode survival")
+    merge = (20, TOP, 2)
+    game.set(merge, f"{ENGINE}[type=stone,facing=up]")
+    game.wait(1)
+    game.raw("container", *merge, "minecraft:coal", 2, timeout=30)
+    game.close()
+    game.command("clear @s")
+    game.raw("give", "minecraft:coal", 3, timeout=20)
+    game.wait(2)
+    select(game, "minecraft:coal")
+    game.wait(2)
+    if game.open_menu(merge, "south"):
+        shift_click_hotbar(game)
+        game.wait(2)
+        stacks = [slot for slot in game.items(merge) if slot and slot["item"] == "minecraft:coal"]
+        held = game.status().get("held")
+        checks.that("click: a shift-clicked Stirling fuel stack merges and leaves none in the hand",
+                    sum(slot["count"] for slot in stacks) == 5
+                    and (held is None or held["count"] == 0), (stacks, held))
+        game.close()
+    else:
+        checks.that("click: the Stirling menu opens for a fuel shift-click", False, game.screen())
+    gears = (24, TOP, 2)
+    game.set(gears, f"{ENGINE}[type=fe,facing=up]")
+    game.command("clear @s")
+    game.raw("give", IRON_GEAR, 3, timeout=20)
+    game.wait(2)
+    select(game, IRON_GEAR)
+    game.wait(2)
+    if game.open_menu(gears, "south"):
+        shift_click_hotbar(game)
+        game.wait(2)
+        held = game.status().get("held")
+        slots = game.items(gears)
+        checks.that("click: a shift-click moves one FE gear and leaves the rest in the hand",
+                    sum(1 for slot in slots if slot and slot["item"] == IRON_GEAR) == 1
+                    and held is not None and held["count"] == 2, (slots, held))
+        game.close()
+    else:
+        checks.that("click: the FE menu opens for a gear shift-click", False, game.screen())
+
     # A water bucket in creative fills coolant and leaves the source bucket in hand.
+    game.command("gamemode creative")
     game.command("clear @s")
     game.raw("give", "minecraft:water_bucket", 1, timeout=20)
     game.wait(2)
-    game.raw("select", "minecraft:water_bucket", timeout=20)
+    select(game, "minecraft:water_bucket")
     game.wait(2)
+    game.stand(pos[0], TOP, pos[2] + 2)
+    game.raw("look", 180, 20, timeout=30)
     game.raw("interact", *pos, "south", timeout=30)
     game.wait(2)
     after = engine(game, pos)
@@ -847,7 +972,7 @@ def click(game, checks):
     game.command("clear @s")
     game.raw("give", "buildcraftenergy:oil_bucket", 2, timeout=20)
     game.wait(2)
-    game.raw("select", "buildcraftenergy:oil_bucket", timeout=20)
+    select(game, "buildcraftenergy:oil_bucket")
     game.wait(2)
     game.raw("interact", *pos, "south", timeout=30)
     game.wait(2)
@@ -866,7 +991,7 @@ def click(game, checks):
     game.command("clear @s")
     game.raw("give", WRENCH, 1, timeout=20)
     game.wait(2)
-    game.raw("select", WRENCH, timeout=20)
+    select(game, WRENCH)
     game.stand(stone[0], TOP, stone[2] + 2)
     game.raw("look", 180, 20, timeout=30)
     game.raw("interact", *stone, "south", timeout=30)
@@ -889,7 +1014,7 @@ def click(game, checks):
         game._origin = game.origin((80, 47))
         game.raw("give", "buildcraftenergy:oil_bucket", 1, timeout=20)
         game.wait(2)
-        game.raw("select", "buildcraftenergy:oil_bucket", timeout=20)
+        select(game, "buildcraftenergy:oil_bucket")
         game.wait(2)
         slot = game.ui().get("slot-0")
         if slot:
@@ -913,7 +1038,7 @@ def creative(game, checks):
     game.command("clear @s")
     game.raw("give", WRENCH, 1, timeout=20)
     game.wait(2)
-    game.raw("select", WRENCH, timeout=20)
+    select(game, WRENCH)
     game.stand(pos[0], TOP, pos[2] + 2)
     game.raw("look", 180, 20, timeout=30)
     outputs = [1, 2, 4, 8, 16, 32, 64, 128, 256]
@@ -927,7 +1052,7 @@ def creative(game, checks):
         if index + 1 < len(outputs):
             game.raw("interact", *pos, "south", timeout=30)
             game.wait(2)
-    checks.that("creative: a plain wrench walks all eight outputs",
+    checks.that("creative: a plain wrench walks all nine outputs",
                 seen == list(range(len(outputs))), seen)
     # Power it and read the current output and full buffer.
     game.raw("setblock", pos[0], TOP - 1, pos[2], "minecraft:redstone_block", timeout=30)
@@ -963,6 +1088,7 @@ def progress(game, checks):
     game.wait(2)
     if not game.place(pos, STIRLING):
         raise SystemExit("could not place the Stirling engine for the progress test")
+    game.wait(1)
     game.raw("container", *pos, "minecraft:coal", 1, timeout=30)
     game.set((pos[0], TOP - 1, pos[2]), "minecraft:redstone_block")
     game.wait(30)
@@ -975,6 +1101,7 @@ def progress(game, checks):
     game.raw("give", STIRLING, 1, timeout=20)
     game.wait(2)
     game.place(lava, STIRLING)
+    game.wait(1)
     game.raw("container", *lava, "minecraft:lava_bucket", 1, timeout=30)
     game.set((lava[0], TOP - 1, lava[2]), "minecraft:redstone_block")
     game.wait(20)
@@ -1025,7 +1152,7 @@ def progress(game, checks):
     game.command("clear @s")
     game.raw("give", WRENCH, 1, timeout=20)
     game.wait(2)
-    game.raw("select", WRENCH, timeout=20)
+    select(game, WRENCH)
     game.stand(hot[0], TOP, hot[2] + 2)
     game.raw("look", 180, 10, timeout=30)
     game.raw("interact", *hot, "south", timeout=30)
@@ -1125,6 +1252,7 @@ def persist(game, checks, world):
     # creative engine and exact numbers to all of them.
     stone = (11, TOP, 2)
     game.set(stone, f"{ENGINE}[type=stone,facing=west]")
+    game.wait(1)
     for _ in range(3):
         game.raw("container", *stone, "minecraft:coal", 1, timeout=30)
     # `data merge block` replaces the local item list with a short one, so it comes after the
@@ -1138,10 +1266,17 @@ def persist(game, checks, world):
     game.command(f"data merge block {creative_pos[0]} {creative_pos[1]} {creative_pos[2]} {{CurrentOutputIndex:4}}")
     game.set((creative_pos[0], TOP - 1, creative_pos[2]), "minecraft:redstone_block")
     game.wait(5)
-    # The FE engine must not spend its buffer while the world is saved and loaded; switch its
-    # redstone off, and let the heat settle for a couple of ticks.
-    game.set((7, TOP - 1, 2), "minecraft:air")
-    game.wait(2)
+    # The combustion engine is heated along its real path (oil and water, a redstone signal) so
+    # the save carries a heat that is not the neutral 20 C.
+    set_tank(game, (3, TOP, 2), 0, "oil", 1000)
+    set_tank(game, (3, TOP, 2), 1, "water", 1000)
+    game.set((3, TOP - 1, 2), "minecraft:redstone_block")
+    game.wait(220)
+    # Heat the FE engine along its real path too: it only burns FE it holds, so give it a buffer
+    # and a few powered ticks. Both engines stay running for the save, as they were in play.
+    push_fe(game, (7, TOP, 2), 5000)
+    game.set((7, TOP - 1, 2), "minecraft:redstone_block")
+    game.wait(20)
     before = {
         "stone": engine(game, stone),
         "iron": engine(game, (3, TOP, 2)),
@@ -1161,11 +1296,12 @@ def persist(game, checks, world):
         "creative": engine(game, creative_pos),
         "fe_items": game.items((7, TOP, 2)),
     }
-    # The Stirling's heat follows its buffer (0.5 MJ a stroke), so at rest it sits at the
-    # neutral 20 C; the FE engine below carries the non-neutral heat across the restart.
-    checks.that("persist: the Stirling heat (at rest) survives",
-                abs(after["stone"]["heat"] - before["stone"]["heat"]) < 0.05,
-                (before["stone"], after["stone"]))
+    # A heat that is not the neutral 20 C is the one worth comparing: the combustion engine was
+    # run hot before the save, so a table that lost its heat would read 20 after the reload.
+    checks.that("persist: the combustion engine's non-neutral heat survives",
+                before["iron"]["heat"] > 20.5
+                and abs(after["iron"]["heat"] - before["iron"]["heat"]) < 0.5,
+                (before["iron"], after["iron"]))
     checks.that("persist: the Stirling burn time survives the restart's ticks",
                 after["stone"]["burn"] > 0
                 and 0 <= before["stone"]["burn"] - after["stone"]["burn"] <= 80,
@@ -1173,15 +1309,20 @@ def persist(game, checks, world):
     checks.that("persist: the Stirling facing and Manual survive",
                 after["stone"]["facing"] == before["stone"]["facing"] == "west"
                 and after["stone"]["manual"] == 1, (before["stone"], after["stone"]))
+    # The engine kept running through the save and the restart's ticks, so the fuel tank may
+    # have paid a few whole milli buckets and the residue tank grown by one; the ids and the
+    # coolant (it runs below 100 C) are unchanged.
     checks.that("persist: the three combustion tanks survive",
-                (after["iron"]["fuel_id"], after["iron"]["fuel_amount"], after["iron"]["coolant_id"],
-                 after["iron"]["coolant_amount"], after["iron"]["residue_amount"])
-                == (before["iron"]["fuel_id"], before["iron"]["fuel_amount"], before["iron"]["coolant_id"],
-                    before["iron"]["coolant_amount"], before["iron"]["residue_amount"]),
+                (after["iron"]["fuel_id"], after["iron"]["coolant_id"], after["iron"]["residue_id"])
+                == (before["iron"]["fuel_id"], before["iron"]["coolant_id"], before["iron"]["residue_id"])
+                and 0 <= before["iron"]["fuel_amount"] - after["iron"]["fuel_amount"] <= 4
+                and after["iron"]["coolant_amount"] == before["iron"]["coolant_amount"]
+                and 0 <= after["iron"]["residue_amount"] - before["iron"]["residue_amount"] <= 1,
                 (before["iron"], after["iron"]))
     checks.that("persist: the FE buffer and heat survive",
-                before["fe"]["heat"] > 20.5
-                and after["fe"]["current_fe"] == before["fe"]["current_fe"]
+                before["fe"]["heat"] > 20.5 and after["fe"]["heat"] > 20.5
+                and 0 <= before["fe"]["current_fe"] - after["fe"]["current_fe"]
+                <= 5 * (before["fe"]["output"] // MICRO) * 10
                 and abs(after["fe"]["heat"] - before["fe"]["heat"]) < 0.5, (before["fe"], after["fe"]))
     checks.that("persist: the FE gears survive",
                 sum(1 for slot in after["fe_items"] if slot and slot["item"] == IRON_GEAR) == 4,
@@ -1240,18 +1381,42 @@ def perf(game, checks):
     empty_profile = game.command("bc perf")[0]
     stats3 = game.command("bc stats")[0]
     mspt3 = float(re.search(r"mspt=([\d.]+)", stats3).group(1))
-    idle_cost, running_cost = mspt2 - mspt3, mspt1 - mspt3
-    checks.that("perf: 100 idle engines cost a fraction of the running scene",
-                idle_cost < max(2.0, running_cost * 0.6), (stats1, stats2, stats3))
-    # The host still calls a mod block entity's tick every tick (this SDK has no per-entity
-    # sleep: `block_entity_ticks` answers per block, not per instance), so the idle path is
-    # judged by how little it does against the running scene, with the absolute mspt recorded.
-    checks.note(f"perf idle: mspt {mspt2}, empty {mspt3}, running {mspt1}; "
-                f"idle cost {idle_cost:.2} ms vs running {running_cost:.2} ms; "
-                f"profile {idle_profile}; empty profile {empty_profile}")
+    running_total, running_ticks, running_per_tick = profile_cost(profile)
+    idle_total, idle_ticks, idle_per_tick = profile_cost(idle_profile)
+    empty_total, empty_ticks, empty_per_tick = profile_cost(empty_profile)
+    idle_extra = idle_per_tick - empty_per_tick
+    running_extra = running_per_tick - empty_per_tick
+    checks.that("perf: 100 running redstone engines cost at most 3 ms a tick",
+                running_extra <= 3.0,
+                (running_total, running_ticks, running_per_tick, empty_per_tick, running_extra, profile))
+    # The acceptance is the mod's own callback time (`bc perf`), against the same world with the
+    # engines and converters removed: the host's work is the machine's load, not the engine's.
+    checks.that("perf: 100 idle engines cost almost nothing",
+                idle_extra <= 0.1,
+                (idle_per_tick, empty_per_tick, idle_extra, idle_profile, empty_profile))
+    checks.note(f"perf: mspt running {mspt1}, idle {mspt2}, empty {mspt3}; "
+                f"mod callback running {running_total:.2} ms/{running_ticks} ticks "
+                f"({running_per_tick:.3} ms/tick), idle {idle_total:.2} ms/{idle_ticks} ticks "
+                f"({idle_per_tick:.3} ms/tick), empty {empty_total:.2} ms/{empty_ticks} ticks "
+                f"({empty_per_tick:.3} ms/tick), idle extra {idle_extra:.3} ms/tick; "
+                f"profiles: {profile} | {idle_profile} | {empty_profile}")
     stopped = stopped_group()
     checks.that("perf: the mod group was not stopped", not stopped, stopped)
     return game.worlds[-1]
+
+
+def profile_cost(profile):
+    """The server-side mod callback milliseconds and ticks in a `bc perf` report.
+
+    Client hooks (rendering, client ticks) run per frame, not per server tick, so they are
+    reported in the note but not charged to the engine's tick cost."""
+    ticks = int(re.search(r"ticks=(\d+)", profile).group(1))
+    server = {"level_tick_post", "block_entity_update_tag", "contents_changed", "block_changed",
+              "payload", "block_entity_on_load", "neighbor_changed", "level_save",
+              "level_unload", "chunk_unload"}
+    total = sum(float(value) for hook, value in
+                re.findall(r"([a-z_]+) calls=\d+ total_ms=([\d.]+)", profile) if hook in server)
+    return total, ticks, (total / ticks if ticks else float("inf"))
 
 
 def main():

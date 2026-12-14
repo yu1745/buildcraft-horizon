@@ -8,14 +8,8 @@
 
 use mod_api::*;
 
-#[path = "../models/json.rs"]
-mod json;
-
-use json::Json;
-
-/// The game's own progress JSON writes dates as `YYYY-MM-DD HH:MM:SS +0000`, and
-/// `PlayerAdvancements` refuses the whole replacement for a date it cannot parse.
-const DATE: &str = "1970-01-01 00:00:00 +0000";
+#[path = "advance_json.rs"]
+mod award;
 
 /// Grants `advancement`'s `code_trigger` criterion to the online player called `owner`.
 /// False when that player is not online (BCCE retries in that case).
@@ -30,20 +24,13 @@ pub fn grant(host: &mut dyn ServerHost, owner: &str, advancement: &str) -> bool 
 /// The same for a known online player.
 pub fn grant_player(host: &mut dyn ServerHost, player: PlayerRef, advancement: &str) -> bool {
     let text = player.advancements(host).unwrap_or_else(|| "{}".to_owned());
-    let mut root = match json::parse(&text) {
-        Ok(Json::Object(entries)) => entries,
-        _ => Vec::new(),
+    let Some(out) = award::award(&text, advancement) else {
+        // A trigger already awarded writes nothing (the award runs on every tick it holds); a
+        // text that does not parse is left alone rather than replaced by an empty progress file.
+        if award::done(&text, advancement).is_none() {
+            crate::util::log(host, format_args!("advancement {advancement}: the player's progress JSON did not parse; not written"));
+        }
+        return award::done(&text, advancement) == Some(true);
     };
-    let entry = Json::Object(vec![
-        ("criteria".into(), Json::Object(vec![("code_trigger".into(), Json::String(DATE.into()))])),
-        ("done".into(), Json::Bool(true)),
-    ]);
-    if let Some(existing) = root.iter_mut().find(|(name, _)| name == advancement) {
-        existing.1 = entry;
-    } else {
-        root.push((advancement.to_owned(), entry));
-    }
-    let mut out = String::new();
-    Json::Object(root).write(&mut out);
     player.set_advancements(host, &out)
 }

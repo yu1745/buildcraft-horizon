@@ -128,6 +128,7 @@ impl Hooks for BuildCraft {
         });
         transport::block_changed(name, pos, pipe);
         factory::block_changed(name, pos, event.old, event.new);
+        energy::block_changed(name, pos, event.old, event.new);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
@@ -141,6 +142,7 @@ impl Hooks for BuildCraft {
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
+        energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
         core::marker::tick(host, level, &name);
@@ -152,6 +154,11 @@ impl Hooks for BuildCraft {
         chunkload::loaded(host, event.dimension);
     }
 
+    /// A level is about to be saved: the engines' table state goes into their block entities.
+    fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
+        energy::save_level(host, event.dimension);
+    }
+
     /// A player is sent a chunk: the items in its pipes go with it.
     fn chunk_sent(&self, host: &mut dyn ServerHost, event: &mut ChunkSentEvent) {
         transport::chunk_sent(host, event.chunk.level(), event.chunk.pos(), event.player);
@@ -159,10 +166,12 @@ impl Hooks for BuildCraft {
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
+        energy::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
         transport::level_unload(host, event.dimension);
+        energy::level_gone(event.dimension);
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
         chunkload::unloaded(event.dimension);
@@ -172,11 +181,12 @@ impl Hooks for BuildCraft {
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         transport::stopping(host);
+        energy::save_all(host);
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
         transport::stopped();
-        energy::reset();
+        energy::server_reset();
         gui::stopped();
         fluid::stopped();
         factory::unloaded(None);
@@ -194,6 +204,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
+        energy::client_reset();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -211,7 +222,7 @@ impl Hooks for BuildCraft {
         transport::behaviour::reset_client();
         transport::menu::reset_cursor();
         transport::plug::render::reset();
-        energy::reset();
+        energy::client_reset();
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
