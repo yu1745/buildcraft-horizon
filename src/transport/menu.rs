@@ -80,6 +80,10 @@ fn title(ui: &mut Ui<'_>, text: &str, x: f32, y: f32, centered: bool) {
     ui.text([x, y], text, 0xff_40_40_40, false);
 }
 
+/// Where the one container slot of a menu opened without a block goes: the format has no zero-slot
+/// menu and refuses a hidden slot there, so it sits where no cursor reaches it.
+const OUT_OF_REACH: Option<[f32; 2]> = Some([-10_000.0, -10_000.0]);
+
 pub struct Diamond;
 
 impl Menu for Diamond {
@@ -96,11 +100,8 @@ impl Menu for Diamond {
         140.0
     }
 
-    /// The content menu needs one container slot (the menu format has no zero-slot menu). It sits
-    /// at the panel's corner, draws no frame (`own_background`) and stays empty: the menu draws
-    /// its own ghost slots.
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![Some([0.0, 0.0])]
+        vec![OUT_OF_REACH]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
@@ -140,7 +141,7 @@ impl Menu for Wood {
     }
 
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![Some([0.0, 0.0])]
+        vec![OUT_OF_REACH]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
@@ -201,7 +202,7 @@ impl Menu for Emzuli {
     }
 
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![Some([0.0, 0.0])]
+        vec![OUT_OF_REACH]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
@@ -559,6 +560,11 @@ fn stack_summary(host: &dyn Host, stack: &ItemStack) -> Option<(String, i32, Str
 /// `client_tick_post`: the inventory before this tick's clicks, for [`click_sent`] to read a
 /// pickup's components from. The predicted `carried` snapshot leaves them out.
 fn snapshot_inventory(host: &dyn ClientHost) {
+    // Only a pipe menu reads it, and only such a menu brings extra data.
+    if host.screen_extra_data().is_none() {
+        INVENTORY.lock().unwrap().clear();
+        return;
+    }
     let stacks = host.local_player().and_then(|player| player.inventory(host)).unwrap_or_default();
     *INVENTORY.lock().unwrap() = stacks.iter().filter_map(|stack| stack_summary(host, stack)).collect();
 }

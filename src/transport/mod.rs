@@ -143,19 +143,6 @@ static NEWS: OnceLock<ToClient<Message>> = OnceLock::new();
 /// (`PipeBehaviourObsidian.entityDropTime`).
 static DROPPED: LazyLock<Mutex<Vec<(EntityRef, i64)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
-/// Item entities that crossed an obsidian pipe this tick (`PipeBehaviourObsidian.onEntityCollide`).
-/// Their stack is read on the next level tick, where a `ServerHost` is available; a collision
-/// costs no MJ, as BCCE's `Long.MAX_VALUE` push does not.
-static COLLIDED: LazyLock<Mutex<Vec<(String, u32, Pos)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-/// Notes an item entity inside the obsidian pipe at `pos` of `dimension`, once.
-pub fn entity_collided(dimension: &str, entity: u32, pos: Pos) {
-    let mut collided = COLLIDED.lock().unwrap();
-    if !collided.iter().any(|(level, id, at)| level == dimension && *id == entity && *at == pos) {
-        collided.push((dimension.to_owned(), entity, pos));
-    }
-}
-
 /// Keeps the entries that still bar a pick-up at `now` (`entityDropTime`: only the tick stored
 /// for an entity matters, so an older entry of another entity goes now, not at this drop's end).
 fn prune_dropped(entries: &mut Vec<(EntityRef, i64)>, now: i64) {
@@ -510,17 +497,8 @@ struct Spent {
 /// Moves the stacks of item entities that crossed an obsidian pipe into it, with no MJ cost
 /// (`PipeBehaviourObsidian.onEntityCollide`). BCCE takes the whole entity's stack.
 fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) {
-    let mine: Vec<(u32, Pos)> = {
-        let mut collided = COLLIDED.lock().unwrap();
-        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *collided).into_iter().partition(|(dimension, _, _)| dimension == name);
-        *collided = rest;
-        mine.into_iter().map(|(_, entity, pos)| (entity, pos)).collect()
-    };
-    // The engine's `entity_inside` hook is told of a mob inside the block it ticks, but not of an
-    // item entity inside a block that does not stop it (measured: an item placed at a pipe's centre
-    // never produced the hook; `bc hooks` shows the subscription). BCCE's `onEntityCollide` is a
-    // block collision, so the same one-open-face obsidian pipes are checked by the block's box:
-    // same condition, same cost (none), an item an exit refused is still barred by `was_dropped`.
+    // The engine tells `entity_inside` of a mob in a block it passes through and not of an item
+    // (measured: an item summoned at a pipe's centre never came), so the pipes look for themselves.
     let boxes: Vec<Pos> = with_known(name, |_, state| {
         state
             .net
@@ -531,7 +509,10 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
             .collect()
     })
     .unwrap_or_default();
-    let mut touched = mine;
+    if boxes.is_empty() {
+        return;
+    }
+    let mut touched: Vec<(u32, Pos)> = Vec::new();
     for pos in boxes {
         let min = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
         let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
@@ -667,8 +648,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             .take(32)
             .filter_map(|pos| state.net.pipe(*pos).map(|pipe| (*pos, behaviour::from_pipe(pipe))))
             .collect();
-        for (pos, _) in &writes {
-            state.state_pending.remove(pos);
+        for _ in 0..32 {
+            // A pipe that went meanwhile leaves the queue too.
+            if state.state_pending.pop_first().is_none() {
+                break;
+            }
         }
         state.dirty |= !starts.is_empty()
             || stats != (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
@@ -720,9 +704,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
 }
 
 /// The power an engine pushed into the wooden pipe at `pos` of `level`, spent at once on items
-/// out of the inventory it faces (`PipeBehaviourWood.receivePower`).
+/// out of the inventory it faces (`PipeBehaviourWood.receivePower`): what it took, one MJ an item.
 pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64, execute: bool) -> i64 {
-    let Some(name) = level_name(host, level) else { return micro };
+    let Some(name) = level_name(host, level) else { return 0 };
     let mut starts: Vec<Start> = Vec::new();
     let spent = with_level(host, &name, |host, _, state| {
         let now = level.game_time(host).unwrap_or(0);
@@ -737,7 +721,7 @@ pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64,
             let _ = with_known(&name, |_, state| wake(host, level, state, pos));
             spent.micro
         }
-        None => micro,
+        None => 0,
     }
 }
 
@@ -846,15 +830,8 @@ pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i6
     if obsidian {
         micro - obsidian_powered(host, level, pos, micro, true)
     } else {
-        powered(host, level, pos, micro, true)
+        micro - powered(host, level, pos, micro, true)
     }
-}
-
-/// The obsidian pipe's MJ handler (`getPowerRequested`): of a push of 512 MJ, what a take would
-/// leave, subtracted from the push. `obsidian_powered` answers what it accepted, so the requested
-/// amount is the rest.
-fn obsidian_request(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
-    512 * MICRO - obsidian_powered(host, level, pos, 512 * MICRO, false)
 }
 
 /// A pipe's block entity came into the world: its kind and connections are noted, and the items
@@ -1064,28 +1041,6 @@ impl BlockPart for PipeBlock {
         let next = level.state_with_property(event.state, sim::SIDES[side], if joined { "true" } else { "false" })?;
         (next != event.state).then_some(next)
     }
-
-    fn entity_inside(&self, level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
-        if event.kind != "minecraft:item" {
-            return;
-        }
-        let kind = kind_named(&level.state_property(event.state, "kind").unwrap_or_default());
-        if kind != "obsidian_item" {
-            return;
-        }
-        let mut sides = 0u8;
-        for side in 0..6 {
-            if level.state_property(event.state, sim::SIDES[side]).as_deref() == Some("true") {
-                sides += 1;
-            }
-        }
-        if sides != 1 {
-            return;
-        }
-        if let Ok(entity) = u32::try_from(event.entity) {
-            entity_collided(event.dimension, entity, [event.pos.x, event.pos.y, event.pos.z]);
-        }
-    }
 }
 
 /// A wooden pipe's MJ handler (`IMjRedstoneReceiver`): one push a stroke, at the piston's midpoint,
@@ -1094,28 +1049,30 @@ struct WoodPipe {
     at: BlockSide,
 }
 
+impl WoodPipe {
+    /// `receivePower` of the pipe's behaviour: what it took of `micro`.
+    fn push(&self, host: &mut dyn ServerHost, micro: i64, execute: bool) -> i64 {
+        let name = level_name(host, self.at.level).unwrap_or_default();
+        if kind_at_level(&name, self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
+            obsidian_powered(host, self.at.level, self.at.pos, micro, execute)
+        } else {
+            powered(host, self.at.level, self.at.pos, micro, execute)
+        }
+    }
+}
+
 impl MjHandler for WoodPipe {
     fn amount(&self, _: &mut dyn ServerHost) -> i64 {
         0
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
-        // `getPowerRequested`: of a push of 512 MJ, what a take would leave.
-        let name = level_name(host, self.at.level).unwrap_or_default();
-        if kind_at_level(&name, self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
-            obsidian_request(host, self.at.level, self.at.pos)
-        } else {
-            512 * MICRO - powered(host, self.at.level, self.at.pos, 512 * MICRO, false)
-        }
+        // `getPowerRequested`: of a push of 512 MJ, what it would take.
+        self.push(host, 512 * MICRO, false)
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
-        let name = level_name(host, self.at.level).unwrap_or_default();
-        if kind_at_level(&name, self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
-            obsidian_powered(host, self.at.level, self.at.pos, micro, true)
-        } else {
-            micro - powered(host, self.at.level, self.at.pos, micro, true)
-        }
+        self.push(host, micro, true)
     }
 
     fn pulsed(&self) -> bool {
@@ -1212,16 +1169,6 @@ fn receive(message: Message, context: &mut dyn IPayloadContext) -> Result<(), St
         client::received(&*host, &starts, message.snapshot);
     }
     Ok(())
-}
-
-/// The pipe block's scoped-hook subscriptions, for a test to read (`bc hooks`).
-pub fn hook_debug() -> String {
-    let hooks = <PipeBlock as BlockPart>::block_subscribed(&PipeBlock);
-    let entity = hooks.iter().any(|hook| match hook {
-        Some(hook) => std::mem::discriminant(hook) == std::mem::discriminant(&mod_api::HookId::EntityInside),
-        None => false,
-    });
-    format!("hooks={} entity_inside={entity}", hooks.len())
 }
 
 /// Registers the pipe block, its entity, its items and the payload: from `Hooks::register`.
