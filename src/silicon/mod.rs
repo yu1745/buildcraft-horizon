@@ -5,6 +5,7 @@
 
 pub mod laser;
 pub mod json;
+pub mod plug;
 pub mod recipe;
 pub mod render;
 pub mod table;

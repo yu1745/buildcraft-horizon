@@ -26,7 +26,8 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render")
+PARTS = ("basic", "laser", "gui", "render", "products")
+STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
 
@@ -205,6 +206,25 @@ class Game:
             self.raw("key", "shift", "up", timeout=20)
         self.wait(2)
         return at
+
+    def world_click(self):
+        self.wait(2)
+        reply = self.raw("mouse", "right", "click", timeout=30)
+        self.wait(2)
+        return reply
+
+    def mine_until(self, done, rounds=8, ticks=6):
+        self.wait(2)
+        self.raw("mouse", "left", "down", timeout=30)
+        try:
+            for _ in range(rounds):
+                self.wait(ticks)
+                if done():
+                    return True
+            return False
+        finally:
+            self.raw("mouse", "left", "up", timeout=30)
+            self.wait(4)
 
     def point(self, x, y):
         self.raw("scroll-at", x, y, 0, timeout=20)
@@ -569,6 +589,260 @@ def diff_pixels(first, second, box, threshold=40):
     return count
 
 
+def face_point(pos, face="up"):
+    ways = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
+    axis, sign = ways[face]
+    point = [pos[index] + 0.5 for index in range(3)]
+    point[axis] += sign * 0.25
+    return point
+
+
+def reset_production(game, table=(0, TOP, 0), chest=(1, TOP, 0)):
+    for pos in (table, chest):
+        if game.block(pos) != "minecraft:air":
+            game.set(pos, "minecraft:air")
+    game.wait(2)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.set(chest, "minecraft:chest")
+    game.wait(3)
+
+
+def save_and_power(game, table, recipe_id, energy):
+    saved = game.command(
+        f"bc silicon save {table[0]} {table[1]} {table[2]} {recipe_id}")[0]
+    if "saved" not in saved:
+        raise SystemExit(f"could not save {recipe_id}: {saved}")
+    state = ""
+    for _ in range(30):
+        game.wait(2)
+        state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+        if f"target={energy}" in state:
+            break
+    else:
+        raise SystemExit(f"{recipe_id} never became active at {energy}: {state}")
+    remaining = energy
+    while remaining > 0:
+        amount = min(remaining, 2_000_000_000)
+        push(game, table, "up", amount)
+        remaining -= amount
+
+
+def wait_chest(game, chest, item=None):
+    dump = ""
+    for _ in range(30):
+        game.wait(2)
+        dump = game.command(f"bc inv dump {chest[0]} {chest[1]} {chest[2]}")[0]
+        if item is None and '{id:"' in dump:
+            return dump
+        if item is not None and item in dump:
+            return dump
+    raise SystemExit(f"the chest at {chest} never held {item or 'anything'}: {dump}")
+
+
+def assemble(game, table, chest, inputs, recipe_id, energy, item):
+    reset_production(game, table, chest)
+    for name, count in inputs:
+        filled = game.command(
+            f"bc inv fill {table[0]} {table[1]} {table[2]} center {name} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {count} {name} into {table}: {filled}")
+    game.wait(8)
+    save_and_power(game, table, recipe_id, energy)
+    return wait_chest(game, chest, item)
+
+
+def give_produced(game, chest, item_id, slot=0):
+    game.command(f"item replace entity @s hotbar.0 from block {chest[0]} {chest[1]} {chest[2]} container.{slot}")
+    game.wait(3)
+    game.raw("select", item_id, timeout=30)
+    game.wait(2)
+    return game.raw("inventory", timeout=30).get("held") or {}
+
+
+def pipe_parts(game, pos):
+    return game.command(f"bc plug {pos[0]} {pos[1]} {pos[2]}")[0]
+
+
+def flat_snbt(text):
+    return text.replace('"', "").replace(" ", "")
+
+
+def place_and_take(game, pipe, checks, label, item_id, before_held, expect_id):
+    start_count = (game.raw("inventory", timeout=30).get("counts") or {}).get(item_id, 0)
+    game.set(pipe, STONE_PIPE)
+    game.wait(3)
+    game.stand(pipe[0], pipe[1], pipe[2] + 2)
+    game.look_at(face_point(pipe, "up"))
+    game.wait(2)
+    game.world_click()
+    game.wait(4)
+    placed = pipe_parts(game, pipe)
+    checks.that(f"products: {label} clicks onto a pipe face and keeps its data",
+                f"up={expect_id}:" in placed, placed)
+    broke = game.mine_until(lambda: f"up={expect_id}:" not in pipe_parts(game, pipe))
+    picked = False
+    for _ in range(30):
+        for entity in game.raw("entities", 12, timeout=30).get("entities", []):
+            if entity.get("kind") == "item" and (entity.get("item") or {}).get("item") == item_id:
+                pos = entity.get("pos") or []
+                if len(pos) == 3:
+                    game.command(f"tp @s {pos[0]} {pos[1]} {pos[2]}")
+                break
+        game.wait(4)
+        counts = game.raw("inventory", timeout=30).get("counts") or {}
+        if counts.get(item_id, 0) >= start_count:
+            picked = True
+            break
+    if not picked:
+        raise SystemExit(f"the {label} was not picked up after breaking it off")
+    game.raw("select", item_id, timeout=30)
+    game.wait(2)
+    after = game.raw("inventory", timeout=30).get("held") or {}
+    checks.that(f"products: breaking the {label} off returns the item with the same components",
+                broke and after.get("item") == item_id
+                and before_held.get("components") == after.get("components"),
+                (before_held, after, broke))
+    game.set(pipe, "minecraft:air")
+    game.wait(2)
+
+
+def products(game, checks):
+    world = game.new_world("products")
+    table = (0, TOP, 0)
+    chest = (1, TOP, 0)
+    pipe = (0, TOP, 3)
+    game.command("gamemode survival")
+    game.wait(3)
+
+    # Chipset: produce the red one for the recipe class, and the iron one is consumed by a gate.
+    for name, recipe_id, energy in (
+        ("redstone_chipset/red", "buildcraftsilicon:assembly/redstone_chipset", 10_000_000_000),
+        ("iron_chipset", "buildcraftsilicon:assembly/iron_chipset", 20_000_000_000),
+    ):
+        inputs = [("minecraft:redstone", 1)]
+        if name == "iron_chipset":
+            inputs.append(("minecraft:iron_ingot", 1))
+        dump = assemble(game, table, chest, inputs, recipe_id, energy, "buildcraftsilicon:redstone_chipset")
+        item = "buildcraftsilicon:redstone_chipset/red" if name == "redstone_chipset/red" else "buildcraftsilicon:redstone_chipset/iron"
+        checks.that(f"products: the assembly produces {item}", item in dump, dump)
+
+    # Consume the produced iron chipset to make a gate, then mount the gate and take it back.
+    game.command(f"item replace block {table[0]} {table[1]} {table[2]} container.0 from block {chest[0]} {chest[1]} {chest[2]} container.0")
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(10)
+    gate_state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("products: the produced iron chipset lets the gate recipe be discovered",
+                "buildcraftsilicon:assembly/gate/and_iron_no_modifier" in gate_state, gate_state)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gate/and_iron_no_modifier", 20_000_000_000)
+    gate_dump = wait_chest(game, chest, "buildcraftsilicon:plug/gate")
+    checks.that("products: the produced iron chipset is consumed into a gate with byte gate components",
+                "buildcraftsilicon:plug/gate" in gate_dump
+                and "gate:{logic:0b,material:1b,modifier:0b}" in flat_snbt(gate_dump), gate_dump)
+    gate_held = give_produced(game, chest, "buildcraftsilicon:plug/gate")
+    checks.that("products: the produced gate item carries its custom_data in hand",
+                "gate:" in flat_snbt(gate_held.get("components") or ""), gate_held)
+    place_and_take(game, pipe, checks, "gate", "buildcraftsilicon:plug/gate", gate_held,
+                   "buildcraftsilicon:gate")
+
+    # Lens: produced into the chest, mounted and recovered with Damage as an int.
+    lens_dump = assemble(game, table, chest, [("minecraft:white_stained_glass", 1)],
+                         "buildcraftsilicon:assembly/lens/regular/white", 500_000_000,
+                         "buildcraftsilicon:plug/lens")
+    checks.that("products: the lens keeps Damage as an int in custom_data",
+                "buildcraftsilicon:plug/lens" in lens_dump and "Damage:0" in flat_snbt(lens_dump), lens_dump)
+    lens_held = give_produced(game, chest, "buildcraftsilicon:plug/lens")
+    checks.that("products: the produced lens item carries custom_data in hand",
+                "Damage:0" in flat_snbt(lens_held.get("components") or ""), lens_held)
+    place_and_take(game, pipe, checks, "lens", "buildcraftsilicon:plug/lens", lens_held,
+                   "buildcraftsilicon:lens")
+
+    # Facade: the dynamic recipe from three structure pipes and one stone, then mount one.
+    reset_production(game, table, chest)
+    for name, count in (("buildcrafttransport:structure", 3), ("minecraft:stone", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {name} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {name}: {filled}")
+    game.wait(24)
+    state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
+    checks.that("products: the dynamic facade recipe is discovered",
+                "buildcraftsilicon:special/facade" in state, state)
+    save_and_power(game, table, "buildcraftsilicon:special/facade", 64_000_000)
+    facade_dump = wait_chest(game, chest, "buildcraftsilicon:plug/facade")
+    checks.that("products: the facade recipe yields six facades with their state data",
+                "buildcraftsilicon:plug/facade" in facade_dump
+                and re.search(r"count:6[,}]", flat_snbt(facade_dump)) is not None
+                and "facade:" in flat_snbt(facade_dump), facade_dump)
+    facade_held = give_produced(game, chest, "buildcraftsilicon:plug/facade")
+    checks.that("products: the produced facade item carries state data in hand",
+                "facade:" in flat_snbt(facade_held.get("components") or ""), facade_held)
+    place_and_take(game, pipe, checks, "facade", "buildcraftsilicon:plug/facade", facade_held,
+                   "buildcraftsilicon:facade")
+
+    # Timer, pulsar and light sensor: each recipe produces its item and mounts it on a pipe.
+    for label, inputs, recipe_id, energy, item, expect in (
+        ("timer", [("minecraft:clock", 1)], "buildcraftsilicon:assembly/plug_timer",
+         500_000_000, "buildcraftsilicon:plug/timer", "buildcraftsilicon:timer"),
+        ("pulsar", [("buildcraftcore:engine_redstone", 1), ("minecraft:iron_ingot", 2)],
+         "buildcraftsilicon:assembly/plug_pulsar", 1_000_000_000,
+         "buildcraftsilicon:plug/pulsar", "buildcraftsilicon:pulsar"),
+        ("light_sensor", [("minecraft:daylight_detector", 1)], "buildcraftsilicon:assembly/light_sensor",
+         500_000_000, "buildcraftsilicon:plug/light_sensor", "buildcraftsilicon:daylight_sensor"),
+    ):
+        dump = assemble(game, table, chest, inputs, recipe_id, energy, item)
+        checks.that(f"products: the assembly produces the {label}", item in dump, dump)
+        held = give_produced(game, chest, item)
+        place_and_take(game, pipe, checks, label, item, held, expect)
+
+    # Wire: produce one colour's eight wires and lay one on a pipe.
+    wire_dump = assemble(game, table, chest, [("minecraft:redstone", 1), ("minecraft:white_dye", 1)],
+                         "buildcraftsilicon:assembly/wire/white", 5_000_000_000,
+                         "buildcrafttransport:wire/white")
+    checks.that("products: the wire recipe yields eight white wires",
+                "buildcrafttransport:wire/white" in wire_dump
+                and re.search(r"count:8[,}]", flat_snbt(wire_dump)) is not None,
+                wire_dump)
+    give_produced(game, chest, "buildcrafttransport:wire/white")
+    game.set(pipe, STONE_PIPE)
+    game.wait(3)
+    game.stand(pipe[0], pipe[1], pipe[2] + 2)
+    game.look_at(face_point(pipe, "up"))
+    game.wait(2)
+    game.world_click()
+    game.wait(4)
+    wired = pipe_parts(game, pipe)
+    checks.that("products: a produced wire is laid on a pipe and shows in its wire list",
+                "white" in wired and "buildcrafttransport:wire/white" in game.command(
+                    f"bc inv dump {chest[0]} {chest[1]} {chest[2]}")[0], wired)
+    game.set(pipe, "minecraft:air")
+    game.wait(2)
+
+    # The remaining recipe classes with no consumer in WP24: produce and check their output.
+    for label, inputs, recipe_id, energy, item in (
+        ("quartz chipset", [("minecraft:redstone", 1), ("minecraft:quartz", 1)],
+         "buildcraftsilicon:assembly/quartz_chipset", 60_000_000_000,
+         "buildcraftsilicon:redstone_chipset/quartz"),
+        ("gold chipset", [("minecraft:redstone", 1), ("minecraft:gold_ingot", 1)],
+         "buildcraftsilicon:assembly/gold_chipset", 40_000_000_000,
+         "buildcraftsilicon:redstone_chipset/gold"),
+        ("diamond chipset", [("minecraft:redstone", 1), ("minecraft:diamond", 1)],
+         "buildcraftsilicon:assembly/diamond_chipset", 80_000_000_000,
+         "buildcraftsilicon:redstone_chipset/diamond"),
+        ("redstone crystal", [("minecraft:redstone_block", 1)],
+         "buildcraftsilicon:assembly/redstone_crystal", 100_000_000_000,
+         "buildcraftsilicon:redstone_crystal"),
+        ("gate copier", [("buildcraftcore:wrench", 1), ("buildcraftsilicon:redstone_chipset/iron", 1)],
+         "buildcraftsilicon:assembly/gate_copier", 500_000_000,
+         "buildcraftsilicon:gate_copier"),
+        ("hard disk", [("minecraft:iron_ingot", 2), ("buildcraftsilicon:redstone_chipset/gold", 1),
+                       ("minecraft:quartz", 1), ("minecraft:redstone", 1)],
+         "buildcraftrobotics:assembly/hard_disk", 12_000_000_000,
+         "buildcraftrobotics:hard_disk"),
+    ):
+        dump = assemble(game, table, chest, inputs, recipe_id, energy, item)
+        checks.that(f"products: the assembly produces the {label}", item in dump, dump)
+    return world
+
+
 def render(game, checks):
     world = game.new_world("render")
     center = (0, TOP, 0)
@@ -680,6 +954,8 @@ def main():
             gui(game, checks)
         if "render" in parts:
             render(game, checks)
+        if "products" in parts:
+            products(game, checks)
     finally:
         try:
             game.delete_worlds()
