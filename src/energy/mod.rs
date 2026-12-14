@@ -25,7 +25,7 @@ pub mod piston;
 pub mod render;
 pub mod tank_gui;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -454,7 +454,7 @@ pub fn set_tank(host: &mut dyn ServerHost, pos: Pos, index: usize, fluid: &str, 
     if index > 2 {
         return false;
     }
-    store::edit(host, pos, iron_spec(), |tanks| {
+    let changed = store::edit(host, pos, iron_spec(), |tanks| {
         let Some(tank) = tanks.get_mut(index) else { return };
         let stack = (amount > 0 && fluid != "minecraft:empty" && !fluid.is_empty()).then(|| store::GameStack {
             fluid: store::FluidId(fluid.to_owned()),
@@ -462,7 +462,11 @@ pub fn set_tank(host: &mut dyn ServerHost, pos: Pos, index: usize, fluid: &str, 
             amount: amount.min(10_000) as u64,
         });
         tank.set_fluid(stack);
-    }).is_some()
+    }).is_some();
+    if changed {
+        IDLE.get_mut().remove(&pos);
+    }
+    changed
 }
 
 /// The combustion engine's tanks, as `TileEngineIron_BC8` declares them.
@@ -581,8 +585,8 @@ fn kind_index(kind: Kind) -> i32 {
 
 /// The data slots of each engine type: the base twenty-four, then the three tanks of the
 /// combustion engine or the FE buffer and upgrades of the FE engine.
-pub const IRON_DATA_SLOTS: usize = 55;
-pub const FE_DATA_SLOTS: usize = 34;
+pub const IRON_DATA_SLOTS: usize = 51;
+pub const FE_DATA_SLOTS: usize = 30;
 
 fn menu_data_for(
     host: &mut dyn ServerHost,
@@ -700,25 +704,32 @@ struct Snapshot {
     speed: f32,
 }
 
-static ANIMS: LazyLock<Mutex<HashMap<Pos, Anim>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+// The module is single-threaded (the host runs every hook on its one thread), and a
+// `std::sync::Mutex` lock or a `thread_local!` access each cost more than a whole engine tick
+// here, so the hot tables are plain single-threaded globals (`util::Local`).
+static ANIMS: crate::util::Local<BTreeMap<Pos, Anim>> = crate::util::Local::new(BTreeMap::new());
 /// Engines a test holds still, to read one value at a time (`bc freeze`).
-static FROZEN: LazyLock<Mutex<BTreeSet<Pos>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
-/// The redstone input last told by a neighbour change, and the engines that can be skipped until
-/// the next one (`BC8` caches `isRedstonePowered` the same way).
-static POWERED: LazyLock<Mutex<HashMap<(String, Pos), bool>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static IDLE: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+static FROZEN: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
+/// The redstone input last told by a neighbour change, and the engines that can be skipped
+/// until the next one (`BC8` caches `isRedstonePowered` the same way).
+static POWERED: crate::util::Local<BTreeMap<(String, Pos), bool>> = crate::util::Local::new(BTreeMap::new());
+/// Idle engines, by position only: the NBT check is the real gate, so an engine at the same
+/// position in another dimension can only cost one extra full tick, never a skipped one.
+static IDLE: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
+/// Engines a neighbour woke since their last full tick, by position for the same reason.
+static WAKE: crate::util::Local<BTreeSet<Pos>> = crate::util::Local::new(BTreeSet::new());
 /// Engines whose neighbour changed: `rotateIfInvalid` runs on the next tick, where capabilities
 /// can be read (`neighbor_changed` only has the tick host).
-static ROTATE: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+static ROTATE: crate::util::Local<BTreeSet<(String, Pos)>> = crate::util::Local::new(BTreeSet::new());
 /// Engines whose coolant tank was last filled from a solid coolant (the `ice_cool` trigger).
-static SOLID: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+static SOLID: crate::util::Local<BTreeSet<(String, Pos)>> = crate::util::Local::new(BTreeSet::new());
 
 pub fn is_frozen(pos: Pos) -> bool {
-    FROZEN.lock().unwrap().contains(&pos)
+    FROZEN.get().contains(&pos)
 }
 
 pub fn set_frozen(pos: Pos, frozen: bool) {
-    let mut held = FROZEN.lock().unwrap();
+    let held = FROZEN.get_mut();
     if frozen {
         held.insert(pos);
     } else {
@@ -728,32 +739,35 @@ pub fn set_frozen(pos: Pos, frozen: bool) {
 
 /// A new level came up: no engine of the old one is remembered, and none is held.
 pub fn reset() {
-    ANIMS.lock().unwrap().clear();
-    FROZEN.lock().unwrap().clear();
-    POWERED.lock().unwrap().clear();
-    IDLE.lock().unwrap().clear();
-    ROTATE.lock().unwrap().clear();
-    SOLID.lock().unwrap().clear();
+    ANIMS.get_mut().clear();
+    FROZEN.get_mut().clear();
+    POWERED.get_mut().clear();
+    IDLE.get_mut().clear();
+    WAKE.get_mut().clear();
+    ROTATE.get_mut().clear();
+    SOLID.get_mut().clear();
     dynamo_block::reset();
 }
 
 /// The engine's redstone input: the last neighbour notification, or a fresh read when none came.
 fn powered_at(host: &dyn ServerHost, level: LevelRef, pos: Pos, name: &str) -> bool {
-    if let Some(powered) = POWERED.lock().unwrap().get(&(name.to_owned(), pos)).copied() {
+    if let Some(powered) = POWERED.get().get(&(name.to_owned(), pos)).copied() {
         return powered;
     }
     let powered = level.has_neighbor_signal(host, pos);
-    POWERED.lock().unwrap().insert((name.to_owned(), pos), powered);
+    POWERED.get_mut().insert((name.to_owned(), pos), powered);
     powered
 }
 
 fn set_powered(name: &str, pos: Pos, powered: bool) {
-    POWERED.lock().unwrap().insert((name.to_owned(), pos), powered);
-    IDLE.lock().unwrap().remove(&(name.to_owned(), pos));
+    POWERED.get_mut().insert((name.to_owned(), pos), powered);
+    IDLE.get_mut().remove(&pos);
+    WAKE.get_mut().insert(pos);
 }
 
 fn can_idle(engine: &Engine, powered: bool) -> bool {
     !powered
+        && !engine.pumping
         && engine.part == 0
         && engine.power == 0
         && engine.burn_time == 0
@@ -767,14 +781,62 @@ fn can_idle(engine: &Engine, powered: bool) -> bool {
 /// of them changed behind the cache (a test's `/data merge`, a reloaded machine), the engine
 /// must tick again.
 fn nbt_can_idle(nbt: &Compound) -> bool {
-    util::long(nbt, "Power") == 0
-        && util::double(nbt, "Heat").unwrap_or(engine::MIN_HEAT) <= engine::MIN_HEAT
-        && util::int(nbt, "Burn") == 0
-        && util::double(nbt, "BurnTime").unwrap_or(0.0) == 0.0
-        && util::int(nbt, "Penalty") == 0
-        && util::byte(nbt, "ResidueBlocked") == 0
-        && util::int(nbt, "Part") == 0
-        && util::float(nbt, "Progress") == 0.0
+    // One reusable key: a lookup per field without allocating one, and without naming the SDK's
+    // key type (a clone of any stored key serves as the template).
+    let Some(mut key) = nbt.keys().next().cloned() else { return true };
+    macro_rules! get {
+        ($name:literal) => {{
+            key.0.clear();
+            key.0.extend($name.encode_utf16());
+            nbt.get(&key)
+        }};
+    }
+    let power = match get!("Power") {
+        Some(Tag::Long(value)) => *value,
+        Some(Tag::Int(value)) => i64::from(*value),
+        _ => 0,
+    };
+    let pumping = match get!("Pumping") {
+        Some(Tag::Byte(value)) => *value,
+        _ => 0,
+    };
+    let heat = match get!("Heat") {
+        Some(Tag::Double(bits)) => f64::from_bits(*bits),
+        _ => engine::MIN_HEAT,
+    };
+    let burn = match get!("Burn") {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    };
+    let paid = match get!("BurnTime") {
+        Some(Tag::Double(bits)) => f64::from_bits(*bits),
+        _ => 0.0,
+    };
+    let penalty = match get!("Penalty") {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    };
+    let blocked = match get!("ResidueBlocked") {
+        Some(Tag::Byte(value)) => *value,
+        _ => 0,
+    };
+    let part = match get!("Part") {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    };
+    let progress = match get!("Progress") {
+        Some(Tag::Float(bits)) => f32::from_bits(*bits),
+        _ => 0.0,
+    };
+    power == 0
+        && pumping == 0
+        && heat <= engine::MIN_HEAT
+        && burn == 0
+        && paid == 0.0
+        && penalty == 0
+        && blocked == 0
+        && part == 0
+        && progress == 0.0
 }
 
 fn is_iron_at(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
@@ -818,7 +880,7 @@ pub(crate) fn add_solid_coolant(host: &mut dyn ServerHost, pos: Pos, water: i32)
         (accepted > 0).then_some(()).ok_or(())
     });
     if moved.is_ok() {
-        SOLID.lock().unwrap().insert((host.dimension().to_owned(), pos));
+        SOLID.get_mut().insert((host.dimension().to_owned(), pos));
     }
     moved.is_ok()
 }
@@ -899,6 +961,17 @@ impl BlockEntityPart for EnginePart {
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         let pos = event.pos;
+        // The fast idle path: no host call at all. `neighbor_changed` puts a power or rotation
+        // change into `WAKE`, and an open menu or a trimmed item list (a `/data merge block`)
+        // falls through to the full path once.
+        if IDLE.get().contains(&pos)
+            && !WAKE.get().contains(&pos)
+            && !gui::menu::open_at(pos)
+            && event.entity.items.len() == 5
+            && nbt_can_idle(&event.entity.nbt)
+        {
+            return;
+        }
         // The hook is told no level: the one the host is in is the engine's.
         let name = host.dimension().to_owned();
         let Some(level) = host.level(&name) else { return };
@@ -923,18 +996,21 @@ impl BlockEntityPart for EnginePart {
             return;
         };
         let key = (name.clone(), pos);
+        WAKE.get_mut().remove(&pos);
         let powered = powered_at(&*host, level, pos, &name);
         // An engine with nothing to do and no signal is skipped: its neighbour hook wakes it
         // again (`POWERED`), and a menu still sees its saved state.
-        if IDLE.lock().unwrap().contains(&key)
+        if IDLE.get().contains(&pos)
             && !powered
             && !gui::menu::open_at(pos)
             && nbt_can_idle(&event.entity.nbt)
         {
-            gui::menu::grown(host, event);
+            // A `/data merge block` trims the item list and, unlike a load, does not mark it
+            // short: pad the five container slots before skipping the tick again.
+            gui::menu::padded(host, event, 5);
             return;
         }
-        IDLE.lock().unwrap().remove(&key);
+        IDLE.get_mut().remove(&pos);
         if is_frozen(pos) {
             // Held still, it still tells its menu what it holds.
             let held = load_engine(&event.entity.nbt, simulation);
@@ -952,14 +1028,14 @@ impl BlockEntityPart for EnginePart {
         let first = engine.stats.ticks == 0;
         // `rotateIfInvalid` runs once after a neighbour change, not every tick. A wrench turn
         // (`Manual`) keeps its direction.
-        let rotate = ROTATE.lock().unwrap().remove(&key);
+        let rotate = ROTATE.get_mut().remove(&key);
         let manual = util::byte(&event.entity.nbt, "Manual") != 0;
         if rotate && !manual
             && let Some(found) = rotate_if_invalid(host, level, pos, kind, facing)
             && host.set_block_property(pos, "facing", util::SIDES[found])
         {
             facing = found;
-            POWERED.lock().unwrap().remove(&key);
+            POWERED.get_mut().remove(&key);
         }
         let mut fuel = std::mem::take(&mut event.entity.items);
         let (was_pumping, was_part, was_stage) = (engine.pumping, engine.part, engine.stage);
@@ -988,7 +1064,7 @@ impl BlockEntityPart for EnginePart {
                 Kind::Combustion => {
                     let mut tanks = IronTanks::load(host, pos);
                     tanks.solid_coolant = util::byte(&event.entity.nbt, "SolidCoolant") != 0
-                        || SOLID.lock().unwrap().contains(&key);
+                        || SOLID.get().contains(&key);
                     let mut target = GameReceiver::new(host, level, pos, kind, facing);
                     engine.tick(powered, time, biome, &mut tanks, &mut target);
                     exploded = engine.exploded;
@@ -1046,8 +1122,8 @@ impl BlockEntityPart for EnginePart {
                 util::log(host, format_args!("engine pos={pos:?} explosion failed: {error:?}"));
             }
             util::log(host, format_args!("engine pos={pos:?} EXPLODED heat={:.1}", engine.heat));
-            IDLE.lock().unwrap().remove(&key);
-            POWERED.lock().unwrap().remove(&key);
+            IDLE.get_mut().remove(&pos);
+            POWERED.get_mut().remove(&key);
             return;
         }
         if let Some(tanks) = &iron {
@@ -1067,7 +1143,7 @@ impl BlockEntityPart for EnginePart {
             && iron.as_ref().is_some_and(|tanks| tanks.coolant.as_ref().is_some_and(|(_, amount)| *amount > 0));
         util::put(nbt, "SolidCoolant", Tag::Byte(i8::from(solid_left)));
         if !solid_left {
-            SOLID.lock().unwrap().remove(&key);
+            SOLID.get_mut().remove(&key);
         }
         save_engine(nbt, &engine, facing);
         if let Some(nbt_owner) = util::text(nbt, "Owner") {
@@ -1090,9 +1166,9 @@ impl BlockEntityPart for EnginePart {
             host.block_entity_sync(pos);
         }
         if can_idle(&engine, powered) {
-            IDLE.lock().unwrap().insert(key);
+            IDLE.get_mut().insert(pos);
         } else {
-            IDLE.lock().unwrap().remove(&key);
+            IDLE.get_mut().remove(&pos);
         }
         *event.reply = BlockEntityTickReply::Changed;
     }
@@ -1122,26 +1198,27 @@ impl BlockEntityPart for EnginePart {
             pumping: util::byte(nbt, "Pumping") != 0,
             speed: util::float(nbt, "Speed"),
         };
-        let mut anims = ANIMS.lock().unwrap();
-        let anim = anims.entry(event.pos).or_default();
-        if anim.seen.is_none() {
-            anim.phase = snapshot.progress;
+        {
+            let anim = ANIMS.get_mut().entry(event.pos).or_default();
+            if anim.seen.is_none() {
+                anim.phase = snapshot.progress;
+                anim.previous = anim.phase;
+            }
+            if anim.seen != Some(snapshot) {
+                anim.phase = anim.piston.synchronize(anim.phase, snapshot.progress, snapshot.pumping);
+                anim.seen = Some(snapshot);
+            }
+            let speed = if snapshot.speed > 0.0 { f64::from(snapshot.speed) } else { STAGE_SPEED[stage_of(nbt)] };
             anim.previous = anim.phase;
+            anim.phase = anim.piston.tick(anim.phase, snapshot.pumping, speed);
         }
-        if anim.seen != Some(snapshot) {
-            anim.phase = anim.piston.synchronize(anim.phase, snapshot.progress, snapshot.pumping);
-            anim.seen = Some(snapshot);
-        }
-        let speed = if snapshot.speed > 0.0 { f64::from(snapshot.speed) } else { STAGE_SPEED[stage_of(nbt)] };
-        anim.previous = anim.phase;
-        anim.phase = anim.piston.tick(anim.phase, snapshot.pumping, speed);
     }
 
     fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         let nbt = &event.entity.nbt;
         let (facing, stage) = (util::int(nbt, "Facing").clamp(0, 5) as usize, stage_of(nbt));
         let kind = TYPES[util::int(nbt, "Type").clamp(0, 4) as usize].0;
-        let (phase, previous, pumping) = ANIMS.lock().unwrap().get(&event.pos).map_or(
+        let (phase, previous, pumping) = ANIMS.get().get(&event.pos).map_or(
             (util::float(nbt, "Progress"), util::float(nbt, "Progress"), util::byte(nbt, "Pumping") != 0),
             |anim| (anim.phase, anim.previous, anim.seen.is_some_and(|seen| seen.pumping)),
         );
@@ -1263,7 +1340,7 @@ impl BlockPart for EngineBlock {
         let name = event.dimension.key().id();
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         set_powered(name, pos, level.has_neighbor_signal(pos));
-        ROTATE.lock().unwrap().insert((name.to_owned(), pos));
+        ROTATE.get_mut().insert((name.to_owned(), pos));
     }
 
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
@@ -1294,7 +1371,7 @@ impl BlockPart for EngineBlock {
                 let entity = host.block_entity(level, event.click.pos)?;
                 let _ = entity.merge_data(host, data);
                 gui::menu::reloaded(&*host, level, event.click.pos);
-                IDLE.lock().unwrap().remove(&(host.dimension().to_owned(), event.click.pos));
+                IDLE.get_mut().remove(&event.click.pos);
                 if let Some(player) = host.player(event.click.player) {
                     let line = Text::translate(
                         "chat.pipe.power.iron.mode",
@@ -1318,7 +1395,7 @@ impl BlockPart for EngineBlock {
         {
             let Some(player) = host.player(event.click.player) else { return Some(InteractionResult::Pass) };
             let _ = tank_gui::interact(host, event.click.pos, stack, player);
-            IDLE.lock().unwrap().remove(&(host.dimension().to_owned(), event.click.pos));
+            IDLE.get_mut().remove(&event.click.pos);
             return Some(InteractionResult::SuccessServer);
         }
         // Anything else in hand on a Stirling engine: its menu, as an empty hand's. A block item

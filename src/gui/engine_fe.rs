@@ -24,10 +24,10 @@ const IRON_ICON: Rect = Rect::new(78.0, 22.0, 16.0, 16.0);
 const GOLD_ICON: Rect = Rect::new(101.0, 22.0, 16.0, 16.0);
 const OVERLAY: Rect = Rect::new(57.0, 18.0, 80.0, 23.0);
 
-const D_FE: usize = 28;
-const D_FE_MAX: usize = 29;
-const D_FE_RATE: usize = 30;
-const D_MJ: usize = 31;
+const D_FE: usize = 24;
+const D_FE_MAX: usize = 25;
+const D_FE_RATE: usize = 26;
+const D_MJ: usize = 27;
 
 const KEYS: [&str; 18] = [
     "block.buildcraftcore.engine_fe",

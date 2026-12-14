@@ -607,8 +607,9 @@ impl Engine {
             }
             Kind::Combustion => {}
             Kind::Creative => {
+                self.output = self.creative_output();
                 if powered {
-                    self.add_power(self.creative_output());
+                    self.add_power(self.output);
                 } else {
                     self.power = 0;
                 }

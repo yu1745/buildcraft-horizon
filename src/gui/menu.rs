@@ -36,6 +36,7 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::*;
 
 use crate::util::Pos;
+use crate::util::Local;
 
 /// What a menu does with its own slots, by their number from 0 (`Menu::slots`'s order).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -104,8 +105,17 @@ pub fn declare(block: &'static str, menu: &'static str, rules: Rules) {
     }
 }
 
+// The hot tables are plain single-threaded globals: a `std::sync::Mutex` lock or a
+// `thread_local!` access costs more than an engine tick in this runtime, and every hook runs on
+// the module's one thread (see `util::Local`).
 /// Containers whose item list may be short: by level and position, until their next tick.
-static SHORT: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+static SHORT: Local<BTreeSet<(String, Pos)>> = Local::new(BTreeSet::new());
+/// The openings whose menus may still be open, oldest first: one for each player who opened one
+/// of our menus and has not opened another since.
+static OPENINGS: Local<Vec<Opening>> = Local::new(Vec::new());
+/// How many mod screens opened since the level came up: the client's own count of openings, for
+/// a server that names none (`screen_extra_data` is empty).
+static OPENED: Local<(bool, u32)> = Local::new((false, 0));
 
 /// The opening of a menu on a client, as the server named it: four bytes from [`extra_data`], or
 /// the count of the mod screens opened since the level came up when the server names none.
@@ -123,24 +133,20 @@ pub struct Opening {
     pub menu: &'static str,
 }
 
-/// The openings whose menus may still be open, oldest first: one for each player who opened one
-/// of our menus and has not opened another since.
-static OPENINGS: LazyLock<Mutex<Vec<Opening>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
 /// The opening a token names, while its menu may be open.
 pub fn opening(token: i32) -> Option<Opening> {
-    OPENINGS.lock().unwrap().iter().copied().find(|opening| opening.token == token)
+    OPENINGS.get().iter().copied().find(|opening| opening.token == token)
 }
 
 /// Whether some player may still have this machine's menu open. A machine with nothing changing
 /// uses it to keep its data slots fresh only while someone is looking.
 pub fn open_at(pos: Pos) -> bool {
-    OPENINGS.lock().unwrap().iter().any(|opening| opening.pos == pos)
+    OPENINGS.get().iter().any(|opening| opening.pos == pos)
 }
 
 /// Who last opened this machine's menu: the player a quick move belongs to.
 pub fn player_at(pos: Pos) -> Option<u128> {
-    OPENINGS.lock().unwrap().iter().rev().find(|opening| opening.pos == pos).map(|opening| opening.player)
+    OPENINGS.get().iter().rev().find(|opening| opening.pos == pos).map(|opening| opening.player)
 }
 
 /// How far from a block a player may be and still have its menu open: the block interaction range
@@ -156,11 +162,8 @@ fn reach(creative: bool) -> f64 {
 /// The machine's level and position.
 pub fn open_for(host: &dyn ServerHost, player: PlayerRef, token: i32) -> Option<(LevelRef, Pos)> {
     let opening = opening(token)?;
-    let latest = {
-        let openings = OPENINGS.lock().unwrap();
-        // Nobody has two menus at once: an opening older than another of its player is gone.
-        !openings.iter().any(|known| known.player == opening.player && known.token != token)
-    };
+    // Nobody has two menus at once: an opening older than another of its player is gone.
+    let latest = !OPENINGS.get().iter().any(|known| known.player == opening.player && known.token != token);
     if opening.player != player.uuid() || !latest {
         return None;
     }
@@ -188,7 +191,7 @@ pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> 
     // for that player and that machine only, and only while they still have its menu open
     // ([`open_for`]). This opening replaces the player's last one.
     let block = declared.block;
-    let mut openings = OPENINGS.lock().unwrap();
+    let openings = OPENINGS.get_mut();
     openings.retain(|opening| opening.player != event.player);
     if openings.len() >= KEEP_OPENINGS {
         openings.remove(0);
@@ -200,14 +203,10 @@ pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> 
 /// The last token handed out.
 static TOKEN: LazyLock<Mutex<u32>> = LazyLock::new(|| Mutex::new(0));
 
-/// How many mod screens opened since the level came up: the client's own count of openings, for
-/// a server that names none (`screen_extra_data` is empty).
-static OPENED: LazyLock<Mutex<(bool, u32)>> = LazyLock::new(|| Mutex::new((false, 0)));
-
 /// A client tick: a mod screen that appeared is another opening.
 pub fn tick(host: &dyn ClientHost) {
     let shown = host.screen_pos().is_some();
-    let mut opened = OPENED.lock().unwrap();
+    let opened = OPENED.get_mut();
     if shown && !opened.0 {
         opened.1 = opened.1.wrapping_add(1);
     }
@@ -216,8 +215,8 @@ pub fn tick(host: &dyn ClientHost) {
 
 /// A new level came up: no screen is open and no menu is remembered open.
 pub fn reset() {
-    *OPENED.lock().unwrap() = (false, 0);
-    OPENINGS.lock().unwrap().clear();
+    *OPENED.get_mut() = (false, 0);
+    OPENINGS.get_mut().clear();
 }
 
 /// Which opening of a menu is on screen: `None` with no mod screen open.
@@ -227,8 +226,8 @@ pub fn session(host: &dyn ClientHost) -> Option<Session> {
     {
         return Some(extra);
     }
-    let opened = OPENED.lock().unwrap();
-    (host.screen_pos().is_some()).then(|| opened.1.to_le_bytes().to_vec())
+    let opened = OPENED.get().1;
+    (host.screen_pos().is_some()).then(|| opened.to_le_bytes().to_vec())
 }
 
 /// Opens the block's menu (`BlockEntityRef::open_menu`). The host opens it once the interaction's
@@ -246,7 +245,7 @@ pub fn on_load(side: HostSide<'_>, event: &BlockEntityOnLoadEvent) {
     let HostSide::Server(host) = side else { return };
     let (Some(level), Some(pos)) = (event.entity.level(host), event.entity.position(host)) else { return };
     if let Some(name) = level.dimension().id(&*host) {
-        SHORT.lock().unwrap().insert((name.to_owned(), pos));
+        SHORT.get_mut().insert((name.to_owned(), pos));
     }
 }
 
@@ -255,15 +254,26 @@ pub fn on_load(side: HostSide<'_>, event: &BlockEntityOnLoadEvent) {
 /// same callback sees the short list.
 pub fn reloaded(host: &dyn ServerHost, level: LevelRef, pos: Pos) {
     if let Some(name) = level.dimension().id(host) {
-        SHORT.lock().unwrap().insert((name.to_owned(), pos));
+        SHORT.get_mut().insert((name.to_owned(), pos));
     }
 }
 
 /// Ends the `block_entity_tick` of a machine with slots: a tick after a reload answers `Changed`,
 /// and the host pads the item list to the container's slot count again.
 pub fn grown(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-    let marked = SHORT.lock().unwrap().remove(&(host.dimension().to_owned(), event.pos));
+    let marked = SHORT.get_mut().remove(&(host.dimension().to_owned(), event.pos));
     if marked {
+        *event.reply = BlockEntityTickReply::Changed;
+    }
+}
+
+/// Like [`grown`], for a machine that skips its own tick: `/data merge block` can replace the
+/// block entity's item list with a shorter one and does not mark [`SHORT`] (that mark comes from
+/// the host's load hook). A list shorter than the container's slots would leave the container
+/// with no slot to insert into, so answer `Changed` once and the host pads it back.
+pub fn padded(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>, slots: usize) {
+    grown(host, event);
+    if event.entity.items.len() < slots {
         *event.reply = BlockEntityTickReply::Changed;
     }
 }

@@ -30,10 +30,10 @@ const HELP_KEYS: [(&str, &str); 3] = [
 /// Menu-control numbers for the three tank widgets (`WidgetFluidTank`'s click).
 const TANK_IDS: [Id; 3] = [Id(1), Id(2), Id(3)];
 
-const D_FUEL: usize = 28;
-const D_COOLANT: usize = 29;
-const D_RESIDUE: usize = 30;
-const D_ID: usize = 31;
+const D_FUEL: usize = 24;
+const D_COOLANT: usize = 25;
+const D_RESIDUE: usize = 26;
+const D_ID: usize = 27;
 
 const KEYS: [&str; 12] = [
     "block.buildcraftcore.engine_iron",

@@ -3,6 +3,29 @@
 
 use mod_api::*;
 
+/// A single-threaded global. The host runs every hook of a module on its one thread (this WASM
+/// build has no threads, and `std::sync::Mutex` as well as a `thread_local!` access each cost
+/// more than an idle engine tick here), so the tables can be borrowed without synchronisation.
+pub struct Local<T>(std::cell::UnsafeCell<T>);
+
+// SAFETY: every access is on the module's one thread; no borrow is held across a host call that
+// could re-enter, and the tables are never shared between module instances (each has its own).
+unsafe impl<T> Sync for Local<T> {}
+
+impl<T> Local<T> {
+    pub const fn new(value: T) -> Self {
+        Self(std::cell::UnsafeCell::new(value))
+    }
+
+    pub fn get(&self) -> &T {
+        unsafe { &*self.0.get() }
+    }
+
+    pub fn get_mut(&self) -> &mut T {
+        unsafe { &mut *self.0.get() }
+    }
+}
+
 pub type Pos = [i32; 3];
 /// The six directions in `Direction`'s order (its ordinal): down, up, north, south, west, east.
 pub const SIDES: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
@@ -19,8 +42,19 @@ pub fn property(host: &dyn ServerHost, level: LevelRef, pos: Pos, key: &str) -> 
     level.block_state(host, pos).and_then(|state| state.property(&states, key).ok().flatten()).map(str::to_owned)
 }
 
+/// A compound's `key` without allocating a Java string per lookup (the SDK's own key buffer is
+/// private): compare the stored UTF-16 units to the key's ASCII bytes.
+fn field<'a>(nbt: &'a Compound, key: &str) -> Option<&'a Tag> {
+    let bytes = key.as_bytes();
+    nbt.iter().find_map(|(name, tag)| {
+        (name.0.len() == bytes.len()
+            && name.0.iter().zip(bytes).all(|(unit, byte)| *unit == u16::from(*byte)))
+            .then_some(tag)
+    })
+}
+
 pub fn long(nbt: &Compound, key: &str) -> i64 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Long(value)) => *value,
         Some(Tag::Int(value)) => i64::from(*value),
         _ => 0,
@@ -28,35 +62,35 @@ pub fn long(nbt: &Compound, key: &str) -> i64 {
 }
 
 pub fn int(nbt: &Compound, key: &str) -> i32 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Int(value)) => *value,
         _ => 0,
     }
 }
 
 pub fn float(nbt: &Compound, key: &str) -> f32 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Float(bits)) => f32::from_bits(*bits),
         _ => 0.0,
     }
 }
 
 pub fn double(nbt: &Compound, key: &str) -> Option<f64> {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Double(bits)) => Some(f64::from_bits(*bits)),
         _ => None,
     }
 }
 
 pub fn byte(nbt: &Compound, key: &str) -> i8 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Byte(value)) => *value,
         _ => 0,
     }
 }
 
 pub fn text(nbt: &Compound, key: &str) -> Option<String> {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::String(value)) => value.to_string().ok(),
         _ => None,
     }

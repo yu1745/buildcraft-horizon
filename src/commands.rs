@@ -108,7 +108,7 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     let entity = host.block_entity(level, pos).ok_or("no engine there")?;
     let nbt = entity.data(host).ok_or("no engine there")?;
     let mut line = format!(
-        "type={kind} facing={} heat={:.2} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} paid={:.4} active={}/{} signal={} manual={} penalty={} residue={:.4} blocked={} owner={:?} frozen={} biome={:.3}",
+        "type={kind} facing={} heat={:.4} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} paid={:.4} active={}/{} ticks={} gen={} pushed={} signal={} manual={} penalty={} pending={:.4} blocked={} owner={:?} frozen={} biome={:.3}",
         util::SIDES[facing],
         util::double(&nbt, "Heat").unwrap_or(0.0),
         util::long(&nbt, "Power"),
@@ -122,6 +122,9 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
         util::double(&nbt, "BurnTime").unwrap_or(0.0),
         util::long(&nbt, "ActivePower"),
         util::long(&nbt, "ActiveHeat"),
+        util::long(&nbt, "Ticks"),
+        util::long(&nbt, "Gen"),
+        util::long(&nbt, "Pushed"),
         u8::from(level.has_neighbor_signal(host, pos)),
         util::byte(&nbt, "Manual"),
         util::int(&nbt, "Penalty"),
@@ -434,8 +437,18 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             _ => Ok(crate::core::marker::describe_boxes(&*host)),
         },
         "map" => map_line(host),
-        // The advancement criteria the game granted to this world, for the acceptance checks.
-        "advancement" => Ok(crate::core::marker::advancements()),
+        // The advancement criteria the game told the mod about, and the acting player's saved
+        // progress: a code trigger is written through `player.set_advancements`, which replaces
+        // the whole progress map without firing a criterion-progress event.
+        "advancement" => {
+            let events = crate::core::marker::advancements();
+            let saved = host
+                .players()
+                .acting_player()
+                .and_then(|player| player.advancements(&*host))
+                .unwrap_or_default();
+            Ok(format!("{events} saved={saved}"))
+        }
         "chunk" => match event.command.literals.get(2).map(String::as_str) {
             Some("list") => Ok(crate::chunkload::describe(host.dimension())),
             Some("orphan") => (|| -> Answer {

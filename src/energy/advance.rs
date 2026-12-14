@@ -13,7 +13,9 @@ mod json;
 
 use json::Json;
 
-const DATE: &str = "1970-01-01T00:00:00Z";
+/// The game's own progress JSON writes dates as `YYYY-MM-DD HH:MM:SS +0000`, and
+/// `PlayerAdvancements` refuses the whole replacement for a date it cannot parse.
+const DATE: &str = "1970-01-01 00:00:00 +0000";
 
 /// Grants `advancement`'s `code_trigger` criterion to the online player called `owner`.
 /// False when that player is not online (BCCE retries in that case).
