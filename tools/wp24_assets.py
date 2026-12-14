@@ -305,6 +305,19 @@ def build(source):
     for item_id in (*NON_BLOCK_ITEMS,):
         files[Path("assets", NS, "items", f"{item_id}.json")] = json_bytes(
             {"model": {"type": "minecraft:model", "model": f"{NS}:item/{item_id}"}})
+    files[Path("assets", NS, "textures/gui/assembly_table.png")] = (
+        silicon_assets / "textures/gui/assembly_table.png").read_bytes()
+    atlas = Path("assets/minecraft/atlases/items.json")
+    doc = load_json((ROOT / atlas).read_bytes()) if (ROOT / atlas).is_file() else {"sources": []}
+    for source in ("items", "gates", "plugs"):
+        entry = {"type": "minecraft:directory", "source": source, "prefix": source + "/"}
+        if entry not in doc["sources"]:
+            doc["sources"].append(entry)
+    files[atlas] = json_bytes(doc)
+    files[Path("data", NS, "horizon/menu/assembly_table.json")] = json_bytes({
+        "slots": 12,
+        "data_slots": 64,
+    })
 
     # hard_disk (robotics result item).
     robo_assets = res / "assets" / ROBO

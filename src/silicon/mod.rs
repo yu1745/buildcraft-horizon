@@ -8,6 +8,7 @@ pub mod json;
 pub mod recipe;
 pub mod table;
 pub mod table_base;
+pub mod gui;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -30,6 +31,7 @@ pub const LASER_BLOCK: &str = "buildcraftsilicon:laser";
 pub const LASER_ENTITY: &str = "laser";
 pub const TABLE_BLOCK: &str = "buildcraftsilicon:assembly_table";
 pub const TABLE_ENTITY: &str = "assembly_table";
+pub const TABLE_MENU: &str = "buildcraftsilicon:assembly_table";
 pub const RECIPE_TYPE: &str = "buildcraftsilicon:assembly";
 pub const FACADE_RECIPE: &str = "buildcraftsilicon:special/facade";
 pub const FACADE_ITEM: &str = "buildcraftsilicon:plug/facade";
@@ -37,6 +39,16 @@ pub const STRUCTURE_PIPE_ITEM: &str = "buildcrafttransport:structure";
 pub const FACADE_ENERGY: i64 = 64_000_000;
 
 pub const INPUT_SLOTS: usize = 12;
+pub const PAGE_SIZE: usize = 12;
+pub const MENU_DATA_SLOTS: usize = 64;
+pub const D_POWER: usize = 0;
+pub const D_TARGET: usize = 3;
+pub const D_AVG: usize = 6;
+pub const D_OWNER: usize = 9;
+pub const OWNER_SLOTS: usize = 16;
+pub const D_PAGE: usize = 25;
+pub const D_PAGES: usize = 26;
+pub const D_ENTRIES: usize = 27;
 pub const TABLE_BLOCKS: [&str; 5] = [
     TABLE_BLOCK,
     table_base::RESERVED_TABLES[0],
@@ -132,10 +144,15 @@ impl LaserRuntime {
 struct TableRuntime {
     base: LaserTableBase,
     state: TableState,
-    last_slots: Vec<Option<StackView>>,
+    last_items: Vec<Option<ItemStack>>,
     last_check_time: i64,
     states_dirty: bool,
     advancement_owner: Option<String>,
+    page: usize,
+    menu_force: bool,
+    last_gui_target: i64,
+    nbt_power_dirty: bool,
+    nbt_states_dirty: bool,
 }
 
 impl TableRuntime {
@@ -143,10 +160,15 @@ impl TableRuntime {
         Self {
             base: LaserTableBase::new(),
             state: TableState::new(),
-            last_slots: Vec::new(),
+            last_items: Vec::new(),
             last_check_time: i64::MIN,
             states_dirty: true,
             advancement_owner: None,
+            page: 0,
+            menu_force: true,
+            last_gui_target: i64::MIN,
+            nbt_power_dirty: false,
+            nbt_states_dirty: true,
         }
     }
 
@@ -187,6 +209,7 @@ impl TableRuntime {
         }
         runtime.state.entries.sort_by(|a, b| table::instruction_key(&a.recipe).cmp(&table::instruction_key(&b.recipe)));
         runtime.base.set_target(runtime.state.target());
+        runtime.nbt_states_dirty = true;
         runtime
     }
 }
@@ -196,6 +219,7 @@ static TABLES: LazyLock<Mutex<BTreeMap<(String, Pos), TableRuntime>>> = LazyLock
 static RECIPES: LazyLock<Mutex<Option<Vec<RecipeDef>>>> = LazyLock::new(|| Mutex::new(None));
 static PENDING_CHANGES: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 static LASER_KEY: OnceLock<BlockKey> = OnceLock::new();
+static TABLE_KEY: OnceLock<BlockKey> = OnceLock::new();
 
 fn read_pos(tag: Option<&Tag>) -> Option<Pos> {
     match tag? {
@@ -836,28 +860,127 @@ fn deliver_output(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut stac
     );
 }
 
-fn write_table_nbt(host: &mut dyn ServerHost, nbt: &mut Compound, runtime: &TableRuntime) -> bool {
-    let mut changed = false;
-    if util::long(nbt, "power") != runtime.base.power {
-        util::put(nbt, "power", Tag::Long(runtime.base.power));
-        changed = true;
-    }
-    let mut list = Vec::new();
-    for entry in &runtime.state.entries {
-        let mut item = Compound::new();
-        util::put(&mut item, "recipe", Tag::String(entry.recipe.id.as_str().into()));
-        if let Some(stack) = build_result(host, &entry.recipe.result)
-            && let Some(output) = stack.to_nbt(host)
-        {
-            util::put(&mut item, "output", Tag::Compound(output));
+fn build_menu_data(host: &mut dyn ServerHost, runtime: &TableRuntime, owner: &str) -> Vec<i32> {
+    let pages = runtime.state.entries.len().div_ceil(PAGE_SIZE).max(1);
+    let page = runtime.page.min(pages - 1);
+    let mut data = Vec::with_capacity(MENU_DATA_SLOTS);
+    util::words(runtime.base.power, &mut data);
+    util::words(runtime.base.target, &mut data);
+    util::words(runtime.base.ledger_average_micro(), &mut data);
+    crate::gui::data::pack_text(owner, OWNER_SLOTS, &mut data);
+    data.push(page as i32);
+    data.push(pages as i32);
+    for offset in 0..PAGE_SIZE {
+        let index = page * PAGE_SIZE + offset;
+        if let Some(entry) = runtime.state.entries.get(index) {
+            let stack = build_result(host, &entry.recipe.result);
+            crate::gui::items::publish(host, stack.as_ref(), &mut data);
+            data.push(entry.state as i32);
+        } else {
+            crate::gui::items::publish(host, None, &mut data);
+            data.push(0);
         }
-        util::put(&mut item, "state", Tag::Int(entry.state as i32));
-        list.push(Tag::Compound(item));
     }
-    let next = Tag::List(list);
-    if nbt.get(&"recipes_states".into()) != Some(&next) {
-        util::put(nbt, "recipes_states", next);
-        changed = true;
+    data
+}
+
+fn prepare_menu_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
+    let Some(runtime) = ensure_table(host, level, pos) else { return };
+    let Some(entity) = host.block_entity(level, pos) else { return };
+    let Some(nbt) = entity.data(&*host) else { return };
+    let owner = util::text(&nbt, "Owner").unwrap_or_default();
+    let data = build_menu_data(host, &runtime, &owner);
+    let _ = entity.set_data_slots(host, data);
+}
+
+pub(crate) fn menu_press(
+    host: &mut dyn ServerHost,
+    event: &mut MenuButtonEvent<'_>,
+    id: crate::gui::widget::Id,
+    click: crate::gui::widget::Click,
+) -> bool {
+    if click.right || click.middle {
+        return false;
+    }
+    let name = host.dimension().to_owned();
+    let Some(level) = host.level(&name) else { return false };
+    let pos = event.context.pos;
+    let Some(mut runtime) = ensure_table(host, level, pos) else { return false };
+    let pages = runtime.state.entries.len().div_ceil(PAGE_SIZE).max(1);
+    let mut changed = false;
+    match id.0 {
+        1 => {
+            runtime.page = (runtime.page.min(pages - 1) + pages - 1) % pages;
+            runtime.menu_force = true;
+            changed = true;
+        }
+        2 => {
+            runtime.page = (runtime.page.min(pages - 1) + 1) % pages;
+            runtime.menu_force = true;
+            changed = true;
+        }
+        3.. => {
+            let raw = usize::from(id.0 - 3);
+            let page = raw / PAGE_SIZE;
+            let slot = raw % PAGE_SIZE;
+            if page != runtime.page.min(pages - 1) {
+                return false;
+            }
+            let index = page * PAGE_SIZE + slot;
+            let Some(entry) = runtime.state.entries.get_mut(index) else { return false };
+            let Some(stack) = build_result(host, &entry.recipe.result) else { return false };
+            if stack.item().id(&*host) != entry.recipe.result.item
+                || stack.count() != entry.recipe.result.count
+            {
+                return false;
+            }
+            entry.state = if entry.state == RecipeState::Possible {
+                RecipeState::Saved
+            } else {
+                RecipeState::Possible
+            };
+            runtime.states_dirty = true;
+            runtime.nbt_states_dirty = true;
+            runtime.menu_force = true;
+            changed = true;
+        }
+        _ => {}
+    }
+    if changed {
+        runtime.base.set_target(runtime.state.target());
+        TABLES.lock().unwrap().insert(machine_key(&name, pos), runtime);
+    }
+    changed
+}
+
+fn write_table_nbt(host: &mut dyn ServerHost, nbt: &mut Compound, runtime: &mut TableRuntime) -> bool {
+    let mut changed = false;
+    if runtime.nbt_power_dirty {
+        if util::long(nbt, "power") != runtime.base.power {
+            util::put(nbt, "power", Tag::Long(runtime.base.power));
+            changed = true;
+        }
+        runtime.nbt_power_dirty = false;
+    }
+    if runtime.nbt_states_dirty {
+        let mut list = Vec::new();
+        for entry in &runtime.state.entries {
+            let mut item = Compound::new();
+            util::put(&mut item, "recipe", Tag::String(entry.recipe.id.as_str().into()));
+            if let Some(stack) = build_result(host, &entry.recipe.result)
+                && let Some(output) = stack.to_nbt(host)
+            {
+                util::put(&mut item, "output", Tag::Compound(output));
+            }
+            util::put(&mut item, "state", Tag::Int(entry.state as i32));
+            list.push(Tag::Compound(item));
+        }
+        let next = Tag::List(list);
+        if nbt.get(&"recipes_states".into()) != Some(&next) {
+            util::put(nbt, "recipes_states", next);
+            changed = true;
+        }
+        runtime.nbt_states_dirty = false;
     }
     changed
 }
@@ -875,28 +998,31 @@ fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut 
         .remove(&key)
         .unwrap_or_else(|| TableRuntime::from_nbt(host, &event.entity.nbt, &recipes));
     runtime.base.tick();
-    let slots = slots_view(&*host, &event.entity.items);
+    let power_at_start = runtime.base.power;
     let now = level.game_time(&*host).unwrap_or(0);
-    let inventory_changed = runtime.last_slots != slots;
+    let inventory_changed = runtime.last_items != event.entity.items;
     if inventory_changed {
-        runtime.last_slots = slots.clone();
+        runtime.last_items = event.entity.items.clone();
         runtime.states_dirty = true;
     }
     let check_due = runtime.last_check_time == i64::MIN
         || now < runtime.last_check_time
         || now.wrapping_sub(runtime.last_check_time) >= 20;
     let check_all = runtime.states_dirty || check_due || inventory_changed;
-    let mut changed = false;
+    let has_facade = runtime.state.entries.iter().any(|entry| entry.recipe.id == FACADE_RECIPE);
+    let mut states_changed = false;
     if check_all {
+        let slots = slots_view(&*host, &event.entity.items);
         let mut all = recipes;
         all.extend(dynamic_facade_recipes(host, &slots));
-        changed |= runtime.state.discover(&all, &slots);
-        changed |= runtime.state.refresh(&slots, true);
+        states_changed |= runtime.state.discover(&all, &slots);
+        states_changed |= runtime.state.refresh(&slots, true);
         runtime.last_check_time = now;
         runtime.states_dirty = false;
-    } else if runtime.state.entries.iter().any(|entry| entry.recipe.id == FACADE_RECIPE) {
+    } else if has_facade {
         // Addon/dynamic recipes re-evaluate their inputs every update.
-        changed |= runtime.state.refresh(&slots, true);
+        let slots = slots_view(&*host, &event.entity.items);
+        states_changed |= runtime.state.refresh(&slots, true);
     }
     let target = runtime.state.target();
     runtime.base.set_target(target);
@@ -925,17 +1051,48 @@ fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut 
                 runtime.state.activate_next();
                 let after_slots = slots_view(&*host, &event.entity.items);
                 runtime.state.refresh(&after_slots, true);
-                runtime.last_slots = after_slots;
+                runtime.last_items = event.entity.items.clone();
                 runtime.base.set_target(runtime.state.target());
+                if runtime.base.target <= 0 {
+                    runtime.base.power = 0;
+                    runtime.base.average.clear();
+                }
                 runtime.states_dirty = true;
-                changed = true;
+                runtime.nbt_power_dirty = true;
+                runtime.nbt_states_dirty = true;
+                states_changed = true;
             }
         }
     }
-    let nbt_changed = write_table_nbt(host, &mut event.entity.nbt, &runtime);
+    if runtime.base.power != power_at_start {
+        runtime.nbt_power_dirty = true;
+    }
+    if states_changed {
+        runtime.nbt_states_dirty = true;
+    }
+    let nbt_changed = write_table_nbt(host, &mut event.entity.nbt, &mut runtime);
     runtime.base.set_target(runtime.state.target());
+    let open = crate::gui::menu::open_positions().contains(&pos);
+    let target = runtime.base.target;
+    let menu_due = open
+        && (runtime.menu_force
+            || states_changed
+            || items_changed
+            || target != runtime.last_gui_target
+            || (target > 0 && now % 4 == 0));
+    let mut data_changed = false;
+    if menu_due {
+        let owner = util::text(&event.entity.nbt, "Owner").unwrap_or_default();
+        let data = build_menu_data(host, &runtime, &owner);
+        if event.entity.data != data {
+            event.entity.data = data;
+            data_changed = true;
+        }
+        runtime.last_gui_target = target;
+        runtime.menu_force = false;
+    }
     TABLES.lock().unwrap().insert(key, runtime);
-    if changed || items_changed || nbt_changed {
+    if states_changed || items_changed || nbt_changed || data_changed {
         *event.reply = BlockEntityTickReply::Changed;
     } else {
         *event.reply = BlockEntityTickReply::Unchanged;
@@ -1001,7 +1158,11 @@ impl MjHandler for TablePort {
         let mut map = TABLES.lock().unwrap();
         let Some(runtime) = map.get_mut(&key) else { return 0 };
         runtime.base.set_target(target);
-        runtime.base.receive(micro)
+        let accepted = runtime.base.receive(micro);
+        if accepted > 0 {
+            runtime.nbt_power_dirty = true;
+        }
+        accepted
     }
 
     fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: i64) -> i64 {
@@ -1092,7 +1253,49 @@ impl BlockEntityPart for LaserEntity {
 pub struct TableBlock;
 
 #[mod_api::horizon_part]
-impl BlockPart for TableBlock {}
+impl BlockPart for TableBlock {
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let level = host.player(event.click.player)?.level(host)?;
+        let _ = ensure_table(host, level, event.click.pos);
+        prepare_menu_data(host, level, event.click.pos);
+        crate::gui::menu::open(host, event.click, level)
+    }
+
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let level = host.player(event.click.player)?.level(host)?;
+        let sneaking = host
+            .player(event.click.player)
+            .and_then(|player| player.is_secondary_use_active(&*host))
+            == Some(true);
+        if sneaking && event.click.stack.is_some() {
+            return None;
+        }
+        let _ = ensure_table(host, level, event.click.pos);
+        prepare_menu_data(host, level, event.click.pos);
+        crate::gui::menu::open(host, event.click, level)
+    }
+}
+
+/// `BlockLaserTable.useItemOn`/`useWithoutItem` answer SUCCESS, so a click with an item opens
+/// the menu too. The client claims it first, or its prediction sends an item use afterwards; with
+/// sneak and a held item the block is passed over so the item can place.
+pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let HostSide::Client(client) = host else { return Flow::Continue };
+    let key = TABLE_KEY.get().copied().or_else(|| client.block_key(TABLE_BLOCK));
+    let Some(level) = client.level(&event.click.dimension.key().id()) else { return Flow::Continue };
+    if key.is_none() || level.block(client, event.click.pos) != key {
+        return Flow::Continue;
+    }
+    let sneaking = client
+        .player(event.click.player)
+        .and_then(|player| player.is_secondary_use_active(client))
+        == Some(true);
+    if sneaking && event.click.stack.is_some() {
+        return Flow::Continue;
+    }
+    *event.cancellation_result = InteractionResult::Success;
+    Flow::Cancel
+}
 
 pub struct TableItem;
 
@@ -1140,6 +1343,26 @@ impl BlockEntityPart for TableEntity {
         let Some(level) = host.level(&name) else { return };
         tick_table(host, level, event.pos, event);
     }
+
+    fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        (event.block == TABLE_BLOCK).then(|| crate::gui::screen(&gui::SCREEN))
+    }
+
+    fn screen_draw(&self, host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        crate::gui::frame::draw(host, event.draw, event.origin, event.data, &gui::SCREEN);
+    }
+
+    fn screen_click(&self, host: &dyn ClientHost, event: &mut ScreenClickEvent<'_>) -> Option<i32> {
+        crate::gui::frame::click(host, event.at, event.right, &gui::SCREEN)
+    }
+
+    fn screen_tooltip(&self, host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        crate::gui::frame::tooltip(host, event.at, event.lines, &gui::SCREEN);
+    }
+
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        crate::gui::frame::press(host, event, &gui::SCREEN);
+    }
 }
 
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
@@ -1156,12 +1379,16 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_capability(&energy::MJ, &laser, |_, at, _, _| Some(Box::new(LaserPort { at }) as Box<dyn MjHandler>));
 
     let table = r.block_key(TABLE_BLOCK);
+    let _ = TABLE_KEY.set(table);
+    crate::gui::menu::declare(TABLE_BLOCK, TABLE_MENU, crate::gui::menu::Rules::default());
     let table_item = r.item_key(TABLE_BLOCK);
     let table_entity = r.block_entity_type(TABLE_ENTITY).blocks(&[TABLE_BLOCK]).build();
     r.block_entity_part(&table_entity, TableEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(table, TableBlock);
     r.item_part(table_item, TableItem);
-    r.block_container(&table, LAYOUT.container());
+    let mut container = LAYOUT.container();
+    container.menu = Some(TABLE_MENU.to_owned());
+    r.block_container(&table, container);
     host::expose(r, &table_entity, &LAYOUT);
     r.block_capability(&energy::MJ, &table, |_, at, _, _| Some(Box::new(TablePort { at }) as Box<dyn MjHandler>));
     r.block_capability(&HAS_WORK, &table, |_, at, _, _| {

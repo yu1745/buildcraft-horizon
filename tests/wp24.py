@@ -15,13 +15,17 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
 
 EVIDENCE = ROOT / "evidence" / "wp24"
+BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
+ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser")
+PARTS = ("basic", "laser", "gui")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
 
@@ -152,6 +156,64 @@ class Game:
             self.wait(1)
         raise SystemExit(f"{pos} did not become {state}: {self.block(pos)}")
 
+    def stand(self, x, y, z):
+        self.raw("tp", x + 0.5, y, z + 0.5, timeout=30)
+        self.wait(2)
+
+    def open_menu(self, pos):
+        self.stand(pos[0], pos[1], pos[2] + 1)
+        self.raw("look", 180, 20, timeout=30)
+        for _ in range(4):
+            self.raw("interact", *pos, "up", "--hold", 0.3, timeout=30)
+            self.wait(3)
+            if self.screen() not in (None, "none", "playing"):
+                self.wait(3)
+                return True
+        return False
+
+    def screen(self):
+        return self.status()["screen"]
+
+    def ui(self):
+        return {widget["id"]: widget for widget in self.raw("ui", timeout=30)["widgets"]}
+
+    def origin(self, first_slot):
+        bounds = self.ui()["slot-300"]["bounds"]
+        return [bounds[0] - first_slot[0], bounds[1] - first_slot[1]]
+
+    def at(self, offset, dx=0.5, dy=0.5):
+        x, y, w, h = offset if len(offset) == 4 else (offset[0], offset[1], 0, 0)
+        return [round(self._origin[0] + x + w * dx), round(self._origin[1] + y + h * dy)]
+
+    def click(self, offset, right=False, shift=False, dx=0.5, dy=0.5):
+        at = self.at(offset, dx, dy)
+        if shift:
+            self.raw("key", "shift", "down", timeout=20)
+        self.raw("click-at", *at, *(["right"] if right else []), timeout=30)
+        if shift:
+            self.raw("key", "shift", "up", timeout=20)
+        self.wait(2)
+        return at
+
+    def point(self, x, y):
+        self.raw("scroll-at", x, y, 0, timeout=20)
+
+    def away(self):
+        self.point(*self.at((3, 3)))
+        self.wait(2)
+
+    def shot(self, name):
+        path = EVIDENCE / name
+        path.unlink(missing_ok=True)
+        self.raw("screenshot", path, timeout=30)
+        deadline = time.monotonic() + 15
+        while not path.exists():
+            if time.monotonic() > deadline:
+                raise SystemExit(f"no screenshot came for {name}")
+            time.sleep(0.05)
+        time.sleep(0.3)
+        return path
+
     def delete_worlds(self):
         self.title()
         try:
@@ -207,6 +269,89 @@ def parse_laser(game, pos):
     average = int(re.search(r"average=(-?\d+)", line).group(1))
     render = int(re.search(r"render=(-?\d+)", line).group(1))
     return {"battery": battery, "target": target, "average": average, "render": render, "line": line}
+
+
+def ui_compare(tag, baseline, horizon, extents=(0, 0, 0, 0), rects=(), mask=False):
+    metrics = EVIDENCE / f"{tag}.json"
+    command = [
+        sys.executable, str(ROOT / "tools" / "ui-compare"), str(baseline), str(horizon),
+        str(EVIDENCE / f"{tag}-compare.png"),
+        "--baseline-screen", str(BASELINE),
+        "--current-body", "232", "70", "176", "220",
+        "--extents", *(str(value) for value in extents),
+        "--metrics", str(metrics),
+        "--diff", str(EVIDENCE / f"{tag}-diff.png"),
+    ]
+    if mask:
+        command += ["--mask", str(ASSEMBLY_PANEL)]
+    for rect in rects:
+        command += ["--rect", *(str(value) for value in rect)]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    return json.loads(metrics.read_text())["rects"]
+
+
+def changed(first, second, box=(0, 0, 176, 220)):
+    images = [Image.open(path).convert("RGB") for path in (first, second)]
+    at = tuple(int(value * 2) for value in (box[0], box[1], box[0] + box[2], box[1] + box[3]))
+    crops = [image.crop(at) for image in images]
+    histogram = ImageChops.difference(*crops).convert("L").histogram()
+    return 1 - (histogram[0] + histogram[1]) / (crops[0].width * crops[0].height)
+
+
+def gui(game, checks):
+    world = game.new_world("gui")
+    table = (0, TOP, 0)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    filled = game.command("bc inv fill 0 200 0 center minecraft:redstone 8")[0]
+    checks.that("gui: the table takes eight redstone into its inputs", "went=8" in filled, filled)
+    game.wait(10)
+    opened = game.open_menu(table)
+    checks.that("gui: a right click opens the assembly table menu", opened, game.screen())
+    if not opened:
+        return world
+    game._origin = game.origin((8, 36))
+    widgets = game.ui()
+    host_slots = [widgets.get(f"slot-{300 + index}") for index in range(12)]
+    checks.that("gui: the menu has twelve host-drawn input slots and no more",
+                all(host_slots) and widgets.get("slot-312") is None,
+                sorted(key for key in widgets if key.startswith("slot-")))
+    empty = game.shot("assembly-empty.png")
+    before = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: the red stone chipset recipe is discovered but not saved",
+                "buildcraftsilicon:assembly/redstone_chipset:0" in before, before)
+
+    game.click((116, 36, 16, 16))
+    game.wait(6)
+    saved = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: clicking a display slot saves and activates its recipe",
+                "buildcraftsilicon:assembly/redstone_chipset:3" in saved
+                and "target=10000000000" in saved, saved)
+    game.away()
+    after_click = game.shot("assembly-saved.png")
+    checks.that("gui: the saved recipe icon and target change the panel",
+                changed(empty, after_click, (116, 36, 54, 72)) > 0.005,
+                changed(empty, after_click, (116, 36, 54, 72)))
+
+    push(game, table, "up", 2_000_000_000)
+    push(game, table, "up", 2_000_000_000)
+    game.wait(10)
+    live = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: the open menu receives the table's power", "power=4000000000" in live, live)
+    game.away()
+    active = game.shot("assembly-active.png")
+    rect = ui_compare("assembly-active", BASELINE / "active-window.png", active,
+                      rects=[(0, 0, 176, 220)], mask=True)[0]
+    checks.that(f"gui: the active panel matches the baseline (within_8 {rect['within_8']:.4f})",
+                rect["within_8"] >= 0.97, rect)
+
+    game.click((116, 36, 16, 16))
+    game.wait(6)
+    off = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: clicking the active recipe again unsaves it and clears the target",
+                "buildcraftsilicon:assembly/redstone_chipset:0" in off
+                and "target=0" in off and "power=0" in off, off)
+    return world
 
 
 def prepare_table(game, pos, chest=None):
@@ -403,6 +548,8 @@ def main():
             basic(game, checks)
         if "laser" in parts:
             laser(game, checks)
+        if "gui" in parts:
+            gui(game, checks)
     finally:
         try:
             game.delete_worlds()
