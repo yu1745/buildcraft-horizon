@@ -102,6 +102,9 @@ impl Scroll {
 pub enum Thumb {
     /// A light grey thumb of `scroll.thumb` high on a dark track, as the game's own lists draw.
     Plain,
+    /// A thumb and track in these colours (0xAARRGGBB): the electronic library's dark grey track
+    /// and lighter thumb (`GuiElectronicLibrary.drawScrollbar`).
+    Colours { track: u32, thumb: u32 },
     /// A sprite: `[x, y, w, h]` in the sheet's pixels, `size` wide and high on screen (BCCE's
     /// robot processor draws the 5 by 12 thumb at (507, 0) of its panel).
     Sprite { sheet: &'static str, enabled: [f32; 4], disabled: [f32; 4], size: f32 },

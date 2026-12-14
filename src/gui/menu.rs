@@ -46,6 +46,9 @@ pub struct Rules {
     /// Slots that neither take a stack nor give up the one they show (`SlotDisplay`): what a
     /// machine is making, a recipe's result.
     pub fixed: &'static [usize],
+    /// Items a slot refuses (`ItemHandler.canPlaceItem`): BCCE's item filters (only snapshots
+    /// in an architect table, a used one in the download slot, a blank one in the upload slot).
+    pub filters: &'static [(usize, fn(&ItemStack) -> bool)],
 }
 
 impl Rules {
@@ -73,6 +76,10 @@ impl Rules {
     fn any(&self) -> bool {
         !self.outputs.is_empty() || !self.fixed.is_empty()
     }
+
+    fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
+        self.filters.iter().all(|(filtered, accepts)| *filtered != slot || accepts(stack))
+    }
 }
 
 /// A block whose menu is ours, and what that menu does with its slots.
@@ -86,6 +93,9 @@ struct Declared {
 /// Every menu declared: answered by [`extra_data`], checked by [`open_for`], their slot rules
 /// answered by [`SlotRules`].
 static MENUS: LazyLock<Mutex<Vec<Declared>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// Menus whose `SlotRules` part is already registered: `register` is called again after every
+/// package declared its menus, so a menu must not get two parts.
+static REGISTERED: LazyLock<Mutex<BTreeSet<&'static str>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 
 fn declared(find: impl Fn(&Declared) -> bool) -> Option<Declared> {
     MENUS.lock().unwrap().iter().copied().find(find)
@@ -273,7 +283,7 @@ impl MenuPart for SlotRules {
     fn menu_slot_rules(&self, _: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
         if event.container == MenuContainer::Main
             && let Some(rules) = rules(event.menu)
-            && !rules.takes(event.slot)
+            && (!rules.takes(event.slot) || !rules.accepts(event.slot, event.stack))
         {
             event.may_place = false;
         }
@@ -297,6 +307,9 @@ fn rules(menu: &str) -> Option<Rules> {
 pub fn register(r: &mut dyn Registrar) {
     let menus: Vec<&'static str> = MENUS.lock().unwrap().iter().filter(|known| known.rules.any()).map(|known| known.menu).collect();
     for menu in menus {
+        if !REGISTERED.lock().unwrap().insert(menu) {
+            continue;
+        }
         r.menu_part(menu, SlotRules);
     }
 }
