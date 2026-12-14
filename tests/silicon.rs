@@ -1,0 +1,138 @@
+//! Host tests of work package 24's pure laser, recipe and table logic.
+
+#[path = "../src/silicon/laser.rs"]
+mod laser;
+#[path = "../src/silicon/recipe.rs"]
+mod recipe;
+#[path = "../src/silicon/table.rs"]
+mod table;
+
+use laser::{AverageLong, SafeTimeTracker};
+use recipe::{Ingredient, RecipeDef, ResultSpec, StackView, consume, possible_in_slots};
+use table::{RecipeState, TableState};
+
+fn stack(item: &str, count: u32) -> Option<StackView> {
+    Some(StackView { item: item.to_owned(), count, nbt: None })
+}
+
+fn recipe(id: &str, energy: i64, inputs: &[(&str, u32)], output: &str, count: u32) -> RecipeDef {
+    RecipeDef {
+        id: id.to_owned(),
+        energy,
+        ingredients: inputs
+            .iter()
+            .map(|(item, count)| Ingredient::Item { item: (*item).to_owned(), count: *count })
+            .collect(),
+        result: ResultSpec { item: output.to_owned(), count, nbt: None },
+    }
+}
+
+#[test]
+fn ramp_reaches_full_at_half_the_buffer() {
+    let capacity = laser::BATTERY_CAPACITY;
+    assert_eq!(laser::ramped_power(laser::MAX_OUTPUT_PER_TICK, 0, capacity, 0.5), 80_000);
+    assert_eq!(
+        laser::ramped_power(laser::MAX_OUTPUT_PER_TICK, capacity / 2, capacity, 0.5),
+        laser::MAX_OUTPUT_PER_TICK
+    );
+    assert_eq!(
+        laser::ramped_power(laser::MAX_OUTPUT_PER_TICK, capacity / 4, capacity, 0.5),
+        laser::MAX_OUTPUT_PER_TICK * (capacity / 4 + laser::MAX_OUTPUT_PER_TICK) / (capacity / 2)
+    );
+}
+
+#[test]
+fn average_long_uses_bcce_ring_and_signed_word_storage() {
+    let mut average = AverageLong::new(3);
+    average.push(30);
+    average.tick();
+    average.push(60);
+    average.tick();
+    average.push(90);
+    average.tick();
+    assert_eq!(average.get_average_long(), 60);
+    let words = average.write_to_ints();
+    let mut restored = AverageLong::new(3);
+    restored.read_from_ints(&words);
+    assert_eq!(restored.get_average_long(), 60);
+    assert_eq!(restored.get_average(), 60.0);
+}
+
+#[test]
+fn safe_time_tracker_first_mark_and_random_delay() {
+    let mut tracker = SafeTimeTracker::with_random(10, 20);
+    assert!(tracker.mark_time_if_delay(100, 7));
+    assert!(!tracker.mark_time_if_delay(109, 0));
+    assert!(tracker.mark_time_if_delay(110 + 7, 0));
+    let mut fixed = SafeTimeTracker::new(10);
+    assert!(fixed.mark_time_if_delay(50, 0));
+    assert!(!fixed.mark_time_if_delay(59, 0));
+    assert!(fixed.mark_time_if_delay(60, 0));
+}
+
+#[test]
+fn cone_and_path_follow_bcce_geometry() {
+    let cone = laser::square_cone([0, 0, 0], 5, 2); // east
+    assert_eq!(cone.len(), 1 + 9);
+    assert_eq!(cone[0], [1, 0, 0]);
+    assert!(cone.contains(&[2, -1, -1]));
+    assert!(cone.contains(&[2, 1, 1]));
+    let path = laser::path_on([0, 0, 0], [3, 0, 0]);
+    assert_eq!(path, vec![[1, 0, 0], [2, 0, 0], [3, 0, 0]]);
+    let path = laser::path_on([0, 0, 0], [2, 1, 0]);
+    assert_eq!(path.last(), Some(&[2, 1, 0]));
+    assert!(!path.contains(&[0, 0, 0]));
+}
+
+#[test]
+fn power_bands_and_rescan_conditions_match_render_laser() {
+    assert_eq!(laser::power_index(0, 6_400_000), None);
+    assert_eq!(laser::power_index(100_000, 6_400_000), Some(0));
+    assert_eq!(laser::power_index(2_000_000, 6_400_000), Some(1));
+    assert_eq!(laser::power_index(4_100_000, 6_400_000), Some(2));
+    assert_eq!(laser::power_index(6_200_000, 6_400_000), Some(3));
+    assert_eq!(laser::power_index(9_000_000, 6_400_000), Some(3));
+    assert!(laser::should_rescan(i64::MIN, 0, false, 100, 0, [0, 0, 0]));
+    assert!(!laser::should_rescan(100, 0, false, 101, 0, [0, 0, 0]));
+    assert!(laser::should_rescan(100, 0, false, 101, 1, [0, 0, 0]));
+    // (0 + BlockPos.asLong(0,0,0)) % 100 == 0 triggers periodic rescan.
+    assert!(laser::should_rescan(100, 0, false, 0, 0, [0, 0, 0]));
+}
+
+#[test]
+fn discovery_is_single_slot_but_consumption_accumulates_across_slots() {
+    let recipe = recipe("x", 10, &[("stone", 4)], "slab", 1);
+    let split = vec![stack("stone", 2), stack("stone", 2)];
+    assert!(!possible_in_slots(&recipe, &split));
+    assert!(consume(&recipe, &mut split.clone(), true, false));
+    let single = vec![stack("stone", 4)];
+    assert!(possible_in_slots(&recipe, &single));
+    let mut slots = vec![stack("stone", 3), stack("stone", 1)];
+    assert!(consume(&recipe, &mut slots, false, false));
+    assert!(slots.iter().flatten().next().is_none());
+}
+
+#[test]
+fn table_states_activate_and_rotate() {
+    let a = recipe("a", 10, &[("a", 1)], "out_a", 1);
+    let b = recipe("b", 20, &[("b", 1)], "out_b", 1);
+    let slots = vec![stack("a", 1), stack("b", 1)];
+    let mut state = TableState::new();
+    assert!(state.discover(&[a.clone(), b.clone()], &slots));
+    state.refresh(&slots, true);
+    assert_eq!(state.target(), 0);
+    state.entries[0].state = RecipeState::Saved;
+    state.entries[1].state = RecipeState::Saved;
+    state.refresh(&slots, true);
+    assert_eq!(state.target(), 10);
+    assert_eq!(state.active().unwrap().recipe.id, "a");
+    assert!(state.activate_next());
+    assert_eq!(state.target(), 20);
+    assert_eq!(state.active().unwrap().recipe.id, "b");
+    let empty = vec![None, None];
+    state.refresh(&empty, true);
+    assert_eq!(state.target(), 0);
+    assert!(state.entries.iter().all(|entry| entry.state == RecipeState::Saved));
+    let _ = (Ingredient::Tag { tag: "c:stone".into(), count: 1 },);
+}
+

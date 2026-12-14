@@ -648,6 +648,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "fluid" => return crate::fluid::commands::run(host, event),
         "tank" => return crate::factory::tank::commands::run(host, event),
         "statement" => return crate::statement::commands::run(host, event),
+        "silicon" => return crate::silicon::command(host, event),
         _ => return Flow::Continue,
     };
     command_answer(host, what, answer)
@@ -690,6 +691,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc mj txn <pos:block_pos> <side:word> <amount:integer>",
         "bc mj push-fe <pos:block_pos> <side:word> <amount:integer>",
         "bc mj pull-fe <pos:block_pos> <side:word> <amount:integer>",
+        "bc silicon state <pos:block_pos>",
+        "bc silicon save <pos:block_pos> <recipe:text>",
         "bc dynamo <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc plug <pos:block_pos>",

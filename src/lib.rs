@@ -14,6 +14,7 @@ pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
+pub mod silicon;
 pub mod statement;
 pub mod transport;
 pub mod util;
@@ -28,6 +29,7 @@ impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| core::register(r));
+        let ready = ready.and_then(|()| silicon::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
@@ -131,6 +133,7 @@ impl Hooks for BuildCraft {
         transport::block_changed(name, pos, pipe);
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
+        silicon::block_changed(&name, pos, event.old, event.new);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
@@ -150,6 +153,7 @@ impl Hooks for BuildCraft {
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
+        silicon::level_tick_post(host, level, &name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
@@ -170,6 +174,7 @@ impl Hooks for BuildCraft {
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
+        silicon::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -180,6 +185,7 @@ impl Hooks for BuildCraft {
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
+        silicon::level_unloaded(event.dimension);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
@@ -197,6 +203,7 @@ impl Hooks for BuildCraft {
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
+        silicon::server_stopped();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
