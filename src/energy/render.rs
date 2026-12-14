@@ -133,7 +133,7 @@ pub fn draw_moving(draw: &mut dyn BlockEntityDrawContext, kind: &str, facing: us
         ));
         // renderLight: two strips beside the trunk, full bright, shortening as the plate rises.
         draw.set_light(FULL_BRIGHT);
-        let u0 = STAGE_UV[stage.min(4)];
+        let u0 = STAGE_UV[if stage >= 5 { 0 } else { stage }];
         let bottom = travel * 0.75;
         let v1 = 10.0 - (travel / 16.0) * 12.0;
         for (x0, x1) in [(-4.0, -2.0), (2.0, 4.0)] {
@@ -206,7 +206,7 @@ pub fn draw_dynamo(draw: &mut dyn BlockEntityDrawContext, facing: usize, stage: 
         }
         // The two lit strips beside the trunk, full bright, shortening as the head rises.
         draw.set_light(FULL_BRIGHT);
-        let u0 = STAGE_UV[stage.min(4)];
+        let u0 = STAGE_UV[if stage >= 5 { 0 } else { stage }];
         let bottom = offset * 6.0;
         let v1 = 10.0 - offset * 12.0;
         for (x0, x1) in [(-4.0, -2.0), (2.0, 4.0)] {

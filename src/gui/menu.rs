@@ -106,6 +106,12 @@ pub fn declare(block: &'static str, menu: &'static str, rules: Rules) {
 
 /// Containers whose item list may be short: by level and position, until their next tick.
 static SHORT: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+/// The openings whose menus may still be open, oldest first: one for each player who opened one
+/// of our menus and has not opened another since.
+static OPENINGS: LazyLock<Mutex<Vec<Opening>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// How many mod screens opened since the level came up: the client's own count of openings, for
+/// a server that names none (`screen_extra_data` is empty).
+static OPENED: LazyLock<Mutex<(bool, u32)>> = LazyLock::new(|| Mutex::new((false, 0)));
 
 /// The opening of a menu on a client, as the server named it: four bytes from [`extra_data`], or
 /// the count of the mod screens opened since the level came up when the server names none.
@@ -123,13 +129,14 @@ pub struct Opening {
     pub menu: &'static str,
 }
 
-/// The openings whose menus may still be open, oldest first: one for each player who opened one
-/// of our menus and has not opened another since.
-static OPENINGS: LazyLock<Mutex<Vec<Opening>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
 /// The opening a token names, while its menu may be open.
 pub fn opening(token: i32) -> Option<Opening> {
     OPENINGS.lock().unwrap().iter().copied().find(|opening| opening.token == token)
+}
+
+/// Every machine a player may still have a menu open on, for one pass over a level's machines.
+pub fn open_positions() -> BTreeSet<Pos> {
+    OPENINGS.lock().unwrap().iter().map(|opening| opening.pos).collect()
 }
 
 /// How far from a block a player may be and still have its menu open: the block interaction range
@@ -145,11 +152,8 @@ fn reach(creative: bool) -> f64 {
 /// The machine's level and position.
 pub fn open_for(host: &dyn ServerHost, player: PlayerRef, token: i32) -> Option<(LevelRef, Pos)> {
     let opening = opening(token)?;
-    let latest = {
-        let openings = OPENINGS.lock().unwrap();
-        // Nobody has two menus at once: an opening older than another of its player is gone.
-        !openings.iter().any(|known| known.player == opening.player && known.token != token)
-    };
+    // Nobody has two menus at once: an opening older than another of its player is gone.
+    let latest = !OPENINGS.lock().unwrap().iter().any(|known| known.player == opening.player && known.token != token);
     if opening.player != player.uuid() || !latest {
         return None;
     }
@@ -197,10 +201,6 @@ pub fn extra_data(host: &dyn ServerHost, event: &mut MenuExtraDataEvent<'_>) -> 
 /// The last token handed out.
 static TOKEN: LazyLock<Mutex<u32>> = LazyLock::new(|| Mutex::new(0));
 
-/// How many mod screens opened since the level came up: the client's own count of openings, for
-/// a server that names none (`screen_extra_data` is empty).
-static OPENED: LazyLock<Mutex<(bool, u32)>> = LazyLock::new(|| Mutex::new((false, 0)));
-
 /// A client tick: a mod screen that appeared is another opening.
 pub fn tick(host: &dyn ClientHost) {
     let shown = host.screen_pos().is_some();
@@ -224,8 +224,8 @@ pub fn session(host: &dyn ClientHost) -> Option<Session> {
     {
         return Some(extra);
     }
-    let opened = OPENED.lock().unwrap();
-    (host.screen_pos().is_some()).then(|| opened.1.to_le_bytes().to_vec())
+    let opened = OPENED.lock().unwrap().1;
+    (host.screen_pos().is_some()).then(|| opened.to_le_bytes().to_vec())
 }
 
 /// Opens the block's menu (`BlockEntityRef::open_menu`). The host opens it once the interaction's

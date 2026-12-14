@@ -688,19 +688,31 @@ def actions(game, checks):
                 and "buildcraft:work.scheduled@north" in sources
                 and "buildcraft:work.done@north" in sources, sources)
 
-    # An engine has no CONTROLLABLE and no HAS_WORK: only its energy and stage statements appear.
+    # An engine has no CONTROLLABLE, no HAS_WORK and no readable MJ store (`EngineConnector`), and
+    # only the Stirling engine registers an item handler: the stages, and for it the inventory.
     game.setblock(TARGET, "buildcraftcore:engine[type=wood]")
     game.wait(4)
     engine = game.bc("statement", "sources", *DEMO)
     east = [entry for entry in re.findall(r"(\S+?)@east", engine)]
     actions_part = engine.split("actions=")[1] if "actions=" in engine else ""
     east_actions = [entry for entry in re.findall(r"(\S+?)@east", actions_part)]
-    checks.that("actions: on the engine face the list has energy and stages but no machine control or work",
+    checks.that("actions: on a redstone engine's face the list has its stages alone of energy, items, control and work",
                 any(entry.startswith("buildcraft:engine.stage.") for entry in east)
-                and any(entry.startswith("buildcraft:energyStored") for entry in east)
+                and not any(entry.startswith("buildcraft:energyStored") for entry in east)
+                and not any(entry.startswith("buildcraft:inventory") for entry in east)
                 and not any(entry.startswith("buildcraft:machine.") or entry.startswith("buildcraft:work.") for entry in east)
                 and not any(entry.startswith("buildcraft:machine.") for entry in east_actions),
                 {"east": east, "east_actions": east_actions, "line": engine})
+    game.setblock(TARGET, "buildcraftcore:engine[type=stone]")
+    game.wait(4)
+    stone = re.findall(r"(\S+?)@east", game.bc("statement", "sources", *DEMO))
+    checks.that("actions: a Stirling engine's face lists its fuel slot's inventory triggers too",
+                any(entry.startswith("buildcraft:inventory") for entry in stone)
+                and any(entry.startswith("buildcraft:engine.stage.") for entry in stone)
+                and not any(entry.startswith("buildcraft:energyStored") for entry in stone), stone)
+    game.setblock(TARGET, "buildcraftcore:engine[type=creative]")
+    game.trigger("buildcraft:engine.stage.overheat")
+    checks.on("actions: the creative engine's black stage is not overheat", False)
     game.setblock(TARGET, "minecraft:air")
     game.setblock(CONTROLLER, "minecraft:air")
     game.setblock(DYNAMO, "minecraft:air")

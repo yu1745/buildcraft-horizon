@@ -46,6 +46,21 @@ pub fn set_engine_block(block: BlockKey) {
     let _ = ENGINE_BLOCK.set(block);
 }
 
+/// The `type` of the engine at `at`, if an engine stands there.
+fn engine_type(host: &dyn ServerHost, level: LevelRef, at: Pos) -> Option<String> {
+    let state = level.block_state(host, at)?;
+    if state.block() != *ENGINE_BLOCK.get()? {
+        return None;
+    }
+    state.property(&host.block_states(), "type").ok().flatten().map(str::to_owned)
+}
+
+/// `BCEnergy.registerCapabilities` registers `ItemHandler.BLOCK` for the Stirling engine alone.
+/// Here the five types share one container block, so the others are told apart by their type.
+fn hides_items(host: &dyn ServerHost, level: LevelRef, at: Pos) -> bool {
+    engine_type(host, level, at).is_some_and(|kind| kind != "stone")
+}
+
 /// Makes a lone stack reachable as an item place, so `ITEM_FLUIDS` (BCCE's
 /// `FluidUtil.getFluidContained`) answers for it without listing item ids.
 pub fn register_place(r: &mut dyn Registrar) {
@@ -155,7 +170,11 @@ impl World for ServerWorld<'_> {
         let (level, at, side) = target(ctx, self.level, reach.0)?;
         // The handler is only asked for when something is left to read from it.
         let filter = searched.and_then(|stack| stack_of(self.host, stack)).map(|stack| ItemResource::of(&stack));
-        let handler = if known.is_none() || filter.is_some() { level.capability(self.host, &ITEMS, at, side) } else { None };
+        let handler = if (known.is_none() || filter.is_some()) && !hides_items(self.host, level, at) {
+            level.capability(self.host, &ITEMS, at, side)
+        } else {
+            None
+        };
         if known.is_none() {
             let slots = handler.as_ref().and_then(|handler| {
                 let size = handler.size(self.host);
@@ -255,7 +274,7 @@ impl World for ServerWorld<'_> {
         let Some((level, at, side)) = target(ctx, self.level, self.container.target()) else {
             return false;
         };
-        level.capability(self.host, &ITEMS, at, side).is_some()
+        !hides_items(self.host, level, at) && level.capability(self.host, &ITEMS, at, side).is_some()
     }
 
     fn has_fluids(&mut self, ctx: StmtCtx) -> bool {
@@ -276,6 +295,9 @@ impl World for ServerWorld<'_> {
 
     fn mj(&mut self, ctx: StmtCtx) -> Option<(i64, i64)> {
         let (level, at, side) = target(ctx, self.level, self.container.target())?;
+        if engine_type(self.host, level, at).is_some() {
+            return None;
+        }
         let handler = level.capability(self.host, &energy::MJ, at, side)?;
         Some((handler.amount(self.host), handler.capacity(self.host)))
     }
@@ -284,7 +306,9 @@ impl World for ServerWorld<'_> {
         let Some((level, at, side)) = target(ctx, self.level, self.container.target()) else {
             return false;
         };
-        level.capability(self.host, &energy::MJ, at, side).is_some()
+        // An engine's MJ port is an `EngineConnector`, which is no `IMjReadable`: `TriggerPower`
+        // is not offered on it.
+        engine_type(self.host, level, at).is_none() && level.capability(self.host, &energy::MJ, at, side).is_some()
     }
 
     fn engine_stage(&mut self, ctx: StmtCtx) -> Option<u8> {
@@ -292,13 +316,11 @@ impl World for ServerWorld<'_> {
             return None;
         }
         let (level, at, _) = target(ctx, self.level, self.container.target())?;
-        let engine = ENGINE_BLOCK.get()?;
-        if level.block_state(self.host, at)?.block() != *engine {
-            return None;
-        }
+        engine_type(self.host, level, at)?;
         let entity = self.host.block_entity(level, at)?;
         let data = entity.data(self.host)?;
-        Some(util::int(&data, "Stage").clamp(0, 4) as u8)
+        // 5 is `BLACK`, the creative engine's: none of the five triggers is true for it.
+        Some(util::int(&data, "Stage").clamp(0, 5) as u8)
     }
 
     fn work(&mut self, ctx: StmtCtx) -> Option<bool> {

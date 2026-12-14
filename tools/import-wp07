@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Imports what work package 07 (the engine set) needs from BCCE:
+#   - the combustion and FE engine GUI textures;
+#   - the engine advancement definitions (`buildcraftenergy:engine` and the four code-triggered
+#     ones this package grants);
+#   - the BCCE language keys of both menus, the three tank help texts and the advancements.
+#
+# The engine block declaration's hardness/explosion resistance and `requires_tool` are corrected
+# by tools/wp07_assets.py, and the two GUI textures are copied from the staged import. Language
+# files are merged, never replaced: earlier packages' keys stay.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+
+stage=$(mktemp -d "$root/.build-wp07-import-XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+
+selection=(
+    --texture buildcraftenergy:gui/combustion_engine_gui
+    --texture buildcraftenergy:gui/fe_engine_gui
+    --include data/buildcraftenergy/advancement/engine.json
+    --include data/buildcraftenergy/advancement/powering_up.json
+    --include data/buildcraftenergy/advancement/lava_power.json
+    --include data/buildcraftenergy/advancement/ice_cool.json
+    --include data/buildcraftenergy/advancement/to_much_power.json
+    --lang-key block.buildcraftcore.engine_iron
+    --lang-key block.buildcraftcore.engine_fe
+    --lang-key block.buildcraftenergy.mj_dynamo
+    --lang-key buildcraft.help.engine.fuel_tank.title
+    --lang-key buildcraft.help.engine.fuel_tank.desc
+    --lang-key buildcraft.help.engine.coolant_tank.title
+    --lang-key buildcraft.help.engine.coolant_tank.desc
+    --lang-key buildcraft.help.engine.residue_tank.title
+    --lang-key buildcraft.help.engine.residue_tank.desc
+    --lang-key buildcraft.help.fe_engine.fe_battery.desc
+    --lang-key buildcraft.help.fe_engine.upgrades.title
+    --lang-key buildcraft.help.fe_engine.upgrades.desc
+    --lang-key buildcraft.gui.fe_engine.upgrade_types
+    --lang-key buildcraft.help.mj_dynamo.fe_battery.title
+    --lang-key buildcraft.help.mj_dynamo.fe_battery.desc
+    --lang-key chat.pipe.power.iron.mode
+    --lang-key advancements.buildcraftenergy.poweringUp.title
+    --lang-key advancements.buildcraftenergy.poweringUp.description
+    --lang-key advancements.buildcraftenergy.lava_power.title
+    --lang-key advancements.buildcraftenergy.lava_power.description
+    --lang-key advancements.buildcraftenergy.ice_cool.title
+    --lang-key advancements.buildcraftenergy.ice_cool.description
+    --lang-key advancements.buildcraftenergy.to_much_power.title
+    --lang-key advancements.buildcraftenergy.to_much_power.description
+)
+"$root/tools/import-bcce" --output "$stage" --report "$stage/import-report.json" "${selection[@]}" "${args[@]}"
+
+copy() {
+    local relative=$1
+    if [[ -f $stage/$relative ]]; then
+        mkdir -p "$output/$(dirname "$relative")"
+        cp "$stage/$relative" "$output/$relative"
+    fi
+}
+for relative in \
+    assets/buildcraftenergy/textures/gui/combustion_engine_gui.png \
+    assets/buildcraftenergy/textures/gui/fe_engine_gui.png \
+    data/buildcraftenergy/advancement/engine.json \
+    data/buildcraftenergy/advancement/powering_up.json \
+    data/buildcraftenergy/advancement/lava_power.json \
+    data/buildcraftenergy/advancement/ice_cool.json \
+    data/buildcraftenergy/advancement/to_much_power.json
+do
+    copy "$relative"
+done
+
+python3 -B "$root/tools/wp07_assets.py" --source "$source/src/main/resources" --output "$output" --lang-source "$stage/assets"
