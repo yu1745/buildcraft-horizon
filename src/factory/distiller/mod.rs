@@ -195,8 +195,9 @@ pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
     }
     let state = load_state(host, pos);
     let visible = read_visible(host, pos);
+    let time = level.game_time(host).unwrap_or(0);
     Some(format!(
-        "battery={} distill_power={} pending={} recipe={} has_work={} active={} power_average={} power_max={} average={}",
+        "battery={} distill_power={} pending={} recipe={} has_work={} active={} power_average={} power_max={} average={} time={}",
         state.battery,
         state.distill_power,
         state.pending_refund,
@@ -206,6 +207,7 @@ pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
         visible.power_average,
         visible.power_max,
         state.average.average_long(),
+        time,
     ))
 }
 
