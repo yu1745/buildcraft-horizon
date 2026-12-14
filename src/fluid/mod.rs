@@ -52,7 +52,7 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     store::tick(host, level);
 }
 
-/// A client tick: once a second the client tells the server what it drew, for the acceptance
+/// A client tick: once a second, if it changed, the client tells the server what it drew, for the acceptance
 /// script's log. The client's own WASM has no log.
 pub fn client_tick_post(host: &mut dyn ClientHost) {
     render::report(host);
