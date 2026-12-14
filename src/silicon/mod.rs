@@ -6,6 +6,7 @@
 pub mod laser;
 pub mod json;
 pub mod recipe;
+pub mod render;
 pub mod table;
 pub mod table_base;
 pub mod gui;
@@ -98,6 +99,7 @@ struct LaserRuntime {
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
     last_saved_average: Vec<i32>,
+    last_saved_render: i64,
 }
 
 impl LaserRuntime {
@@ -117,6 +119,7 @@ impl LaserRuntime {
             last_saved_battery: -1,
             last_saved_target: None,
             last_saved_average: Vec::new(),
+            last_saved_render: -1,
         }
     }
 
@@ -134,6 +137,7 @@ impl LaserRuntime {
         runtime.last_saved_battery = runtime.battery;
         runtime.last_saved_target = runtime.target;
         runtime.last_saved_average = runtime.average.write_to_ints();
+        runtime.last_saved_render = 0;
         runtime
     }
 }
@@ -221,7 +225,7 @@ static PENDING_CHANGES: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new
 static LASER_KEY: OnceLock<BlockKey> = OnceLock::new();
 static TABLE_KEY: OnceLock<BlockKey> = OnceLock::new();
 
-fn read_pos(tag: Option<&Tag>) -> Option<Pos> {
+pub(super) fn read_pos(tag: Option<&Tag>) -> Option<Pos> {
     match tag? {
         Tag::IntArray(values) if values.len() >= 3 => Some([values[0], values[1], values[2]]),
         Tag::List(values) if values.len() >= 3 => {
@@ -673,6 +677,7 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
     if runtime.battery == runtime.last_saved_battery
         && runtime.target == runtime.last_saved_target
         && average == runtime.last_saved_average
+        && runtime.render_power == runtime.last_saved_render
     {
         return;
     }
@@ -683,14 +688,23 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
         "battery",
         Tag::Compound(Compound::from([("stored".into(), Tag::Long(runtime.battery))])),
     );
-    if let Some(target) = runtime.target {
-        util::put(&mut data, "target_pos", Tag::IntArray(target.to_vec()));
-    }
+    util::put(
+        &mut data,
+        "has_target",
+        Tag::Byte(i8::from(runtime.target.is_some())),
+    );
+    util::put(
+        &mut data,
+        "target_pos",
+        Tag::IntArray(runtime.target.map(|target| target.to_vec()).unwrap_or_default()),
+    );
+    util::put(&mut data, "render_power", Tag::Long(runtime.render_power));
     util::put(&mut data, "average_power", Tag::IntArray(average.clone()));
     if entity.merge_data(host, data).unwrap_or(false) {
         runtime.last_saved_battery = runtime.battery;
         runtime.last_saved_target = runtime.target;
         runtime.last_saved_average = average;
+        runtime.last_saved_render = runtime.render_power;
     }
 }
 
@@ -781,11 +795,11 @@ fn tick_one_laser(
     let beam_changed = beam_active != runtime.last_sent_active;
     let sync_random = fallback_random.rotate_left(13);
     let periodic = beam_active && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
+    save_laser(host, level, pos, &mut runtime);
     if target_changed || beam_changed || periodic {
         runtime.last_sent_active = beam_active;
         host.block_entity_sync(pos);
     }
-    save_laser(host, level, pos, &mut runtime);
     LASERS.lock().unwrap().insert(machine_key(name, pos), runtime);
 }
 
@@ -1247,6 +1261,46 @@ impl BlockEntityPart for LaserEntity {
         let Some(nbt) = event.entity.data(&*host) else { return };
         let runtime = LaserRuntime::from_nbt(&nbt);
         LASERS.lock().unwrap().insert(machine_key(&name, pos), runtime);
+    }
+
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let nbt = &event.entity.nbt;
+        let target = if util::byte(nbt, "has_target") != 0 {
+            read_pos(nbt.get(&"target_pos".into()))
+        } else {
+            None
+        };
+        let mut tag = Compound::new();
+        util::put(&mut tag, "has_target", Tag::Byte(i8::from(target.is_some())));
+        util::put(
+            &mut tag,
+            "target_pos",
+            Tag::IntArray(target.map(|pos| pos.to_vec()).unwrap_or_default()),
+        );
+        util::put(&mut tag, "render_power", Tag::Long(util::long(nbt, "render_power")));
+        Some(tag)
+    }
+
+    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
+        event.ticks = true;
+    }
+
+    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
+        render::client_tick(host, event.pos, &event.entity.nbt);
+    }
+
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+    }
+
+    fn block_entity_render_bounding_box(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        if let Some(bounds) = render::bounds(event.pos, &event.entity.nbt) {
+            *event.bounds = bounds;
+        }
     }
 }
 

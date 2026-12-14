@@ -7,6 +7,7 @@
 """
 import argparse
 import json
+import math
 import os
 import re
 import signal
@@ -25,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui")
+PARTS = ("basic", "laser", "gui", "render")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
 
@@ -174,6 +175,16 @@ class Game:
     def screen(self):
         return self.status()["screen"]
 
+    def player(self):
+        return self.raw("state", timeout=30)["player"]
+
+    def look_at(self, point):
+        eye = self.player()["eye"]
+        dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
+        yaw = math.degrees(math.atan2(-dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+
     def ui(self):
         return {widget["id"]: widget for widget in self.raw("ui", timeout=30)["widgets"]}
 
@@ -292,7 +303,10 @@ def ui_compare(tag, baseline, horizon, extents=(0, 0, 0, 0), rects=(), mask=Fals
 
 def changed(first, second, box=(0, 0, 176, 220)):
     images = [Image.open(path).convert("RGB") for path in (first, second)]
-    at = tuple(int(value * 2) for value in (box[0], box[1], box[0] + box[2], box[1] + box[3]))
+    at = tuple(
+        int(value * 2)
+        for value in (232 + box[0], 70 + box[1], 232 + box[0] + box[2], 70 + box[1] + box[3])
+    )
     crops = [image.crop(at) for image in images]
     histogram = ImageChops.difference(*crops).convert("L").histogram()
     return 1 - (histogram[0] + histogram[1]) / (crops[0].width * crops[0].height)
@@ -526,6 +540,120 @@ def laser(game, checks):
     return world
 
 
+def beam_pixels(path):
+    """Count the laser sprites' bright colours in the upper part of a 1280x720 screenshot."""
+    image = Image.open(path).convert("RGB")
+    width, height = image.size
+    counts = {"red": 0, "yellow": 0, "green": 0, "blue": 0}
+    for y in range(40, height - 100, 2):
+        for x in range(40, width - 40, 2):
+            r, g, b = image.getpixel((x, y))
+            if r >= 240 and g < 80 and b < 80:
+                counts["red"] += 1
+            elif r >= 220 and g >= 170 and b < 80:
+                counts["yellow"] += 1
+            elif g >= 170 and r < 140 and b < 80:
+                counts["green"] += 1
+            elif b >= 180 and r < 60 and g < 170:
+                counts["blue"] += 1
+    return counts
+
+
+def diff_pixels(first, second, box, threshold=40):
+    images = [Image.open(path).convert("RGB") for path in (first, second)]
+    crops = [image.crop(box) for image in images]
+    count = 0
+    for a, b in zip(crops[0].getdata(), crops[1].getdata()):
+        if max(abs(a[axis] - b[axis]) for axis in range(3)) >= threshold:
+            count += 1
+    return count
+
+
+def render(game, checks):
+    world = game.new_world("render")
+    center = (0, TOP, 0)
+    game.set(center, "buildcraftsilicon:assembly_table")
+    filled = game.command("bc inv fill 0 200 0 center minecraft:redstone 8")[0]
+    checks.that("render: the table has eight redstone for the 10 GJ chipset", "went=8" in filled, filled)
+    game.wait(8)
+    game.command("bc silicon save 0 200 0 buildcraftsilicon:assembly/redstone_chipset")
+    game.wait(4)
+
+    sides = [
+        ((0, TOP, -2), "south", 100_000_000),       # red
+        ((0, TOP, 2), "north", 300_000_000),        # yellow
+        ((-2, TOP, 0), "east", 450_000_000),        # green
+        ((2, TOP, 0), "west", 1_024_000_000),       # blue
+    ]
+    for pos, facing, _ in sides:
+        game.set(pos, f"buildcraftsilicon:laser[facing={facing}]")
+    game.wait(4)
+    targets = {pos: parse_laser(game, pos)["target"] for pos, _, _ in sides}
+    checks.that("render: four lasers from four directions all target the table",
+                all(target == center for target in targets.values()), targets)
+
+    game.command("gamemode spectator")
+    game.wait(3)
+    game.raw("tp", 0.5, TOP + 3, 4.5, timeout=30)
+    game.wait(3)
+    game.look_at([0.5, TOP + 0.55, 0.5])
+    for pos, _, charge in sides:
+        push(game, pos, "up", charge)
+    game.wait(1)
+    active = {pos: parse_laser(game, pos) for pos, _, _ in sides}
+    checks.that("render: all four beams have positive render power",
+                all(state["render"] > 0 and state["target"] == center for state in active.values()), active)
+    four = game.shot("beam-four.png")
+    counts = beam_pixels(four)
+    game.say(f"    beam pixel counts: {counts}")
+    checks.that("render: four power bands are visible in one shot",
+                all(count > 0 for count in counts.values()), counts)
+
+    # Leave one laser and move its target; the beam follows the new table.
+    for pos, _, _ in sides[:3]:
+        game.set(pos, "minecraft:air")
+    laser_pos = sides[3][0]
+    game.wait(4)
+    game.look_at([0.5, TOP + 0.55, 0.5])
+    game.wait(4)
+    before = game.shot("beam-before-move.png")
+    before_counts = beam_pixels(before)
+    game.say(f"    single beam pixel counts: {before_counts}")
+    game.set(center, "minecraft:air")
+    moved = (0, TOP, 1)
+    game.set(moved, "buildcraftsilicon:assembly_table")
+    game.command("bc inv fill 0 200 1 center minecraft:redstone 8")
+    game.wait(8)
+    game.command("bc silicon save 0 200 1 buildcraftsilicon:assembly/redstone_chipset")
+    game.wait(15)
+    found = parse_laser(game, laser_pos)
+    checks.that("render: removing the old table moves the laser to the new one",
+                found["target"] == moved, found["line"])
+    game.look_at([0.5, TOP + 0.55, 0.5])
+    game.wait(4)
+    after = game.shot("beam-moved.png")
+    moved_counts = beam_pixels(after)
+    game.say(f"    moved beam pixel counts: {moved_counts}")
+    checks.that("render: the beam is still drawn after the target moved",
+                moved_counts["blue"] > 10, moved_counts)
+    changed_pixels = diff_pixels(before, after, (280, 120, 1000, 520))
+    checks.that("render: moving the target changes where the beam is drawn",
+                changed_pixels > 80, changed_pixels)
+
+    game.set(moved, "minecraft:air")
+    game.wait(10)
+    off = parse_laser(game, laser_pos)
+    game.look_at([0.5, TOP + 0.55, 0.5])
+    game.wait(4)
+    off_path = game.shot("beam-off.png")
+    off_counts = beam_pixels(off_path)
+    game.say(f"    off beam pixel counts: {off_counts}")
+    checks.that("render: removing the target leaves no beam behind",
+                off["target"] is None and off["render"] == 0 and sum(off_counts.values()) == 0,
+                (off["line"], off_counts))
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -550,6 +678,8 @@ def main():
             laser(game, checks)
         if "gui" in parts:
             gui(game, checks)
+        if "render" in parts:
+            render(game, checks)
     finally:
         try:
             game.delete_worlds()
