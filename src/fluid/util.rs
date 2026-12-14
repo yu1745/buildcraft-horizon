@@ -147,12 +147,14 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
     let click = event.click;
     let name = click.dimension.key().id();
     let machine = |level: LevelRef, host: &dyn Host| store::here(host, level, click.pos).is_some();
+    // Sneaking with an item in hand skips the block's own use, as vanilla has it: the item is used.
+    let sneaking = |host: &dyn Host| host.player(click.player).and_then(|player| player.is_secondary_use_active(host)) == Some(true);
     match host {
         HostSide::Server(server) => {
             let Some(level) = server.level(&name) else {
                 return Flow::Continue;
             };
-            if !machine(level, server) {
+            if sneaking(server) || !machine(level, server) {
                 return Flow::Continue;
             }
             let place = ItemPlace::PlayerHand { player: click.player, hand: click.hand };
@@ -176,7 +178,7 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
             let Some(level) = client.level(&name) else {
                 return Flow::Continue;
             };
-            if !(machine(level, client) && items::is_container(client, stack)) {
+            if sneaking(client) || !(machine(level, client) && items::is_container(client, stack)) {
                 return Flow::Continue;
             }
             *event.cancellation_result = InteractionResult::Success;

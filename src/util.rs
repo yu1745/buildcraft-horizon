@@ -84,16 +84,7 @@ pub fn long_of(data: &[i32], index: usize) -> i64 {
 /// `DisplayFormat.formatNumber` of BuildCraft's default (plain numbers): the value in MJ with at
 /// most six decimals, trailing zeros left out, never an exponent.
 pub fn mj_number(micro: i64) -> String {
-    let micro = micro.max(0);
-    let mut fraction = format!("{:06}", micro % 1_000_000);
-    while fraction.ends_with('0') {
-        fraction.pop();
-    }
-    if fraction.is_empty() {
-        micro.div_euclid(1_000_000).to_string()
-    } else {
-        format!("{}.{fraction}", micro.div_euclid(1_000_000))
-    }
+    crate::mj::format_micro(micro)
 }
 
 /// `DisplayFormat.formatTemperature` in Celsius: the shortest decimal spelling of the double,

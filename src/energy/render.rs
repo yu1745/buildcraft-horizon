@@ -150,3 +150,76 @@ pub fn draw_moving(draw: &mut dyn BlockEntityDrawContext, kind: &str, facing: us
     draw.set_light(light);
     drawn
 }
+
+/// `RenderDynamoMJ`: the 12 by 12 moving head, the chamber walls and the lit strips, in the
+/// dynamo's own frame. The shell (base plate and trunk) is the block's static model. `progress`
+/// is `getRenderProgress` (0 to 1 over one double stroke).
+pub fn draw_dynamo(draw: &mut dyn BlockEntityDrawContext, facing: usize, stage: usize, progress: f32) -> usize {
+    let front = "buildcraftenergy:blocks/mj_dynamo/front";
+    let facing = facing_matrix(facing);
+    let offset = progress * 0.5;
+    let travel = offset * 16.0;
+    let mut drawn = 0;
+    let whole = [[0.0, 0.0], [12.0, 0.0], [12.0, 12.0], [0.0, 12.0]];
+    let low = -4.0 + travel;
+    let top = travel - 0.016;
+    // The head's underside and its top, 12 by 12.
+    drawn += usize::from(engine_quad(
+        draw,
+        front,
+        facing,
+        [[-6.0, low, -6.0], [6.0, low, -6.0], [6.0, low, 6.0], [-6.0, low, 6.0]],
+        whole,
+        WHITE,
+    ));
+    drawn += usize::from(engine_quad(
+        draw,
+        front,
+        facing,
+        [[-6.0, top, 6.0], [6.0, top, 6.0], [6.0, top, -6.0], [-6.0, top, -6.0]],
+        whole,
+        WHITE,
+    ));
+    let light = draw.light();
+    for turn in 0..4 {
+        let matrix = multiply(facing, quarter_y(turn));
+        draw.set_light(light);
+        // The head's sides use the bottom four rows of the front texture.
+        drawn += usize::from(engine_quad(
+            draw,
+            front,
+            matrix,
+            [[-6.0, top, -6.0], [6.0, top, -6.0], [6.0, low, -6.0], [-6.0, low, -6.0]],
+            [[0.0, 12.0], [12.0, 12.0], [12.0, 16.0], [0.0, 16.0]],
+            WHITE,
+        ));
+        // The chamber wall the head uncovers: 10 wide, from the base up to the head.
+        if offset > 0.0001 {
+            drawn += usize::from(engine_quad(
+                draw,
+                CHAMBER,
+                matrix,
+                [[-5.0, -4.0 + travel, -5.0], [5.0, -4.0 + travel, -5.0], [5.0, -4.0, -5.0], [-5.0, -4.0, -5.0]],
+                [[3.0, 0.0], [13.0, 0.0], [13.0, travel], [3.0, travel]],
+                WHITE,
+            ));
+        }
+        // The two lit strips beside the trunk, full bright, shortening as the head rises.
+        draw.set_light(FULL_BRIGHT);
+        let u0 = STAGE_UV[stage.min(4)];
+        let bottom = offset * 6.0;
+        let v1 = 10.0 - offset * 12.0;
+        for (x0, x1) in [(-4.0, -2.0), (2.0, 4.0)] {
+            drawn += usize::from(engine_quad(
+                draw,
+                LIGHT,
+                matrix,
+                [[x0, 6.001, -4.001], [x1, 6.001, -4.001], [x1, bottom, -4.001], [x0, bottom, -4.001]],
+                [[u0, 4.0], [u0 + 2.0, 4.0], [u0 + 2.0, v1], [u0, v1]],
+                WHITE,
+            ));
+        }
+    }
+    draw.set_light(light);
+    drawn
+}

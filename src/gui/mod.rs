@@ -6,6 +6,7 @@
 
 pub mod data;
 pub mod demo;
+pub mod dynamo;
 pub mod engine;
 pub mod frame;
 pub mod ghost;

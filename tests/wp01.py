@@ -451,7 +451,9 @@ def items(game, checks):
         textures = list(own)
         for model in models:
             textures += model_textures(model)
-        absent = sorted({texture for texture in textures if texture_path(texture) is None})
+        # A `minecraft:` texture is the game's own, not the package's.
+        absent = sorted({texture for texture in textures
+                         if not texture.startswith("minecraft:") and texture_path(texture) is None})
         # A `neoforge:fluid_container` names its textures and needs no model id at all: Horizon
         # resolves that type itself (`horizon-assets` item_model.rs).
         if definition is None or not (models or own):
@@ -1151,10 +1153,10 @@ def pictures(game, checks):
                 len(drawn) == len(owned), sorted(set(owned) - set(drawn))[:8])
     # BCCE's texture goes beside the drawn icon for every id it has one for. The exception is the
     # fragile fluid shard, whose icon is two fluid layers rather than one picture
-    # (`neoforge:fluid_container`), so there is no single file to compare with.
+    # (`neoforge:fluid_container`), so there is no single file to compare with; the MJ converter is this port's own block.
     checks.that("pictures: BCCE's own texture is there to put beside "
                 "%d of the %d ids" % (len(textured), len(owned)),
-                len(textured) >= len(owned) - 1,
+                set(owned) - set(textured) <= {SHARD, "buildcraftcompat:mj_converter"},
                 {"textured": len(textured), "missing": sorted(set(owned) - set(textured))})
     # The chests are the picture's props; they go before the laser shots, which stand where one of
     # them was.
