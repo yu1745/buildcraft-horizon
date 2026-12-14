@@ -841,6 +841,17 @@ fn ensure_robot_id(host: &mut dyn ServerHost, dimension: &str, state: &mut Robot
     state.robot_id = id;
 }
 
+/// Whether `key` names a station in `dimension`'s book that is claimed by `robot_id`.
+fn station_is_bound(host: &mut dyn ServerHost, dimension: &str, key: StationKey, robot_id: i64) -> bool {
+    if let Ok(books) = BOOKS.lock()
+        && let Some(book) = books.get(dimension)
+    {
+        return book.stations.get(&key).is_some_and(|station| station.robot_id == robot_id);
+    }
+    let book = load_book_in(host, dimension);
+    book.stations.get(&key).is_some_and(|station| station.robot_id == robot_id)
+}
+
 // ---------------------------------------------------------------------------------------
 // Public access for 27/28 and the commands
 // ---------------------------------------------------------------------------------------
@@ -916,6 +927,13 @@ pub fn docked_robot(
 ) -> Option<(EntityRef, RobotState)> {
     let robot_id = station_holder(host, dimension, key)?;
     let entity = entity_by_robot_id(host, robot_id)?;
+    let in_dimension = robots()
+        .lock()
+        .ok()
+        .is_some_and(|table| table.get(&entity.id()).is_some_and(|hot| hot.dimension == dimension));
+    if !in_dimension {
+        return None;
+    }
     let state = state_of_in(host, dimension, entity)?;
     (state.current_station == Some(key)).then_some((entity, state))
 }
@@ -1337,20 +1355,10 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     let dimension = event.dimension.to_owned();
     let mut state = load_saved(host, entity);
     ensure_robot_id(host, &dimension, &mut state);
-    // A robot that changed dimension keeps no station of its old level unless the new level has
-    // one at the same coordinates (BCCE resolves stations through the current level's registry).
-    let book = book_snapshot_in(host, &dimension);
-    if state.current_station.is_some_and(|key| !book.stations.contains_key(&key)) {
-        state.current_station = None;
-        state.target = None;
-        state.stalled_ticks = 0;
-    }
-    if state.linked_station.is_some_and(|key| !book.stations.contains_key(&key)) {
-        state.linked_station = None;
-    }
-    if state.last_main_station.is_some_and(|key| !book.stations.contains_key(&key)) {
-        state.last_main_station = None;
-    }
+    // BCCE keeps `linkedStationIndex`/`dockingStationIndex` across a dimension change and resolves
+    // them through the current level's registry. Keep the saved coordinates here too: in another
+    // dimension they resolve to no station (runtime lookups use the current book), and on
+    // returning to the original level the main/docked station is found again.
     let _ = entity.set_rotation(host, state.aim_yaw, state.aim_pitch);
     let mut hot = LiveRobot {
         entity,
@@ -1454,7 +1462,11 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = true;
     }
 
-    if let Some(key) = hot.state.current_station
+    let docked_here = hot
+        .state
+        .current_station
+        .filter(|key| station_is_bound(host, &dimension, *key, hot.state.robot_id));
+    if let Some(key) = docked_here
         && let Some(center) = station_center(key)
     {
         let feet = [center[0], center[1] - ROBOT_HALF_SIZE, center[2]];

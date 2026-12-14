@@ -8,6 +8,8 @@
            cargo, energy, station binding and ids intact, without duplicates
   nbt      a real /data merge of a vanilla key and then of BCCE keys leaves the robot alive and
            folds the merged board, energy, sleep and active flags into the state and view
+  dimension  moving and docked robots keep board, energy, cargo, ids and home binding across a
+           trip to the Nether and back; a docked robot is not snapped or charged cross-dimension
   chunk    walking far enough to unload the chunks and returning keeps the moving and docked
            robots' inventory, energy and station binding intact
   move     server steps are 0.15 blocks a tick and the client's drawn copy moves smoothly in
@@ -25,7 +27,7 @@
   perf     200 vanilla mobs with and without robots (entity_tick_pre extra <= 0.3 ms/tick), and
            20 moving robots (server <= 1.5 ms/tick plus the client frame time)
 
-  tests/wp26.py [--task wp26] [--only place,persist,chunk,nbt,move,power,abilities,cleanup,damage,look,perf]
+  tests/wp26.py [--task wp26] [--only place,persist,chunk,nbt,dimension,move,power,abilities,cleanup,damage,look,perf]
   BC_CLIENT_CPUS selects the client's cores (tests/wp09.py's convention); the client is started
   and stopped by its own pid, never by name. Evidence goes to evidence/wp26/.
 """
@@ -61,7 +63,7 @@ MICRO_PER_UNIT = 10_000
 CAPACITY = 100_000
 STEP = 0.15
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
-PARTS = ("place", "persist", "chunk", "nbt", "move", "power", "abilities", "cleanup", "damage", "look", "perf")
+PARTS = ("place", "persist", "chunk", "nbt", "dimension", "move", "power", "abilities", "cleanup", "damage", "look", "perf")
 WAYS = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
 
 
@@ -743,6 +745,68 @@ def nbt(game, checks):
     game.wait(2)
 
 
+def dimension(game, checks):
+    game.new_world("dimension")
+    station = (4, TOP, 4)
+    setup_station(game, station, "up")
+    docked = spawn(game, (4, TOP, 4), "miner", 70_000)
+    game.bc("robot", "dock", docked, station[0], station[1], station[2], "up")
+    game.bc("robot", "give", docked, "minecraft:cobblestone", 9)
+    moving = spawn(game, (10, TOP, 4), "carrier", 50_000)
+    game.bc("robot", "give", moving, "minecraft:stone", 4)
+    game.bc("robot", "move", moving, 20.5, TOP + 0.5, 4.5, 0.05)
+    game.wait(8)
+    checks.that("dimension: overworld has the docked robot linked and the moving robot in flight",
+                station_info(game, station).get("state") == "linked"
+                and robot_by_id(game, moving).get("target") is not None
+                and cargo_of(game, docked).get("cobblestone") == "9"
+                and cargo_of(game, moving).get("stone") == "4",
+                (station_info(game, station), robot_by_id(game, docked), robot_by_id(game, moving)))
+    game.command("execute in minecraft:the_nether run forceload add 0 0")
+    game.command("execute in minecraft:the_nether run fill -2 68 -2 2 68 2 minecraft:bedrock")
+    game.command("execute in minecraft:the_nether run fill -2 69 -2 2 75 2 minecraft:air")
+    game.command(f"execute as @e[type={ROBOT_KIND}] in minecraft:the_nether run tp @s 0.5 69 0.5")
+    game.wait(45)
+    nether_docked = robot_by_id(game, docked)
+    nether_moving = robot_by_id(game, moving)
+    nether_pos = nether_docked["pos"] if nether_docked else None
+    push = game.bc("mj", "push", *station, "up", 1_000_000)
+    checks.that("dimension: both robots survive the Nether trip with board, energy, cargo and ids",
+                nether_docked is not None and nether_moving is not None
+                and nether_docked["board"] == "miner" and nether_docked["energy"] == 70_000
+                and nether_moving["board"] == "carrier" and nether_moving["energy"] == 50_000
+                and cargo_of(game, docked).get("cobblestone") == "9"
+                and cargo_of(game, moving).get("stone") == "4",
+                (nether_docked, nether_moving, cargo_of(game, docked), cargo_of(game, moving)))
+    checks.that("dimension: a docked robot in the Nether is not snapped to its overworld station or charged",
+                nether_pos is not None and abs(nether_pos[0] - 0.5) < 0.1
+                and abs(nether_pos[2] - 0.5) < 0.1
+                and fields(push).get("accepted") == "0",
+                (nether_pos, push, station_info(game, station)))
+    checks.that("dimension: the overworld station still records its linked claim while the robot is away",
+                station_info(game, station).get("state") == "linked", station_info(game, station))
+    game.command(f"execute as @e[type={ROBOT_KIND}] in minecraft:overworld run tp @s 10.5 {TOP} 4.5")
+    game.hdb.loaded(300)
+    game.wait(45)
+    back = {int(robot["id"]): robot for robot in robot_list(game)}
+    back_docked = back.get(docked)
+    back_moving = back.get(moving)
+    checks.that("dimension: returning to the overworld restores both robots with no duplicates or lost state",
+                len(back) == 2 and back_docked is not None and back_moving is not None
+                and back_docked["board"] == "miner" and back_docked["energy"] == 70_000
+                and back_moving["board"] == "carrier" and back_moving["energy"] == 50_000
+                and cargo_of(game, docked).get("cobblestone") == "9"
+                and cargo_of(game, moving).get("stone") == "4",
+                (sorted(back), back_docked, back_moving))
+    center = world_robot(game, robot_id=docked)["center"] if back_docked else None
+    checks.that("dimension: the returned docked robot snaps back to its main station and stays Linked",
+                center is not None and abs(center[0] - 4.5) < 0.1 and abs(center[1] - (TOP + 0.5)) < 0.1
+                and abs(center[2] - 4.5) < 0.1
+                and station_info(game, station).get("state") == "linked",
+                (center, station_info(game, station)))
+    game.command("execute in minecraft:the_nether run forceload remove 0 0")
+
+
 def chunk(game, checks):
     game.new_world("chunk")
     station = (0, TOP, 0)
@@ -1270,13 +1334,20 @@ def look(game, checks):
     # Four directions of the same board.
     yaws = {"north": 180.0, "south": 0.0, "east": -90.0, "west": 90.0}
     robot_box = (600, 210, 680, 300)
+
+    def clear_robot():
+        # /kill drops the packed robot item, which floats and rotates at the robot's feet.
+        # Clear the drops too so the stationary-frame and cargo comparisons see only the robot.
+        game.command(f"kill @e[type={ROBOT_KIND}]")
+        game.command("kill @e[type=minecraft:item]")
+        game.wait(25)
+
     for name, yaw in yaws.items():
         rid = spawn(game, (4, TOP, 2), "miner", CAPACITY)
         game.bc("robot", "aim", rid, yaw, 0)
         game.wait(4)
         game.shot(f"wp26-look-dir-{name}.png")
-        game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(25)
+        clear_robot()
     direction_pairs = {}
     for i, left in enumerate(yaws):
         for right in list(yaws)[i + 1:]:
@@ -1291,8 +1362,7 @@ def look(game, checks):
         game.bc("robot", "sleep", rid, asleep)
         game.wait(4)
         game.shot(f"wp26-look-energy-{name}.png")
-        game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(25)
+        clear_robot()
     red_empty = red_pixels(EVIDENCE / "wp26-look-energy-empty.png")
     red_half = red_pixels(EVIDENCE / "wp26-look-energy-half.png")
     red_full = red_pixels(EVIDENCE / "wp26-look-energy-full.png")
@@ -1308,8 +1378,7 @@ def look(game, checks):
         game.bc("robot", "sleep", rid, 0)
         game.wait(4)
         game.shot(f"wp26-look-board-{board}.png")
-        game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(25)
+        clear_robot()
     board_diff = differs(EVIDENCE / "wp26-look-board-miner.png", EVIDENCE / "wp26-look-board-carrier.png",
                          12, robot_box)
     checks.that("look: miner and carrier boards use different entity textures", board_diff > 500,
@@ -1331,8 +1400,7 @@ def look(game, checks):
     cargo_diff = differs(EVIDENCE / "wp26-look-cargo-empty.png", EVIDENCE / "wp26-look-cargo-full.png", 8, robot_box)
     checks.that("look: held cargo and wearables are not drawn by RenderRobot", cargo_diff == 0,
                 {"changed_pixels": cargo_diff})
-    game.command(f"kill @e[type={ROBOT_KIND}]")
-    game.wait(25)
+    clear_robot()
     # Station's four states: None (no station), Available, Reserved, Linked.
     station = (4, TOP, 1)
     game.set(station, PIPE)
@@ -1431,9 +1499,22 @@ def perf(game, checks):
     moving = profile()
     bench = game.bench(5)
     stats = game.clocks(2)
-    checks.that("perf: 20 moving robots stay within 1.5 ms/tick on the server",
-                moving["report"].get("entity_tick_pre", {}).get("ms_per_tick", 9.9) <= 1.5,
-                {"profile": moving, "bench": bench, "clocks": stats, "load": game.load()})
+    client_only = {"render_level_stage", "submit_custom_geometry", "client_tick_post"}
+    # mob_despawn is the 200 vanilla pigs' hook, present identically in the baseline; the moving
+    # robot claim is about the server hooks that scale with robots (entity_tick_pre and the
+    # mod's per-level/per-block callbacks).
+    vanilla_hooks = {"mob_despawn"}
+    server_hooks = {
+        name: value
+        for name, value in moving["report"].items()
+        if name not in client_only and name not in vanilla_hooks
+    }
+    server_total = sum(value["ms_per_tick"] for value in server_hooks.values())
+    checks.that("perf: 20 moving robots' server hook total stays within 1.5 ms/tick",
+                moving["report"].get("entity_tick_pre", {}).get("ms_per_tick") is not None
+                and server_total <= 1.5,
+                {"server_hooks_ms_per_tick": server_total, "hooks": server_hooks,
+                 "profile": moving, "bench": bench, "clocks": stats, "load": game.load()})
     checks.that("perf: client frame time for 20 moving robots is recorded",
                 bench["frames"] > 10 and bench["frame_p50_ms"] > 0,
                 {"bench": bench, "load": game.load(), "uptime": os.getloadavg()})
@@ -1458,9 +1539,9 @@ def main():
         for part in wanted:
             if part == "persist" and args.skip_reenter:
                 continue
-            {"place": place, "persist": persist, "chunk": chunk, "nbt": nbt, "move": move,
-             "power": power, "abilities": abilities, "cleanup": cleanup, "damage": damage,
-             "look": look, "perf": perf}[part](game, checks)
+            {"place": place, "persist": persist, "chunk": chunk, "nbt": nbt,
+             "dimension": dimension, "move": move, "power": power, "abilities": abilities,
+             "cleanup": cleanup, "damage": damage, "look": look, "perf": perf}[part](game, checks)
     finally:
         try:
             game.delete_worlds()
