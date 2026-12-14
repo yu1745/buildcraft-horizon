@@ -105,6 +105,13 @@ pub fn drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
     entity::living_drops(host, event);
 }
 
+pub fn living_incoming_damage(
+    level: &mut dyn LevelRandomHost,
+    event: &mut LivingIncomingDamageEvent<'_>,
+) -> Flow {
+    entity::living_incoming_damage(level, event)
+}
+
 pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
     let click = *event.click;
     let Some(stack) = click.stack else { return Flow::Continue };

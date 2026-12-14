@@ -12,9 +12,9 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::*;
 
 use super::core::{
-    board_by_id, board_by_key, step_toward, Battery, RobotView, StationBook, StationKey,
+    board_by_id, board_by_key, damage_units, step_toward, Battery, RobotView, StationBook, StationKey,
     StationState, CARGO_SLOTS, DEFAULT_CAPACITY, MAX_WEARABLES, MOVE_SPEED, NULL_ROBOT_ID,
-    MAX_CHARGE_MICRO_PER_TICK, RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE,
+    MAX_CHARGE_MICRO_PER_TICK, RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE, Wearable,
 };
 
 pub const MOD: &str = "buildcraftrobotics";
@@ -38,6 +38,18 @@ static TOUCHED: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTr
 /// Every dimension's live station book. The attachment is written on every change, so this cache
 /// is only a decode shortcut; it is dropped when the level unloads or the server stops.
 static BOOKS: LazyLock<Mutex<BTreeMap<String, StationBook>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Source entities BCCE's `hurt` refuses: enemies (`instanceof Enemy`) and falling blocks, by
+/// dimension and entity id, learned at `entity_join_level` (the damage hook has no entity lookup).
+static HOSTILE: LazyLock<Mutex<BTreeMap<(String, u32), Hostile>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+/// Robots whose battery could not absorb a hit; converted to drops on their next tick (the damage
+/// hook's level host cannot spawn or discard).
+static CONVERT: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hostile {
+    Enemy,
+    FallingBlock,
+}
 
 fn robots() -> &'static Mutex<BTreeMap<u32, LiveRobot>> {
     &ROBOTS
@@ -554,7 +566,53 @@ struct LiveRobot {
     dimension: String,
     state: RobotState,
     view: Option<RobotView>,
+    wearables: Vec<Wearable>,
     dirty: bool,
+}
+
+/// BCCE `ArmorItem.getDefense()`: the `minecraft:armor` add-value attribute of an armor stack.
+/// `None` for a non-armor item (BCCE's `instanceof ArmorItem` test).
+fn armor_defense(host: &dyn Host, stack: &ItemStack) -> Option<i32> {
+    let component = ComponentId::new("minecraft:attribute_modifiers")?;
+    let resource = ItemResource::of(stack);
+    let Tag::List(entries) = resource.value(host, &component)? else { return None };
+    let mut total = 0.0f64;
+    let mut armor = false;
+    for entry in entries {
+        let Tag::Compound(entry) = entry else { continue };
+        let Some(Tag::String(kind)) = entry.get(&"type".into()) else { continue };
+        if kind.to_string_lossy() != "minecraft:armor" {
+            continue;
+        }
+        armor = true;
+        let amount = match entry.get(&"amount".into()) {
+            Some(Tag::Double(bits)) => f64::from_bits(*bits),
+            Some(Tag::Float(bits)) => f64::from(f32::from_bits(*bits)),
+            Some(Tag::Int(value)) => f64::from(*value),
+            Some(Tag::Short(value)) => f64::from(*value),
+            _ => 0.0,
+        };
+        let add = match entry.get(&"operation".into()) {
+            Some(Tag::String(operation)) => operation.to_string_lossy() == "add_value",
+            None => true,
+            _ => false,
+        };
+        if add {
+            total += amount;
+        }
+    }
+    armor.then(|| total.round() as i32)
+}
+
+fn wearables_meta(host: &dyn Host, state: &RobotState) -> Vec<Wearable> {
+    state
+        .wearables
+        .iter()
+        .map(|stack| match armor_defense(host, stack) {
+            Some(defense) => Wearable::Armor(defense),
+            None => Wearable::Other,
+        })
+        .collect()
 }
 
 fn view_of(state: &RobotState) -> RobotView {
@@ -628,8 +686,10 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
         dimension: dimension.to_owned(),
         state,
         view: None,
+        wearables: Vec::new(),
         dirty: false,
     };
+    hot.wearables = wearables_meta(&*host, &hot.state);
     sync_view(host, &mut hot);
     hot
 }
@@ -663,6 +723,7 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
             let mut hot = hot;
             if take_touched(entity) {
                 hot.state = load_saved(host, entity);
+                hot.wearables = wearables_meta(&*host, &hot.state);
                 hot.dirty = false;
             }
             let pos = hot.entity.position(&*host).unwrap_or([0.0; 3]);
@@ -788,10 +849,12 @@ pub fn with_state_in<R>(
     };
     if take_touched(entity) {
         hot.state = load_saved(host, entity);
+        hot.wearables = wearables_meta(&*host, &hot.state);
         hot.dirty = false;
     }
     let before_view = view_of(&hot.state);
     let answer = edit(&mut hot.state);
+    hot.wearables = wearables_meta(&*host, &hot.state);
     if view_of(&hot.state) != before_view {
         sync_view(host, &mut hot);
     }
@@ -815,6 +878,7 @@ pub fn state_of_in(
         let mut hot = hot;
         if take_touched(entity) {
             hot.state = load_saved(host, entity);
+            hot.wearables = wearables_meta(&*host, &hot.state);
             hot.dirty = false;
         }
         let state = hot.state.clone();
@@ -1108,8 +1172,25 @@ pub fn clear_all(host: &mut dyn ServerHost) {
 // Hooks
 // ---------------------------------------------------------------------------------------
 
+fn remember_hostile(dimension: &str, entity: u32, kind: Hostile) {
+    if let Ok(mut map) = HOSTILE.lock() {
+        map.insert((dimension.to_owned(), entity), kind);
+    }
+}
+
+fn forget_hostile(dimension: &str, entity: u32) {
+    if let Ok(mut map) = HOSTILE.lock() {
+        map.remove(&(dimension.to_owned(), entity));
+    }
+}
+
 pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     if event.kind != KIND {
+        if event.kind == "minecraft:falling_block" {
+            remember_hostile(event.dimension, event.entity, Hostile::FallingBlock);
+        } else if host.entity_type_is_enemy(event.kind) {
+            remember_hostile(event.dimension, event.entity, Hostile::Enemy);
+        }
         return;
     }
     let Some(entity) = host.entity(event.entity) else { return };
@@ -1123,14 +1204,30 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
     let dimension = event.dimension.to_owned();
     let mut state = load_saved(host, entity);
     ensure_robot_id(host, &dimension, &mut state);
+    // A robot that changed dimension keeps no station of its old level unless the new level has
+    // one at the same coordinates (BCCE resolves stations through the current level's registry).
+    let book = book_snapshot_in(host, &dimension);
+    if state.current_station.is_some_and(|key| !book.stations.contains_key(&key)) {
+        state.current_station = None;
+        state.target = None;
+        state.stalled_ticks = 0;
+    }
+    if state.linked_station.is_some_and(|key| !book.stations.contains_key(&key)) {
+        state.linked_station = None;
+    }
+    if state.last_main_station.is_some_and(|key| !book.stations.contains_key(&key)) {
+        state.last_main_station = None;
+    }
     let _ = entity.set_rotation(host, state.aim_yaw, state.aim_pitch);
     let mut hot = LiveRobot {
         entity,
         dimension,
         state,
         view: None,
+        wearables: Vec::new(),
         dirty: false,
     };
+    hot.wearables = wearables_meta(&*host, &hot.state);
     save_state(host, hot.entity, &hot.state);
     sync_view(host, &mut hot);
     put_hot(hot);
@@ -1138,8 +1235,10 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
 
 pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
     if event.kind != KIND {
+        forget_hostile(event.dimension, event.entity);
         return;
     }
+    forget_hostile(event.dimension, event.entity);
     let dimension = event.dimension.to_owned();
     if let Some(mut hot) = take_hot(event.entity) {
         let robot_id = hot.state.robot_id;
@@ -1158,8 +1257,18 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
 }
 
 pub fn level_unloaded(dimension: &str) {
+    let mut gone = Vec::new();
     if let Ok(mut table) = robots().lock() {
+        gone.extend(table.values().filter(|hot| hot.dimension == dimension).map(|hot| hot.entity.id()));
         table.retain(|_, hot| hot.dimension != dimension);
+    }
+    if let Ok(mut convert) = CONVERT.lock() {
+        for id in gone {
+            convert.remove(&id);
+        }
+    }
+    if let Ok(mut map) = HOSTILE.lock() {
+        map.retain(|(dim, _), _| dim != dimension);
     }
     forget_book(dimension);
 }
@@ -1192,7 +1301,14 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
     }
     if take_touched(entity) {
         hot.state = load_saved(host, entity);
+        hot.wearables = wearables_meta(&*host, &hot.state);
         hot.dirty = false;
+    }
+    if take_convert(id) {
+        let state = hot.state.clone();
+        convert_to_items(host, &dimension, entity, &state);
+        drop(hot);
+        return Flow::Cancel;
     }
 
     let lost = hot.state.battery.tick_loss();
@@ -1294,6 +1410,70 @@ pub fn despawn(event: &mut MobDespawnEvent<'_>) {
     }
 }
 
+fn take_convert(entity: u32) -> bool {
+    CONVERT.lock().ok().is_some_and(|mut queue| queue.remove(&entity))
+}
+
+fn convert_to_items(host: &mut dyn ServerHost, dimension: &str, entity: EntityRef, state: &RobotState) {
+    let center = entity
+        .position(&*host)
+        .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]])
+        .unwrap_or([0.0; 3]);
+    for stack in drops_for_state(host, dimension, state) {
+        drop_at(host, dimension, center, stack);
+    }
+    let _ = entity.discard(host);
+    take_touched(entity);
+}
+
+/// `Hooks::living_incoming_damage`: BCCE `EntityRobot.hurt`. Refuses sources with no causing
+/// entity, falling blocks, enemies and a docked robot; bills the hit to the battery after the
+/// wearables' armor reduction, or converts the robot to its drops when the battery cannot pay.
+/// The damage itself is always canceled so the 1-point mob health never drops; a conversion that
+/// needs the server host (spawning drops, discarding) is queued for the robot's next tick.
+pub fn living_incoming_damage(
+    _level: &mut dyn LevelRandomHost,
+    event: &mut LivingIncomingDamageEvent<'_>,
+) -> Flow {
+    if event.kind != KIND || event.cancelled {
+        return Flow::Continue;
+    }
+    let Ok(entity_id) = u32::try_from(event.entity) else { return Flow::Continue };
+    let Some(mut hot) = take_hot(entity_id) else { return Flow::Continue };
+    if hot.state.current_station.is_some() {
+        put_hot(hot);
+        return Flow::Cancel;
+    }
+    let causing = event.source.causing;
+    let damage_type = event.source.damage_type;
+    let falling = matches!(
+        damage_type,
+        "minecraft:falling_block" | "minecraft:falling_anvil" | "minecraft:falling_stalactite"
+    );
+    let hostile = causing > 0
+        && HOSTILE
+            .lock()
+            .ok()
+            .is_some_and(|map| map.contains_key(&(hot.dimension.clone(), causing as u32)));
+    if causing == 0 || falling || hostile {
+        put_hot(hot);
+        return Flow::Cancel;
+    }
+    let amount = event.container.new_damage();
+    let energy = damage_units(amount, hot.wearables.iter().copied());
+    if hot.state.battery.survives_hit(energy) {
+        hot.state.battery.stored -= energy;
+        hot.dirty = true;
+        put_hot(hot);
+    } else {
+        if let Ok(mut queue) = CONVERT.lock() {
+            queue.insert(entity_id);
+        }
+        put_hot(hot);
+    }
+    Flow::Cancel
+}
+
 fn can_manage(state: &RobotState, host: &dyn Host, player: PlayerRef) -> bool {
     if state.owner_id.is_empty() || state.owner_id == super::item::uuid_string(player.uuid()) {
         return true;
@@ -1387,7 +1567,7 @@ fn drop_at(host: &mut dyn ServerHost, dimension: &str, center: [f64; 3], stack: 
 }
 
 fn is_wearable(host: &dyn Host, stack: &ItemStack) -> bool {
-    ItemResource::of(stack).equippable_slot(host).is_some()
+    armor_defense(host, stack).is_some()
 }
 
 pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
@@ -1505,5 +1685,11 @@ pub fn reset() {
     }
     if let Ok(mut touched) = TOUCHED.lock() {
         touched.clear();
+    }
+    if let Ok(mut map) = HOSTILE.lock() {
+        map.clear();
+    }
+    if let Ok(mut convert) = CONVERT.lock() {
+        convert.clear();
     }
 }

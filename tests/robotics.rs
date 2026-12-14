@@ -83,6 +83,15 @@ fn battery_set_and_tick_loss_and_damage() {
     // One diamond chestplate (defense 8): 2600 * 2 / (2 + 8) = 520.
     assert_eq!(damage_units(1.0, [Wearable::Armor(8)]), 520);
     assert_eq!(damage_units(1.0, [Wearable::Other]), 1_820);
+    // Integer truncation after each wearable, in list order, as BCCE's loop does.
+    assert_eq!(damage_units(1.0, [Wearable::Armor(8), Wearable::Armor(8)]), 104);
+    assert_eq!(damage_units(1.0, [Wearable::Armor(8), Wearable::Other]), 364);
+    assert_eq!(damage_units(1.0, [Wearable::Armor(3), Wearable::Other]), 728);
+    // BCCE requires stored - energy > 0 to survive: leaving exactly 0 converts to items.
+    let battery = Battery::with_stored(DEFAULT_CAPACITY, 2_600);
+    assert!(!battery.survives_hit(2_600));
+    assert!(battery.survives_hit(2_599));
+    assert!(!Battery::with_stored(DEFAULT_CAPACITY, 0).survives_hit(0));
 }
 
 #[test]

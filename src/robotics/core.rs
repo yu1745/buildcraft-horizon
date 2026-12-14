@@ -217,6 +217,12 @@ impl Battery {
         self.stored -= lost;
         lost
     }
+
+    /// `EntityRobot.hurt`: `battery.getStored() - energy > 0` survives the hit, otherwise the
+    /// robot converts to its drops. Floor is strict: exactly zero left converts.
+    pub fn survives_hit(&self, energy: i64) -> bool {
+        self.stored - energy > 0
+    }
 }
 
 fn ceil_div(value: i64, divisor: i64) -> i64 {

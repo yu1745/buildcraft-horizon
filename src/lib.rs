@@ -69,6 +69,14 @@ impl Hooks for BuildCraft {
         Flow::Continue
     }
 
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn LevelRandomHost,
+        event: &mut LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        robotics::living_incoming_damage(level, event)
+    }
+
     fn entity_interact(&self, host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
         robotics::interact(host, event)
     }
