@@ -26,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render", "products", "persist")
+PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow")
 STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
@@ -1047,6 +1047,182 @@ def persist(game, checks):
     return world
 
 
+def item_entities(game, radius=12):
+    found = {}
+    for entity in game.raw("entities", radius, timeout=30).get("entities", []):
+        if entity.get("kind") == "item":
+            item = entity.get("item") or {}
+            item_id = item.get("item")
+            if item_id:
+                found[item_id] = found.get(item_id, 0) + int(item.get("count", 0))
+    return found
+
+
+def table_state(game, pos):
+    return game.command(f"bc silicon state {pos[0]} {pos[1]} {pos[2]}")[0]
+
+
+def inv_dump(game, pos):
+    return game.command(f"bc inv dump {pos[0]} {pos[1]} {pos[2]}")[0]
+
+
+def flow(game, checks):
+    world = game.new_world("flow")
+    game.wait(3)
+
+    # 1. Two saved recipes rotate: one lens each, white then red, then back to the still-stocked
+    # white recipe.
+    table, chest = (0, TOP, 0), (1, TOP, 0)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.set(chest, "minecraft:chest")
+    game.wait(3)
+    for item, count in (("minecraft:white_stained_glass", 2), ("minecraft:red_stained_glass", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table}: {filled}")
+    game.wait(10)
+    discovered = table_state(game, table)
+    checks.that("flow: both lens recipes are discovered from the table's inputs",
+                "lens/regular/white:0" in discovered and "lens/regular/red:0" in discovered, discovered)
+    game.command(f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/lens/regular/white")
+    game.wait(4)
+    game.command(f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/lens/regular/red")
+    game.wait(6)
+    both = table_state(game, table)
+    checks.that("flow: with no active recipe the first saved-enough recipe becomes active",
+                "lens/regular/white:3" in both and "lens/regular/red:2" in both
+                and "target=500000000" in both, both)
+    push(game, table, "up", 500_000_000)
+    game.wait(8)
+    first = inv_dump(game, chest)
+    after_first = table_state(game, table)
+    checks.that("flow: the first 500 MJ crafts the white lens and rotates the active recipe to red",
+                "Damage:0" in flat_snbt(first) and "Damage:14" not in flat_snbt(first)
+                and "lens/regular/red:3" in after_first and "lens/regular/white:2" in after_first
+                and "target=500000000" in after_first, (first, after_first))
+    push(game, table, "up", 500_000_000)
+    game.wait(8)
+    second = inv_dump(game, chest)
+    after_second = table_state(game, table)
+    checks.that("flow: the next 500 MJ crafts the red lens, consumes its glass and activates white again",
+                "Damage:0" in flat_snbt(second) and "Damage:14" in flat_snbt(second)
+                and "lens/regular/white:3" in after_second and "lens/regular/red:1" in after_second,
+                (second, after_second))
+    # 2. A shortage stops the table and the laser; refilling resumes it.
+    table2, chest2, laser2 = (4, TOP, 0), (5, TOP, 0), (2, TOP, 0)
+    game.set(table2, "buildcraftsilicon:assembly_table")
+    game.set(chest2, "minecraft:chest")
+    filled = game.command(f"bc inv fill {table2[0]} {table2[1]} {table2[2]} center minecraft:white_stained_glass 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not put glass into {table2}: {filled}")
+    game.wait(8)
+    game.command(f"bc silicon save {table2[0]} {table2[1]} {table2[2]} buildcraftsilicon:assembly/lens/regular/white")
+    game.wait(5)
+    push(game, table2, "up", 200_000_000)
+    game.wait(4)
+    partial = table_state(game, table2)
+    checks.that("flow: the table holds partial progress before the ingredient is removed",
+                "power=200000000" in partial and "target=500000000" in partial, partial)
+    game.set(laser2, "buildcraftsilicon:laser[facing=east]")
+    game.wait(4)
+    push(game, laser2, "up", 1_024_000_000)
+    game.wait(6)
+    laser_before = parse_laser(game, laser2)
+    game.command(f"bc inv empty {table2[0]} {table2[1]} {table2[2]}")
+    game.wait(8)
+    stopped = table_state(game, table2)
+    laser_stopped = parse_laser(game, laser2)
+    game.wait(12)
+    laser_after = parse_laser(game, laser2)
+    refused = push(game, table2, "up", 100_000_000)
+    stopped_again = table_state(game, table2)
+    checks.that("flow: removing the ingredient clears target and power, stops the laser and refuses MJ",
+                "power=0" in stopped and "target=0" in stopped
+                and "lens/regular/white:1" in stopped
+                and laser_stopped["target"] is None
+                and laser_after["battery"] == laser_stopped["battery"]
+                and refused.get("accepted") == 0 and "power=0" in stopped_again,
+                (stopped, laser_before["line"], laser_stopped["line"], laser_after["line"], refused))
+    filled = game.command(f"bc inv fill {table2[0]} {table2[1]} {table2[2]} center minecraft:white_stained_glass 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not refill {table2}: {filled}")
+    game.wait(20)
+    resumed = table_state(game, table2)
+    laser_resumed = parse_laser(game, laser2)
+    checks.that("flow: refilling the ingredient re-activates the recipe and the laser resumes",
+                "lens/regular/white:3" in resumed and "target=500000000" in resumed
+                and laser_resumed["target"] == table2
+                and laser_resumed["battery"] < laser_after["battery"],
+                (resumed, laser_after["line"], laser_resumed["line"]))
+    push(game, table2, "up", 500_000_000)
+    game.wait(8)
+    chest2_dump = inv_dump(game, chest2)
+    checks.that("flow: after refilling and finishing, the lens reaches the chest and the input is gone",
+                "buildcraftsilicon:plug/lens" in chest2_dump
+                and not stack_ids(game.raw("container", *table2, timeout=30)["slots"]),
+                chest2_dump)
+    game.set(laser2, "minecraft:air")
+
+    # 3. Output through an item pipe to a chest: eight white wires appear intact, nothing left behind.
+    table3, pipe3, chest3 = (4, TOP, 8), (5, TOP, 8), (6, TOP, 8)
+    game.set(table3, "buildcraftsilicon:assembly_table")
+    game.set(pipe3, STONE_PIPE)
+    game.set(chest3, "minecraft:chest")
+    game.wait(4)
+    for item, count in (("minecraft:redstone", 1), ("minecraft:white_dye", 1)):
+        filled = game.command(f"bc inv fill {table3[0]} {table3[1]} {table3[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table3}: {filled}")
+    game.wait(8)
+    game.command(f"bc silicon save {table3[0]} {table3[1]} {table3[2]} buildcraftsilicon:assembly/wire/white")
+    game.wait(5)
+    save_and_power(game, table3, "buildcraftsilicon:assembly/wire/white", 5_000_000_000)
+    pipe_dump = ""
+    for _ in range(40):
+        game.wait(4)
+        pipe_dump = inv_dump(game, chest3)
+        if "buildcrafttransport:wire/white" in pipe_dump:
+            break
+    checks.that("flow: a wire recipe delivered through an item pipe reaches the chest as all eight wires",
+                "buildcrafttransport:wire/white" in pipe_dump
+                and re.search(r"count:8[,}]", flat_snbt(pipe_dump)) is not None,
+                pipe_dump)
+    table3_slots = game.raw("container", *table3, timeout=30)["slots"]
+    checks.that("flow: the pipe output conserves the recipe count and leaves no input behind",
+                not stack_ids(table3_slots) and sum(item_entities(game).values()) == 0,
+                (stack_ids(table3_slots), item_entities(game)))
+    game.set(pipe3, "minecraft:air")
+    game.set(chest3, "minecraft:air")
+    game.set(table3, "minecraft:air")
+
+    # 4. Nowhere to go: the same lens output drops as an item entity with the right count.
+    table4 = (-4, TOP, 8)
+    game.set((table4[0], TOP - 1, table4[2] + 1), "minecraft:stone")
+    game.set((table4[0], TOP - 1, table4[2] + 2), "minecraft:stone")
+    game.stand(table4[0], TOP, table4[2] + 2)
+    game.raw("command", "gamemode survival", timeout=30)
+    game.wait(3)
+    game.set(table4, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    game.command(f"bc inv fill {table4[0]} {table4[1]} {table4[2]} center minecraft:white_stained_glass 1")
+    game.wait(8)
+    game.command(f"bc silicon save {table4[0]} {table4[1]} {table4[2]} buildcraftsilicon:assembly/lens/regular/white")
+    game.wait(5)
+    push(game, table4, "up", 500_000_000)
+    dropped = {}
+    for _ in range(30):
+        game.wait(4)
+        dropped = item_entities(game)
+        if dropped:
+            break
+    dropped_table = game.raw("container", *table4, timeout=30)["slots"]
+    checks.that("flow: with no acceptor the lens drops at the table, once, and the input is consumed",
+                dropped == {"buildcraftsilicon:plug/lens": 1}
+                and not stack_ids(dropped_table),
+                (dropped, stack_ids(dropped_table)))
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -1077,6 +1253,8 @@ def main():
             products(game, checks)
         if "persist" in parts:
             persist(game, checks)
+        if "flow" in parts:
+            flow(game, checks)
     finally:
         try:
             game.delete_worlds()
