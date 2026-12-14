@@ -332,6 +332,22 @@ pub struct Step {
     pub changed: bool,
 }
 
+/// What a save must record: the fluid, each section's amount, cooldown and delay ring. The ring's
+/// `current_time` is a phase, not state; a static pipe must not be written every tick because its
+/// pointer moved. Anything that changes an amount, a cooldown or a delayed amount does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionSnapshot {
+    pub amount: u32,
+    pub ticks: i32,
+    pub incoming: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot<F: Fluid> {
+    pub fluid: Option<F>,
+    pub sections: [SectionSnapshot; 7],
+}
+
 /// The world a pipe pushes into: whether a face can take fluid at all (a fluid pipe, or a block
 /// with a fluid capability) and how much it took.
 pub trait Push<F: Fluid> {
@@ -412,6 +428,21 @@ impl<F: Fluid> Pipe<F> {
 
     pub fn total(&self) -> u32 {
         self.sections.iter().map(|section| section.amount).sum()
+    }
+
+    /// The state a save has to keep, ignoring only the ring's phase.
+    pub fn snapshot(&self) -> Snapshot<F> {
+        Snapshot {
+            fluid: self.fluid.clone(),
+            sections: std::array::from_fn(|index| {
+                let section = &self.sections[index];
+                SectionSnapshot {
+                    amount: section.amount,
+                    ticks: section.ticks,
+                    incoming: section.incoming.clone(),
+                }
+            }),
+        }
     }
 
     /// `setFluid`: the delay ring starts over, and every direction with it.
@@ -1221,6 +1252,52 @@ mod tests {
         }
         assert_eq!(sink.taken[5], 0, "fluid crossed an unconnected face");
         assert_eq!(pipe.total(), 80, "the fluid stayed inside the pipe");
+    }
+
+    #[test]
+    fn a_steady_pipe_changes_its_ring_without_changing_an_amount_or_direction() {
+        // The old save condition was the client's `step.changed`: every amount and direction
+        // against the last send. A pipe whose sections sit still while its delay ring matures
+        // changes what a save must keep, yet `step.changed` stays false.
+        let mut pipe = pipe("gold_fluid");
+        pipe.fluid = Some(WATER);
+        pipe.connected = 0;
+        pipe.sections[CENTER].amount = pipe.params.capacity;
+        pipe.sections[5].amount = 10;
+        pipe.sections[5].incoming = vec![5, 5];
+        pipe.sections[5].incoming_total = 10;
+        pipe.mark_sent();
+        let mut saved = pipe.snapshot();
+        let mut stale = 0;
+        for _ in 0..4 {
+            let step = pipe.tick(&mut Barrel::new(0));
+            let now = pipe.snapshot();
+            if now != saved {
+                if !step.changed {
+                    stale += 1;
+                }
+                saved = now;
+            }
+            assert_eq!(saved, pipe.snapshot(), "the flush never lagged the pipe");
+        }
+        assert!(stale > 0, "no tick changed the ring while `step.changed` stayed false");
+        assert_eq!(pipe.sections[5].amount, 10, "no amount moved in this test");
+        assert_eq!(pipe.sections[5].ticks, 0, "no direction moved in this test");
+    }
+
+    #[test]
+    fn the_save_snapshot_ignores_the_ring_phase_but_sees_a_swinging_amount() {
+        // A static pipe's `current_time` moves every tick; that alone must not cause a write.
+        // An amount that goes 50 → 60 → 50 changes what is saved every time.
+        let mut pipe = pipe("gold_fluid");
+        pipe.sections[0].amount = 50;
+        let base = pipe.snapshot();
+        pipe.sections[0].current_time = 1;
+        assert_eq!(pipe.snapshot(), base, "the phase alone is not saved state");
+        pipe.sections[0].amount = 60;
+        assert_ne!(pipe.snapshot(), base, "60 mB is not 50 mB");
+        pipe.sections[0].amount = 50;
+        assert_eq!(pipe.snapshot(), base, "back at 50 mB the saved state is the same again");
     }
 
     #[test]

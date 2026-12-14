@@ -79,7 +79,7 @@ KINDS = [
 ]
 
 PARTS = ("rates", "connect", "wood", "diamond", "wooddiamond", "iron", "clay", "void",
-         "conserve", "persist", "saveflow", "plugged", "cauldron", "render", "perf")
+         "conserve", "persist", "saveflow", "rollback", "plugged", "cauldron", "render", "perf")
 
 
 class Game:
@@ -736,6 +736,44 @@ def plugged(game, checks):
                 {"blocked": blocked, "free": free, "pipe": probe(game, pipe_at)})
 
 
+def rollback(game, checks):
+    """Review item 3: an insert through the fluid capability is rolled back; the next
+    read-modify-write must reload the attachment first, so the rolled-back fluid cannot
+    reappear or be copied. `bc fpipe abort` runs the real `Face::insert` in an aborted host
+    transaction; `bc fpipe push` is the same `fill_face` a neighbouring pipe uses."""
+    game.new_world("rollback")
+    here, west, east = (0, TOP, 4), (-1, TOP, 4), (1, TOP, 4)
+    game.setblock(here, pipe("gold_fluid"))
+    game.setblock(west, TANK)
+    game.setblock(east, TANK)
+    game.wait(20)
+    game.command(f"bc fluid set {west[0]} {west[1]} {west[2]} water 16000")
+    game.command(f"bc fluid set {east[0]} {east[1]} {east[2]} water 16000")
+    game.bc("fpipe", "seed", *here, "water", 500)
+    # The centre→face move sets an output cooldown; `Section.fill` only takes input once it has
+    # walked back to zero (60 ticks).
+    game.wait(70)
+    line = ""
+    before = after = inserted = 0
+    for _ in range(8):
+        line = game.bc("fpipe", "abort", *here, "center", "water", 80)
+        before, after, inserted = (int(value) for value in
+                                   re.search(r"before=(\d+) after=(\d+) inserted=(\d+)", line).groups())
+        if inserted > 0:
+            break
+        # The centre's per-tick slot may already hold a move this tick; try another tick.
+        game.wait(5)
+    # The aborted insert left 80 in the table but not in the attachment; this push reloads the
+    # attachment first, so the total grows by 80 once, not twice.
+    game.bc("fpipe", "push", *here, "west", "water", 80)
+    total = probe(game, here)["total"]
+    checks.that("rollback: an aborted capability insert is reloaded before the next neighbour write",
+                0 < inserted <= 80 and after == before + inserted and total == before + 80
+                and tank(game, west)["amount"] == 16000 and tank(game, east)["amount"] == 16000,
+                {"abort": line, "total": total, "pipe": probe(game, here),
+                 "west": tank(game, west), "east": tank(game, east)})
+
+
 def iron(game, checks):
     game.new_world("iron")
     here = (0, TOP, 4)
@@ -957,25 +995,69 @@ def saveflow(game, checks, reenter):
     game.wait(10)
     game.bc("pipe", "dir", *pipe_at, "west")
     game.command(f"bc fluid put {source[0]} {source[1]} {source[2]} water 16000")
-    game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
+
+    stops = [pipe_at] + [(x, TOP, 4) for x in (2, 3, 4)]
+
+    def total():
+        # The line is stopped first: reading the tanks and five pipes takes several ticks, and a
+        # live read can count a millibucket in both the pipe it left and the tank it reached.
+        game.setblock(redstone, "minecraft:air")
+        game.wait(10)
+        last = None
+        parts = None
+        for _ in range(40):
+            src, dst = tank(game, source)["amount"], tank(game, sink)["amount"]
+            held = {str(pos): probe(game, pos).get("total", 0) for pos in stops}
+            value = src + dst + sum(held.values())
+            game.wait(10)
+            held_again = {str(pos): probe(game, pos).get("total", 0) for pos in stops}
+            again = (tank(game, source)["amount"] + tank(game, sink)["amount"]
+                     + sum(held_again.values()))
+            if value == again:
+                parts = {"source": src, "sink": dst, "pipes": held}
+                return value, parts
+            last = again
+        return last, parts
+
+    game.wait(4)
+    initial, initial_parts = total()
+    game.raw("container", *engine, "minecraft:coal", 64, timeout=30)
     game.wait(80)
+
     totals = []
-    for cycle in range(5):
-        total = (tank(game, source)["amount"] + tank(game, sink)["amount"]
-                 + deep_pipe_total(game, [pipe_at] + [(x, TOP, 4) for x in (2, 3, 4)]))
-        totals.append(total)
-        if reenter:
+    parts_seen = []
+    quits = 0
+    for cycle in range(6):
+        if cycle == 2:
+            # The live line's chunk leaves the loaded world: the pipes go away from the table
+            # while fluid is moving, and come back from their attachments.
+            game.wait(20)
+            game.raw("tp", 2000.5, TOP, 2000.5, timeout=30)
+            game.wait(40)
+            game.raw("tp", 0.5, TOP, 4.5, timeout=30)
+            game.wait(20)
+        value, parts = total()
+        totals.append(value)
+        parts_seen.append(parts)
+        if reenter and cycle != 2:
             game.quit()
             game.start()
             game.open_world(game.worlds[-1])
             game.wait(3)
+            quits += 1
         else:
             game.wait(3)
-    final = (tank(game, source)["amount"] + tank(game, sink)["amount"]
-             + deep_pipe_total(game, [pipe_at] + [(x, TOP, 4) for x in (2, 3, 4)]))
-    checks.that("saveflow: five real quits and reopens keep every millibyte of a flowing line",
-                bool(reenter) and all(total == 16000 for total in totals) and final == 16000,
-                {"totals": totals, "final": final, "source": tank(game, source), "sink": tank(game, sink)})
+        # Start the flow again so the next quit really happens mid-line.
+        game.setblock(redstone, "minecraft:redstone_block")
+        game.wait(30)
+    final, final_parts = total()
+    checks.that("saveflow: five real quits and reopens keep every millibucket of a flowing line",
+                bool(reenter) and quits == 5 and initial == 16000
+                and all(total == 16000 for total in totals) and final == 16000,
+                {"initial": initial, "totals": totals, "final": final,
+                 "initial_parts": initial_parts, "parts": parts_seen, "final_parts": final_parts,
+                 "source": tank(game, source), "sink": tank(game, sink),
+                 "stats": game.bc("fpipe", "stats")})
 
 
 def cauldron(game, checks):
@@ -1311,6 +1393,7 @@ RUN = {
     "conserve": conserve,
     "persist": persist,
     "saveflow": saveflow,
+    "rollback": rollback,
     "plugged": plugged,
     "cauldron": cauldron,
     "render": render,

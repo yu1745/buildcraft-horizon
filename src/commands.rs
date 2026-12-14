@@ -482,6 +482,18 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 transport::fluid::force_drain(host, level, pos, side, amount)
                     .map(|took| format!("drained {took} mB from {}", side.map_or("center", |side| util::SIDES[side as usize])))
             })(),
+            Some("abort") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = match word(argument("side"))? {
+                    "center" => None,
+                    name => Some(side(name)?),
+                };
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                transport::fluid::abort_insert(host, level, pos, side, &fluid, amount)
+                    .map(|(before, after, got)| format!("abort before={before} after={after} inserted={got}"))
+            })(),
             Some("stats") => Ok(transport::fluid::stats()),
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
@@ -664,6 +676,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe seed <pos:block_pos> <fluid:word> <amount:integer>",
         "bc fpipe push <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
         "bc fpipe drain <pos:block_pos> <side:word> <amount:integer>",
+        "bc fpipe abort <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
         "bc fpipe stats",
         "bc trace",
         "bc engine <pos:block_pos>",
