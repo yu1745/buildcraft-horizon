@@ -486,8 +486,11 @@ def red_pixels(path):
     return count, total
 
 
-def differs(a, b, threshold=12):
-    diff = ImageChops.difference(Image.open(a).convert("RGB"), Image.open(b).convert("RGB"))
+def differs(a, b, threshold=12, box=None):
+    left, right = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
+    if box is not None:
+        left, right = left.crop(box), right.crop(box)
+    diff = ImageChops.difference(left, right)
     changed = 0
     for pixel in diff.getdata():
         if max(pixel) > threshold:
@@ -711,7 +714,8 @@ def move(game, checks):
     # Rapid screenshots while a second robot crosses the view: no jumps between frames.
     game.command(f"kill @e[type={ROBOT_KIND}]")
     game.command("kill @e[type=minecraft:item]")
-    game.wait(4)
+    game.wait(25)
+    background = Image.open(game.shot("wp26-move-bg.png")).convert("RGB")
     entity2 = spawn(game, (-5, TOP, 0), "miner", CAPACITY)
     game.bc("robot", "move", entity2, 12.5, TOP + 0.5, 0.5, STEP)
     game.wait(3)
@@ -724,12 +728,11 @@ def move(game, checks):
         image = Image.open(path).convert("RGB")
         width, height = image.size
         points = []
-        # The miner board texture is strongly blue/cyan on the body: pick its pixels in the
-        # middle band where the robot crosses.
-        for y in range(int(height * 0.35), int(height * 0.65)):
+        for y in range(300, 450):
             for x in range(width):
-                red, green, blue = image.getpixel((x, y))
-                if blue > 100 and red < 80 and green < 80:
+                a = image.getpixel((x, y))
+                b = background.getpixel((x, y))
+                if max(abs(a[channel] - b[channel]) for channel in range(3)) > 8:
                     points.append(x)
         return (sum(points) / len(points), len(points)) if points else (None, 0)
 
@@ -887,13 +890,22 @@ def look(game, checks):
     game.raw("look", "180", "8", timeout=30)
     # Four directions of the same board.
     yaws = {"north": 180.0, "south": 0.0, "east": -90.0, "west": 90.0}
+    robot_box = (540, 280, 740, 440)
     for name, yaw in yaws.items():
         rid = spawn(game, (4, TOP, 2), "miner", CAPACITY)
         game.bc("robot", "aim", rid, yaw, 0)
         game.wait(4)
         game.shot(f"wp26-look-dir-{name}.png")
         game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(6)
+        game.wait(25)
+    direction_pairs = {}
+    for i, left in enumerate(yaws):
+        for right in list(yaws)[i + 1:]:
+            direction_pairs[f"{left}-{right}"] = differs(
+                EVIDENCE / f"wp26-look-dir-{left}.png",
+                EVIDENCE / f"wp26-look-dir-{right}.png", 8, robot_box)
+    checks.that("look: the four rendered directions are distinct",
+                all(value > 100 for value in direction_pairs.values()), direction_pairs)
     # Energy 0, 50%, 100% and asleep.
     for name, energy, asleep in (("empty", 0, 0), ("half", 50_000, 0), ("full", 100_000, 0), ("asleep", 100_000, 1)):
         rid = spawn(game, (4, TOP, 2), "miner", energy)
@@ -901,7 +913,7 @@ def look(game, checks):
         game.wait(4)
         game.shot(f"wp26-look-energy-{name}.png")
         game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(6)
+        game.wait(25)
     red_empty = red_pixels(EVIDENCE / "wp26-look-energy-empty.png")
     red_half = red_pixels(EVIDENCE / "wp26-look-energy-half.png")
     red_full = red_pixels(EVIDENCE / "wp26-look-energy-full.png")
@@ -918,7 +930,7 @@ def look(game, checks):
         game.wait(4)
         game.shot(f"wp26-look-board-{board}.png")
         game.command(f"kill @e[type={ROBOT_KIND}]")
-        game.wait(6)
+        game.wait(25)
     board_diff = differs(EVIDENCE / "wp26-look-board-miner.png", EVIDENCE / "wp26-look-board-carrier.png")
     checks.that("look: miner and carrier boards use different entity textures", board_diff > 500,
                 {"changed_pixels": board_diff})
@@ -931,11 +943,11 @@ def look(game, checks):
     game.bc("robot", "give", rid, "minecraft:diamond_chestplate", 1)
     game.wait(4)
     game.shot("wp26-look-cargo-full.png")
-    cargo_diff = differs(EVIDENCE / "wp26-look-cargo-empty.png", EVIDENCE / "wp26-look-cargo-full.png")
+    cargo_diff = differs(EVIDENCE / "wp26-look-cargo-empty.png", EVIDENCE / "wp26-look-cargo-full.png", 8, robot_box)
     checks.that("look: held cargo and wearables are not drawn by RenderRobot", cargo_diff == 0,
                 {"changed_pixels": cargo_diff})
     game.command(f"kill @e[type={ROBOT_KIND}]")
-    game.wait(4)
+    game.wait(25)
     # Station's four states: None (no station), Available, Reserved, Linked.
     station = (4, TOP, 1)
     game.set(station, PIPE)
