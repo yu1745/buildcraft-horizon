@@ -244,6 +244,9 @@ fn decode(data: &Compound) -> Result<Stored, AttachmentError> {
 #[derive(Default)]
 struct Level {
     pipes: BTreeMap<Pos, Pipe<PipeFluid>>,
+    /// The pipes that need the next tick: awake, dirty or waiting to send. An empty set keeps
+    /// the tick from walking every sleeping pipe.
+    awake: BTreeSet<Pos>,
     /// Pipes a handler wrote since the last tick: read back from the attachment first.
     reload: BTreeSet<Pos>,
     /// What the attachment already holds, ignoring the ring's phase: a static pipe is not
@@ -501,6 +504,7 @@ fn edit_pipe<R>(
                 pipe.dirty_save = true;
                 table.save_dirty = true;
             }
+            table.awake.insert(pos);
         }
         return Some(out);
     }
@@ -525,6 +529,7 @@ fn edit_pipe<R>(
             pipe.dirty_save = true;
             server.level(name).save_dirty = true;
         }
+        server.level(name).awake.insert(pos);
     }
     server.level(name).pipes.insert(pos, pipe);
     Some(out)
@@ -588,6 +593,7 @@ fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> O
     let table = server.level(name);
     table.last_hash.insert(pos, pipe.save_hash());
     table.pipes.insert(pos, pipe);
+    table.awake.insert(pos);
     Some(())
 }
 
@@ -613,10 +619,19 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     }
     let mut server = lock();
     let table = server.level(&name);
+    // The full entry below is this pipe's snapshot; do not tick it again just to send the same
+    // thing. A loaded pipe with fluid still has to flow.
+    pipe.force_send = false;
+    pipe.dirty = false;
+    pipe.active = pipe.has_fluid();
+    let active = pipe.active;
     table.last_hash.insert(pos, pipe.save_hash());
     let mut entry = wire::Entry::of(pos, &pipe);
     entry.reset = true;
     table.pipes.insert(pos, pipe);
+    if active {
+        table.awake.insert(pos);
+    }
     drop(server);
     // One pipe loaded: replace exactly that pipe's client copy, not the whole chunk.
     send(host, level, &[entry], false);
@@ -626,13 +641,15 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
 /// sides hold another pipe.
 pub fn set_connections(name: &str, pos: Pos, mask: u8, pipe_sides: u8) {
     let mut server = lock();
-    if let Some(pipe) = server.level(name).pipes.get_mut(&pos) {
+    let table = server.level(name);
+    if let Some(pipe) = table.pipes.get_mut(&pos) {
         pipe.connected = mask;
         pipe.containers = mask & !pipe_sides;
         pipe.neighbours_valid = false;
         pipe.dirty = true;
         pipe.active = true;
     }
+    table.awake.insert(pos);
 }
 
 /// The block at `pos` is a fluid pipe of material `kind`, or stopped being one.
@@ -645,6 +662,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<u8>) {
             pipe.neighbours_valid = false;
             pipe.dirty = true;
             pipe.active = true;
+            table.awake.insert(at);
         }
     }
     match kind.and_then(sim::params_of) {
@@ -667,6 +685,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<u8>) {
                 let pipe = Pipe::new(params);
                 table.last_hash.insert(pos, pipe.save_hash());
                 table.pipes.insert(pos, pipe);
+                table.awake.insert(pos);
             }
         }
         None => {
@@ -681,6 +700,7 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     let mut server = lock();
     if let Some(table) = server.known(name) {
         table.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+        table.awake.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.reload.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.last_hash.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
@@ -690,6 +710,7 @@ pub fn unloaded(name: &str, pos: Pos) {
     let mut server = lock();
     if let Some(table) = server.known(name) {
         table.pipes.remove(&pos);
+        table.awake.remove(&pos);
         table.reload.remove(&pos);
         table.last_hash.remove(&pos);
     }
@@ -843,6 +864,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             mine.into_iter().map(|(_, pos)| pos).collect()
         };
         for pos in gone {
+            server.level(name).awake.remove(&pos);
             if let Some(pipe) = server.level(name).pipes.remove(&pos)
                 && let Some(fluid) = pipe.fluid.clone()
                 && pipe.total() > 0
@@ -850,13 +872,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 spill.push((pos, shards(&fluid.id, fluid.components.clone(), pipe.total())));
             }
         }
-        let positions: Vec<Pos> = server
-            .level(name)
-            .pipes
-            .iter()
-            .filter(|(_, pipe)| pipe.active || pipe.dirty)
-            .map(|(pos, _)| *pos)
-            .collect();
+        let positions: Vec<Pos> = server.level(name).awake.iter().copied().collect();
         for pos in positions {
             let mut pipe = match server.level(name).pipes.remove(&pos) {
                 Some(pipe) => pipe,
@@ -920,6 +936,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                         if let Some(other) = server.level(name).pipes.get_mut(&at) {
                             other.active = true;
                         }
+                        server.level(name).awake.insert(at);
                     }
                 }
             }
@@ -943,6 +960,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 }
                 pipe.send_in -= 1;
             }
+            let wants = pipe.active || pipe.dirty || pipe.send_pending || pipe.force_send;
             let lit = pipe.has_fluid() && pipe.fluid.as_ref().is_some_and(|fluid| fluid.id == "minecraft:lava");
             if lit != pipe.lit {
                 pipe.lit = lit;
@@ -959,6 +977,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let table = server.level(name);
             flush(table, pos, &mut pipe);
             table.pipes.insert(pos, pipe);
+            if wants {
+                table.awake.insert(pos);
+            } else {
+                table.awake.remove(&pos);
+            }
         }
         // Write every owed attachment of the dimension in the same tick, at BCCE's item-pipe
         // cadence (`FLUSH_EVERY`): neighbours then save a consistent snapshot, and an unload or
@@ -1524,7 +1547,7 @@ pub fn stats() -> String {
     for (_, level) in &server.levels {
         pipes += level.pipes.len();
         fluid += level.pipes.values().map(|pipe| u64::from(pipe.total())).sum::<u64>();
-        awake += level.pipes.values().filter(|pipe| pipe.active || pipe.dirty).count() as u64;
+        awake += level.awake.len() as u64;
         pending += level.pipes.values().filter(|pipe| pipe.send_pending || pipe.force_send).count() as u64;
         reloads += level.reloads;
         reload_delta += level.reload_delta;
