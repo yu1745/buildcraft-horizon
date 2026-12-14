@@ -764,12 +764,13 @@ def dimension(game, checks):
                 (station_info(game, station), robot_by_id(game, docked), robot_by_id(game, moving)))
     game.command("execute in minecraft:the_nether run forceload add 0 0")
     game.wait(10)
+    game.command("execute in minecraft:the_nether run fill 0 68 0 4 68 4 minecraft:bedrock")
+    game.command("execute in minecraft:the_nether run fill 0 69 0 4 75 4 minecraft:air")
     travel_docked = game.bc("robot", "travel", docked, "nether", 0.5, 69, 0.5)
     travel_moving = game.bc("robot", "travel", moving, "nether", 0.5, 69, 0.5)
     game.wait(45)
     nether_docked = robot_by_id(game, docked)
     nether_moving = robot_by_id(game, moving)
-    nether_pos = nether_docked["pos"] if nether_docked else None
     push = game.bc("mj", "push", *station, "up", 1_000_000)
     checks.that("dimension: both robots survive the Nether trip with board, energy, cargo and ids",
                 nether_docked is not None and nether_moving is not None
@@ -778,16 +779,26 @@ def dimension(game, checks):
                 and cargo_of(game, docked).get("cobblestone") == "9"
                 and cargo_of(game, moving).get("stone") == "4",
                 (nether_docked, nether_moving, cargo_of(game, docked), cargo_of(game, moving)))
-    checks.that("dimension: a docked robot in the Nether is not snapped to its overworld station or charged",
-                nether_pos is not None and abs(nether_pos[0] - 0.5) < 0.1
-                and abs(nether_pos[1] - 69.25) < 0.1
-                and abs(nether_pos[2] - 0.5) < 0.1
-                and fields(push).get("accepted") == "0",
-                (nether_pos, push, station_info(game, station), travel_docked, travel_moving))
+    checks.that("dimension: a robot in the Nether is not charged from its overworld station",
+                fields(push).get("accepted") == "0",
+                (push, station_info(game, station), travel_docked, travel_moving))
     checks.that("dimension: the overworld station still records its linked claim while the robot is away",
                 station_info(game, station).get("state") == "linked", station_info(game, station))
+    # EntityRef lookups and teleports see the host's current level; move the player to the Nether
+    # (the real path) so the docked robot's own position can be observed there.
+    game.command("execute in minecraft:the_nether run tp @s 2.5 69 2.5")
+    game.hdb.loaded(300)
+    game.wait(30)
+    nether_world = world_robot(game, robot_id=docked)
+    nether_pos = nether_world["center"] if nether_world else None
+    checks.that("dimension: the docked robot in the Nether is not snapped to its overworld station",
+                nether_pos is not None and abs(nether_pos[0] - 0.5) < 0.1
+                and abs(nether_pos[1] - 69.25) < 0.1
+                and abs(nether_pos[2] - 0.5) < 0.1,
+                (nether_pos, nether_world))
     back_docked_cmd = game.bc("robot", "travel", docked, "overworld", 10.5, TOP, 4.5)
     back_moving_cmd = game.bc("robot", "travel", moving, "overworld", 10.5, TOP, 4.5)
+    game.command("execute in minecraft:overworld run tp @s 4.5 200 9.5")
     game.hdb.loaded(300)
     game.wait(45)
     back = {int(robot["id"]): robot for robot in robot_list(game)}
@@ -800,7 +811,7 @@ def dimension(game, checks):
                 and cargo_of(game, docked).get("cobblestone") == "9"
                 and cargo_of(game, moving).get("stone") == "4",
                 (sorted(back), back_docked, back_moving, back_docked_cmd, back_moving_cmd))
-    center = world_robot(game, robot_id=docked)["center"] if back_docked else None
+    center = (world_robot(game, robot_id=docked) or {}).get("center")
     checks.that("dimension: the returned docked robot snaps back to its main station and stays Linked",
                 center is not None and abs(center[0] - 4.5) < 0.1 and abs(center[1] - (TOP + 1.0)) < 0.1
                 and abs(center[2] - 4.5) < 0.1
