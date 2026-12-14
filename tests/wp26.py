@@ -397,7 +397,7 @@ def robot_list(game):
 
 def robot_by_id(game, robot_id):
     for robot in robot_list(game):
-        if int(robot["id"]) == int(robot_id) or int(robot["entity"]) == int(robot_id):
+        if int(robot["id"]) == int(robot_id):
             return robot
     return None
 
@@ -456,10 +456,10 @@ def aim_and_click_station(game, pos, side, checks, name):
 def spawn(game, pos, board="miner", energy=CAPACITY):
     line = game.bc("robot", "spawn", pos[0], pos[1], pos[2], board, energy)
     info = fields(line)
-    if "entity" in info:
-        return int(info["entity"])
+    if "id" in info:
+        return int(info["id"])
     robots = robot_list(game)
-    return int(robots[-1]["entity"]) if robots else None
+    return int(robots[-1]["id"]) if robots else None
 
 
 def cargo_of(game, id):
@@ -541,7 +541,7 @@ def place(game, checks):
     # Retrieve with sneak + wrench on the robot entity, then pick the drop up.
     game.give(WRENCH, 1, select=True)
     game.stand(6.5, TOP, 4.5)
-    robot = world_robot(game, entity_id=int(robot["entity"]))
+    robot = world_robot(game, robot_id=int(robot["id"]))
     game.look_at(robot["center"])
     game.wait(2)
     aimed = game.aimed_entity()
@@ -552,7 +552,7 @@ def place(game, checks):
     game.wait(6)
     game.raw("key", "shift", "up", timeout=20)
     checks.that("place: shift+wrench removed the robot and freed the station",
-                world_robot(game, entity_id=int(robot["entity"])) is None
+                world_robot(game, robot_id=int(robot["id"])) is None
                 and station_info(game, station)["state"] == "available",
                 station_info(game, station))
     game.stand(4.5, TOP, 4.5)
@@ -596,7 +596,7 @@ def persist(game, checks):
     game.bc("robot", "sleep", zero_id, 1)
     game.wait(10)
     before = {int(r["id"]): r for r in robot_list(game)}
-    pos_before = world_robot(game, entity_id=moving_id)["center"]
+    pos_before = world_robot(game, robot_id=moving_id)["center"]
     checks.that("persist: three robots exist before quitting (moving, docked, zero)",
                 len(before) == 3 and before.get(int(docked["id"])) and before.get(int(moving_id)) and before.get(int(zero_id)),
                 before)
@@ -616,7 +616,7 @@ def persist(game, checks):
                 and station_info(game, station)["state"] == "linked",
                 (docked_after, station_info(game, station), cargo_of(game, docked["id"])))
     moving_after = after.get(int(moving_id), {})
-    moving_pos = world_robot(game, entity_id=moving_id)["center"] if after.get(int(moving_id)) else None
+    moving_pos = world_robot(game, robot_id=moving_id)["center"] if after.get(int(moving_id)) else None
     checks.that("persist: the moving robot came back in flight with its target and cargo",
                 moving_after.get("board") == "carrier" and moving_after.get("energy") == 40_000
                 and moving_after.get("asleep") == "0" and moving_after.get("target") not in (None, "none")
@@ -646,7 +646,7 @@ def chunk(game, checks):
     game.bc("robot", "give", moving_id, "minecraft:stone", 4)
     game.bc("robot", "move", moving_id, 40.5, TOP + 0.5, 0.5, 0.05)
     game.wait(12)
-    moving_before = world_robot(game, entity_id=moving_id)
+    moving_before = world_robot(game, robot_id=moving_id)
     checks.that("chunk: moving robot was alive before walking away",
                 moving_before is not None and moving_before["target"] is not None, moving_before)
     moving_id_robot = int(moving_before["id"])

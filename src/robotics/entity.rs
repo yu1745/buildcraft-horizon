@@ -674,7 +674,12 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
 pub fn find_entity(host: &mut dyn ServerHost, id: i64) -> Option<EntityRef> {
     if let Ok(table) = robots().lock() {
         for (entity_id, hot) in table.iter() {
-            if hot.state.robot_id == id || i64::from(*entity_id) == id {
+            if hot.state.robot_id == id {
+                return Some(hot.entity);
+            }
+        }
+        for (entity_id, hot) in table.iter() {
+            if i64::from(*entity_id) == id {
                 return Some(hot.entity);
             }
         }
