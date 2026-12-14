@@ -138,13 +138,13 @@ fn output_stack(host: &dyn Host, snapshot: &Snapshot) -> Option<ItemStack> {
     items::used_stack(host, snapshot.kind, &snapshot.key, snapshot.key.header.as_ref()?)
 }
 
-fn is_air_name(name: &str) -> bool {
+pub(super) fn is_air_name(name: &str) -> bool {
     matches!(name, "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
 }
 
 /// Whether the block is a real fluid block (not merely waterlogged): water/lava or a declared
 /// world fluid whose block id is the fluid id.
-fn is_fluid_block(host: &dyn Host, id: &str) -> bool {
+pub(super) fn is_fluid_block(host: &dyn Host, id: &str) -> bool {
     id == "minecraft:water"
         || id == "minecraft:lava"
         || host.fluid_key(id).is_some()
@@ -198,7 +198,12 @@ pub fn scan_block(host: &mut dyn ServerHost, level: LevelRef, at: Pos) -> Option
             if let Some(Nbt::List(items)) = tag.get_path(&path) {
                 for (slot, item) in items.iter().enumerate() {
                     if let Some(bytes) = nbt_convert::encode(item) {
-                        deferred.push(DeferredStack { slot: slot as i32, side: -1, nbt: bytes });
+                        let stored = item
+                            .as_compound()
+                            .and_then(|compound| compound.get("Slot"))
+                            .and_then(Nbt::as_i64)
+                            .map_or(slot as i32, |slot| slot as i32);
+                        deferred.push(DeferredStack { slot: stored, side: -1, nbt: bytes });
                     }
                 }
             }
@@ -732,12 +737,13 @@ pub fn place_one(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &Sc
     }
     if let Some(bytes) = &block.tile_nbt
         && let Some(tag) = nbt_convert::decode(bytes)
-        && let Some(compound) = nbt_convert::nbt_to_compound(&tag)
         && let Some(entity) = host.block_entity(level, at)
     {
-        let compound = compound;
-        schematic::strip_block_entity(&id, &mut nbt_convert::tag_to_nbt(&Tag::Compound(compound.clone())));
-        let _ = entity.replace_data(host, compound.clone());
+        let mut tag = tag;
+        schematic::strip_block_entity(&block.place_block, &mut tag);
+        if let Some(compound) = nbt_convert::nbt_to_compound(&tag) {
+            let _ = entity.replace_data(host, compound);
+        }
     }
     Some(state)
 }

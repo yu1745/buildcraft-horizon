@@ -692,27 +692,136 @@ def copy(game, checks):
 
 def single(game, checks):
     game.new_world("single")
+    game.command("gamemode survival")
     game.empty_hand()
-    game.set(2, TOP, 2, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
-    game.give(SCHEMATIC)
-    game.stand(2.5, TOP, 4.5)
-    game.aim((2, TOP, 2))
-    game.click()
-    game.wait(6)
-    game.stand(5.5, TOP, 4.5)
-    game.aim((5, TOP - 1, 3), "up")
-    game.click()
-    game.wait(8)
-    placed = game.block(5, TOP, 3)
-    checks.that("single: the recorded block is placed on the next right click", placed.startswith("minecraft:oak_stairs"), placed)
+
+    def inventory():
+        return dict(game.raw("inventory", timeout=30)["counts"])
+
+    def move(x, y, z):
+        for _ in range(6):
+            game.raw("tp", x, y, z, timeout=30)
+            game.wait(10)
+            position = game.player()["position"]
+            if all(abs(position[axis] - value) < 0.6 for axis, value in enumerate((x, y, z))):
+                return
+        # A survival player's movement is server-checked; travel as creative, then test again.
+        game.command("gamemode creative")
+        game.wait(4)
+        game.raw("tp", x, y, z, timeout=30)
+        game.wait(10)
+        game.command("gamemode survival")
+        game.wait(4)
+        position = game.player()["position"]
+        if not all(abs(position[axis] - value) < 0.6 for axis, value in enumerate((x, y, z))):
+            raise SystemExit(f"could not move the player to {x} {y} {z}: {position}")
+
+    def clear_schematic():
+        game.empty_hand()
+        game.give(SCHEMATIC)
+
+    def record(pos, stand_to, face="south"):
+        move(*stand_to)
+        game.aim(pos, face)
+        game.click()
+        game.wait(6)
+
+    def place(target, stand_to):
+        move(*stand_to)
+        game.aim((target[0], target[1] - 1, target[2]), "up")
+        before = inventory()
+        game.click()
+        game.wait(8)
+        return before, inventory()
+
+    # A one-block hole in the stone floor keeps each source from flowing away before it is
+    # recorded, and its top face is visible from above.
+    for x, fluid in ((0, "minecraft:water[level=0]"), (4, "buildcraftenergy:oil"), (8, "minecraft:lava[level=0]")):
+        game.set(x, TOP - 1, 0, fluid)
+        assert fluid.split("[")[0] in game.block(x, TOP - 1, 0), (fluid, game.block(x, TOP - 1, 0))
+
+    for x, name in ((0, "water"), (4, "oil"), (8, "lava")):
+        clear_schematic()
+        move(x + 0.5, TOP, 2.5)
+        # A fluid has no outline for `look-at`; the item finds the fluid along the look itself.
+        game.look_at((x + 0.5, TOP - 0.3, 0.5))
+        game.wait(2)
+        game.click()
+        game.wait(6)
+        # A stone in the pack would be placed if the item had recorded stone instead of fluid.
+        game.give("minecraft:stone", 1)
+        game.raw("select", SCHEMATIC, timeout=30)
+        game.wait(2)
+        before, after = place((14, TOP, 0), (14.5, TOP, 2.5))
+        checks.that(f"single: a {name} source is refused without a fluid and costs nothing",
+                    game.block(14, TOP, 0) == "minecraft:air" and before == after
+                    and after.get(SCHEMATIC) == 1 and after.get("minecraft:stone") == 1,
+                    f"block={game.block(14, TOP, 0)} before={before} after={after}")
+        game.sneak_click()
+        game.wait(4)
+        game.empty_hand()
+
+    # A chest's own item is paid and its scanned contents are restored afterwards.
+    game.set(2, TOP, 6, "minecraft:chest[facing=north,type=single,waterlogged=false]")
+    game.command('data merge block 2 %d 6 {Items:[{Slot:0b,id:"minecraft:stone",count:5},{Slot:1b,id:"minecraft:diamond",count:2}]}' % TOP)
+    clear_schematic()
+    record((2, TOP, 6), (2.5, TOP, 8.5))
+    game.give("minecraft:chest", 1)
+    game.give("minecraft:stone", 5)
+    game.give("minecraft:diamond", 2)
+    game.raw("select", SCHEMATIC, timeout=30)
+    game.wait(2)
+    before, after = place((14, TOP, 6), (14.5, TOP, 8.5))
+    slots = game.slots((14, TOP, 6))
+    checks.that("single: placing a chest pays one chest and restores 5 stone and 2 diamonds in their slots",
+                game.block(14, TOP, 6).startswith("minecraft:chest")
+                and slots[0] == {"count": 5, "item": "minecraft:stone"}
+                and slots[1] == {"count": 2, "item": "minecraft:diamond"}
+                and after.get("minecraft:chest", 0) == 0 and after.get("minecraft:stone", 0) == 0
+                and after.get("minecraft:diamond", 0) == 0 and after.get(SCHEMATIC) == 1,
+                f"slots={slots} before={before} after={after}")
     game.sneak_click()
-    game.wait(6)
-    game.stand(5.5, TOP, 6.5)
-    game.aim((5, TOP - 1, 5), "up")
+    game.wait(4)
+    game.empty_hand()
+
+    game.set(2, TOP, 10, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
+    clear_schematic()
+    record((2, TOP, 10), (2.5, TOP, 12.5))
+    game.give("minecraft:oak_stairs", 2)
+    game.raw("select", SCHEMATIC, timeout=30)
+    game.wait(2)
+    before, after = place((14, TOP, 10), (14.5, TOP, 12.5))
+    checks.that("single: a stair costs one stair and keeps its whole state",
+                "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]" == game.block(14, TOP, 10)
+                and after.get("minecraft:oak_stairs", 0) == 1,
+                f"block={game.block(14, TOP, 10)} before={before} after={after}")
+    move(14.5, TOP, 12.5)
+    game.aim((14, TOP, 10))
     game.click()
     game.wait(6)
-    checks.that("single: a sneak click clears the recording (the next click places nothing)",
-                game.block(5, TOP, 5) == "minecraft:air", game.block(5, TOP, 5))
+    checks.that("single: clicking the same stair again neither places nor charges",
+                after.get("minecraft:oak_stairs", 0) == 1
+                and game.block(14, TOP, 10) == "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]",
+                inventory())
+    game.sneak_click()
+    game.wait(4)
+    game.empty_hand()
+
+    game.set(2, TOP, 14, "minecraft:cobblestone")
+    clear_schematic()
+    record((2, TOP, 14), (2.5, TOP, 16.5))
+    before, after = place((14, TOP, 14), (14.5, TOP, 16.5))
+    checks.that("single: missing materials are refused without touching the world or the backpack",
+                game.block(14, TOP, 14) == "minecraft:air" and before == after and after.get(SCHEMATIC) == 1,
+                f"block={game.block(14, TOP, 14)} before={before} after={after}")
+    game.sneak_click()
+    game.wait(4)
+    move(14.5, TOP, 18.5)
+    game.aim((14, TOP - 1, 18), "up")
+    game.click()
+    game.wait(6)
+    checks.that("single: a sneak click clears the recording (the next click records instead of placing)",
+                game.block(14, TOP, 18) == "minecraft:air", game.block(14, TOP, 18))
 
 
 def save(game, checks, reenter):

@@ -31,6 +31,25 @@ pub fn flush(host: &mut dyn ServerHost) {
     storage::flush(host);
 }
 
+/// A schematic item answers the click itself: the client claims it, so a chest's menu never
+/// opens under it, and the server's `on_item_use_first` sees the one use.
+pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let Some(stack) = event.click.stack else { return Flow::Continue };
+    if !items::is_schematic(stack) {
+        return Flow::Continue;
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::True;
+    match host {
+        HostSide::Client(_) => {
+            event.cancelled = true;
+            *event.cancellation_result = InteractionResult::Success;
+            Flow::Cancel
+        }
+        HostSide::Server(_) => Flow::Continue,
+    }
+}
+
 pub fn reset() {
     architect::reset();
     library::reset();

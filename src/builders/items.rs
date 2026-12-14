@@ -10,6 +10,7 @@ use crate::util::Pos;
 use super::architect;
 use super::nbt_convert;
 use super::rules;
+use super::snapshot::rules::Lookup as _;
 use super::snapshot::schematic;
 use super::snapshot::snap::{self, Header, Key};
 
@@ -120,6 +121,11 @@ pub fn clean_stack(host: &dyn Host, kind: Kind) -> Option<ItemStack> {
 pub fn is_used(stack: &ItemStack) -> bool {
     let custom = data::custom_data(stack);
     custom.get(&"header".into()).is_some() || custom.get(&"schematic".into()).is_some()
+}
+
+/// Whether `stack` is the single-block schematic item (blank or recorded).
+pub fn is_schematic(stack: &ItemStack) -> bool {
+    Some(stack.item()) == SINGLE_KEY.get().copied()
 }
 
 /// `Hooks::register_range_select_item_model_property`.
@@ -266,10 +272,17 @@ impl ItemPart for SchematicSingle {
     fn use_item(&self, host: HostSide<'_>, event: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = host else { return Some(InteractionResult::Pass) };
         let player = host.player(event.player)?;
+        let slot = crate::core::hand_slot(&*host, &player, event.hand)?;
+        if player.is_secondary_use_active(&*host) != Some(true) && schematic_blob(event.stack).is_none() {
+            // Horizon's block hit skips fluids (they have no outline), so the item finds the
+            // first fluid along the player's look itself; this is the only way to record one.
+            if let Some(block) = fluid_ahead(host, &player) {
+                return Some(record(host, &player, slot, event.stack, &block));
+            }
+        }
         if player.is_secondary_use_active(&*host) != Some(true) {
             return Some(InteractionResult::Pass);
         }
-        let slot = crate::core::hand_slot(&*host, &player, event.hand)?;
         let clean = ItemStack::of(SINGLE_KEY.get().copied()?);
         let _ = player.set_inventory_slot(host, slot, Some(clean));
         Some(InteractionResult::Success)
@@ -277,52 +290,289 @@ impl ItemPart for SchematicSingle {
 
     fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = host else { return Some(InteractionResult::Pass) };
-        let player = host.player(event.player)?;
-        let level = player.level(&*host)?;
-        let slot = crate::core::hand_slot(&*host, &player, event.hand)?;
-        if player.is_secondary_use_active(&*host) == Some(true) {
-            let clean = ItemStack::of(SINGLE_KEY.get().copied()?);
-            let _ = player.set_inventory_slot(host, slot, Some(clean));
-            return Some(InteractionResult::Success);
+        single_use_on(host, event.player, event.stack, event.hand, event.pos, event.face)
+    }
+
+    /// BCCE's `onItemUseFirst`: the item gets the click before the block (a chest's menu would
+    /// otherwise swallow it).
+    fn on_item_use_first(&self, host: &mut dyn ServerHost, event: &mut OnItemUseFirstEvent<'_>) -> Option<InteractionResult> {
+        single_use_on(host, event.click.player, event.stack, event.click.hand, event.click.pos, event.click.hit.face)
+    }
+}
+
+fn single_use_on(
+    host: &mut dyn ServerHost,
+    player: u128,
+    stack: &ItemStack,
+    hand: Hand,
+    pos: Pos,
+    face: [i32; 3],
+) -> Option<InteractionResult> {
+    let player = host.player(player)?;
+    let level = player.level(&*host)?;
+    let slot = crate::core::hand_slot(&*host, &player, hand)?;
+    if player.is_secondary_use_active(&*host) == Some(true) {
+        let clean = ItemStack::of(SINGLE_KEY.get().copied()?);
+        let _ = player.set_inventory_slot(host, slot, Some(clean));
+        return Some(InteractionResult::Success);
+    }
+    if schematic_blob(stack).is_none() {
+        if let Some(block) = fluid_ahead(host, &player) {
+            return Some(record(host, &player, slot, stack, &block));
         }
-        if schematic_blob(event.stack).is_none() {
-            let block = architect::scan_block(host, level, event.pos)?;
-            if block.is_air() {
-                return Some(InteractionResult::Fail);
-            }
-            Some(record(host, &player, slot, event.stack, &block))
+        let block = architect::scan_block(host, level, pos)?;
+        if block.is_air() {
+            return Some(InteractionResult::Fail);
+        }
+        Some(record(host, &player, slot, stack, &block))
+    } else {
+        let block = schematic_blob(stack).and_then(|bytes| snap::decode_block(&bytes))?;
+        let tag = block.tile_nbt.as_deref().and_then(nbt_convert::decode);
+        let matching = rules::matching(&block.state, tag.as_ref());
+        let resolver = rules::Resolver { host: &*host };
+        let item_for_block = resolver.item_for_block(&block.place_block, &block.state);
+        if block.kind == schematic::BlockKind::Default
+            && let Err(reason) = schematic::validate_default(&block, &matching, item_for_block)
+        {
+            tell(host, &player, "item.buildcraftbuilders.schematic_single.invalid_with_reason", &reason);
+            return Some(InteractionResult::Fail);
+        }
+        let state = level.block_state(&*host, pos)?;
+        let replaceable = host.block_states().replaceable(state).unwrap_or(false);
+        let at: Pos = if replaceable {
+            pos
         } else {
-            let block = schematic_blob(event.stack).and_then(|bytes| snap::decode_block(&bytes))?;
-            let state = level.block_state(&*host, event.pos)?;
-            let replaceable = host.block_states().replaceable(state).unwrap_or(false);
-            let at: Pos = if replaceable {
-                event.pos
-            } else {
-                [
-                    event.pos[0] + event.face[0],
-                    event.pos[1] + event.face[1],
-                    event.pos[2] + event.face[2],
-                ]
-            };
-            if level.block_state(&*host, at).is_some_and(|state| !host.block_states().replaceable(state).unwrap_or(false)) {
-                return Some(InteractionResult::Fail);
-            }
-            // The block itself is mandatory; the deferred contents are not (BCCE fills as much
-            // as the player has).
-            let required = {
-                let tag = block.tile_nbt.as_deref().and_then(nbt_convert::decode);
-                let matching = rules::matching(&block.state, tag.as_ref());
-                let resolver = rules::Resolver { host: &*host };
-                schematic::block_required_items(&matching, &block, tag.as_ref(), &resolver)
-            };
-            if !player.is_creative(&*host).unwrap_or(false) && !pay(host, &player, &required) {
-                return Some(InteractionResult::Fail);
-            }
-            let Some(_) = architect::place_one(host, level, at, &block) else {
-                return Some(InteractionResult::Fail);
-            };
-            Some(InteractionResult::Success)
+            [pos[0] + face[0], pos[1] + face[1], pos[2] + face[2]]
+        };
+        if level.block_state(&*host, at).is_some_and(|state| !host.block_states().replaceable(state).unwrap_or(false)) {
+            return Some(InteractionResult::Fail);
         }
+        // Already the same block: BCCE neither places nor charges.
+        if is_built(host, level, at, &block) {
+            return Some(InteractionResult::Fail);
+        }
+        // BCCE refuses every fluid: the bucket is not something this item restores.
+        let fluids = schematic::block_required_fluids(&matching, &block, tag.as_ref(), &resolver);
+        if !fluids.is_empty() {
+            tell(host, &player, "item.buildcraftbuilders.schematic_single.requires_fluids", "");
+            return Some(InteractionResult::Fail);
+        }
+        // The block itself is mandatory; the deferred contents are not (BCCE fills as much
+        // as the player has).
+        let required = schematic::placement_items(&matching, &block, tag.as_ref(), &resolver);
+        let required = merge(required);
+        let creative = player.is_creative(&*host).unwrap_or(false);
+        if !creative && !has_items(host, &player, &required) {
+            tell(
+                host,
+                &player,
+                "item.buildcraftbuilders.schematic_single.not_enough_items",
+                &describe(&required),
+            );
+            return Some(InteractionResult::Fail);
+        }
+        let Some(_) = architect::place_one(host, level, at, &block) else {
+            return Some(InteractionResult::Fail);
+        };
+        if !creative {
+            pay(host, &player, &required);
+        }
+        fill_deferred(host, &player, level, at, &block);
+        play_place(host, level, at);
+        Some(InteractionResult::Success)
+    }
+}
+
+/// The first fluid block along the player's look, up to five blocks, for the host hit that skips
+/// fluids. A solid block ends the search: vanilla gives that click to `use_on` instead.
+fn fluid_ahead(host: &mut dyn ServerHost, player: &PlayerRef) -> Option<schematic::SchematicBlock> {
+    let level = player.level(&*host)?;
+    let entity = player.entity();
+    let eye = entity.eye_position(&*host)?;
+    let [yaw, pitch] = entity.rotation(&*host)?;
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    let direction = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+    for step in 1..=50 {
+        let distance = f64::from(step) * 0.1;
+        let at = std::array::from_fn(|axis| (eye[axis] + direction[axis] * distance).floor() as i32);
+        let Some(state) = level.block_state(&*host, at) else { continue };
+        let Some(name) = host.block_state_string(state) else { continue };
+        if architect::is_air_name(&name) {
+            continue;
+        }
+        let (id, _) = super::snapshot::rules::split_state(&name);
+        if architect::is_fluid_block(&*host, &id) {
+            return architect::scan_block(host, level, at).filter(|block| !block.is_air());
+        }
+        return None;
+    }
+    None
+}
+
+fn tell(host: &mut dyn ServerHost, player: &PlayerRef, key: &str, detail: &str) {
+    let line = Text::translate(key, vec![Text::literal(detail)]);
+    let _ = player.tell(host, line);
+}
+
+fn describe(stacks: &[super::snapshot::rules::Stack]) -> String {
+    stacks
+        .iter()
+        .map(|stack| format!("{} x{}", stack.item, stack.count))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Merge equal items before counting, as `StackUtil.mergeSameItems` does.
+fn merge(stacks: Vec<super::snapshot::rules::Stack>) -> Vec<super::snapshot::rules::Stack> {
+    let mut out = Vec::new();
+    for stack in stacks {
+        super::snapshot::rules::merge_stack_public(&mut out, stack);
+    }
+    out
+}
+
+/// A player stack's component signature: the same bytes the rules put in `Stack.data`.
+fn stack_data(host: &dyn Host, stack: &ItemStack) -> Option<Vec<u8>> {
+    let Tag::Compound(mut tag) = crate::inventory::nbt::stack_tag(host, stack) else { return None };
+    tag.remove(&"Slot".into());
+    if tag.contains_key(&"count".into()) {
+        tag.insert("count".into(), Tag::Int(1));
+    }
+    if tag.contains_key(&"Count".into()) {
+        tag.insert("Count".into(), Tag::Int(1));
+    }
+    Tag::Compound(tag).to_network_bytes().ok()
+}
+
+fn same_stack(host: &dyn Host, have: &ItemStack, wanted: &super::snapshot::rules::Stack) -> bool {
+    if have.item().id(host) != wanted.item.as_str() {
+        return false;
+    }
+    match &wanted.data {
+        Some(data) => stack_data(host, have).as_deref() == Some(data.as_slice()),
+        None => true,
+    }
+}
+
+fn has_items(host: &dyn ServerHost, player: &PlayerRef, required: &[super::snapshot::rules::Stack]) -> bool {
+    let Some(slots) = player.inventory_slots(&*host) else { return false };
+    required.iter().all(|wanted| {
+        slots.iter().filter(|(_, stack)| same_stack(&*host, stack, wanted)).map(|(_, stack)| stack.count() as i32).sum::<i32>()
+            >= wanted.count
+    })
+}
+
+fn is_built(host: &dyn ServerHost, level: LevelRef, at: Pos, block: &schematic::SchematicBlock) -> bool {
+    let Some(state) = level.block_state(&*host, at) else { return false };
+    let Some(name) = host.block_state_string(state) else { return false };
+    let (want_id, mut want) = super::snapshot::rules::split_state(&block.state);
+    let (got_id, mut got) = super::snapshot::rules::split_state(&name);
+    if want_id != got_id {
+        return false;
+    }
+    for ignored in &block.ignored_properties {
+        want.remove(ignored);
+        got.remove(ignored);
+    }
+    // A double chest temporarily reads single while its partner is built.
+    if got_id.ends_with("chest") {
+        want.remove("type");
+        got.remove("type");
+    }
+    want == got
+}
+
+fn play_place(host: &mut dyn ServerHost, level: LevelRef, at: Pos) {
+    let Some(state) = level.block_state(&*host, at) else { return };
+    let Some(sound) = host.block_states().sound(state) else { return };
+    let at = [f64::from(at[0]) + 0.5, f64::from(at[1]) + 0.5, f64::from(at[2]) + 0.5];
+    level.play_sound(host, sound.place.as_ref(), at, SoundSource::Blocks, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
+}
+
+/// `fillDeferredInventory`: after placement, put back as much of the container's contents as the
+/// player still carries, into the exact slots they were scanned from.
+fn fill_deferred(host: &mut dyn ServerHost, player: &PlayerRef, level: LevelRef, at: Pos, block: &schematic::SchematicBlock) {
+    if block.deferred.is_empty() {
+        return;
+    }
+    let Some(entity) = host.block_entity(level, at) else { return };
+    let mut data = entity.data(&*host).unwrap_or_default();
+    let mut items = match data.get(&"Items".into()) {
+        Some(Tag::List(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    let nbt_container = !items.is_empty() || data.contains_key(&"Items".into()) || block.deferred.iter().any(|entry| entry.slot >= 0);
+    let mut pending: Vec<(u32, Tag)> = Vec::new();
+    for entry in &block.deferred {
+        if entry.slot < 0 {
+            continue;
+        }
+        let Some(tag) = nbt_convert::decode(&entry.nbt) else { continue };
+        let Some(wanted) = nbt_convert::nbt_to_compound(&tag)
+            .and_then(|compound| crate::inventory::nbt::read_stack(&*host, Some(&Tag::Compound(compound))))
+        else {
+            continue;
+        };
+        let mut needed = wanted.count();
+        if needed == 0 {
+            continue;
+        }
+        let slot = entry.slot as u32;
+        let existing = items.iter().find_map(|tag| match tag {
+            Tag::Compound(tag)
+                if matches!(tag.get(&"Slot".into()), Some(Tag::Byte(slot_byte)) if *slot_byte as u32 == slot) =>
+            {
+                crate::inventory::nbt::read_stack(&*host, Some(&Tag::Compound(tag.clone())))
+            }
+            _ => None,
+        });
+        if let Some(existing) = &existing
+            && !(existing.item() == wanted.item() && stack_data(&*host, existing) == stack_data(&*host, &wanted))
+        {
+            continue;
+        }
+        let Some(slots) = player.inventory_slots(&*host) else { continue };
+        for (index, stack) in slots {
+            if needed == 0 {
+                break;
+            }
+            if !(stack.item() == wanted.item() && stack_data(&*host, &stack) == stack_data(&*host, &wanted)) {
+                continue;
+            }
+            let take = needed.min(stack.count());
+            if take == 0 {
+                continue;
+            }
+            let rest = stack.shrink(take);
+            let _ = player.set_inventory_slot(host, index, rest);
+            needed -= take;
+        }
+        let taken = wanted.count() - needed;
+        if taken == 0 {
+            continue;
+        }
+        let existing_count = existing.as_ref().map_or(0, |stack| stack.count());
+        let mut placed = wanted.clone();
+        let _ = placed.set_count(existing_count + taken);
+        if nbt_container {
+            pending.push((slot, crate::inventory::nbt::stack_tag(&*host, &placed)));
+        } else {
+            let _ = host.transaction(|host, tx| -> Result<(), ()> {
+                entity.set_item_slot(host, tx, slot, Some(placed.clone())).map(|_| ()).map_err(|_| ())
+            });
+        }
+    }
+    if nbt_container && !pending.is_empty() {
+        for (slot, tag) in pending {
+            let Tag::Compound(mut tag) = tag else { continue };
+            tag.insert("Slot".into(), Tag::Byte(slot as i8));
+            items.retain(|known| !matches!(known,
+                Tag::Compound(known) if matches!(known.get(&"Slot".into()), Some(Tag::Byte(slot_byte)) if *slot_byte as u32 == slot)
+            ));
+            items.push(Tag::Compound(tag));
+        }
+        data.insert("Items".into(), Tag::List(items));
+        let _ = entity.replace_data(host, data);
     }
 }
 
@@ -345,34 +595,25 @@ fn record(
     InteractionResult::Success
 }
 
-/// Takes the required items from the player's inventory; false (and nothing taken) if any is
-/// short.
+/// Takes the required items from the player's inventory, merged and by components; false (and
+/// nothing taken) if any is short.
 fn pay(host: &mut dyn ServerHost, player: &PlayerRef, required: &[super::snapshot::rules::Stack]) -> bool {
+    if !has_items(host, player, required) {
+        return false;
+    }
     let Some(slots) = player.inventory_slots(&*host) else { return false };
-    let mut counts: Vec<(String, i32)> = Vec::new();
-    for stack in &slots {
-        let id = stack.1.item().id(&*host).to_owned();
-        match counts.iter_mut().find(|(known, _)| *known == id) {
-            Some((_, count)) => *count += stack.1.count() as i32,
-            None => counts.push((id, stack.1.count() as i32)),
-        }
-    }
-    for wanted in required {
-        if counts.iter().find(|(id, _)| *id == wanted.item).map_or(0, |(_, count)| *count) < wanted.count {
-            return false;
-        }
-    }
-    let mut taken: Vec<(String, i32)> = required.iter().map(|stack| (stack.item.clone(), stack.count)).collect();
+    let mut left: Vec<super::snapshot::rules::Stack> = required.to_vec();
     for (slot, stack) in slots {
-        let id = stack.item().id(&*host).to_owned();
-        let Some(entry) = taken.iter_mut().find(|(known, left)| *known == id && *left > 0) else { continue };
-        let remove = entry.1.min(stack.count() as i32).max(0);
+        let Some(entry) = left.iter_mut().find(|wanted| wanted.count > 0 && same_stack(&*host, &stack, wanted)) else {
+            continue;
+        };
+        let remove = entry.count.min(stack.count() as i32).max(0) as u32;
         if remove == 0 {
             continue;
         }
-        let rest = stack.shrink(remove as u32);
+        let rest = stack.shrink(remove);
         let _ = player.set_inventory_slot(host, slot, rest);
-        entry.1 -= remove;
+        entry.count -= remove as i32;
     }
     true
 }

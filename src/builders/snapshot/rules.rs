@@ -415,6 +415,13 @@ pub struct Stack {
     pub data: Option<Vec<u8>>,
 }
 
+/// A fluid a snapshot needs, apart from the items: BCCE's `FluidStack`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FluidAmount {
+    pub fluid: String,
+    pub amount: u32,
+}
+
 /// The host answers what an id/item NBT/fluid NBT means. The pure rules never own a registry.
 pub trait Lookup {
     /// BCCE `getCloneItemStack(state)`; `place` is the block that will stand there.
@@ -451,13 +458,38 @@ pub fn required_items(
     nbt: Option<&Nbt>,
     lookup: &dyn Lookup,
 ) -> Vec<Stack> {
+    required_items_impl(rules, state, place, nbt, lookup, true)
+}
+
+/// `SchematicBlockDefault.computeRequiredItemsForPlacement`: the items the block itself needs,
+/// without the contents a container held (those are deferred and filled after placement).
+pub fn required_items_for_placement(
+    rules: &[&Rule],
+    state: &str,
+    place: &str,
+    nbt: Option<&Nbt>,
+    lookup: &dyn Lookup,
+) -> Vec<Stack> {
+    required_items_impl(rules, state, place, nbt, lookup, false)
+}
+
+fn required_items_impl(
+    rules: &[&Rule],
+    state: &str,
+    place: &str,
+    nbt: Option<&Nbt>,
+    lookup: &dyn Lookup,
+    include_lists: bool,
+) -> Vec<Stack> {
     let mut output = Vec::new();
     let mut any = false;
     for rule in rules {
         let Some(extractors) = &rule.required_extractors else { continue };
         any = true;
         for extractor in extractors {
-            extract(extractor, state, place, nbt, lookup, &mut output);
+            if include_lists || !matches!(extractor, RequiredExtractor::ItemsList { .. }) {
+                extract(extractor, state, place, nbt, lookup, &mut output);
+            }
         }
     }
     if !any {
@@ -467,6 +499,60 @@ pub fn required_items(
     }
     output.retain(|stack| stack.count > 0 && !stack.item.is_empty());
     output
+}
+
+/// `SchematicBlockDefault.computeRequiredFluids`: `constant` fluids and `tank` paths, separate
+/// from the item list.
+pub fn required_fluids(rules: &[&Rule], nbt: Option<&Nbt>, lookup: &dyn Lookup) -> Vec<FluidAmount> {
+    let mut out: Vec<FluidAmount> = Vec::new();
+    for rule in rules {
+        let Some(extractors) = &rule.required_extractors else { continue };
+        for extractor in extractors {
+            match extractor {
+                RequiredExtractor::Constant { fluids, .. } => {
+                    for fluid in fluids {
+                        let Some(id) = fluid.fluid.get(nbt) else { continue };
+                        if id.is_empty() {
+                            continue;
+                        }
+                        let amount = fluid.amount.as_ref().and_then(|amount| amount.get(nbt)).unwrap_or(1000).max(0) as u32;
+                        add_fluid(&mut out, id, amount);
+                    }
+                }
+                RequiredExtractor::Tank { path } => {
+                    if let Some(tag) = nbt.and_then(|nbt| nbt.get_path(path))
+                        && let Some((fluid, amount)) = lookup.fluid_from_nbt(&tag)
+                        && !fluid.is_empty()
+                        && amount > 0
+                    {
+                        add_fluid(&mut out, fluid, amount);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+fn add_fluid(out: &mut Vec<FluidAmount>, fluid: String, amount: u32) {
+    if let Some(existing) = out.iter_mut().find(|known| known.fluid == fluid) {
+        existing.amount = existing.amount.saturating_add(amount);
+    } else {
+        out.push(FluidAmount { fluid, amount });
+    }
+}
+
+/// Merge two item lists by item id and component data (BCCE's `StackUtil.mergeSameItems`).
+pub fn merge_stack_public(out: &mut Vec<Stack>, stack: Stack) {
+    if let Some(existing) = out
+        .iter_mut()
+        .find(|known| known.item == stack.item && known.data == stack.data)
+    {
+        existing.count = existing.count.saturating_add(stack.count);
+    } else {
+        out.push(stack);
+    }
 }
 
 fn extract(extractor: &RequiredExtractor, state: &str, place: &str, nbt: Option<&Nbt>, lookup: &dyn Lookup, out: &mut Vec<Stack>) {
@@ -502,14 +588,8 @@ fn extract(extractor: &RequiredExtractor, state: &str, place: &str, nbt: Option<
                 }
             }
         }
-        RequiredExtractor::Tank { path } => {
-            if let Some(tag) = nbt.and_then(|nbt| nbt.get_path(path))
-                && let Some((fluid, amount)) = lookup.fluid_from_nbt(&tag)
-                && !fluid.is_empty()
-            {
-                out.push(Stack { item: fluid, count: amount as i32, data: None });
-            }
-        }
+        // `Tank` is a fluid, never an item: `computeRequiredFluids` collects it.
+        RequiredExtractor::Tank { .. } => {}
     }
 }
 

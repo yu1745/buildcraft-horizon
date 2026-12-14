@@ -69,7 +69,7 @@ impl Lookup for Resolver<'_> {
         if count <= 0 {
             return None;
         }
-        Some(Stack { item: id, count: count as i32, data: None })
+        Some(Stack { item: id, count: count as i32, data: component_data(tag) })
     }
 
     fn fluid_from_nbt(&self, tag: &Nbt) -> Option<(String, u32)> {
@@ -87,6 +87,19 @@ impl Lookup for Resolver<'_> {
             .max(0) as u32;
         Some((fluid, amount))
     }
+}
+
+/// A component signature for payment: the item NBT without its slot and with the count set to
+/// one, so two stacks of the same item and components compare equal (`isSameItemSameComponents`).
+pub fn component_data(tag: &Nbt) -> Option<Vec<u8>> {
+    let Nbt::Compound(mut compound) = tag.clone() else { return None };
+    compound.remove("Slot");
+    for key in ["count", "Count"] {
+        if compound.contains_key(key) {
+            compound.insert(key.to_owned(), Nbt::Int(1));
+        }
+    }
+    super::nbt_convert::encode(&Nbt::Compound(compound))
 }
 
 /// The block entity's full saved data, as `entity.data(host)` gives it.

@@ -8,6 +8,13 @@ use super::rules::{self, Lookup, RuleSet, Stack};
 use super::schematic::{self, BlockKind, SchematicBlock, SchematicEntity};
 use super::{rotate, sha256};
 
+/// What placing a whole blueprint needs, split the way BCCE splits it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Requirements {
+    pub items: Vec<Stack>,
+    pub fluids: Vec<rules::FluidAmount>,
+}
+
 pub const MAGIC: &[u8; 4] = b"BCS2";
 pub const VERSION: u8 = 2;
 /// BCCE `Snapshot.getDataSize`: 512 a side and 2,097,152 cells.
@@ -325,14 +332,15 @@ impl Snapshot {
     }
 
     /// BCCE `BlueprintInventoryRequirements`: every cell's cost, merged by item id and data.
+    /// Items and fluids stay apart, as `computeRequiredItems` and `computeRequiredFluids` do.
     pub fn requirements(
         &self,
         rules: &RuleSet,
         lookup: &dyn Lookup,
         decode_nbt: &dyn Fn(&[u8]) -> Option<Nbt>,
-    ) -> Vec<Stack> {
+    ) -> Requirements {
         if self.kind != Kind::Blueprint {
-            return Vec::new();
+            return Requirements::default();
         }
         let mut counts: Vec<(&SchematicBlock, usize)> = Vec::new();
         for index in &self.data {
@@ -345,14 +353,22 @@ impl Snapshot {
                 None => counts.push((block, 1)),
             }
         }
-        let mut out: Vec<Stack> = Vec::new();
+        let mut out = Requirements::default();
         for (block, count) in counts {
             let (id, properties) = rules::split_state(&block.state);
             let nbt = block.tile_nbt.as_deref().and_then(decode_nbt);
             let matching = rules.matching(&id, &properties, nbt.as_ref());
-            for mut stack in schematic::block_required_items(&matching, block, nbt.as_ref(), lookup) {
+            for mut stack in schematic::block_required_items(&matching, block, nbt.as_ref(), lookup, decode_nbt) {
                 stack.count = stack.count.saturating_mul(count as i32);
-                merge_stack(&mut out, stack);
+                rules::merge_stack_public(&mut out.items, stack);
+            }
+            for mut fluid in schematic::block_required_fluids(&matching, block, nbt.as_ref(), lookup) {
+                fluid.amount = fluid.amount.saturating_mul(count as u32);
+                if let Some(existing) = out.fluids.iter_mut().find(|known| known.fluid == fluid.fluid) {
+                    existing.amount = existing.amount.saturating_add(fluid.amount);
+                } else {
+                    out.fluids.push(fluid);
+                }
             }
         }
         for entity in &self.entities {
@@ -360,7 +376,7 @@ impl Snapshot {
             let matching = rules.matching(&entity.kind, &BTreeMap::new(), nbt.as_ref());
             let empty = Nbt::Compound(BTreeMap::new());
             for stack in rules::required_entity_items(&matching, nbt.as_ref().unwrap_or(&empty), lookup) {
-                merge_stack(&mut out, stack);
+                rules::merge_stack_public(&mut out.items, stack);
             }
         }
         out
@@ -573,17 +589,6 @@ impl Snapshot {
             }
         }
         Some(())
-    }
-}
-
-fn merge_stack(out: &mut Vec<Stack>, stack: Stack) {
-    if let Some(existing) = out
-        .iter_mut()
-        .find(|known| known.item == stack.item && known.data == stack.data)
-    {
-        existing.count = existing.count.saturating_add(stack.count);
-    } else {
-        out.push(stack);
     }
 }
 

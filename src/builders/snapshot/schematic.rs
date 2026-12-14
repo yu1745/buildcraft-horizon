@@ -255,13 +255,28 @@ pub fn allowed_entity_extractors(entity: &str, rules: &[&Rule]) -> Vec<RequiredE
     out
 }
 
+/// The 1.21 blocks whose Java class extends `DoublePlantBlock`: each item places both halves.
+fn is_tall_plant(base: &str) -> bool {
+    matches!(
+        base,
+        "minecraft:sunflower"
+            | "minecraft:lilac"
+            | "minecraft:rose_bush"
+            | "minecraft:peony"
+            | "minecraft:tall_grass"
+            | "minecraft:large_fern"
+            | "minecraft:pitcher_plant"
+            | "minecraft:tall_seagrass"
+    )
+}
+
 /// BCCE `isSecondaryHalf`: a bed's head, a door's upper half and a tall plant's upper half.
 pub fn is_secondary_half(state: &str) -> bool {
     let (base, properties) = split_state(state);
     if base.ends_with("_bed") {
         return properties.get("part").is_some_and(|part| part == "head");
     }
-    if base.ends_with("_door") || base.ends_with("_tall_flower") || base == "minecraft:double_plant" {
+    if base.ends_with("_door") || is_tall_plant(&base) {
         return properties.get("half").is_some_and(|half| half == "upper");
     }
     false
@@ -279,7 +294,7 @@ pub fn second_half(state: &str) -> Option<[i32; 3]> {
             _ => [1, 0, 0],
         });
     }
-    if (base.ends_with("_door") || base == "minecraft:double_plant")
+    if (base.ends_with("_door") || is_tall_plant(&base))
         && properties.get("half").is_some_and(|half| half == "lower")
     {
         return Some([0, 1, 0]);
@@ -292,7 +307,15 @@ pub fn second_half(state: &str) -> Option<[i32; 3]> {
 pub fn virtual_required_offsets(state: &str) -> Vec<[i32; 3]> {
     let (base, properties) = split_state(state);
     let mut out = Vec::new();
-    if base == "minecraft:sand" || base == "minecraft:gravel" || base.ends_with("_concrete_powder") {
+    if base == "minecraft:sand"
+        || base == "minecraft:red_sand"
+        || base == "minecraft:gravel"
+        || base == "minecraft:dragon_egg"
+        || base == "minecraft:scaffolding"
+        || base == "minecraft:anvil"
+        || base.ends_with("_anvil")
+        || base.ends_with("_concrete_powder")
+    {
         out.push([0, -1, 0]);
     }
     if base.ends_with("_bed") {
@@ -312,7 +335,7 @@ pub fn virtual_required_offsets(state: &str) -> Vec<[i32; 3]> {
                 _ => [1, -1, 0],
             });
         }
-    } else if (base.ends_with("_door") || base == "minecraft:double_plant")
+    } else if (base.ends_with("_door") || is_tall_plant(&base))
         && properties.get("half").is_some_and(|half| half == "lower")
     {
         out.push([0, -1, 0]);
@@ -320,8 +343,9 @@ pub fn virtual_required_offsets(state: &str) -> Vec<[i32; 3]> {
     out
 }
 
-/// The required items of a default block, with BCCE's bed/door/tall-plant rule.
-pub fn block_required_items(
+/// `computeRequiredItemsForPlacement`: the block's own items, not its deferred contents. A
+/// secondary half costs nothing because its item places both halves.
+pub fn placement_items(
     rules: &[&Rule],
     block: &SchematicBlock,
     nbt: Option<&Nbt>,
@@ -330,7 +354,67 @@ pub fn block_required_items(
     if block.kind != BlockKind::Default || is_secondary_half(&block.state) {
         return Vec::new();
     }
-    super::rules::required_items(rules, &block.state, &block.place_block, nbt, lookup)
+    super::rules::required_items_for_placement(rules, &block.state, &block.place_block, nbt, lookup)
+}
+
+/// `computeDeferredRequiredItems`: what the container held, restored after the block is placed.
+pub fn deferred_required_items(
+    block: &SchematicBlock,
+    lookup: &dyn super::rules::Lookup,
+    decode: &dyn Fn(&[u8]) -> Option<Nbt>,
+) -> Vec<Stack> {
+    let mut out = Vec::new();
+    for entry in &block.deferred {
+        let Some(tag) = decode(&entry.nbt) else { continue };
+        if let Some(stack) = lookup.item_from_nbt(&tag) {
+            super::rules::merge_stack_public(&mut out, stack);
+        }
+    }
+    out
+}
+
+/// `computeRequiredItems`: placement items plus the deferred container contents.
+pub fn block_required_items(
+    rules: &[&Rule],
+    block: &SchematicBlock,
+    nbt: Option<&Nbt>,
+    lookup: &dyn super::rules::Lookup,
+    decode: &dyn Fn(&[u8]) -> Option<Nbt>,
+) -> Vec<Stack> {
+    let mut out = placement_items(rules, block, nbt, lookup);
+    for stack in deferred_required_items(block, lookup, decode) {
+        super::rules::merge_stack_public(&mut out, stack);
+    }
+    out
+}
+
+/// `computeRequiredFluids`: a fluid cell is one bucket; rules may add constant fluids or tanks.
+pub fn block_required_fluids(
+    rules: &[&Rule],
+    block: &SchematicBlock,
+    nbt: Option<&Nbt>,
+    lookup: &dyn super::rules::Lookup,
+) -> Vec<super::rules::FluidAmount> {
+    let mut out: Vec<super::rules::FluidAmount> = Vec::new();
+    if block.kind == BlockKind::Fluid
+        && let Some(id) = fluid_id(&block.state)
+    {
+        out.push(super::rules::FluidAmount { fluid: id, amount: 1000 });
+    }
+    for fluid in super::rules::required_fluids(rules, nbt, lookup) {
+        if let Some(existing) = out.iter_mut().find(|known| known.fluid == fluid.fluid) {
+            existing.amount = existing.amount.saturating_add(fluid.amount);
+        } else {
+            out.push(fluid);
+        }
+    }
+    out
+}
+
+/// The fluid a world-fluid block state names (`minecraft:water`, `buildcraftenergy:oil`).
+fn fluid_id(state: &str) -> Option<String> {
+    let (base, _) = split_state(state);
+    Some(base).filter(|base| !base.is_empty())
 }
 
 /// The distinct item ids a stack list names, for the security check "has an obtainable item".
