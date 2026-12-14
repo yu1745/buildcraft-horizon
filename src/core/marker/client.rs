@@ -546,6 +546,23 @@ pub fn render_boxes(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext) {
     }
 }
 
+/// One box outline through the same marker box laser (`LaserBoxRenderer`), for a machine that
+/// marks an area (the architect table's scan box).
+pub fn render_outline(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, min: Pos, max: Pos) {
+    let Some(pipelines) = RESOLVED.lock().map(|cache| *cache).ok() else { return };
+    let Some(pipeline) = pipelines[CONNECTED] else { return };
+    let area = super::graph::Area { min, max };
+    let quads: Vec<PipelineQuad> = box_edges(&area)
+        .into_iter()
+        .flat_map(laser::bake)
+        .map(|quad| pipeline_quad(quad, 0xFF_FF_FF_FF))
+        .collect();
+    if !quads.is_empty() {
+        let _ = draw.pipeline_quads(pipeline, &quads);
+    }
+    let _ = host;
+}
+
 /// `LaserBoxRenderer.makeLaserBox(..., center = false)`: every edge of the box from the block's
 /// lower corner to the upper corner + 1, each end pulled 1/16 in along the edge.
 fn box_edges(area: &Area) -> Vec<laser::Beam> {

@@ -438,6 +438,20 @@ def port_state():
         key = decl.get("components", {}).get("minecraft:item_name", {}).get("translate")
         textures = set()
         model_id = model.get("model", {}).get("model") if isinstance(model.get("model"), dict) else None
+        # A range-dispatched item definition (the map locations, the blueprints) names its models
+        # inside entries/fallback rather than at the top.
+        model_ids = [model_id] if model_id else []
+        if not model_ids and isinstance(model.get("model"), dict):
+            dispatch = model["model"]
+            if dispatch.get("type") == "minecraft:range_dispatch":
+                for entry in dispatch.get("entries", []):
+                    inner = entry.get("model", {}).get("model")
+                    if inner:
+                        model_ids.append(inner)
+                fallback = dispatch.get("fallback", {}).get("model")
+                if fallback:
+                    model_ids.append(fallback)
+        model_id = model_ids[0] if model_ids else None
         seen = set()
 
         def follow(model_id):
@@ -455,7 +469,8 @@ def port_state():
                     textures.add(sprite)
             follow(doc.get("parent"))
 
-        follow(model_id)
+        for known in model_ids:
+            follow(known)
         missing = [sprite for sprite in textures if not sprite.startswith("<") and not (
             ROOT / "assets" / sprite.split(":")[0] / "textures" / f"{sprite.split(':')[1]}.png").is_file()]
         item_decls[ident] = {

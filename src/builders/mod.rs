@@ -1,0 +1,68 @@
+//! Work package 20: snapshots, the architect table and the electronic library.
+
+pub mod architect;
+pub mod architect_gui;
+pub mod client_snapshots;
+pub mod items;
+pub mod library;
+pub mod library_gui;
+pub mod nbt_convert;
+pub mod rules;
+pub mod scan_visual;
+pub mod snapshot;
+pub mod storage;
+
+use mod_api::*;
+
+pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    items::register(r)?;
+    architect::register(r)?;
+    library::register(r)?;
+    client_snapshots::register_payloads(r);
+    scan_visual::register_payloads(r);
+    Ok(())
+}
+
+pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str) {
+    storage::load(host, dimension);
+}
+
+pub fn tick(host: &mut dyn ServerHost) {
+    storage::tick(host);
+}
+
+pub fn client_tick(host: &mut dyn ClientHost) {
+    client_snapshots::client_tick(host);
+    scan_visual::client_tick();
+}
+
+pub fn flush(host: &mut dyn ServerHost) {
+    storage::flush(host);
+}
+
+/// A schematic item answers the click itself: the client claims it, so a chest's menu never
+/// opens under it, and the server's `on_item_use_first` sees the one use.
+pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
+    let Some(stack) = event.click.stack else { return Flow::Continue };
+    if !items::is_schematic(stack) {
+        return Flow::Continue;
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::True;
+    match host {
+        HostSide::Client(_) => {
+            event.cancelled = true;
+            *event.cancellation_result = InteractionResult::Success;
+            Flow::Cancel
+        }
+        HostSide::Server(_) => Flow::Continue,
+    }
+}
+
+pub fn reset() {
+    architect::reset();
+    library::reset();
+    client_snapshots::reset();
+    scan_visual::reset();
+    storage::reset();
+}

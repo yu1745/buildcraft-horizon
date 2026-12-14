@@ -25,7 +25,7 @@ pub mod piston;
 pub mod render;
 pub mod tank_gui;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
@@ -94,12 +94,12 @@ fn simulation(kind: &str) -> Option<Kind> {
     }
 }
 
-static ITEMS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static ENGINE_ITEM_KINDS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// The engine block's key, from registration.
 static ENGINE: OnceLock<BlockKey> = OnceLock::new();
 
-/// Whether `block` is the engine block: a pipe does not join it as an item inventory, as BCCE's
-/// engines do not expose their fuel slot to pipes.
+/// Whether `block` is the engine block. The block's `type` says which engine it is; only the
+/// Stirling engine answers an `ITEMS` handler (`BCEnergy.registerCapabilities`).
 pub fn is_engine_block(block: BlockKey) -> bool {
     ENGINE.get().is_some_and(|engine| *engine == block)
 }
@@ -111,7 +111,7 @@ fn chain_length(kind: &'static str) -> usize {
 
 /// The engine `type` an item places, if it is one.
 pub fn type_of_item(item: ItemKey) -> Option<&'static str> {
-    ITEMS.lock().unwrap().iter().find(|(known, _)| *known == item).map(|(_, kind)| *kind)
+    ENGINE_ITEM_KINDS.lock().unwrap().iter().find(|(known, _)| *known == item).map(|(_, kind)| *kind)
 }
 
 fn offset(pos: Pos, side: usize) -> Pos {
@@ -132,7 +132,8 @@ pub fn placed(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<(&'sta
 enum Ahead {
     /// An engine of a type, facing a way.
     Engine(&'static str, usize),
-    /// A wooden item pipe: it takes its power at the piston's midpoint.
+    /// An `IMjRedstoneReceiver` pipe (wooden, diamond wooden, emzuli or obsidian): it takes its
+    /// power at the piston's midpoint.
     WoodenPipe,
     Other,
 }
@@ -962,9 +963,36 @@ static WRITTEN: LazyLock<Mutex<BTreeMap<Pos, Seen>>> = LazyLock::new(|| Mutex::n
 /// Inside a write of the table's own: the block entity's `setChanged` notice is ours, not a
 /// player's menu edit.
 static WRITING: AtomicBool = AtomicBool::new(false);
+/// The items the game's cooking-fuel component counts as fuel (`isValidFuel`:
+/// `getBurnTime(RecipeType.SMELTING) > 0`). `can_place_item` has no host to ask, so the set is
+/// collected when the server's data tables load and after every `/reload` (`tags_updated`):
+/// item component definitions and data packs are in place by then.
+static FUEL_ITEMS: LazyLock<Mutex<HashSet<ItemKey>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 pub fn is_frozen(dimension: &str, pos: Pos) -> bool {
     FROZEN.lock().unwrap().get(dimension).is_some_and(|held| held.contains(&pos))
+}
+
+/// Whether `item` is a Stirling-engine fuel: its cooking-fuel burn time is positive.
+pub fn is_fuel(item: ItemKey) -> bool {
+    FUEL_ITEMS.lock().unwrap().contains(&item)
+}
+
+/// `Hooks::tags_updated`: the data tables are built (first open and every `/reload`), so the
+/// fuel items are read again from the item registry and its data-pack components. Both sides
+/// keep the set: a player's menu can ask `can_place_item` on either.
+pub fn tags_updated(host: HostSide<'_>, _event: &mut TagsUpdatedEvent) {
+    let host: &dyn Host = match host {
+        HostSide::Server(host) => host,
+        HostSide::Client(host) => host,
+    };
+    let mut fuels = HashSet::new();
+    for item in host.item_keys() {
+        if host.item_burn_time(item).is_some_and(|ticks| ticks > 0) {
+            fuels.insert(item);
+        }
+    }
+    *FUEL_ITEMS.lock().unwrap() = fuels;
 }
 
 pub fn set_frozen(dimension: &str, pos: Pos, frozen: bool) {
@@ -1005,14 +1033,18 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     WRITTEN.lock().unwrap().retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
 }
 
-/// A level went away: its last save had heard `level_save`, so nothing more is written.
+/// A level went away: drop its table. `server_stopping` has already written the engines before
+/// the server's final save; a level that unloads while the server keeps running (or a crash)
+/// keeps only the last 20-tick writeback, so its chunks can be at most 20 ticks old.
 pub fn level_gone(name: &str) {
     ENGINES.lock().unwrap().remove(name);
     FROZEN.lock().unwrap().remove(name);
 }
 
-/// `Hooks::level_save`: every engine with something to say writes its block entity before the
-/// level (its chunks) is saved.
+/// Writes every engine with something to say into its block entity. Not a `level_save` hook:
+/// the host fires that after the level's chunks are already queued for writing, so a write here
+/// would never reach that save. Chunks written on their own (autosave, unload when a player
+/// walks away) hold the block entity as of the last 20-tick writeback, at most 20 ticks old.
 pub fn save_level(host: &mut dyn ServerHost, name: &str) {
     let Some(level) = host.level(name) else { return };
     let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
@@ -1025,7 +1057,9 @@ pub fn save_level(host: &mut dyn ServerHost, name: &str) {
     ENGINES.lock().unwrap().entry(name.to_owned()).or_default().put_back(state);
 }
 
-/// The server is about to stop: save every level's engines before the world's last save.
+/// `Hooks::server_stopping`: the server is about to stop and its final save has not run yet, so
+/// every level's engines write their block entities here. This (and the 20-tick writeback) is
+/// what makes the engine state durable; there is no effective per-level save hook.
 pub fn save_all(host: &mut dyn ServerHost) {
     let names: Vec<String> = ENGINES.lock().unwrap().keys().cloned().collect();
     for name in names {
@@ -1717,6 +1751,10 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
             let _ = entity.set_item_slot(host, tx, 0, new.clone());
             Ok::<(), ()>(())
         });
+        // `set_item_slot` leaves `setChanged` to the mod: tell the host (and through it
+        // comparators and observers), while `WRITING` keeps our own `contents_changed` from
+        // asking for a reload of the table that just made this change.
+        let _ = entity.set_changed(host);
         WRITING.store(previous, Ordering::Relaxed);
         entry.dirty = true;
     }
@@ -1778,7 +1816,7 @@ impl BlockEntityPart for EnginePart {
     fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
         let kind = util::int(&event.entity.nbt, "Type");
         Some(match (kind, event.slot) {
-            (1, 0) => true,
+            (1, 0) => is_fuel(event.stack.item()),
             (4, 1..=4) => {
                 Some(event.stack.item()) == dynamo_block::IRON_GEAR.get().copied()
                     || Some(event.stack.item()) == dynamo_block::GOLD_GEAR.get().copied()
@@ -1806,9 +1844,15 @@ impl BlockEntityPart for EnginePart {
         Some(tag)
     }
 
-    fn block_entity_submit(&self, _: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         let nbt = &event.entity.nbt;
-        let (facing, stage) = (util::int(nbt, "Facing").clamp(0, 5) as usize, stage_of(nbt));
+        // The shell is the block state's model: the plate turns with it, not some ticks later with
+        // the block entity's data.
+        let states = host.block_states();
+        let facing = event.state.property(&states, "facing").ok().flatten()
+            .and_then(|name| util::SIDES.iter().position(|side| *side == name))
+            .unwrap_or_else(|| util::int(nbt, "Facing").clamp(0, 5) as usize);
+        let stage = stage_of(nbt);
         let kind = TYPES[util::int(nbt, "Type").clamp(0, 4) as usize].0;
         let snapshot = Snapshot {
             progress: util::float(nbt, "Progress"),
@@ -2177,12 +2221,23 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let entity = r.block_entity_type("engine").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, EnginePart).map_err(|error| format!("{error:?}"))?;
     r.block_part(block, EngineBlock);
-    // The Stirling engine's fuel slot; the other types never open it (`use_without_item`) and
-    // take nothing into it (`can_place_item`).
+    // One five-slot container for the three menus (`iron` has three tanks, `fe` four gears,
+    // `stone` one fuel slot). Externally only slot 0 is reachable (`faces`, `inputs`,
+    // `outputs`: BCCE's Stirling fuel slot is `EnumAccess.BOTH` on all six faces, FE's upgrades
+    // are `EnumAccess.NONE`, the other engines have no item handler); the `ITEMS` capability
+    // below narrows that further to the Stirling engine alone.
     r.block_container(
         &block,
-        ModContainer { slots: 5, inputs: vec![0], menu: Some(MENU.to_owned()), ..Default::default() },
+        ModContainer { slots: 5, faces: std::array::from_fn(|_| vec![0]), inputs: vec![0], outputs: vec![0], menu: Some(MENU.to_owned()) },
     );
+    // `BCEnergy.registerCapabilities`: `ItemHandler.BLOCK` only for the Stirling engine. The
+    // game's own provider for our block answers its five-slot container, so this is registered
+    // ahead of it and answers a one-slot (Stirling) or zero-slot (the other four) handler.
+    r.block_capability_before_game(&ITEMS, &block, |host, at, state, _| {
+        let states = host.block_states();
+        let stone = state.property(&states, "type").ok().flatten().is_some_and(|kind| kind == "stone");
+        Some(Box::new(EngineItems { at, stone }) as Box<dyn ResourceHandler<ItemResource>>)
+    });
     // The combustion engine is the only type with tanks; the other four answer nothing.
     let _ = store::declare_if_ref(r, entity, block, is_iron_at, iron_spec());
     r.block_capability(&MJ, &block, |host, at, state, _| {
@@ -2201,7 +2256,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         (kind == "fe" && at.side != Some(Direction::ALL[facing]))
             .then(|| Box::new(FePort { at }) as Box<dyn EnergyHandler>)
     });
-    *ITEMS.lock().unwrap() = TYPES.iter().map(|(kind, item)| (r.item_key(item), *kind)).collect();
+    *ENGINE_ITEM_KINDS.lock().unwrap() = TYPES.iter().map(|(kind, item)| (r.item_key(item), *kind)).collect();
     dynamo_block::register(r)?;
     Ok(())
 }
@@ -2228,6 +2283,103 @@ impl MjHandler for EnginePort {
 
     fn can_insert(&self) -> bool {
         false
+    }
+}
+
+/// The engine's `ITEMS` capability (`BCEnergy.registerCapabilities`: `ItemHandler.BLOCK` for
+/// `ENGINE_STONE_TILE_BC8` alone). BCCE's Stirling engine has a one-slot fuel handler
+/// (`invFuel`: `EnumAccess.BOTH`, all six faces); the other engine types have no item handler
+/// at all. Horizon registers one container block for all five, so the handler's size is 1 for
+/// the Stirling engine and 0 for the rest: hoppers, pipes and other mods see no slots there.
+///
+/// A zero-slot handler is not the same as no capability (`level.capability` would fall through
+/// to the game's five-slot container if this provider answered `None`), so every caller that
+/// asks "is there anything to reach here" checks `size > 0` (`transport::wanted_mask`).
+struct EngineItems {
+    at: BlockSide,
+    /// Only the Stirling engine answers slots (the provider had the block state).
+    stone: bool,
+}
+
+impl EngineItems {
+    fn slot0(&self, host: &mut dyn ServerHost, index: usize) -> Option<(BlockEntityRef, Option<ItemStack>)> {
+        if !self.stone || index != 0 {
+            return None;
+        }
+        let entity = host.block_entity(self.at.level, self.at.pos)?;
+        let slot = entity.item_slot(&*host, 0).ok().flatten();
+        Some((entity, slot))
+    }
+}
+
+impl ResourceHandler<ItemResource> for EngineItems {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        usize::from(self.stone)
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        let (_, held) = self.slot0(host, index)?;
+        held.map(|stack| ItemResource::of(&stack))
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.slot0(host, index).and_then(|(_, held)| held).map_or(0, |stack| stack.count())
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> u32 {
+        if self.slot0(host, index).is_none() || !is_fuel(resource.item()) {
+            return 0;
+        }
+        host.max_stack_size(resource.item()).unwrap_or(1)
+    }
+
+    fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &ItemResource, amount: u32) -> u32 {
+        if amount == 0 || !is_fuel(resource.item()) {
+            return 0;
+        }
+        let Some((entity, held)) = self.slot0(host, index) else { return 0 };
+        let limit = host.max_stack_size(resource.item()).unwrap_or(1);
+        let moved = match &held {
+            Some(held) if resource.matches(held) => limit.saturating_sub(held.count()).min(amount),
+            Some(_) => 0,
+            None => limit.min(amount),
+        };
+        if moved == 0 {
+            return 0;
+        }
+        let next = match held {
+            Some(held) => {
+                let mut stack = held.clone();
+                if stack.set_count(held.count() + moved).is_err() {
+                    return 0;
+                }
+                Some(stack)
+            }
+            None => resource.to_stack(moved),
+        };
+        if entity.set_item_slot(host, tx, 0, next).is_err() {
+            return 0;
+        }
+        let _ = entity.set_changed(host);
+        moved
+    }
+
+    fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &ItemResource, amount: u32) -> u32 {
+        if amount == 0 {
+            return 0;
+        }
+        let Some((entity, held)) = self.slot0(host, index) else { return 0 };
+        let Some(held) = held.filter(|held| resource.matches(held)) else { return 0 };
+        let taken = held.count().min(amount);
+        if taken == 0 {
+            return 0;
+        }
+        let next = crate::inventory::stack::Stack::with_count(&held, held.count() - taken);
+        if entity.set_item_slot(host, tx, 0, next).is_err() {
+            return 0;
+        }
+        let _ = entity.set_changed(host);
+        taken
     }
 }
 
