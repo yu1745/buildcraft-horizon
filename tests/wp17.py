@@ -29,7 +29,9 @@ DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
 HEAT = "buildcraftfactory:heat_exchange"
 TOP = 64
-PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist")
+PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist",
+         "heat_structure", "heat_flows", "heat_balance", "heat_faces",
+         "heat_hand", "heat_slots_menu")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -1652,13 +1654,13 @@ def heat_hand(game, checks):
     game.raw("interact", *middle, "south", timeout=60)
     game.wait(10)
     opened = heat_slots(game, start)
-    set_heat_tank(game, start, "input", "oil", 4321)
+    set_heat_tank(game, start, "input", "oil", 1777)
     game.wait(16)
     updated = heat_slots(game, start)
     checks.that("heat hand: a menu opened on the middle receives 57 slots of synced tank data",
                 screen(game) == "container" and opened["slots"] == 57
                 and opened["input_amount"] == 1234 and opened["input_code"] != 0
-                and updated["slots"] == 57 and updated["input_amount"] == 4321,
+                and updated["slots"] == 57 and updated["input_amount"] == 1777,
                 {"opened": opened, "updated": updated})
     close_menu()
 
@@ -1826,6 +1828,11 @@ def heat_slots_menu(game, checks):
         slot = pick(item)
         click_machine_slot(index)
         placed = container_slots()
+        for _ in range(6):
+            if len(placed) >= 4 and placed[index] is not None:
+                break
+            game.wait(1)
+            placed = container_slots()
         expected_item = {
             0: "minecraft:bucket",
             1: "minecraft:bucket",
@@ -1833,9 +1840,14 @@ def heat_slots_menu(game, checks):
             3: "buildcraftenergy:oil_bucket",
         }[index]
         ok_before = len(placed) >= 4 and placed[index] is not None and placed[index].get("item") in (item, expected_item)
-        game.wait(10)
+        after = placed
+        for _ in range(12):
+            after = container_slots()
+            if (len(after) >= 4 and after[index] is not None
+                    and after[index].get("item") == expected_item):
+                break
+            game.wait(1)
         ok_after, info = verify()
-        after = container_slots()
         checks.that(f"heat slots: container {label} processes {item} into {expected_item}",
                     ok_before and ok_after and len(after) >= 4
                     and after[index] is not None and after[index].get("item") == expected_item,
