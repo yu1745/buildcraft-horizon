@@ -205,7 +205,7 @@ fn upgrade_tip(t: &crate::gui::frame::Translations) -> String {
         "30",
     );
     format!(
-        "{} {} = +{} · {} = +{}",
+        "{}\n{} = +{}\n{} = +{}",
         t.get("buildcraft.gui.fe_engine.upgrade_types"),
         t.get("item.buildcraftcore.gears.gear_iron"),
         iron,

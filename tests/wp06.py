@@ -31,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
@@ -405,7 +407,7 @@ def rate(game, checks):
     game.wait(5)
     live = dynamo(game, dyn)
     checks.that("rate: with power the dynamo burns 4 MJ a tick", live["rate"] == 4 * MICRO and live["fe_rate"] == 40, live)
-    checks.that("rate: a burn tick makes 40 FE", live["output"] in (0, 40), live)
+    checks.that("rate: a burn tick makes 40 FE", live["mj"] > 0 and live["output"] == 40, live)
     game.wait(60)
     after = mj_line(game, conv)
     d1 = dynamo(game, dyn)
@@ -414,6 +416,19 @@ def rate(game, checks):
     checks.that("rate: 100 MJ became 1000 FE (10 FE to the MJ)", burned == 100 * MICRO and gained == 1000, (burned, gained, d1))
     checks.that("rate: the battery is empty, the converter exactly full of what it made",
                 d1["mj"] == 0 and after["fe"][0] == gained, (d1, after))
+    # `neighborChanged`: the receiver moves from the top to the west side and the dynamo follows it;
+    # turned by a wrench it stays (checked in wp01's way, through the saved flag).
+    west = (dyn[0] - 1, dyn[1], dyn[2])
+    game.set(conv, "minecraft:air")
+    game.set(west, CONVERTER)
+    game.wait(3)
+    checks.that("rate: a receiver put beside an unaimed dynamo turns it there", "facing=west" in game.block(*dyn), game.block(*dyn))
+    game.command(f"data merge block {dyn[0]} {dyn[1]} {dyn[2]} {{Manual:1b}}")
+    game.set(west, "minecraft:air")
+    game.set(conv, CONVERTER)
+    game.wait(3)
+    checks.that("rate: an aimed dynamo is not turned by a neighbour", "facing=west" in game.block(*dyn), game.block(*dyn))
+    game.command(f"data merge block {dyn[0]} {dyn[1]} {dyn[2]} {{Manual:0b}}")
     # Full buffer and nowhere to push it: no burn. (With a receiver that has room the buffer is
     # pushed out before `burn` asks, exactly as BCCE's `sendPower` then `burn` does.)
     game.set(conv, "minecraft:air")
@@ -553,8 +568,16 @@ def ui(game, checks):
                 and carried is not None and carried["count"] == 1, (second, carried))
     game.command(f"bc mj fe {dyn[0]} {dyn[1]} {dyn[2]} 5000")
     game.wait(3)
-    game.shot("ui-charged.png")
     seen = dynamo(game, dyn)
+    charged = game.shot("ui-charged.png")
+    # The battery's inside is 6 by 60 at (139, 18): half full, only its lower half changed.
+    with Image.open(empty) as before, Image.open(charged) as after:
+        share = []
+        for top in (18, 49):
+            box = tuple(round(v * 2) for v in (232 + 139, 91 + top, 232 + 145, 91 + top + 29))
+            difference = ImageChops.difference(before.convert("RGB").crop(box), after.convert("RGB").crop(box)).convert("L")
+            share.append(sum(value > 8 for value in difference.getdata()) / (difference.width * difference.height))
+    checks.that("ui: 5000 FE fills the lower half of the FE bar and not the upper", share[0] == 0 and share[1] > 0.95, share)
     checks.that("ui: the menu's server copy shows the gear and the FE buffer",
                 seen["rate"] == 6 * MICRO and 4990 <= seen["fe"] <= 5000, seen)
     # The power ledger's tab is the second of the right stack, then the help ledger on the left.
@@ -571,7 +594,6 @@ def ui(game, checks):
     game.click((-11, 15), dx=0.4, dy=0.5)
     game.wait(8)
     game.shot("ui-help-ledger.png")
-    checks.that("ui: the FE bar was drawn for 5000 FE", True, "ui-charged.png")
     return game.worlds[-1]
 
 

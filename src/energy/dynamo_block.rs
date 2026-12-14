@@ -12,7 +12,7 @@
 //! only, and the client is told when a stroke starts, the pumping changes, the heat stage turns
 //! or the block is turned.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -79,7 +79,7 @@ fn resolve(
     level: LevelRef,
     pos: Pos,
     facing: usize,
-) -> Option<(Pos, usize, Capability<dyn EnergyHandler>)> {
+) -> Option<Capability<dyn EnergyHandler>> {
     let mut at = offset(pos, facing);
     for length in 0..=CHAIN {
         match facing_of(&*host, level, at) {
@@ -91,7 +91,7 @@ fn resolve(
             }
             _ => {
                 let cap = level.capability(host, &ENERGY, at, touching(facing))?;
-                return (cap.capacity(host) > 0).then_some((at, facing, cap));
+                return (cap.capacity(host) > 0).then_some(cap);
             }
         }
     }
@@ -167,6 +167,7 @@ fn save(nbt: &mut Compound, dynamo: &Dynamo, rate: i64, facing: usize, powered: 
     util::put(nbt, "Facing", Tag::Int(facing as i32));
     util::put(nbt, "Speed", Tag::Float(dynamo.piston_speed().to_bits()));
     util::put(nbt, "Redstone", Tag::Byte(i8::from(powered)));
+    util::put(nbt, "Output", Tag::Long(dynamo.output));
     util::put(nbt, "Rate", Tag::Long(rate));
     util::put(nbt, "Gears", Tag::Int(gears));
     util::put(nbt, "Ticks", Tag::Long(util::long(nbt, "Ticks").saturating_add(1)));
@@ -195,6 +196,10 @@ fn menu_data(dynamo: &Dynamo, rate: i64, gears: i32, owner: &str, out: &mut Vec<
 /// menu with no container slots: docs/wp03.md, rule 1).
 static OWNERS: LazyLock<Mutex<HashMap<(String, Pos), String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// The dynamos whose neighbours changed since their last tick: `BlockDynamoMJ.neighborChanged`
+/// calls `rotateIfInvalid` there and then; the hook here has no capabilities, so the next tick asks.
+static NEIGHBOURS: LazyLock<Mutex<HashSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
 fn defer_owner(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos) {
     let Some(name) = player.name(&*host) else { return };
     OWNERS.lock().unwrap().insert((host.dimension().to_owned(), pos), name);
@@ -203,23 +208,22 @@ fn defer_owner(host: &mut dyn ServerHost, player: PlayerRef, pos: Pos) {
 /// The face a push leaves by, and the buffer it fills.
 struct FeSinkAt<'a> {
     host: &'a mut dyn ServerHost,
-    at: Pos,
-    side: usize,
     cap: Capability<dyn EnergyHandler>,
     rate: i64,
 }
 
 impl<'a> FeSinkAt<'a> {
     fn new(host: &'a mut dyn ServerHost, level: LevelRef, pos: Pos, facing: usize, rate: i64) -> Option<Self> {
-        let (at, side, cap) = resolve(host, level, pos, facing)?;
-        Some(Self { host, at, side, cap, rate })
+        let cap = resolve(host, level, pos, facing)?;
+        Some(Self { host, cap, rate })
     }
 }
 
 impl FeSink for FeSinkAt<'_> {
+    /// What one push would leave there now: asked by inserting and undoing it, as BCCE simulates
+    /// `receiveEnergy`; a buffer with room may still refuse this face.
     fn room(&mut self) -> i64 {
-        let _ = self.at;
-        i64::from(self.cap.capacity(self.host)).saturating_sub(i64::from(self.cap.amount(self.host)))
+        self.insert(self.rate / MICRO_PER_FE, false)
     }
 
     fn insert(&mut self, fe: i64, execute: bool) -> i64 {
@@ -227,17 +231,13 @@ impl FeSink for FeSinkAt<'_> {
         if offered == 0 {
             return 0;
         }
-        if !execute {
-            return i64::from(offered).min(self.room());
-        }
-        let _ = self.side;
         let cap = &self.cap;
-        let moved = self
-            .host
-            .transaction(|host, tx| Ok::<u32, ()>(cap.insert(host, tx, offered)))
-            .unwrap_or(0)
-            .min(offered);
-        i64::from(moved)
+        let moved = self.host.transaction(|host, tx| {
+            let moved = cap.insert(host, tx, offered);
+            if execute { Ok(moved) } else { Err(moved) }
+        });
+        let (Ok(moved) | Err(moved)) = moved;
+        i64::from(moved.min(offered))
     }
 }
 
@@ -277,6 +277,7 @@ static ANIMS: LazyLock<Mutex<HashMap<Pos, Anim>>> = LazyLock::new(|| Mutex::new(
 pub fn reset() {
     ANIMS.lock().unwrap().clear();
     OWNERS.lock().unwrap().clear();
+    NEIGHBOURS.lock().unwrap().clear();
 }
 
 /// `TileDynamoMJ`'s MJ input: every face but the output.
@@ -437,25 +438,25 @@ impl BlockEntityPart for DynamoPart {
         let Some(level) = host.level(name) else { return };
         let Some(mut facing) = facing_of(&*host, level, pos) else { return };
         let mut dynamo = load(&event.entity.nbt);
-        // `rotateIfInvalid`: an idle dynamo that no longer faces a receiver turns to the first of
-        // `ROTATE_FACING` that does. BCCE does this from `neighborChanged`; the block entity ticks
-        // every tick here anyway, and one capability look is cheap, so it asks each tick. A
-        // wrench turn is the player's choice (`manuallySelectedDirection`) and is left alone.
-        let manual = util::byte(&event.entity.nbt, "Manual") != 0;
-        if dynamo.part == 0 && !manual && !is_facing_receiver(host, level, pos, facing) {
-            if let Some(found) = first_receiver(host, level, pos, Some(facing), crate::core::rotate::ROTATE_FACING)
-                && found != facing
-                && host.set_block_property(pos, "facing", util::SIDES[found])
-            {
-                facing = found;
-            }
+        // `rotateIfInvalid`: after a neighbour change, a dynamo that no longer faces a receiver turns
+        // to the next of `ROTATE_FACING` that is one. A wrench turn is the player's choice
+        // (`manuallySelectedDirection`) and is left alone.
+        let key = (name.to_owned(), pos);
+        if NEIGHBOURS.lock().unwrap().remove(&key)
+            && util::byte(&event.entity.nbt, "Manual") == 0
+            && !is_facing_receiver(host, level, pos, facing)
+            && let Some(found) = first_receiver(host, level, pos, Some(facing), crate::core::rotate::ROTATE_FACING)
+            && found != facing
+            && host.set_block_property(pos, "facing", util::SIDES[found])
+        {
+            facing = found;
         }
         let rate = rate(&event.entity.items);
         let gears = gears(&event.entity.items);
         let powered = level.has_neighbor_signal(host, pos);
         // A placement or the first open asked for an owner; the saved data takes the name here,
         // where a write needs no reload.
-        let pending_owner = OWNERS.lock().unwrap().remove(&(name.to_owned(), pos));
+        let pending_owner = OWNERS.lock().unwrap().remove(&key);
         let before_owner = util::text(&event.entity.nbt, "Owner").unwrap_or_default();
         let owner_changed = pending_owner.as_deref().is_some_and(|pending| pending != before_owner);
         if let Some(owner) = pending_owner {
@@ -473,7 +474,8 @@ impl BlockEntityPart for DynamoPart {
             util::byte(&event.entity.nbt, "Pumping"),
             util::float(&event.entity.nbt, "Speed").to_bits(),
         );
-        let mut sink = FeSinkAt::new(host, level, pos, facing, rate);
+        // Only a powered dynamo with something in its buffer looks for where to push it.
+        let mut sink = (powered && dynamo.fe > 0).then(|| FeSinkAt::new(host, level, pos, facing, rate)).flatten();
         match sink.as_mut() {
             Some(sink) => dynamo.tick(powered, rate, sink),
             None => dynamo.tick(powered, rate, &mut NoSink),
@@ -585,6 +587,11 @@ pub struct DynamoBlock;
 
 #[mod_api::horizon_part]
 impl BlockPart for DynamoBlock {
+    fn neighbor_changed(&self, _: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        NEIGHBOURS.lock().unwrap().insert((event.dimension.key().id().to_owned(), pos));
+    }
+
     fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let player = host.player(event.click.player)?;
         let level = player.level(host)?;
