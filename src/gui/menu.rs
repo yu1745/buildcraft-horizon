@@ -132,6 +132,17 @@ pub fn opening(token: i32) -> Option<Opening> {
     OPENINGS.lock().unwrap().iter().copied().find(|opening| opening.token == token)
 }
 
+/// Whether some player may still have this machine's menu open. A machine with nothing changing
+/// uses it to keep its data slots fresh only while someone is looking.
+pub fn open_at(pos: Pos) -> bool {
+    OPENINGS.lock().unwrap().iter().any(|opening| opening.pos == pos)
+}
+
+/// Who last opened this machine's menu: the player a quick move belongs to.
+pub fn player_at(pos: Pos) -> Option<u128> {
+    OPENINGS.lock().unwrap().iter().rev().find(|opening| opening.pos == pos).map(|opening| opening.player)
+}
+
 /// How far from a block a player may be and still have its menu open: the block interaction range
 /// and four blocks more, as the game's own rule for a block menu reads (`menu_still_valid`).
 fn reach(creative: bool) -> f64 {

@@ -108,7 +108,7 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     let entity = host.block_entity(level, pos).ok_or("no engine there")?;
     let nbt = entity.data(host).ok_or("no engine there")?;
     let mut line = format!(
-        "type={kind} facing={} heat={:.2} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} signal={} owner={:?} frozen={}",
+        "type={kind} facing={} heat={:.2} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} paid={:.4} active={}/{} signal={} manual={} penalty={} residue={:.4} blocked={} owner={:?} frozen={} biome={:.3}",
         util::SIDES[facing],
         util::double(&nbt, "Heat").unwrap_or(0.0),
         util::long(&nbt, "Power"),
@@ -119,13 +119,34 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
         util::int(&nbt, "Stage"),
         util::int(&nbt, "Burn"),
         util::int(&nbt, "Total"),
+        util::double(&nbt, "BurnTime").unwrap_or(0.0),
+        util::long(&nbt, "ActivePower"),
+        util::long(&nbt, "ActiveHeat"),
         u8::from(level.has_neighbor_signal(host, pos)),
+        util::byte(&nbt, "Manual"),
+        util::int(&nbt, "Penalty"),
+        util::double(&nbt, "Residue").unwrap_or(0.0),
+        util::byte(&nbt, "ResidueBlocked"),
         util::text(&nbt, "Owner"),
         u8::from(energy::is_frozen(pos)),
+        level
+            .biome_at(&*host, pos)
+            .and_then(|id| level.biome_properties(&*host, &id))
+            .map_or(1.0, |properties| properties.temperature),
     );
     if kind == "stone" {
         let fuel = entity.item_slot(host, 0).ok().flatten().map_or("none".to_owned(), |stack| format!("{:?}x{}", stack.item(), stack.count()));
         let _ = write!(line, " fuel={fuel}");
+    }
+    if kind == "iron" {
+        let [fuel, coolant, residue] = energy::tank_levels(host, pos);
+        let _ = write!(line, " fuel={}:{} coolant={}:{} residue={}:{}", fuel.0, fuel.1, coolant.0, coolant.1, residue.0, residue.1);
+    }
+    if kind == "fe" {
+        let _ = write!(line, " fe={} index={}", util::int(&nbt, "CurrentFE"), util::int(&nbt, "CurrentOutputIndex"));
+    }
+    if kind == "creative" {
+        let _ = write!(line, " index={}", util::int(&nbt, "CurrentOutputIndex"));
     }
     Ok(line)
 }
@@ -325,6 +346,43 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
+        "tank" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            let index = integer(argument("index"))?.max(0) as usize;
+            let fluid = word(argument("fluid"))?.to_owned();
+            let fluid = match fluid.as_str() {
+                "empty" | "-" => "minecraft:empty".to_owned(),
+                "water" => "minecraft:water".to_owned(),
+                name if name.contains(':') => name.to_owned(),
+                name if crate::fluid::table::FLUIDS.iter().any(|known| known.name() == name) => {
+                    format!("buildcraftenergy:{name}")
+                }
+                name => name.to_owned(),
+            };
+            let amount = integer(argument("amount"))?;
+            energy::set_tank(host, pos, index, &fluid, amount).then_some("tank set".to_owned()).ok_or_else(|| "no such tank".to_owned())
+        })(),
+        "boom" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            let radius = integer(argument("radius"))? as f32;
+            let level = level(host)?;
+            let [x, y, z] = pos.map(|value| f64::from(value) + 0.5);
+            level
+                .explode(
+                    host,
+                    None,
+                    [x, y, z],
+                    radius,
+                    false,
+                    ExplosionInteraction::Block,
+                    ExplosionSettings {
+                        calculator: Some(ExplosionCalculator { explodes_blocks: true, damages_entities: true, knockback_multiplier: None, immune_blocks: None }),
+                        ..ExplosionSettings::default()
+                    },
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            Ok("boomed".to_owned())
+        })(),
         "freeze" => block_pos(argument("pos")).map(|pos| {
             energy::set_frozen(pos, !energy::is_frozen(pos));
             format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
@@ -489,6 +547,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc probe <pos:block_pos>",
         "bc trace",
         "bc engine <pos:block_pos>",
+        "bc tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",
         "bc mj fe <pos:block_pos> <amount:integer>",

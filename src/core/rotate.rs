@@ -306,10 +306,14 @@ fn rotate_engine(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> O
     if host.set_block_property(pos, "facing", util::SIDES[next]) {
         // `TileEngineBase_BC8.attemptManualRotation` sets `manuallySelectedDirection`, so a
         // dynamo the player aimed stays aimed even when no receiver is on that face.
-        if host.block_states().name(state.block()).is_ok_and(|name| name == energy::dynamo_block::BLOCK)
+        if host
+            .block_states()
+            .name(state.block())
+            .is_ok_and(|name| name == energy::BLOCK || name == energy::dynamo_block::BLOCK)
             && let Some(entity) = host.block_entity(level, pos)
         {
             let _ = entity.merge_data(host, Compound::from([("Manual".into(), Tag::Byte(1))]));
+            crate::gui::menu::reloaded(&*host, level, pos);
         }
         Outcome::Rotated
     } else {

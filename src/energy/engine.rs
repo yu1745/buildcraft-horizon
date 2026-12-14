@@ -1,23 +1,26 @@
-//! The BC8 engine simulation of `TileEngineBase_BC8` and its three engines, as plain Rust.
+//! The BC8 engine simulation of `TileEngineBase_BC8` and its five engines, as plain Rust.
 //! Amounts are microMJ (`MICRO_MJ_PER_MJ` to a MJ), heat is in degrees, time in ticks.
 //! Host independent: the game is reached only through the `Receiver` and `Supply` traits.
 
-use crate::mj::MICRO;
+use crate::mj::{MICRO, MICRO_PER_FE};
 
 pub const HEAT_PER_MJ: f64 = 0.0023;
 pub const MIN_HEAT: f64 = 20.0;
 pub const IDEAL_HEAT: f64 = 100.0;
 pub const MAX_HEAT: f64 = 250.0;
-/// Water cools this many degrees per milli bucket (`BCEnergyRecipes`).
 pub const WATER_DEGREES_PER_MB: f64 = 0.0023;
 pub const MAX_COOLANT_PER_TICK: i32 = 40;
 pub const COMBUSTION_COOLDOWN_RATE: f64 = 0.05;
+pub const FE_HEAT_RATE: f64 = 0.06;
+pub const FE_COOLDOWN_RATE: f64 = 0.01;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Redstone,
     Stirling,
     Combustion,
+    Creative,
+    Fe,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,28 +30,77 @@ pub enum Stage {
     Yellow,
     Red,
     Overheat,
+    Black,
 }
 
-/// A registered fuel: what one milli bucket gives (`FuelProfile`).
+/// A registered combustion fuel (`FuelProfile`): what one milli bucket gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fuel {
+    pub id: &'static str,
     /// Ticks a bucket of it burns.
     pub ticks_per_bucket: i32,
-    pub mj_per_tick: i64,
-    pub heat_mj_per_tick: i64,
+    pub power_per_tick: i64,
+    pub heat_per_tick: i64,
+    /// Residue in milli buckets a bucket of it leaves behind.
+    pub residue_per_bucket: i32,
 }
 
-/// BCCE's classic fuels: `oil` at 3 MJ for 10,000 ticks a bucket, `fuel` at 6 MJ for 100,000.
-pub const OIL: Fuel = Fuel {
-    ticks_per_bucket: 10_000,
-    mj_per_tick: 3,
-    heat_mj_per_tick: 3,
-};
-pub const FUEL: Fuel = Fuel {
-    ticks_per_bucket: 100_000,
-    mj_per_tick: 6,
-    heat_mj_per_tick: 6,
-};
+/// `BCEnergyRecipes`: every fuel, in definition-id order (`fuel/buildcraftenergy/...` beats the
+/// classic `fuel/classic/...` entries because the engine asks the registry in id order).
+pub const FUELS: [Fuel; 27] = [
+    Fuel { id: "buildcraftenergy:fuel_gaseous", ticks_per_bucket: 3750, power_per_tick: 8000000, heat_per_tick: 8000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_gaseous_heat_1", ticks_per_bucket: 3750, power_per_tick: 10000000, heat_per_tick: 12000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_gaseous_heat_2", ticks_per_bucket: 3750, power_per_tick: 12000000, heat_per_tick: 16000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_light", ticks_per_bucket: 15000, power_per_tick: 6000000, heat_per_tick: 6000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_light_heat_1", ticks_per_bucket: 15000, power_per_tick: 7500000, heat_per_tick: 9000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_light_heat_2", ticks_per_bucket: 15000, power_per_tick: 9000000, heat_per_tick: 12000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_dense", ticks_per_bucket: 90000, power_per_tick: 4000000, heat_per_tick: 4000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_dense_heat_1", ticks_per_bucket: 90000, power_per_tick: 5000000, heat_per_tick: 6000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_dense_heat_2", ticks_per_bucket: 90000, power_per_tick: 6000000, heat_per_tick: 8000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_light", ticks_per_bucket: 10000, power_per_tick: 3000000, heat_per_tick: 3000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_light_heat_1", ticks_per_bucket: 10000, power_per_tick: 3750000, heat_per_tick: 4500000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_light_heat_2", ticks_per_bucket: 10000, power_per_tick: 4500000, heat_per_tick: 6000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_heavy", ticks_per_bucket: 19200, power_per_tick: 5000000, heat_per_tick: 5000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_heavy_heat_1", ticks_per_bucket: 19200, power_per_tick: 6250000, heat_per_tick: 7500000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:fuel_mixed_heavy_heat_2", ticks_per_bucket: 19200, power_per_tick: 7500000, heat_per_tick: 10000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:oil_dense", ticks_per_bucket: 30000, power_per_tick: 4000000, heat_per_tick: 4000000, residue_per_bucket: 500 },
+    Fuel { id: "buildcraftenergy:oil_dense_heat_1", ticks_per_bucket: 30000, power_per_tick: 5000000, heat_per_tick: 6000000, residue_per_bucket: 500 },
+    Fuel { id: "buildcraftenergy:oil_dense_heat_2", ticks_per_bucket: 30000, power_per_tick: 6000000, heat_per_tick: 8000000, residue_per_bucket: 500 },
+    Fuel { id: "buildcraftenergy:oil_distilled", ticks_per_bucket: 37500, power_per_tick: 1000000, heat_per_tick: 1000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:oil_distilled_heat_1", ticks_per_bucket: 37500, power_per_tick: 1250000, heat_per_tick: 1500000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:oil_distilled_heat_2", ticks_per_bucket: 37500, power_per_tick: 1500000, heat_per_tick: 2000000, residue_per_bucket: 0 },
+    Fuel { id: "buildcraftenergy:oil_heavy", ticks_per_bucket: 40000, power_per_tick: 2000000, heat_per_tick: 2000000, residue_per_bucket: 333 },
+    Fuel { id: "buildcraftenergy:oil_heavy_heat_1", ticks_per_bucket: 40000, power_per_tick: 2500000, heat_per_tick: 3000000, residue_per_bucket: 333 },
+    Fuel { id: "buildcraftenergy:oil_heavy_heat_2", ticks_per_bucket: 40000, power_per_tick: 3000000, heat_per_tick: 4000000, residue_per_bucket: 333 },
+    Fuel { id: "buildcraftenergy:oil", ticks_per_bucket: 10000, power_per_tick: 3000000, heat_per_tick: 3000000, residue_per_bucket: 125 },
+    Fuel { id: "buildcraftenergy:oil_heat_1", ticks_per_bucket: 10000, power_per_tick: 3750000, heat_per_tick: 4500000, residue_per_bucket: 125 },
+    Fuel { id: "buildcraftenergy:oil_heat_2", ticks_per_bucket: 10000, power_per_tick: 4500000, heat_per_tick: 6000000, residue_per_bucket: 125 },
+];
+
+/// BCCE's classic oil, kept as the named fuel the older tests use.
+pub const OIL: Fuel = FUELS[24];
+/// BCCE's dense fuel (the `fuel/buildcraftenergy/fuel_dense` profile wins over the classic one).
+pub const FUEL: Fuel = FUELS[6];
+
+/// The fuel a registered fluid id names, if any.
+pub fn find_fuel(id: &str) -> Option<&'static Fuel> {
+    FUELS.iter().find(|fuel| fuel.id == id)
+}
+
+/// Coolant fluids: `BCEnergyRecipes.registerCoolant`, degrees a milli bucket takes.
+pub fn find_coolant(id: &str) -> Option<f64> {
+    (id == "minecraft:water").then_some(WATER_DEGREES_PER_MB)
+}
+
+/// Solid coolants: `(item id, water milli buckets one item becomes)`.
+pub const SOLID_COOLANTS: [(&str, i32); 3] = [
+    ("minecraft:ice", 1_500),
+    ("minecraft:packed_ice", 2_000),
+    ("minecraft:blue_ice", 3_000),
+];
+
+/// The residue fluid every dirty fuel leaves (`BCEnergyFluids.oilResidue[0]`).
+pub const RESIDUE: &str = "buildcraftenergy:oil_residue";
 
 /// What an engine pushes into, as `MjPort` reaches it. Amounts are microMJ.
 pub trait Receiver {
@@ -112,10 +164,41 @@ pub trait Supply {
     /// The Stirling engine's fuel slot: the burn time of the item in it, 0 for none;
     /// `take` removes one item when there is one.
     fn fuel_item(&mut self, take: bool) -> i32;
-    /// The combustion engine's fuel tank: up to `millibuckets` of one fuel, and how many went.
-    fn fuel_fluid(&mut self, millibuckets: i32, execute: bool) -> Option<(Fuel, i32)>;
-    /// The combustion engine's coolant tank: how much coolant went.
-    fn coolant(&mut self, millibuckets: i32, execute: bool) -> i32;
+    /// The item in the fuel slot, for the lava-bucket advancement.
+    fn fuel_item_is(&mut self, _id: &str) -> bool {
+        false
+    }
+    /// Whether the combustion fuel tank holds any fuel.
+    fn fuel_present(&mut self) -> bool {
+        false
+    }
+    /// Up to `millibuckets` of the tank's one fuel, and how many went (`execute` moves them).
+    fn fuel_fluid(&mut self, millibuckets: i32, execute: bool) -> Option<(&'static Fuel, i32)> {
+        let _ = (millibuckets, execute);
+        None
+    }
+    /// The coolant the tank can give: degrees per milli bucket, and how much there is.
+    fn coolant_kind(&mut self) -> Option<(f64, i32)> {
+        None
+    }
+    /// How much coolant went.
+    fn coolant(&mut self, millibuckets: i32, execute: bool) -> i32 {
+        let _ = (millibuckets, execute);
+        0
+    }
+    /// Whether the coolant in the tank is not plain water (solid coolant or another fluid).
+    fn coolant_is_alternative(&self) -> bool {
+        false
+    }
+    /// Free room in the residue tank.
+    fn residue_room(&mut self) -> i32 {
+        0
+    }
+    /// Puts `millibuckets` of residue in; how much it took.
+    fn residue(&mut self, millibuckets: i32, _execute: bool) -> i32 {
+        let _ = millibuckets;
+        0
+    }
 }
 
 /// A supply with nothing in it.
@@ -123,14 +206,6 @@ pub struct NoSupply;
 
 impl Supply for NoSupply {
     fn fuel_item(&mut self, _: bool) -> i32 {
-        0
-    }
-
-    fn fuel_fluid(&mut self, _: i32, _: bool) -> Option<(Fuel, i32)> {
-        None
-    }
-
-    fn coolant(&mut self, _: i32, _: bool) -> i32 {
         0
     }
 }
@@ -164,17 +239,43 @@ pub struct Engine {
     pub exploded: bool,
     pub stirling_explodes: bool,
     pub block_damage: bool,
+    /// Stirling: ticks a burning item has left.
     pub burn_time: i32,
     pub total_burn_time: i32,
     pub esum: i64,
-    /// Combustion: ticks of burn already paid for by consumed fuel.
+    /// Combustion: unspent fractions of a tick already paid for by consumed fuel.
     pub paid_ticks: f64,
     pub active_power: i64,
     pub active_heat: i64,
     pub penalty_cooling: i32,
     pub was_powered: bool,
+    /// Creative: `currentOutputIndex`.
+    pub output_index: usize,
+    /// FE: stored FE and the MJ/t its gears add.
+    pub current_fe: i32,
+    pub upgrade_mj: i64,
+    /// Combustion residue still fractional below one mB, plus blocked backpressure.
+    pub residue_mb: f64,
+    pub residue_blocked: bool,
+    pub current_fuel: Option<&'static Fuel>,
+    /// Set when this tick's coolant was not plain water (the `ice_cool` trigger).
+    pub cooled_alternative: bool,
+    /// Set when this tick burned a lava bucket (the `lava_power` trigger).
+    pub burned_lava: bool,
+    /// Set when this tick was powered and burning (the `powering_up` trigger).
+    pub operational: bool,
+    /// `operational` rose from false this tick.
+    pub operational_risen: bool,
+    was_operational: bool,
+    /// `free_power` has already been granted for this engine.
+    pub free_power_given: bool,
+    /// Whether the fuel tank held anything at the start of this tick.
+    fuel_present: bool,
     pub stats: Stats,
 }
+
+/// `TileEngineCreative.outputs`.
+pub const CREATIVE_OUTPUTS: [i64; 9] = [1, 2, 4, 8, 16, 32, 64, 128, 256];
 
 impl Engine {
     pub fn new(kind: Kind) -> Self {
@@ -198,6 +299,19 @@ impl Engine {
             active_heat: 0,
             penalty_cooling: 0,
             was_powered: false,
+            output_index: 0,
+            current_fe: 0,
+            upgrade_mj: 0,
+            residue_mb: 0.0,
+            residue_blocked: false,
+            current_fuel: None,
+            cooled_alternative: false,
+            burned_lava: false,
+            operational: false,
+            operational_risen: false,
+            was_operational: false,
+            free_power_given: false,
+            fuel_present: false,
             stats: Stats::default(),
         }
     }
@@ -207,6 +321,8 @@ impl Engine {
             Kind::Redstone => MICRO,
             Kind::Stirling => 1000 * MICRO,
             Kind::Combustion => 10_000 * MICRO,
+            Kind::Creative => self.creative_output() * 10_000,
+            Kind::Fe => 1000 * MICRO,
         }
     }
 
@@ -215,12 +331,30 @@ impl Engine {
             Kind::Redstone => MICRO,
             Kind::Stirling => MICRO,
             Kind::Combustion => 500 * MICRO,
+            Kind::Creative => 20 * self.creative_output(),
+            Kind::Fe => self.fe_mj_per_tick(),
         }
+    }
+
+    /// `TileEngineCreative.getCurrentOutput`, in microMJ.
+    pub fn creative_output(&self) -> i64 {
+        CREATIVE_OUTPUTS[self.output_index.min(CREATIVE_OUTPUTS.len() - 1)] * MICRO
+    }
+
+    /// `TileEngineFE.getMjPerTick`: what its gears add.
+    pub fn fe_mj_per_tick(&self) -> i64 {
+        self.upgrade_mj
+    }
+
+    /// `TileEngineFE.getFeConsumptionRate`: whole FE a tick, at least one.
+    pub fn fe_consumption_rate(&self) -> i32 {
+        let required = self.fe_mj_per_tick() / MICRO_PER_FE;
+        if required <= 0 { 1 } else { required.min(i64::from(i32::MAX)) as i32 }
     }
 
     /// `deltaFuelLeft`, 0 to 100: how much of the item burning is left, and 0 when nothing is.
     pub fn fuel_left(&self) -> i32 {
-        if self.total_burn_time > 0 {
+        if self.kind == Kind::Stirling && self.total_burn_time > 0 {
             (self.burn_time.saturating_mul(100) / self.total_burn_time).clamp(0, 100)
         } else {
             0
@@ -229,9 +363,18 @@ impl Engine {
 
     pub fn explosion_range(&self) -> f32 {
         match self.kind {
-            Kind::Redstone => 0.0,
+            Kind::Redstone | Kind::Creative => 0.0,
             Kind::Stirling => 2.0,
-            Kind::Combustion => 4.0,
+            Kind::Combustion | Kind::Fe => 4.0,
+        }
+    }
+
+    /// `getMaxChainLength`.
+    pub fn max_chain_length(&self) -> usize {
+        match self.kind {
+            Kind::Redstone => 0,
+            Kind::Stirling | Kind::Creative => 2,
+            Kind::Combustion | Kind::Fe => 4,
         }
     }
 
@@ -240,6 +383,9 @@ impl Engine {
     }
 
     pub fn compute_stage(&self) -> Stage {
+        if self.kind == Kind::Creative {
+            return Stage::Black;
+        }
         let level = self.heat_level();
         if level < 0.25 {
             Stage::Blue
@@ -257,20 +403,18 @@ impl Engine {
     /// The server's piston speed: a fraction of a stroke a tick.
     pub fn piston_speed(&self) -> f32 {
         match self.kind {
-            Kind::Combustion => match self.stage {
+            Kind::Redstone => (0.16 * self.heat_level()).max(0.01) as f32 / 2.0,
+            Kind::Stirling => (0.16 * self.heat_level()).max(0.01) as f32,
+            Kind::Combustion | Kind::Fe => match self.stage {
                 Stage::Blue => 0.04,
                 Stage::Green => 0.05,
                 Stage::Yellow => 0.06,
                 Stage::Red => 0.07,
-                Stage::Overheat => 0.0,
+                _ => 0.0,
             },
-            other => {
-                let speed = (0.16 * self.heat_level()).max(0.01) as f32;
-                if other == Kind::Redstone {
-                    speed / 2.0
-                } else {
-                    speed
-                }
+            Kind::Creative => {
+                let interp = self.output_index as f64 / (CREATIVE_OUTPUTS.len() - 1) as f64;
+                (0.01 + (0.08 - 0.01) * interp) as f32
             }
         }
     }
@@ -281,9 +425,29 @@ impl Engine {
 
     fn should_explode_on_overheat(&self) -> bool {
         match self.kind {
-            Kind::Redstone => false,
+            Kind::Redstone | Kind::Creative | Kind::Fe => false,
             Kind::Stirling => self.stirling_explodes,
             Kind::Combustion => true,
+        }
+    }
+
+    /// `canUnlockPoweringUpAdvancement`.
+    pub fn can_unlock_powering_up(&self) -> bool {
+        matches!(self.kind, Kind::Stirling | Kind::Combustion)
+    }
+
+    /// `isBurning`, as its `update` reads it.
+    pub fn is_burning(&self, powered: bool) -> bool {
+        match self.kind {
+            Kind::Redstone | Kind::Creative => powered,
+            Kind::Stirling => self.burn_time > 0,
+            Kind::Combustion => {
+                (self.paid_ticks > 0.0 && self.active_power > 0 || self.fuel_present)
+                    && self.penalty_cooling == 0
+                    && powered
+                    && !self.residue_blocked
+            }
+            Kind::Fe => self.current_fe > 0 && powered,
         }
     }
 
@@ -325,9 +489,7 @@ impl Engine {
         if available <= 0 {
             return 0;
         }
-        let accepted = receiver
-            .insert(available, false)
-            .clamp(0, available);
+        let accepted = receiver.insert(available, false).clamp(0, available);
         if execute && accepted > 0 {
             self.extract_power(accepted, accepted, true);
         }
@@ -339,21 +501,25 @@ impl Engine {
         if offered <= 0 {
             return;
         }
-        let accepted = receiver
-            .insert(offered, true)
-            .clamp(0, offered);
+        let accepted = receiver.insert(offered, true).clamp(0, offered);
         if accepted > 0 {
             self.extract_power(accepted, accepted, true);
         }
     }
 
-    fn update_heat_level(&mut self, powered: bool, supply: &mut dyn Supply) {
+    /// `TileEngineIron_BC8.getBiomeTempScalar`.
+    pub fn biome_scalar(temperature: f32) -> f64 {
+        (((f64::from(temperature) - 1.0) * 0.5) + 1.0).clamp(0.1, 4.0)
+    }
+
+    fn update_heat_level(&mut self, powered: bool, supply: &mut dyn Supply, biome_temp: f32) {
         match self.kind {
             Kind::Redstone => {
                 self.heat = (self.heat - 0.2).max(MIN_HEAT);
             }
-            Kind::Stirling => {
-                let level = self.power as f64 / self.max_power() as f64;
+            Kind::Stirling | Kind::Creative => {
+                let max = self.max_power().max(1);
+                let level = self.power as f64 / max as f64;
                 self.heat = (MAX_HEAT - MIN_HEAT) * level + MIN_HEAT;
             }
             Kind::Combustion => {
@@ -367,11 +533,23 @@ impl Engine {
                 };
                 let extra = self.heat - target;
                 if extra > 0.0 {
-                    let per_mb = WATER_DEGREES_PER_MB;
-                    let required = (extra / per_mb).ceil() as i32;
-                    let amount = required.min(MAX_COOLANT_PER_TICK);
-                    let drained = supply.coolant(amount, true);
-                    self.heat -= (drained as f64 * per_mb).min(extra);
+                    let scalar = Self::biome_scalar(biome_temp);
+                    if let Some((degrees, available)) = supply.coolant_kind() {
+                        let per_mb = degrees / scalar;
+                        if per_mb > 0.0 {
+                            let required = ((extra / per_mb).ceil() as i32).max(1);
+                            let amount = required.min(MAX_COOLANT_PER_TICK).min(available);
+                            if amount > 0 {
+                                let drained = supply.coolant(amount, true);
+                                if drained > 0 {
+                                    self.heat -= (f64::from(drained) * per_mb).min(extra);
+                                    if supply.coolant_is_alternative() {
+                                        self.cooled_alternative = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 if self.heat <= MIN_HEAT {
                     if self.penalty_cooling > 0 {
@@ -380,18 +558,33 @@ impl Engine {
                     self.heat = MIN_HEAT;
                 }
             }
+            Kind::Fe => {
+                if self.heat > MIN_HEAT {
+                    self.heat -= FE_COOLDOWN_RATE;
+                }
+                if self.heat < MIN_HEAT {
+                    self.heat = MIN_HEAT;
+                }
+                let _ = (supply, biome_temp);
+            }
         }
     }
 
-    fn engine_update(&mut self, powered: bool, game_time: i64) {
-        if !powered && self.power >= MICRO {
-            self.power -= MICRO;
+    fn engine_update(&mut self, powered: bool, game_time: i64, supply: &mut dyn Supply) {
+        // `TileEngineBase_BC8.engineUpdate`: after `update`'s one-MJ leak, the base class leaks
+        // one microMJ a tick while unpowered. Redstone and creative set their buffer to zero below.
+        if !powered {
+            if self.power >= 1 {
+                self.power -= 1;
+            } else if self.power > 0 {
+                self.power = 0;
+            }
         }
         match self.kind {
             Kind::Redstone => {
                 if powered {
                     self.add_power(MICRO / 20);
-                    if game_time % 16 == 0 && self.heat_level() < 0.8 {
+                    if game_time.rem_euclid(16) == 0 && self.heat_level() < 0.8 {
                         self.heat += 4.0;
                     }
                 } else {
@@ -403,24 +596,37 @@ impl Engine {
                 if self.burn_time > 0 {
                     self.burn_time -= 1;
                     if self.stage != Stage::Overheat {
-                        let error = 3 * self.max_power() / 8 - self.power;
+                        let max = self.max_power();
+                        let error = 3 * max / 8 - self.power;
                         let limit = (MICRO - MICRO / 3) * 20;
                         self.esum = (self.esum + error).clamp(-limit, limit);
-                        let output = stirling_output(self.power, self.esum);
-                        self.output = output;
-                        self.add_power(output);
+                        self.output = stirling_output(self.power, self.esum, max);
+                        self.add_power(self.output);
                     }
                 }
             }
             Kind::Combustion => {}
+            Kind::Creative => {
+                if powered {
+                    self.add_power(self.creative_output());
+                } else {
+                    self.power = 0;
+                }
+            }
+            Kind::Fe => {
+                self.output = 0;
+            }
         }
+        let _ = supply;
     }
 
     /// One server tick, `TileEngineBase_BC8.update` without its network calls.
+    /// `biome_temp` is the biome's base temperature (1.0 is the original neutral scalar).
     pub fn tick(
         &mut self,
         powered: bool,
         game_time: i64,
+        biome_temp: f32,
         supply: &mut dyn Supply,
         receiver: &mut dyn Receiver,
     ) {
@@ -428,13 +634,25 @@ impl Engine {
             return;
         }
         self.stats.ticks += 1;
-        self.update_heat_level(powered, supply);
+        self.cooled_alternative = false;
+        self.burned_lava = false;
+        self.fuel_present = supply.fuel_present();
+        if !powered {
+            // `TileEngineBase_BC8.update`: one MJ a tick, and below one MJ the buffer empties.
+            if self.power > MICRO {
+                self.power -= MICRO;
+            } else if self.power > 0 {
+                self.power = 0;
+            }
+        }
+        self.update_heat_level(powered, supply, biome_temp);
+        self.stage = self.compute_stage();
+        self.engine_update(powered, game_time, supply);
         self.stage = self.compute_stage();
         let overheat = self.stage == Stage::Overheat;
         if overheat {
             self.stats.overheat_ticks += 1;
         }
-        self.engine_update(powered, game_time);
         if overheat && self.explode_if_overheated() {
             return;
         }
@@ -466,9 +684,13 @@ impl Engine {
             self.send_power(receiver);
         }
         if !overheat {
-            self.burn(powered, supply);
+            self.burn(powered, supply, biome_temp);
+            self.stage = self.compute_stage();
             self.explode_if_overheated();
         }
+        self.operational = self.can_unlock_powering_up() && powered && self.is_burning(powered);
+        self.operational_risen = self.operational && !self.was_operational;
+        self.was_operational = self.operational;
     }
 
     fn explode_if_overheated(&mut self) -> bool {
@@ -480,12 +702,48 @@ impl Engine {
         false
     }
 
+    /// Flushes whole milli buckets of pending residue into the visible tank.
+    fn flush_pending_residue(&mut self, supply: &mut dyn Supply) -> bool {
+        let Some(fuel) = self.current_fuel else { return self.residue_mb < 1.0 };
+        if fuel.residue_per_bucket == 0 || self.residue_mb < 1.0 {
+            return self.residue_mb < 1.0;
+        }
+        let free = supply.residue_room().max(0);
+        if free <= 0 {
+            return false;
+        }
+        let whole = self.residue_mb.floor().min(f64::from(free)) as i32;
+        if whole <= 0 {
+            return true;
+        }
+        let inserted = supply.residue(whole, true).clamp(0, whole);
+        self.residue_mb = (self.residue_mb - f64::from(inserted)).max(0.0);
+        self.residue_mb < 1.0
+    }
+
+    /// Backpressure: another mB of fuel may only be taken if its residue still fits.
+    fn can_consume_fuel_with_residue(&mut self, supply: &mut dyn Supply, fuel: &'static Fuel) -> bool {
+        if fuel.residue_per_bucket == 0 {
+            return true;
+        }
+        if !self.flush_pending_residue(supply) {
+            return false;
+        }
+        let produced = f64::from(fuel.residue_per_bucket) / 1000.0;
+        if !(produced > 0.0) || !produced.is_finite() {
+            return true;
+        }
+        let needed = (self.residue_mb + produced + 1.0e-9).floor() as i32;
+        needed <= supply.residue_room().max(0)
+    }
+
     /// `TileEngineStone_BC8.burn` and `TileEngineIron_BC8.burn`.
-    fn burn(&mut self, powered: bool, supply: &mut dyn Supply) {
+    fn burn(&mut self, powered: bool, supply: &mut dyn Supply, biome_temp: f32) {
         match self.kind {
-            Kind::Redstone => {}
+            Kind::Redstone | Kind::Creative => {}
             Kind::Stirling => {
-                if self.burn_time == 0 && powered {
+                if self.burn_time == 0 && powered && self.penalty_cooling == 0 {
+                    self.burned_lava = supply.fuel_item_is("minecraft:lava_bucket");
                     let time = supply.fuel_item(false);
                     if time > 0 {
                         self.burn_time = time;
@@ -507,54 +765,83 @@ impl Engine {
                     return;
                 }
                 self.was_powered = true;
-                let mut remaining = 1.0_f64;
+                self.residue_blocked = false;
+                let mut tick_remaining = 1.0_f64;
                 let mut generated = 0.0_f64;
                 let mut generated_heat = 0.0_f64;
                 if self.paid_ticks > 0.0 {
-                    let used = remaining.min(self.paid_ticks);
+                    let used = tick_remaining.min(self.paid_ticks);
                     generated += used * self.active_power as f64;
                     generated_heat += used * self.active_heat as f64;
                     self.paid_ticks -= used;
-                    remaining -= used;
+                    tick_remaining -= used;
                 }
-                while remaining > 1e-9 {
-                    let Some((fuel, taken)) = supply.fuel_fluid(1, true) else {
+                while tick_remaining > 1.0e-9 {
+                    let Some((fuel, _)) = supply.fuel_fluid(1, false) else { break };
+                    self.current_fuel = Some(fuel);
+                    if !self.can_consume_fuel_with_residue(supply, fuel) {
+                        self.residue_blocked = true;
                         break;
-                    };
+                    }
+                    let Some((fuel, taken)) = supply.fuel_fluid(1, true) else { break };
                     if taken <= 0 {
                         break;
                     }
-                    self.active_power = fuel.mj_per_tick * MICRO;
-                    self.active_heat = fuel.heat_mj_per_tick * MICRO;
+                    self.active_power = fuel.power_per_tick;
+                    self.active_heat = fuel.heat_per_tick;
+                    self.current_fuel = Some(fuel);
                     let per_mb = f64::from(fuel.ticks_per_bucket) / 1000.0;
-                    let used = remaining.min(per_mb);
+                    if fuel.residue_per_bucket > 0 {
+                        self.residue_mb += f64::from(fuel.residue_per_bucket) / 1000.0;
+                        self.flush_pending_residue(supply);
+                    }
+                    let used = tick_remaining.min(per_mb);
                     generated += used * self.active_power as f64;
                     generated_heat += used * self.active_heat as f64;
-                    remaining -= used;
+                    tick_remaining -= used;
                     self.paid_ticks = per_mb - used;
                 }
                 if generated > 0.0 {
                     self.output = generated.round() as i64;
                     self.add_power(self.output);
-                    self.heat += generated_heat * HEAT_PER_MJ / MICRO as f64;
+                    let scalar = Self::biome_scalar(biome_temp);
+                    self.heat += generated_heat * HEAT_PER_MJ / MICRO as f64 * scalar;
                 }
-                if self.paid_ticks < 1e-9 {
+                if self.paid_ticks < 1.0e-9 {
                     self.paid_ticks = 0.0;
                 }
+            }
+            Kind::Fe => {
+                if self.current_fe <= 0 || !powered {
+                    return;
+                }
+                let ratio = MICRO_PER_FE;
+                if ratio <= 0 {
+                    return;
+                }
+                let free = (self.max_power() - self.power).max(0);
+                let rate = i64::from(self.fe_consumption_rate());
+                let consumed = i64::from(self.current_fe).min(rate).min(free / ratio);
+                if consumed <= 0 {
+                    return;
+                }
+                let generated = consumed * ratio;
+                self.output = generated;
+                self.add_power(generated);
+                self.current_fe -= consumed as i32;
+                self.heat = 200.0_f64.min(self.heat + FE_HEAT_RATE);
             }
         }
     }
 }
 
 /// `TileEngineStone_BC8.getCurrentOutput`: a PI controller holding the buffer at 3/8 full.
-fn stirling_output(power: i64, esum: i64) -> i64 {
-    let max = MICRO;
-    let min = MICRO / 3;
-    let error = 3 * 1000 * MICRO / 8 - power;
-    (error + esum / 20).clamp(min, max)
+fn stirling_output(power: i64, esum: i64, max_power: i64) -> i64 {
+    let error = 3 * max_power / 8 - power;
+    (error + esum / 20).clamp(MICRO / 3, MICRO)
 }
 
-/// A supply in memory: a fuel slot, a fuel tank and a coolant tank.
+/// A supply in memory: a fuel slot, a fuel tank, a coolant tank and a residue tank.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tanks {
     pub items: i32,
@@ -562,6 +849,10 @@ pub struct Tanks {
     pub fuel: Option<(&'static Fuel, i32)>,
     pub coolant: i32,
     pub coolant_taken: i32,
+    pub residue: i32,
+    pub residue_taken: i32,
+    pub lava: bool,
+    pub alternative_coolant: bool,
 }
 
 impl Default for Tanks {
@@ -572,6 +863,10 @@ impl Default for Tanks {
             fuel: None,
             coolant: 0,
             coolant_taken: 0,
+            residue: 0,
+            residue_taken: 0,
+            lava: false,
+            alternative_coolant: false,
         }
     }
 }
@@ -587,14 +882,26 @@ impl Supply for Tanks {
         self.item_burn_time
     }
 
-    fn fuel_fluid(&mut self, millibuckets: i32, execute: bool) -> Option<(Fuel, i32)> {
+    fn fuel_item_is(&mut self, id: &str) -> bool {
+        id == "minecraft:lava_bucket" && self.lava
+    }
+
+    fn fuel_present(&mut self) -> bool {
+        self.fuel.is_some_and(|(_, held)| held > 0)
+    }
+
+    fn fuel_fluid(&mut self, millibuckets: i32, execute: bool) -> Option<(&'static Fuel, i32)> {
         let (fuel, held) = self.fuel?;
         let taken = millibuckets.min(held).max(0);
         if execute && taken > 0 {
             let left = held - taken;
             self.fuel = (left > 0).then_some((fuel, left));
         }
-        Some((*fuel, taken))
+        Some((fuel, taken))
+    }
+
+    fn coolant_kind(&mut self) -> Option<(f64, i32)> {
+        (self.coolant > 0).then_some((WATER_DEGREES_PER_MB, self.coolant))
     }
 
     fn coolant(&mut self, millibuckets: i32, execute: bool) -> i32 {
@@ -602,6 +909,23 @@ impl Supply for Tanks {
         if execute {
             self.coolant -= taken;
             self.coolant_taken += taken;
+        }
+        taken
+    }
+
+    fn coolant_is_alternative(&self) -> bool {
+        self.alternative_coolant
+    }
+
+    fn residue_room(&mut self) -> i32 {
+        10_000 - self.residue
+    }
+
+    fn residue(&mut self, millibuckets: i32, execute: bool) -> i32 {
+        let taken = millibuckets.min(self.residue_room()).max(0);
+        if execute {
+            self.residue += taken;
+            self.residue_taken += taken;
         }
         taken
     }

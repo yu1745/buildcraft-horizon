@@ -5,14 +5,83 @@
 //! This is the smallest complete menu on the framework, and the one `docs/wp03.md` explains.
 //! It has no button and no ghost slot, so it answers no press.
 
+use mod_api::*;
+
 use crate::gui::frame::{Menu, Ui, ENGINE_POWER_KEY};
 use crate::gui::help::Help;
 use crate::gui::ledger::Ledger;
 use crate::gui::pos::Rect;
 use crate::util;
 
-/// The Stirling engine's menu, once.
-pub static SCREEN: Stone = Stone;
+/// One Horizon screen serves all five engine types (the hook is keyed by block, not by menu), so
+/// the screen is a dispatcher: the data slot 12 names the type, and the panel beneath it is the
+/// Stirling, combustion or FE menu.
+pub static SCREEN: Dispatcher = Dispatcher;
+
+pub struct Dispatcher;
+
+/// `TileEngineCreative`/`_BC8`'s type as `energy::kind_index`.
+fn engine_type(data: &[i32]) -> i32 {
+    data.get(12).copied().unwrap_or(1)
+}
+
+impl Menu for Dispatcher {
+    fn name(&self) -> &'static str {
+        crate::energy::MENU
+    }
+
+    fn size(&self) -> [f32; 2] {
+        [176.0, 177.0]
+    }
+
+    /// The Stirling engine's own panel is 176 by 166 (`GuiEngineStone_BC8`); the combustion and
+    /// FE engines are 176 by 177. The screen's box is the taller one, so the Stirling panel is
+    /// drawn six pixels down from its top: the baseline has it at (232, 97) against (232, 91).
+    fn panel(&self, data: &[i32]) -> [f32; 2] {
+        match engine_type(data) {
+            2 | 4 => [176.0, 177.0],
+            _ => [176.0, 166.0],
+        }
+    }
+
+    fn shift(&self, data: &[i32]) -> [f32; 2] {
+        match engine_type(data) {
+            2 | 4 => [0.0, 0.0],
+            _ => [0.0, 6.0],
+        }
+    }
+
+    /// Slot 0 is the Stirling fuel slot; slots 1..4 are the FE upgrades. The host lays the
+    /// screen out from the 177-high box, so the Stirling slot sits six pixels lower here to land
+    /// where its shifted panel draws it; the FE slots sit where the 177-high panel does.
+    fn slots(&self) -> Vec<Option<[f32; 2]>> {
+        vec![Some([80.0, 47.0]), Some([62.0, 44.0]), Some([80.0, 44.0]), Some([98.0, 44.0]), Some([116.0, 44.0])]
+    }
+
+    fn background(&self, ui: &mut Ui<'_>) {
+        match engine_type(ui.data()) {
+            2 => crate::gui::engine_iron::IRON.background(ui),
+            4 => crate::gui::engine_fe::FE.background(ui),
+            _ => Stone.background(ui),
+        }
+    }
+
+    fn controls(&self, ui: &mut Ui<'_>) {
+        match engine_type(ui.data()) {
+            2 => crate::gui::engine_iron::IRON.controls(ui),
+            4 => crate::gui::engine_fe::FE.controls(ui),
+            _ => Stone.controls(ui),
+        }
+    }
+
+    fn press(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, id: crate::gui::widget::Id, click: crate::gui::widget::Click) -> bool {
+        match engine_type(&event.entity.data) {
+            2 => crate::gui::engine_iron::IRON.press(host, event, id, click),
+            4 => crate::gui::engine_fe::FE.press(host, event, id, click),
+            _ => false,
+        }
+    }
+}
 
 pub struct Stone;
 

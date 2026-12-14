@@ -721,7 +721,7 @@ pub fn last_use() -> String {
 /// `player_advancement_progress`: keep what the game granted, so a test can see whether the
 /// mod's criterion trigger completed an advancement (Horizon exposes no advancement query).
 pub fn record_advancement(advancement: &str, criterion: &str, grant: bool) {
-    if !grant || !advancement.starts_with("buildcraftcore:") {
+    if !grant || !(advancement.starts_with("buildcraftcore:") || advancement.starts_with("buildcraftenergy:")) {
         return;
     }
     if let Ok(mut granted) = GRANTED.lock() {

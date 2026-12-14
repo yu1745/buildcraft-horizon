@@ -245,7 +245,8 @@ fn held_of<'a>(stored: &'a Stored, name: &str) -> Option<&'a GameStack> {
 
 /// The machines that declared tanks: their block, and the declaration. A block is what a face's
 /// handler is looked up by, so four blocks of one block entity kind may declare differently.
-static SPECS: LazyLock<Mutex<Vec<(BlockKey, &'static MachineSpec)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+type Applies = fn(&dyn Host, LevelRef, Pos) -> bool;
+static SPECS: LazyLock<Mutex<Vec<(BlockKey, Applies, &'static MachineSpec)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// The block entity kinds that already have the handler registered, so one kind registers once.
 static KINDS: LazyLock<Mutex<Vec<BlockEntityTypeKey>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -255,22 +256,52 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The declaration of the machine whose block is `block`, if one declared tanks for it.
 pub fn declared(block: BlockKey) -> Option<&'static MachineSpec> {
-    lock(&SPECS).iter().find(|(key, _)| *key == block).map(|(_, spec)| *spec)
+    lock(&SPECS).iter().find(|(key, _, _)| *key == block).map(|(_, _, spec)| *spec)
 }
 
 /// The declaration of the machine at `pos`, if the block there is one of ours.
 pub fn here(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<&'static MachineSpec> {
-    declared(level.block(host, pos)?)
+    let block = level.block(host, pos)?;
+    // Copy the small entries out before asking a predicate: predicates read the world, and no
+    // socket of ours may be held while the host is called.
+    let entries: Vec<(BlockKey, Applies, &'static MachineSpec)> = lock(&SPECS).iter().rev().copied().collect();
+    entries
+        .into_iter()
+        .find(|(key, applies, _)| *key == block && applies(host, level, pos))
+        .map(|(_, _, spec)| spec)
 }
 
 /// Declare the tanks of the machines of `kind` whose block is `block`: from now on every face of
 /// that block answers `FLUIDS` with them, ahead of whatever the game itself would answer. The
 /// handler of the block entity kind is registered by the first call for that kind.
-pub fn declare(r: &mut dyn Registrar, kind: BlockEntityTypeKey, block: BlockKey, spec: MachineSpec) {
+pub fn declare(r: &mut dyn Registrar, kind: BlockEntityTypeKey, block: BlockKey, spec: MachineSpec) -> &'static MachineSpec {
+    declare_if(r, kind, block, |_, _, _| true, spec)
+}
+
+/// [`declare`], for a block whose state decides whether it is this machine (an engine's iron
+/// type is the only one with three tanks).
+pub fn declare_if(
+    r: &mut dyn Registrar,
+    kind: BlockEntityTypeKey,
+    block: BlockKey,
+    applies: Applies,
+    spec: MachineSpec,
+) -> &'static MachineSpec {
     let spec: &'static MachineSpec = Box::leak(Box::new(spec));
-    lock(&SPECS).push((block, spec));
+    declare_if_ref(r, kind, block, applies, spec)
+}
+
+/// [`declare_if`] with a declaration that is already lent for the mod's life.
+pub fn declare_if_ref(
+    r: &mut dyn Registrar,
+    kind: BlockEntityTypeKey,
+    block: BlockKey,
+    applies: Applies,
+    spec: &'static MachineSpec,
+) -> &'static MachineSpec {
+    lock(&SPECS).push((block, applies, spec));
     if lock(&KINDS).contains(&kind) {
-        return;
+        return spec;
     }
     lock(&KINDS).push(kind);
     r.block_entity_capability_before_game(&FLUIDS, &kind, move |host, at| {
@@ -288,6 +319,7 @@ pub fn declare(r: &mut dyn Registrar, kind: BlockEntityTypeKey, block: BlockKey,
         (face.fill() || face.drain() && !spec.slots().is_empty())
             .then(|| Box::new(Machine { pos: at.pos, spec, face }) as Box<dyn ResourceHandler<FluidResource>>)
     });
+    spec
 }
 
 /// Whether `level` is the dimension the host is working in.
