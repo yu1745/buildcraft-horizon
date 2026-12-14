@@ -38,6 +38,7 @@ pub fn usages() -> Vec<&'static str> {
         "bc robot battery <id:integer> <units:integer>",
         "bc robot sleep <id:integer> <value:integer>",
         "bc robot setboard <id:integer> <board:word>",
+        "bc robot travel <id:integer> <dimension:word> <x:number> <y:number> <z:number>",
         "bc robot cap items <id:integer>",
         "bc robot cap items put <id:integer> <slot:integer> <item:item> <count:integer>",
         "bc robot cap items take <id:integer> <slot:integer> <item:item> <count:integer>",
@@ -167,6 +168,15 @@ fn fluid_word(name: &str) -> String {
         format!("minecraft:{name}")
     } else {
         format!("{}:{name}", crate::fluid::table::NS)
+    }
+}
+
+fn dimension_name(word: &str) -> String {
+    match word {
+        "overworld" => "minecraft:overworld".to_owned(),
+        "nether" | "the_nether" => "minecraft:the_nether".to_owned(),
+        "end" | "the_end" => "minecraft:the_end".to_owned(),
+        other => other.to_owned(),
     }
 }
 
@@ -601,6 +611,29 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             }
             entity::with_state(host, entity, |state| state.board_id = chosen.id.to_owned());
             Ok(format!("board entity={} board={key}", entity.id()))
+        })(),
+        "travel" => (|| {
+            let entity = entity_for(host, integer(argument("id"))?)?;
+            let robot_id = entity::state_of(host, entity).map(|state| state.robot_id).unwrap_or(0);
+            let dimension = dimension_name(word(argument("dimension"))?);
+            let pos = [
+                number(argument("x"))?,
+                number(argument("y"))?,
+                number(argument("z"))?,
+            ];
+            if !pos.iter().all(|value| value.is_finite()) {
+                return Err("position must be finite".into());
+            }
+            if !entity.teleport_to_level(host, &dimension, pos, None) {
+                return Err(format!("could not teleport robot {robot_id} to {dimension}"));
+            }
+            Ok(format!(
+                "travel robot={robot_id} from={} dimension={dimension} pos={:.3},{:.3},{:.3}",
+                entity.id(),
+                pos[0],
+                pos[1],
+                pos[2]
+            ))
         })(),
         "cap" => (|| {
             let kind = event.command.literals.get(3).map(String::as_str).unwrap_or("");
