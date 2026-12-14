@@ -342,7 +342,8 @@ class Game:
     def profile(self, ticks=200):
         self.bc("perf", ticks)
         self.wait(ticks + 5)
-        report = self.bc("perf")
+        # A long report is split over chat lines; keep all of them before parsing.
+        report = " ".join(self.command("bc perf"))
         hooks = {hook: {"calls": int(calls), "total_ms": float(total), "mean_us": float(mean)}
                  for hook, calls, total, mean in re.findall(
                      r"(\S+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", report)}
