@@ -21,7 +21,7 @@ use mod_api::*;
 
 use crate::fluid::items;
 use crate::fluid::util as fluid_util;
-use crate::transport::{behaviour, kind_named, kind_of_state, plug, sim as items_sim, KINDS};
+use crate::transport::{behaviour, kind_of_state, sim as items_sim};
 use crate::util::Pos;
 
 pub use sim::{Pipe, Params};
@@ -247,8 +247,10 @@ struct Level {
     /// The pipes that need the next tick: awake, dirty or waiting to send. An empty set keeps
     /// the tick from walking every sleeping pipe.
     awake: BTreeSet<Pos>,
-    /// Pipes a handler wrote since the last tick: read back from the attachment first.
-    reload: BTreeSet<Pos>,
+    /// Pipes a handler wrote since the last tick, each with the state before the first write and
+    /// after every one. Only the host knows whether the transaction committed, and only by what
+    /// the attachment holds; see `reload_pending`.
+    reload: BTreeMap<Pos, Vec<Pipe<PipeFluid>>>,
     /// What the attachment already holds, ignoring the ring's phase: a static pipe is not
     /// written again every tick just because its pointer moved.
     last_hash: BTreeMap<Pos, u64>,
@@ -445,33 +447,39 @@ fn write_all(host: &mut dyn ServerHost, table: &mut Level) {
     }
 }
 
-/// Writes one pipe's owed attachment now (a transaction is about to snapshot it).
-fn flush_pipe(host: &mut dyn ServerHost, name: &str, pos: Pos) {
-    let mut server = lock();
-    if let Some(table) = server.known(name) {
-        write_at(host, table, pos);
-    }
-}
-
-/// Reads a handler-written pipe back from its attachment before anyone changes it. A transaction
-/// that aborted has already restored the attachment, so this is what keeps its fluid out of the
-/// table.
-fn reload_pending(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, pipe: &mut Pipe<PipeFluid>) -> bool {
-    if table.reload.remove(&pos) {
-        let before = pipe.total();
-        load_sections(host, pos, pipe);
-        table.last_hash.insert(pos, pipe.save_hash());
-        table.reloads += 1;
-        table.reload_delta += i64::from(pipe.total()) - i64::from(before);
-        true
+/// Settles a handler-written pipe before anyone reads or changes it. The attachment was written
+/// with each insert, so it names the state the host kept: the last one it equals. When it equals
+/// none, the transaction was rolled back, to an attachment that may be a write period old, and the
+/// pipe goes back to what the table held before the first write. A read or write that may itself be
+/// inside the open transaction (`last` false) keeps the states, because the abort can still come.
+fn reload_pending(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, pipe: &mut Pipe<PipeFluid>, last: bool) {
+    let Some(mut states) = table.reload.remove(&pos) else { return };
+    let held = SECTIONS.get_existing(host, holder(pos)).ok().flatten();
+    let keep = if SAVE_ENABLED.load(Ordering::Relaxed) {
+        states.iter().rposition(|state| held.as_ref() == Some(&stored_of(state))).unwrap_or(0)
     } else {
-        false
+        states.len() - 1
+    };
+    states.truncate(keep + 1);
+    let state = &states[keep];
+    let before = pipe.total();
+    pipe.fluid = state.fluid.clone();
+    pipe.sections = state.sections.clone();
+    pipe.current = state.current;
+    if held.as_ref() != Some(&stored_of(pipe)) {
+        pipe.dirty_save = true;
+        table.save_dirty = true;
+    }
+    table.last_hash.insert(pos, pipe.save_hash());
+    table.reloads += 1;
+    table.reload_delta += i64::from(pipe.total()) - i64::from(before);
+    if !last {
+        table.reload.insert(pos, states);
     }
 }
 
-/// Takes a pipe out of the level's table for a read-modify-write: pending reloads first, then
-/// `edit`, then the attachment and the saved snapshot if the saved state changed. A handler
-/// transaction that is rolled back is seen by the next edit through `reload`.
+/// One read-modify-write of a pipe of the table. `watch` is a handler's write: it goes to the
+/// attachment at once, so the host's transaction can take it back.
 fn edit_pipe<R>(
     host: &mut dyn ServerHost,
     server: &mut Server,
@@ -480,58 +488,35 @@ fn edit_pipe<R>(
     watch: bool,
     edit: impl FnOnce(&mut Pipe<PipeFluid>) -> R,
 ) -> Option<R> {
-    // The common case is a neighbour pipe pushing into a pipe that has no handler write
-    // pending: it changes in place, and the attachment is written only when the saved hash
-    // moves.
-    if !server.level(name).reload.contains(&pos) {
-        let table = server.level(name);
-        let pipe = table.pipes.get_mut(&pos)?;
-        let before = pipe.save_hash();
-        let out = edit(pipe);
-        let now = pipe.save_hash();
-        if now != before {
-            pipe.active = true;
-            pipe.send_pending = true;
-            if watch {
-                if SAVE_ENABLED.load(Ordering::Relaxed) {
-                    save_sections(host, pos, pipe);
-                }
-                pipe.dirty_save = false;
-                table.last_hash.insert(pos, now);
-                table.flushes += 1;
-                table.reload.insert(pos);
-            } else {
-                pipe.dirty_save = true;
-                table.save_dirty = true;
-            }
-            table.awake.insert(pos);
-        }
-        return Some(out);
+    let table = server.level(name);
+    if table.reload.contains_key(&pos) {
+        let mut pipe = table.pipes.remove(&pos)?;
+        reload_pending(host, table, pos, &mut pipe, !watch);
+        table.pipes.insert(pos, pipe);
     }
-    let mut pipe = server.level(name).pipes.remove(&pos)?;
-    let _ = reload_pending(host, server.level(name), pos, &mut pipe);
+    let pipe = table.pipes.get_mut(&pos)?;
+    let base = watch.then(|| pipe.clone());
     let before = pipe.save_hash();
-    let out = edit(&mut pipe);
+    let out = edit(pipe);
     let now = pipe.save_hash();
     if now != before {
         pipe.active = true;
         pipe.send_pending = true;
-        if watch {
+        if let Some(base) = base {
             if SAVE_ENABLED.load(Ordering::Relaxed) {
-                save_sections(host, pos, &pipe);
+                save_sections(host, pos, pipe);
             }
             pipe.dirty_save = false;
-            let table = server.level(name);
             table.last_hash.insert(pos, now);
             table.flushes += 1;
-            table.reload.insert(pos);
+            let after = pipe.clone();
+            table.reload.entry(pos).or_insert_with(|| vec![base]).push(after);
         } else {
             pipe.dirty_save = true;
-            server.level(name).save_dirty = true;
+            table.save_dirty = true;
         }
-        server.level(name).awake.insert(pos);
+        table.awake.insert(pos);
     }
-    server.level(name).pipes.insert(pos, pipe);
     Some(out)
 }
 
@@ -545,7 +530,7 @@ fn fresh_pipe(
     pos: Pos,
 ) -> Option<Pipe<PipeFluid>> {
     let mut pipe = server.level(name).pipes.remove(&pos)?;
-    let _ = reload_pending(host, server.level(name), pos, &mut pipe);
+    reload_pending(host, server.level(name), pos, &mut pipe, false);
     let copy = pipe.clone();
     server.level(name).pipes.insert(pos, pipe);
     Some(copy)
@@ -690,8 +675,11 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<u8>) {
         }
         None => {
             // The removal's side effects come after this: keep the fluid until they take it.
-            server.gone.insert((name.to_owned(), pos));
-            server.removed.insert((name.to_owned(), pos));
+            // Every block change of the level comes here, not only a pipe's.
+            if server.level(name).pipes.contains_key(&pos) {
+                server.gone.insert((name.to_owned(), pos));
+                server.removed.insert((name.to_owned(), pos));
+            }
         }
     }
 }
@@ -701,7 +689,7 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     if let Some(table) = server.known(name) {
         table.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.awake.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
-        table.reload.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
+        table.reload.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.last_hash.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
 }
@@ -748,7 +736,11 @@ pub fn stopped() {
 pub fn state_changed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &behaviour::State) {
     let Some(name) = level.dimension().id(&*host) else { return };
     let mut server = lock();
-    let Some(pipe) = server.level(&name).pipes.get_mut(&pos) else { return };
+    let table = server.level(&name);
+    let Some(pipe) = table.pipes.get_mut(&pos) else { return };
+    // A full pipe asleep against its old facing has somewhere to flow now.
+    pipe.active = true;
+    table.awake.insert(pos);
     pipe.dir = state.dir;
     pipe.mode = match state.mode {
         items_sim::FilterMode::WhiteList => sim::Mode::WhiteList,
@@ -878,9 +870,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 Some(pipe) => pipe,
                 None => continue,
             };
-            if reload_pending(host, server.level(name), pos, &mut pipe) {
-                server.level(name).last_hash.insert(pos, pipe.save_hash());
-            }
+            reload_pending(host, server.level(name), pos, &mut pipe, true);
             if !pipe.neighbours_valid {
                 refresh_neighbours(host, level, pos, &mut pipe);
             }
@@ -961,7 +951,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 pipe.send_in -= 1;
             }
             let wants = pipe.active || pipe.dirty || pipe.send_pending || pipe.force_send;
-            let lit = pipe.has_fluid() && pipe.fluid.as_ref().is_some_and(|fluid| fluid.id == "minecraft:lava");
+            let lit = pipe.has_fluid() && pipe.fluid.as_ref().is_some_and(|fluid| glows(&*host, &fluid.id));
             if lit != pipe.lit {
                 pipe.lit = lit;
                 let table = server.level(name);
@@ -1034,8 +1024,15 @@ fn store_dir(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, dir: i8) {
     let _ = behaviour::store(host, level, pos, pipe_state);
 }
 
-/// A pipe's light state: a glowing fluid (lava, the only one the game tells us about) makes the
-/// pipe glow at 15, as `state_light` reads the block state's `light` property.
+/// Whether a fluid's light (`FluidType.getLightLevel`) is nearer 15 than 0. The pipe's block state
+/// has only those two: sixteen would multiply a pipe's 20480 states by eight.
+fn glows(host: &dyn Host, id: &str) -> bool {
+    host.fluid_key(id)
+        .and_then(|key| host.fluid_states().type_properties(key))
+        .is_some_and(|properties| properties.light_level >= 8)
+}
+
+/// A pipe's light state: `state_light` reads the block state's `light` property.
 fn set_light(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, lit: bool) {
     let Some(state) = level.block_state(&*host, pos) else { return };
     if state.block() != crate::transport::block_key() {
@@ -1147,10 +1144,6 @@ impl ResourceHandler<FluidResource> for Face {
         let Some(name) = self.at.level.dimension().id(&*host) else { return false };
         let mut server = lock();
         let Some(pipe) = fresh_pipe(host, &mut server, &name, self.at.pos) else { return false };
-        // A caller's transaction snapshots the attachment: make it agree with the table first.
-        if let Some(table) = server.known(&name) {
-            write_at(host, table, self.at.pos);
-        }
         if side == sim::CENTER {
             pipe.fluid.as_ref().is_none_or(|held| held == &fluid)
         } else {
@@ -1367,12 +1360,17 @@ pub fn take_fluid(name: &str, pos: Pos) -> Option<(String, Option<Compound>, u32
 }
 
 /// The fluid a pipe held, from any level that still has it; for `pre_remove_side_effects`, which
-/// is told only a position.
+/// is told only a position. `block_changed` came first and knows the level; a pipe at the same
+/// position of another dimension keeps its fluid.
 pub fn take_fluid_any(pos: Pos) -> Vec<(String, Option<Compound>, u32)> {
     let mut server = lock();
+    let levels: Vec<String> = server.gone.iter().filter(|(_, at)| *at == pos).map(|(name, _)| name.clone()).collect();
     server.gone.retain(|(_, at)| *at != pos);
     let mut out = Vec::new();
-    for (_, table) in &mut server.levels {
+    for (name, table) in &mut server.levels {
+        if !levels.is_empty() && !levels.contains(name) {
+            continue;
+        }
         if let Some(pipe) = table.pipes.remove(&pos) {
             table.reload.remove(&pos);
             table.last_hash.remove(&pos);
@@ -1514,7 +1512,6 @@ pub fn abort_insert(
 ) -> Result<(u32, u32, u32), String> {
     let name = level.dimension().id(&*host).ok_or("no level")?;
     ensure(host, level, &name, pos).ok_or("no fluid pipe there")?;
-    flush_pipe(host, &name, pos);
     let before = probe(&name, pos).and_then(|line| {
         line.split_whitespace().find_map(|word| word.strip_prefix("total=").and_then(|total| total.parse().ok()))
     }).ok_or("no fluid pipe there")?;

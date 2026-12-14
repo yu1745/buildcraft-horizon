@@ -1139,14 +1139,20 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn pre_remove_side_effects(&self, _level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
-        // Told no level: items are looked for at this position in every level's table.
+        // Told no level, but `block_changed` came first and knows it: a pipe at the same position
+        // of another dimension keeps what it holds.
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         for (fluid, components, amount) in fluid::take_fluid_any(pos) {
             event.drops.extend(fluid::shards(&fluid, components, amount));
         }
         let mut server = SERVER.lock().unwrap();
+        let levels: Vec<String> =
+            server.gone.iter().filter(|(_, at)| *at == pos).map(|(name, _)| name.clone()).collect();
         server.gone.retain(|(_, at)| *at != pos);
         for level in server.levels.iter_mut() {
+            if !levels.is_empty() && !levels.contains(&level.name) {
+                continue;
+            }
             event.drops.extend(level.net.take_pipe(pos, false));
             level.dirty = true;
         }

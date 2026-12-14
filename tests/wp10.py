@@ -79,7 +79,7 @@ KINDS = [
 ]
 
 PARTS = ("rates", "connect", "wood", "diamond", "wooddiamond", "iron", "clay", "void",
-         "conserve", "persist", "saveflow", "rollback", "sync", "plugged", "cauldron", "recipes",
+         "conserve", "persist", "saveflow", "rollback", "dimensions", "sync", "plugged", "cauldron", "recipes",
          "render", "perf")
 
 
@@ -783,6 +783,45 @@ def rollback(game, checks):
                 and tank(game, west)["amount"] == 16000 and tank(game, east)["amount"] == 16000,
                 {"abort": line, "total": total, "pipe": probe(game, here),
                  "west": tank(game, west), "east": tank(game, east)})
+    # A closed line whose fluid is still sloshing: its attachments are up to a write period old, so
+    # an abort must give back what the table held, not what the attachment did.
+    line_pipes = [(x, TOP, 10) for x in range(6)]
+    for pos in line_pipes:
+        game.setblock(pos, pipe("gold_fluid"))
+    game.wait(10)
+    game.bc("fpipe", "seed", *line_pipes[0], "water", 1000)
+    taken, totals = [], []
+    for turn in range(24):
+        answer = game.bc("fpipe", "abort", *line_pipes[turn % 6], "center", "water", 80)
+        taken.append(int(re.search(r"inserted=(\d+)", answer)[1]))
+        game.wait(3)
+        totals.append(sum(probe(game, pos)["total"] for pos in line_pipes))
+    moved = probe(game, line_pipes[0])["total"]
+    checks.that("rollback: 24 aborted inserts into a line in motion leave exactly its 1000 mB",
+                sum(1 for amount in taken if amount > 0) >= 6 and set(totals) == {1000} and moved < 1000,
+                {"inserted": taken, "totals": totals, "first": moved})
+
+
+def dimensions(game, checks):
+    """A broken pipe takes out its own fluid, not that of the pipe at the same place elsewhere."""
+    game.new_world("dimensions")
+    pos, nether = (0, TOP, 4), "execute in minecraft:the_nether run "
+    game.command(nether + "forceload add 0 0 15 15")
+    game.wait(100)
+    game.setblock(pos, pipe("gold_fluid"))
+    game.command(nether + f"setblock {pos[0]} {pos[1]} {pos[2]} {pipe('gold_fluid')}")
+    game.wait(20)
+    game.bc("fpipe", "seed", *pos, "water", 1000)
+    game.command(nether + f"bc fpipe seed {pos[0]} {pos[1]} {pos[2]} lava 700")
+    game.wait(30)
+    there = lambda: PROBE.search(game.command(nether + f"bc fpipe {pos[0]} {pos[1]} {pos[2]}")[-1])
+    before = there()
+    game.command(f"setblock {pos[0]} {pos[1]} {pos[2]} minecraft:air destroy")
+    game.wait(20)
+    after = there()
+    checks.that("dimensions: breaking a pipe leaves the one at the same place in the Nether full",
+                before is not None and after is not None and before["total"] == after["total"] == "700"
+                and "lava" in after["fluid"], (before and before[0], after and after[0]))
 
 
 def client_known(game, pos):
@@ -907,6 +946,29 @@ def iron(game, checks):
                 after != before and side is not None and got.get(side) == 1000
                 and sum(got.values()) == 1000,
                 (before, after, got, probe(game, here)))
+    # At rest against a pipe that faces back: nothing moves until the facing turns to the tank.
+    first, second, sink = (0, TOP, 10), (-1, TOP, 10), (1, TOP, 10)
+    game.setblock(first, pipe("iron_fluid"))
+    game.setblock(second, pipe("iron_fluid"))
+    game.setblock(sink, TANK)
+    game.wait(20)
+    game.bc("pipe", "dir", *first, "west")
+    game.bc("pipe", "dir", *second, "east")
+    game.bc("fpipe", "seed", *first, "water", 1000)
+    game.bc("fpipe", "seed", *second, "water", 1000)
+    stats = ""
+    for _ in range(60):
+        game.wait(10)
+        stats = game.bc("fpipe", "stats")
+        if " awake=0 " in stats:
+            break
+    rested = tank(game, sink)["amount"]
+    game.bc("pipe", "dir", *first, "east")
+    game.wait(60)
+    flowed = tank(game, sink)["amount"]
+    checks.that("iron: a pipe asleep starts again when its facing turns to a tank",
+                " awake=0 " in stats and rested == 0 and flowed > 0,
+                {"stats": stats, "rested": rested, "flowed": flowed, "pipe": probe(game, first)})
 
 
 def clay(game, checks):
@@ -1854,6 +1916,7 @@ RUN = {
     "persist": persist,
     "saveflow": saveflow,
     "rollback": rollback,
+    "dimensions": dimensions,
     "sync": sync,
     "plugged": plugged,
     "cauldron": cauldron,
