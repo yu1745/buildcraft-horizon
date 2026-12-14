@@ -132,8 +132,7 @@ pub struct RobotFluids {
 }
 
 fn fluid_id(host: &dyn Host, resource: &FluidResource) -> Option<String> {
-    let key = resource.fluid().key()?;
-    Some(host.fluid_key_id(key))
+    crate::fluid::store::fluid_of(host, resource).map(|id| id.0)
 }
 
 impl ResourceHandler<FluidResource> for RobotFluids {

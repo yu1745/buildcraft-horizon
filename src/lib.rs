@@ -194,6 +194,7 @@ impl Hooks for BuildCraft {
     /// A level is about to be saved: the engines' table state goes into their block entities.
     fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
         energy::save_level(host, event.dimension);
+        robotics::level_save(host);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -215,10 +216,6 @@ impl Hooks for BuildCraft {
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
         robotics::level_unloaded(&event.dimension);
-    }
-
-    fn level_save(&self, host: &mut dyn ServerHost, _: &mut LevelSaveEvent<'_>) {
-        robotics::level_save(host);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
