@@ -135,7 +135,7 @@ class Game:
         self.output = open(EVIDENCE / "client.log", "a")
         self.process = subprocess.Popen(
             [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
-            env=dict(os.environ, BC_WIDTH="1280", BC_HEIGHT="720", BC_CLIENT_CPUS="13-15"),
+            env=dict(os.environ, BC_WIDTH="1280", BC_HEIGHT="720"),
             start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(60)
