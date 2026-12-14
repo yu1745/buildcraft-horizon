@@ -832,6 +832,37 @@ def chain_rows(game, checks):
     off = engine(game, lever_engine)
     checks.that("chain: a second click stops the engine", off["signal"] == 0 and not off["pumping"], off)
 
+    # A neighbour update or a fuel-slot write must not read the block entity's older copy back
+    # into a burning engine: every tick that passed has burned one tick of fuel.
+    burning = (38, TOP, 20)
+    game.set(burning, f"{ENGINE}[type=stone,facing=up]")
+    game.set((burning[0], TOP - 1, burning[2]), "minecraft:redstone_block")
+    game.raw("container", *burning, "minecraft:coal", 8, timeout=30)
+    game.wait(30)
+    before = engine(game, burning)
+    for step in range(12):
+        game.set((burning[0] + 1, TOP, burning[2]), "minecraft:glass" if step % 2 == 0 else "minecraft:air")
+        game.wait(5)
+    after = engine(game, burning)
+    passed = after["ticks"] - before["ticks"]
+    checks.that("chain: neighbour updates give a burning Stirling engine no fuel back",
+                before["burn"] > 0 and passed >= 60 and before["burn"] - after["burn"] == passed, (before, after))
+    before = after
+    for count in (9, 10, 11, 12):
+        game.raw("container", *burning, "minecraft:coal", count, timeout=30)
+        game.wait(13)
+    after = engine(game, burning)
+    passed = after["ticks"] - before["ticks"]
+    checks.that("chain: writing its fuel slot gives none back either",
+                passed >= 50 and before["burn"] - after["burn"] == passed, (before, after))
+    # An outside write takes the one field it changed and leaves the burn as it is.
+    game.command(f"data merge block {burning[0]} {burning[1]} {burning[2]} {{Manual:1b}}")
+    game.wait(5)
+    merged = engine(game, burning)
+    checks.that("chain: a `/data merge` of one field keeps the others current",
+                merged["manual"] == 1 and after["burn"] - merged["burn"] == merged["ticks"] - after["ticks"],
+                (after, merged))
+
     # The same position in two dimensions: the table is per dimension, so one level's wake must
     # never take the other's engine out of its active set.
     shared = (30, TOP, 30)
@@ -1454,7 +1485,7 @@ def main():
     print(f"## building {args.task} ...", flush=True)
     build = subprocess.run(
         [str(ROOT / "scripts" / "build.sh"), args.task],
-        env=dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"), CARGO_BUILD_JOBS="6"),
+        env=dict(os.environ, CARGO_BUILD_JOBS="6"),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     (EVIDENCE / "build.log").write_text(build.stdout)
     if build.returncode != 0:

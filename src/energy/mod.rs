@@ -182,7 +182,7 @@ impl<'a> GameReceiver<'a> {
             // The final non-engine endpoint holds the last slot; an engine there means the pair
             // is too different or the chain is one link too long.
             if length >= chain || next_kind != kind || next_facing != facing {
-            return Self { host, mj: None, fe: None, room: 0, pulsed: false, cached: false, found: false, takes_hint: false, resolved: false, at, level, facing };
+                return Self { host, mj: None, fe: None, room: 0, pulsed: false, cached: false, found: false, takes_hint: false, resolved: false, at, level, facing };
             }
             at = offset(at, facing);
         }
@@ -920,6 +920,28 @@ struct Level {
     pending_power: BTreeMap<Pos, bool>,
     pending_rotate: BTreeSet<Pos>,
     pending_solid: BTreeSet<Pos>,
+    /// Engines broken while `tick` or `save_level` had the table out: putting the table back
+    /// must not bring them back with it.
+    removed: BTreeSet<Pos>,
+}
+
+impl Level {
+    /// Puts back the table a tick took out; `self` is what the hooks told meanwhile.
+    fn put_back(&mut self, mut taken: Level) {
+        for pos in std::mem::take(&mut self.removed) {
+            taken.engines.remove(&pos);
+            taken.active.remove(&pos);
+        }
+        // An engine loaded meanwhile is newer than the one the table had there.
+        taken.engines.append(&mut self.engines);
+        self.engines = taken.engines;
+        self.active.append(&mut taken.active);
+        self.pending_load.append(&mut taken.pending_load);
+        self.pending_solid.append(&mut taken.pending_solid);
+        self.pending_rotate.append(&mut taken.pending_rotate);
+        taken.pending_power.append(&mut self.pending_power);
+        self.pending_power = taken.pending_power;
+    }
 }
 
 static ENGINES: LazyLock<Mutex<BTreeMap<String, Level>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -997,25 +1019,13 @@ pub fn level_gone(name: &str) {
 pub fn save_level(host: &mut dyn ServerHost, name: &str) {
     let Some(level) = host.level(name) else { return };
     let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
+    state.removed.clear();
     for (pos, entry) in state.engines.iter_mut() {
         if entry.dirty {
             let _ = write_entry(host, level, *pos, entry);
         }
     }
-    let mut all = ENGINES.lock().unwrap();
-    match all.get_mut(name) {
-        Some(existing) => {
-            existing.engines.extend(state.engines);
-            existing.active.extend(state.active);
-            existing.pending_load.extend(state.pending_load);
-            existing.pending_power.extend(state.pending_power);
-            existing.pending_rotate.extend(state.pending_rotate);
-            existing.pending_solid.extend(state.pending_solid);
-        }
-        None => {
-            all.insert(name.to_owned(), state);
-        }
-    }
+    ENGINES.lock().unwrap().entry(name.to_owned()).or_default().put_back(state);
 }
 
 /// The server is about to stop: save every level's engines before the world's last save.
@@ -1069,6 +1079,7 @@ pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
         state.active.insert(pos);
     } else {
         state.engines.remove(&pos);
+        state.removed.insert(pos);
         state.active.remove(&pos);
         state.pending_load.remove(&pos);
         state.pending_power.remove(&pos);
@@ -1122,6 +1133,12 @@ fn ensure_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
     let padded = ensure_slots_inner(host, level, pos);
     WRITING.store(previous, Ordering::Relaxed);
     padded
+}
+
+/// [`ensure_slots`] for the engines that have a menu; the redstone and the creative engine have
+/// no slot to ask for, and they are written on every stroke.
+fn pad_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: Kind) -> bool {
+    matches!(kind, Kind::Redstone | Kind::Creative) || ensure_slots(host, level, pos)
 }
 
 fn ensure_slots_inner(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
@@ -1194,7 +1211,7 @@ fn write_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
         // only up to its last occupied slot: pad the five container slots again, as a vanilla
         // `Container` reads them. Doing it here leaves no tick in which `container`/a menu sees
         // a trimmed list.
-        entry.slots_padded = ensure_slots(host, level, pos);
+        entry.slots_padded = pad_slots(host, level, pos, entry.engine.kind);
         true
     } else {
         false
@@ -1322,6 +1339,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         }
     }
     let Some(mut state) = ENGINES.lock().unwrap().remove(name) else { return };
+    state.removed.clear();
     // Read the two small tables once for the whole level, not once for each engine: an empty
     // freeze set or no open menu must not cost a lock a tick per engine.
     let frozen = FROZEN.lock().unwrap().get(name).cloned().unwrap_or_default();
@@ -1419,20 +1437,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             send_menu(host, level, pos, entry);
         }
     }
-    let mut all = ENGINES.lock().unwrap();
-    match all.get_mut(name) {
-        Some(existing) => {
-            existing.engines.extend(state.engines);
-            existing.active.extend(state.active);
-            existing.pending_load.extend(state.pending_load);
-            existing.pending_power.extend(state.pending_power);
-            existing.pending_rotate.extend(state.pending_rotate);
-            existing.pending_solid.extend(state.pending_solid);
-        }
-        None => {
-            all.insert(name.to_owned(), state);
-        }
-    }
+    ENGINES.lock().unwrap().entry(name.to_owned()).or_default().put_back(state);
 }
 
 /// The menu's data slots for one engine, as the tank's `set_data_slots` writes them.
@@ -1514,8 +1519,7 @@ fn view_resting(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos
 }
 
 /// The block entity wins over the table: a load event, a `/data merge`, a paste or a menu write.
-/// Counters the simulation owns stay monotonic (the block entity's copy is up to `WRITE_EVERY`
-/// ticks old). False when the entity or its saved data is gone.
+/// Field by field, and only the fields such a write changed (`adopt_nbt`). False when the entity or its saved data is gone.
 fn adopt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry) -> bool {
     let Some(entity) = host.block_entity(level, pos) else { return false };
     let Some(nbt) = entity.data(&*host) else { return false };
@@ -1523,7 +1527,8 @@ fn adopt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry
     true
 }
 
-fn adopt_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry, nbt: &Compound) {
+/// True when the block entity held something the table had not written.
+fn adopt_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry, nbt: &Compound) -> bool {
     // A changed `type` reloads the simulation with the new kind.
     if let Some((kind, facing)) = placed(&*host, level, pos)
         && let Some(kind) = simulation(kind)
@@ -1535,17 +1540,44 @@ fn adopt_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut E
         }
         entry.facing = facing;
     }
-    let stats = entry.engine.stats.clone();
-    entry.engine = load_engine(nbt, entry.engine.kind);
-    entry.engine.stats = stats;
-    entry.manual = util::byte(nbt, "Manual") != 0;
-    entry.owner = util::text(nbt, "Owner").unwrap_or_default();
-    entry.solid_coolant = util::byte(nbt, "SolidCoolant") != 0;
-    entry.seen = Seen::of(nbt);
-    WRITTEN.lock().unwrap().insert(pos, entry.seen);
+    // The block entity's copy is up to `WRITE_EVERY` ticks old. Only a field that is no longer
+    // what the table last wrote was changed by someone else; taking the others too would give a
+    // burning engine its spent fuel back at every neighbour update or menu click.
+    let (theirs, last) = (Seen::of(nbt), entry.seen);
+    let changed = theirs != last;
+    if changed {
+        let fresh = load_engine(nbt, entry.engine.kind);
+        let engine = &mut entry.engine;
+        macro_rules! take {
+            ($($seen:ident => $($field:ident).+),* $(,)?) => {
+                $(if theirs.$seen != last.$seen { engine.$($field).+ = fresh.$($field).+; })*
+            };
+        }
+        take! {
+            heat => heat, power => power, progress => progress, part => part, pumping => pumping,
+            output => output, burn => burn_time, total => total_burn_time, esum => esum,
+            penalty => penalty_cooling, was_powered => was_powered, paid => paid_ticks,
+            active_power => active_power, active_heat => active_heat, residue => residue_mb,
+            blocked => residue_blocked, index => output_index, fe => current_fe,
+            free => free_power_given,
+        }
+        engine.stage = engine.compute_stage();
+        if theirs.manual != last.manual {
+            entry.manual = theirs.manual != 0;
+        }
+        if theirs.owner != last.owner {
+            entry.owner = util::text(nbt, "Owner").unwrap_or_default();
+        }
+        if theirs.solid != last.solid {
+            entry.solid_coolant = theirs.solid != 0;
+        }
+        entry.seen = theirs;
+        WRITTEN.lock().unwrap().insert(pos, theirs);
+    }
     entry.reload = false;
     entry.target = None;
     entry.slots_padded = false;
+    changed
 }
 
 /// The four upgrade slots' MJ a tick: an iron gear adds 2, a gold gear 3.
@@ -1565,14 +1597,14 @@ fn fe_upgrade_mj(host: &mut dyn ServerHost, entity: BlockEntityRef) -> i64 {
 }
 
 fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry, frozen: &BTreeSet<Pos>, outside: &BTreeSet<Pos>, time: i64) -> Outcome {
-    let adopted = entry.reload || outside.contains(&pos);
-    if adopted {
+    let mut adopted = false;
+    if entry.reload || outside.contains(&pos) {
         let Some(entity) = host.block_entity(level, pos) else { return Outcome::Gone };
         let Some(nbt) = entity.data(&*host) else { return Outcome::Gone };
-        adopt_nbt(host, level, pos, entry, &nbt);
+        adopted = adopt_nbt(host, level, pos, entry, &nbt);
     }
     if !entry.slots_padded {
-        entry.slots_padded = ensure_slots(host, level, pos);
+        entry.slots_padded = pad_slots(host, level, pos, entry.engine.kind);
     }
     let first = entry.first;
     entry.first = false;
