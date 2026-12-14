@@ -1697,9 +1697,6 @@ def perf(game, checks):
     game.new_world("perf")
     game.command("clear")
     clear_items(game)
-    # The profiles time the server tick; a shorter render distance keeps the render thread from
-    # stealing the client cores from the integrated server. The frame check restores it first.
-    game.raw("options-set", "renderDistance", "2", timeout=20)
     game.raw("fill", -16, TOP - 1, -12, 32, TOP - 1, 40, "minecraft:stone", timeout=60)
     game.raw("fill", -16, TOP, -12, 40, TOP + 12, 40, "minecraft:air", timeout=60)
     # The profiles measure the server tick. Facing away keeps the 200 pipes out of the frame, so
@@ -1717,20 +1714,23 @@ def perf(game, checks):
             return 0.0
         return float(match[2]) / ticks
 
-    def best_profile(limit_ms):
-        """A window can be stretched by another process on the client cores; keep the best of a
-        few identical windows rather than lowering the threshold."""
-        best = game.profile(ticks)
-        for _ in range(2):
-            if hook_ms(best) <= limit_ms:
-                break
-            candidate = game.profile(ticks)
-            if hook_ms(candidate) < hook_ms(best):
-                best = candidate
-        return best
+    def windows(count=3, with_clock=False):
+        """Run `count` identical windows and report all of them; the median is what the
+        threshold is compared against (never the best window)."""
+        runs = []
+        clocks = []
+        for _ in range(count):
+            runs.append(game.profile(ticks))
+            if with_clock:
+                clocks.append(game.stats()["clock"])
+        values = [hook_ms(run) for run in runs]
+        ordered = sorted(values)
+        return {"runs": [{"report": run["report"], "ms_per_tick": value}
+                         for run, value in zip(runs, values)],
+                "values": values, "median_ms": ordered[len(ordered) // 2], "clocks": clocks}
 
-    baseline = best_profile(0.5)
-    baseline_ms = hook_ms(baseline)
+    baseline = windows()
+    baseline_ms = baseline["median_ms"]
 
     # 200 empty pipes, each isolated so the static case can really settle.
     isolated = [(x, TOP, z) for z in range(4, 24, 2) for x in range(0, 40, 2)]
@@ -1741,8 +1741,8 @@ def perf(game, checks):
     empty_stats = game.bc("fpipe", "stats")
     held = int(re.search(r"pipes=(\d+)", empty_stats)[1])
     checks.that("perf: 200 fluid pipes exist in one level", held >= 200, empty_stats)
-    empty_profile = best_profile(baseline_ms + 0.4)
-    empty_ms = hook_ms(empty_profile)
+    empty = windows()
+    empty_ms = empty["median_ms"]
 
     # Full but static: one full centre each, no neighbour and no container, so the ring matures
     # and the pipe sleeps.
@@ -1756,8 +1756,8 @@ def perf(game, checks):
     still_stats_after = game.bc("fpipe", "stats")
     still_after = int(re.search(r"fluid=(\d+)mB", still_stats_after)[1])
     still_flushes_after = int(re.search(r"flushes=(\d+)", still_stats_after)[1])
-    static_profile = best_profile(baseline_ms + 0.6)
-    static_ms = hook_ms(static_profile)
+    static = windows()
+    static_ms = static["median_ms"]
 
     # The same 200, now ten contiguous rows into tanks, really flowing.
     for pos in isolated:
@@ -1776,12 +1776,11 @@ def perf(game, checks):
     game.wait(20)
     if os.environ.get("WP10_NO_SAVE") == "1":
         game.bc("fpipe", "save", "0")
-    flowing_profile = best_profile(baseline_ms + 3.4)
+    flowing_run = windows(with_clock=True)
     if os.environ.get("WP10_NO_SAVE") == "1":
         game.bc("fpipe", "save", "1")
-    flowing_ms = hook_ms(flowing_profile)
+    flowing_ms = flowing_run["median_ms"]
     flowing_stats = game.stats()["clock"]
-    game.raw("options-set", "renderDistance", "4", timeout=20)
     flowing = game.bench()
     flow_stats = game.bc("fpipe", "stats")
     game.shot("perf-200-fluid-pipes.png")
@@ -1795,39 +1794,48 @@ def perf(game, checks):
     empty_n = max(0.0, empty_ms - baseline_ms)
     static_n = max(0.0, static_ms - baseline_ms)
     flow_n = max(0.0, flowing_ms - baseline_ms)
+    flow_clocks = flowing_run["clocks"]
+    peak_p95 = max((clock["tick_p95_ms"] for clock in flow_clocks), default=0.0)
+    peak_max = max((clock["tick_max_ms"] for clock in flow_clocks), default=0.0)
     (EVIDENCE / "perf.json").write_text(json.dumps({
         "ticks": ticks,
-        "baseline": {"profile": baseline["report"], "ms_per_tick": baseline_ms},
-        "empty": {"profile": empty_profile["report"], "ms_per_tick": empty_ms, "delta_ms": empty_n},
-        "static": {"profile": static_profile["report"], "ms_per_tick": static_ms, "delta_ms": static_n,
+        "baseline": {**baseline, "ms_per_tick": baseline_ms},
+        "empty": {**empty, "ms_per_tick": empty_ms, "delta_ms": empty_n},
+        "static": {**static, "ms_per_tick": static_ms, "delta_ms": static_n,
                    "tracked": still_before, "after": still_after, "stats_before": still_stats_before,
                    "stats_after": still_stats_after},
-        "flowing": {"profile": flowing_profile["report"], "ms_per_tick": flowing_ms, "delta_ms": flow_n,
-                    "clock": flowing_stats, "bench": flowing, "stats": flow_stats},
+        "flowing": {**flowing_run, "ms_per_tick": flowing_ms, "delta_ms": flow_n,
+                    "clock": flowing_stats,
+                    "write_peak": {"tick_p95_ms": peak_p95, "tick_max_ms": peak_max},
+                    "bench": flowing, "stats": flow_stats},
         "client_submit": client_submit,
         "load": " ".join(f"{value:.2f}" for value in load),
     }, indent=2) + "\n")
 
-    checks.that(f"perf: 200 empty fluid pipes add at most 0.1 ms a tick ({empty_n:.3f} ms, "
+    checks.that(f"perf: 200 empty fluid pipes add at most 0.1 ms a tick (median {empty_n:.3f} ms, "
                 f"level tick {empty_ms:.3f} ms, no pipes {baseline_ms:.3f} ms)",
-                empty_n <= 0.1 and load[0] < 8,
-                {"delta_ms": empty_n, "level_ms": empty_ms, "baseline_ms": baseline_ms, "load": load})
-    checks.that(f"perf: 200 full but static fluid pipes add at most 0.3 ms a tick ({static_n:.3f} ms, "
+                empty_n <= 0.1,
+                {"delta_ms": empty_n, "level_ms": empty_ms, "baseline_ms": baseline_ms,
+                 "windows": empty["values"], "baseline_windows": baseline["values"], "load": load})
+    checks.that(f"perf: 200 full but static fluid pipes add at most 0.3 ms a tick (median {static_n:.3f} ms, "
                 f"level tick {static_ms:.3f} ms)",
-                static_n <= 0.3 and load[0] < 8 and still_before > 0 and still_after == still_before
+                static_n <= 0.3 and still_before > 0 and still_after == still_before
                 and still_flushes_after == still_flushes,
                 {"delta_ms": static_n, "level_ms": static_ms, "before": still_before,
-                 "after": still_after, "flushes": [still_flushes, still_flushes_after], "load": load})
+                 "after": still_after, "flushes": [still_flushes, still_flushes_after],
+                 "windows": static["values"], "load": load})
     bytes_match = re.search(r"bytes=(\d+)", flow_stats)
     flow_bytes = int(bytes_match[1]) if bytes_match else 0
     entries_match = re.search(r"entries=(\d+)", flow_stats)
     flow_entries = int(entries_match[1]) if entries_match else 0
-    checks.that(f"perf: 200 flowing fluid pipes add at most 3 ms a tick ({flow_n:.3f} ms, "
+    checks.that(f"perf: 200 flowing fluid pipes add at most 3 ms a tick (median {flow_n:.3f} ms, "
                 f"mspt {flowing_stats['mspt']:.2f}) and frames p95 {flowing['frame_p95_ms']:.2f} ms",
-                flow_n <= 3.0 and load[0] < 8 and flowing_stats["mspt"] < 50
+                flow_n <= 3.0 and flowing_stats["mspt"] < 50
                 and flowing["frame_p95_ms"] < 16.7,
                 {"delta_ms": flow_n, "level_ms": flowing_ms, "baseline_ms": baseline_ms,
-                 "clock": flowing_stats, "bench": flowing, "load": load})
+                 "windows": flowing_run["values"], "clock": flowing_stats,
+                 "write_peak": {"tick_p95_ms": peak_p95, "tick_max_ms": peak_max},
+                 "bench": flowing, "load": load})
     checks.that(f"perf: the flowing pipes' sync payload is sent ({flow_entries} entries, {flow_bytes} bytes a tick)",
                 flow_entries > 0 and flow_bytes > 0, flow_stats)
     game.camera_off()
