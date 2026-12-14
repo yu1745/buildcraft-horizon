@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|robotics|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -64,6 +64,12 @@ statement() {
     rustc "$rustc" --edition 2024 --test "$root/tests/statement.rs" -o "$out/statement-tests"
     "$out/statement-tests"
 }
+# The robot's battery/charging, board table, item data, station/identity book, movement and
+# render brightness (wp26). No Horizon type is involved.
+robotics() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/robotics.rs" -o "$out/robotics-tests"
+    "$out/robotics-tests"
+}
 # The bake tool as the importer runs it: five engine shells and the gate's 240 states.
 bake() {
     rm -rf -- "$out/bake-tool"
@@ -78,7 +84,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|robotics|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -95,5 +101,6 @@ else
     marker
     chunk
     statement
+    robotics
     bake
 fi
