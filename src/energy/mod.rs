@@ -1186,14 +1186,15 @@ fn write_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
     let written = entity.merge_data(host, data);
     WRITING.store(false, Ordering::Relaxed);
     if written.is_ok() {
-        // `merge_data` reloads the block entity from the merged NBT, which saves an item list
-        // only up to its last occupied slot. An open menu needs its five slots on the next tick;
-        // without one, opening the menu pads them, so a writing engine pays nothing here.
-        entry.slots_padded = !gui::menu::open_at(pos);
         entry.seen = Seen::of_entry(entry);
         WRITTEN.lock().unwrap().insert(pos, entry.seen);
         entry.dirty = false;
         entry.since_write = 0;
+        // `merge_data` reloads the block entity from the merged NBT, which keeps an item list
+        // only up to its last occupied slot: pad the five container slots again, as a vanilla
+        // `Container` reads them. Doing it here leaves no tick in which `container`/a menu sees
+        // a trimmed list.
+        entry.slots_padded = ensure_slots(host, level, pos);
         true
     } else {
         false
