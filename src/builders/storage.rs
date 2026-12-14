@@ -1,49 +1,108 @@
-//! The server's snapshot library, in a level attachment, shared by every dimension.
+//! The server's snapshot library, in one level attachment, shared by every dimension.
 //!
 //! BCCE keeps one `.bcnbt` file per snapshot in the world's `buildcraft/blueprints/server`.
-//! Horizon has no file system; the library is one synchronized level attachment holding a
-//! length-prefixed record per content key. The first dimension that loads decodes it into a
-//! process-wide cache; every other dimension merges its own saved copy into that cache and the
-//! active dimension is written back when the library changes. Live, all dimensions therefore
-//! share one library; after a restart, every dimension that has ever been visited carries the
-//! same merged copy.
+//! Horizon has no file system, so the library is stored in pages of at most 128 KiB under the
+//! **overworld's** level attachment: `snapshots_meta` names the page count and
+//! `snapshots_page_N` holds up to [`PAGE_BYTES`] of length-prefixed records per content key.
+//! Other dimensions never keep a copy. They only see the process-wide cache; when the library
+//! changes there the write is left pending and the overworld's `level_tick_post` or
+//! `server_stopping` flushes it.
+//!
+//! Only pages whose records changed are written again, so adding a snapshot never re-encodes
+//! the whole library.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
 use super::snapshot::snap::{Key, Snapshot};
 
-pub const NAME: &str = "snapshots";
-/// One attachment value's cap. BCCE's server store has no such cap; 8 MiB is the snapshot
-/// protocol's own compressed-size limit (and our page budget).
-pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const NAME: &str = "snapshots_meta";
+pub const PAGE_BYTES: usize = 128 * 1024;
+const NAMESPACE: &str = "buildcraftbuilders";
+const META_NAME: &str = "snapshots_meta";
+const PAGE_PREFIX: &str = "snapshots_page_";
+const LEGACY_NAME: &str = "snapshots";
+const VERSION: i32 = 2;
+/// Keys, length prefixes and the compound wrapper that a page carries per record.
+const RECORD_OVERHEAD: usize = 64;
 
-pub static SNAPSHOTS: AttachmentType<Vec<u8>> = AttachmentType {
-    namespace: "buildcraftbuilders",
-    name: NAME,
-    default: Vec::new,
-    codec: Some(AttachmentCodec {
-        encode: |bytes| {
-            if bytes.len() > MAX_BYTES {
-                return Err(AttachmentError::Encode);
+pub const OVERWORLD: &str = "minecraft:overworld";
+
+#[derive(Default)]
+struct Page {
+    records: BTreeMap<[u8; 32], Vec<u8>>,
+    used: usize,
+    dirty: bool,
+}
+
+impl Page {
+    fn can_hold(&self, record: usize) -> bool {
+        self.records.is_empty() || self.used + record <= PAGE_BYTES
+    }
+
+    fn insert(&mut self, hash: [u8; 32], bytes: Vec<u8>) {
+        self.used += bytes.len() + RECORD_OVERHEAD;
+        self.records.insert(hash, bytes);
+        self.dirty = true;
+    }
+
+    fn remove(&mut self, hash: &[u8; 32]) -> bool {
+        match self.records.remove(hash) {
+            Some(bytes) => {
+                self.used = self.used.saturating_sub(bytes.len() + RECORD_OVERHEAD);
+                self.dirty = true;
+                true
             }
-            Ok([("v1".into(), Tag::ByteArray(bytes.clone().into()))].into())
-        },
-        decode: |data| match data.get(&"v1".into()) {
-            Some(Tag::ByteArray(bytes)) if bytes.len() <= MAX_BYTES => Ok(bytes.to_vec()),
-            _ => Err(AttachmentError::Decode),
-        },
-    }),
-    copy_on_death: false,
-    sync: false,
-};
+            None => false,
+        }
+    }
+
+    fn encode(&self) -> Compound {
+        let records = self
+            .records
+            .iter()
+            .map(|(hash, bytes)| {
+                Tag::Compound(
+                    [
+                        ("h".into(), Tag::ByteArray(hash.to_vec().into())),
+                        ("b".into(), Tag::ByteArray(bytes.clone().into())),
+                    ]
+                    .into(),
+                )
+            })
+            .collect();
+        Compound::from([("records".into(), Tag::List(records))])
+    }
+
+    fn decode(data: &Compound) -> Option<Self> {
+        let Tag::List(records) = data.get(&"records".into())? else {
+            return None;
+        };
+        let mut page = Page::default();
+        for record in records {
+            let Tag::Compound(record) = record else { return None };
+            let Some(Tag::ByteArray(hash)) = record.get(&"h".into()) else { return None };
+            let Some(Tag::ByteArray(bytes)) = record.get(&"b".into()) else { return None };
+            let hash: [u8; 32] = hash.as_slice().try_into().ok()?;
+            page.used += bytes.len() + RECORD_OVERHEAD;
+            page.records.insert(hash, bytes.to_vec());
+        }
+        Some(page)
+    }
+}
 
 #[derive(Default)]
 struct Library {
     snapshots: BTreeMap<[u8; 32], Snapshot>,
+    pages: Vec<Page>,
+    /// Pages the last successful write left on disk (to clear ones no longer used).
+    written_pages: usize,
+    /// Some record is in `pages` but not on disk.
     dirty: bool,
+    /// A change happened where the overworld attachment could not be written.
+    pending: bool,
     loaded: bool,
 }
 
@@ -55,7 +114,7 @@ pub fn reset() {
     }
 }
 
-fn decode(bytes: &[u8]) -> BTreeMap<[u8; 32], Snapshot> {
+fn decode_legacy(bytes: &[u8]) -> BTreeMap<[u8; 32], Snapshot> {
     let mut out = BTreeMap::new();
     if bytes.len() < 8 || &bytes[..4] != b"BCL1" {
         return out;
@@ -75,39 +134,117 @@ fn decode(bytes: &[u8]) -> BTreeMap<[u8; 32], Snapshot> {
     out
 }
 
-fn encode(snapshots: &BTreeMap<[u8; 32], Snapshot>) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(b"BCL1");
-    out.extend_from_slice(&(snapshots.len() as u32).to_le_bytes());
-    for snapshot in snapshots.values() {
-        let bytes = snapshot.to_bytes();
-        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(&bytes);
+fn get_raw(host: &mut dyn ServerHost, name: &str) -> Option<Compound> {
+    let store = host.attachments();
+    if let Ok(Some(value)) = store.decoded(Holder::Level, NAMESPACE, name)
+        && let Some(compound) = value.downcast_ref::<Compound>()
+    {
+        return Some(compound.clone());
     }
-    out
+    store.saved(Holder::Level, NAMESPACE, name).ok().flatten()
 }
 
-/// Merges the current dimension's saved copy into the shared cache. The first load also picks
-/// up every snapshot the copy holds.
-pub fn load(host: &mut dyn ServerHost) {
-    let saved = SNAPSHOTS.get(host.attachments(), Holder::Level).unwrap_or_default();
-    let decoded = decode(&saved);
-    let Ok(mut library) = LIBRARY.lock() else { return };
-    for (hash, snapshot) in decoded {
-        library.snapshots.entry(hash).or_insert(snapshot);
+fn put_raw(host: &mut dyn ServerHost, name: &str, data: Compound) -> bool {
+    host.attachments()
+        .store(
+            Holder::Level,
+            NAMESPACE,
+            name,
+            Arc::new(data.clone()),
+            AttachmentForm {
+                encoded: Some(data),
+                policy: AttachmentPolicy {
+                    copy_on_death: false,
+                    sync: false,
+                },
+                write: AttachmentWrite::Set,
+            },
+        )
+        .is_ok()
+}
+
+fn page_name(index: usize) -> String {
+    format!("{PAGE_PREFIX}{index}")
+}
+
+/// Decodes the library from the overworld attachment. Other dimensions never store a copy, so
+/// they wait for the overworld rather than merging a stale second one.
+pub fn load(host: &mut dyn ServerHost, dimension: &str) {
+    if LIBRARY.lock().is_ok_and(|library| library.loaded) {
+        return;
+    }
+    if dimension != OVERWORLD {
+        return;
+    }
+    let mut library = match LIBRARY.lock() {
+        Ok(library) => library,
+        Err(_) => return,
+    };
+    if library.loaded {
+        return;
+    }
+    if let Some(meta) = get_raw(host, META_NAME) {
+        let pages = match meta.get(&"pages".into()) {
+            Some(Tag::Int(pages)) if *pages >= 0 => *pages as usize,
+            _ => 0,
+        };
+        for index in 0..pages {
+            let Some(data) = get_raw(host, &page_name(index)) else { continue };
+            let Some(page) = Page::decode(&data) else { continue };
+            for (hash, bytes) in &page.records {
+                if let Some(snapshot) = Snapshot::from_bytes(bytes) {
+                    library.snapshots.insert(*hash, snapshot);
+                }
+            }
+            library.pages.push(page);
+        }
+        library.written_pages = pages;
+    } else if let Some(legacy) = get_raw(host, LEGACY_NAME)
+        && let Some(Tag::ByteArray(bytes)) = legacy.get(&"v1".into())
+    {
+        // A world saved before pages: read the one blob, then write pages on the next flush.
+        for (hash, snapshot) in decode_legacy(bytes) {
+            store_record(&mut library.pages, hash, snapshot.to_bytes());
+            library.snapshots.insert(hash, snapshot);
+        }
+        library.dirty = true;
     }
     library.loaded = true;
-    if !saved.is_empty() {
-        // Another dimension may have held more; write the merged copy back on the next save.
-        library.dirty |= library.snapshots.len() > 0;
-    }
 }
 
 fn ensure_loaded(host: &mut dyn ServerHost) {
     if LIBRARY.lock().is_ok_and(|library| library.loaded) {
         return;
     }
-    load(host);
+    let dimension = host.dimension().to_owned();
+    load(host, &dimension);
+}
+
+/// Puts `bytes` under `hash`, replacing an older record, and reports whether a page changed.
+fn store_record(pages: &mut Vec<Page>, hash: [u8; 32], bytes: Vec<u8>) -> bool {
+    let size = bytes.len() + RECORD_OVERHEAD;
+    if let Some(page) = pages.iter_mut().find(|page| page.records.contains_key(&hash)) {
+        if page.records.get(&hash) == Some(&bytes) {
+            return false;
+        }
+        page.remove(&hash);
+        if page.can_hold(size) {
+            page.insert(hash, bytes);
+            return true;
+        }
+    }
+    if let Some(page) = pages.iter_mut().rev().find(|page| page.can_hold(size)) {
+        page.insert(hash, bytes);
+        return true;
+    }
+    let mut page = Page::default();
+    page.insert(hash, bytes);
+    pages.push(page);
+    true
+}
+
+fn remove_record(pages: &mut [Page], hash: &[u8; 32]) -> bool {
+    pages.iter_mut().any(|page| page.remove(hash))
 }
 
 /// Stores a snapshot under its content key. The caller has already validated it.
@@ -123,7 +260,9 @@ pub fn save(host: &mut dyn ServerHost, snapshot: &Snapshot) -> bool {
         _ => {}
     }
     library.snapshots.insert(hash, snapshot.clone());
-    library.dirty = true;
+    if store_record(&mut library.pages, hash, snapshot.to_bytes()) {
+        library.dirty = true;
+    }
     drop(library);
     flush(host)
 }
@@ -161,7 +300,10 @@ pub fn remove(host: &mut dyn ServerHost, key: &Key) -> bool {
         Err(_) => return false,
     };
     let removed = library.snapshots.remove(&key.hash).is_some();
-    library.dirty |= removed;
+    if removed {
+        remove_record(&mut library.pages, &key.hash);
+        library.dirty = true;
+    }
     drop(library);
     if removed {
         flush(host);
@@ -169,27 +311,56 @@ pub fn remove(host: &mut dyn ServerHost, key: &Key) -> bool {
     removed
 }
 
-/// Writes the shared cache to the current dimension's attachment.
+/// Writes the pages whose records changed to the overworld's attachment. Called from another
+/// dimension the write is only marked pending: its `Holder::Level` names that dimension.
 pub fn flush(host: &mut dyn ServerHost) -> bool {
-    let bytes = {
-        let mut library = match LIBRARY.lock() {
-            Ok(library) => library,
-            Err(_) => return false,
-        };
-        let bytes = encode(&library.snapshots);
-        library.dirty = false;
-        bytes
+    if host.dimension() != OVERWORLD {
+        if let Ok(mut library) = LIBRARY.lock() {
+            library.pending = true;
+        }
+        return true;
+    }
+    let mut library = match LIBRARY.lock() {
+        Ok(library) => library,
+        Err(_) => return false,
     };
-    if bytes.len() > MAX_BYTES {
+    if !library.dirty && !library.pending {
+        return true;
+    }
+    let pages = library.pages.len();
+    let mut meta = Compound::new();
+    meta.insert("version".into(), Tag::Int(VERSION));
+    meta.insert("pages".into(), Tag::Int(pages as i32));
+    if !put_raw(host, META_NAME, meta) {
         return false;
     }
-    SNAPSHOTS.set(host.attachments(), Holder::Level, bytes).is_ok()
+    for (index, page) in library.pages.iter_mut().enumerate() {
+        if !page.dirty {
+            continue;
+        }
+        if !put_raw(host, &page_name(index), page.encode()) {
+            return false;
+        }
+        page.dirty = false;
+    }
+    for index in pages..library.written_pages {
+        let _ = host.attachments().discard(Holder::Level, NAMESPACE, &page_name(index), false);
+    }
+    // Drop the pre-page blob once its snapshots are safely in pages.
+    if get_raw(host, LEGACY_NAME).is_some() {
+        let _ = host.attachments().discard(Holder::Level, NAMESPACE, LEGACY_NAME, false);
+    }
+    library.written_pages = pages;
+    library.dirty = false;
+    library.pending = false;
+    true
 }
 
-/// A periodic write while a world runs: only when something changed.
+/// A periodic write while a world runs. Only the overworld may write the shared attachment.
 pub fn tick(host: &mut dyn ServerHost) {
-    let dirty = LIBRARY.lock().is_ok_and(|library| library.dirty);
-    if dirty {
+    let write = host.dimension() == OVERWORLD
+        && LIBRARY.lock().is_ok_and(|library| library.dirty || library.pending);
+    if write {
         flush(host);
     }
 }

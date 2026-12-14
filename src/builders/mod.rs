@@ -19,8 +19,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     Ok(())
 }
 
-pub fn level_loaded(host: &mut dyn ServerHost) {
-    storage::load(host);
+pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str) {
+    storage::load(host, dimension);
 }
 
 pub fn tick(host: &mut dyn ServerHost) {

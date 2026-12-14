@@ -161,7 +161,7 @@ impl Hooks for BuildCraft {
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
         core::marker::level_loaded(host, event.dimension);
         chunkload::loaded(host, event.dimension);
-        builders::level_loaded(host);
+        builders::level_loaded(host, event.dimension);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.

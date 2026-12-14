@@ -57,6 +57,7 @@ PARTS = {
     "rotate": ("rotate:", ("wp20-rotate-",)),
     "unloaded": ("unloaded:", ("wp20-unloaded-",)),
     "hanging": ("hanging:", ("wp20-hanging-",)),
+    "dimensions": ("dimensions:", ("wp20-dimensions-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -772,6 +773,88 @@ def hanging(game, checks):
                 "SaveFailed: 1b" in data and slots[1] is None and slots[0] and slots[0].get("item") == BLUEPRINT,
                 f"data={data} slots={slots}")
     game.command("forceload remove 0 0")
+
+
+def dimensions(game, checks):
+    """One library for both dimensions: the overworld is the only saved copy."""
+    game.new_world("dimensions")
+    world = game.worlds[-1]
+    game.command("forceload add 0 0")
+    game.wait(4)
+    game.set(0, TOP - 1, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 {{Min:[I;0,{TOP},0],Max:[I;0,{TOP},0],Valid:1b,MarkerBox:0b,Name:\"over\"}}")
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 0))
+    checks.that("dimensions: the overworld snapshot is scanned", used is not None, used)
+    game.raw("close", timeout=30)
+    game.wait(3)
+
+    # The nether has its own table and its own box, and sees the overworld's entry too.
+    game.command("execute in minecraft:the_nether run tp @p 8.5 100 12.5")
+    game.wait(20)
+    checks.that("dimensions: the player is in the nether", "nether" in (game.status().get("dimension") or ""),
+                game.status().get("dimension"))
+    # The chunks exist only after the teleport: wait for them, ticket them, then clear the
+    # generated terrain before building.
+    game.hdb.loaded(300)
+    game.command("execute in minecraft:the_nether run forceload add 0 0")
+    game.wait(10)
+    game.command("fill -16 99 -16 24 99 24 minecraft:stone")
+    game.command("fill -16 100 -16 24 112 24 minecraft:air")
+    game.set(0, 99, 0, "minecraft:stone")
+    make_architect(game, (0, 100, 0))
+    game.set(1, 100, 0, "minecraft:diamond_block")
+    game.command(f"data merge block 0 100 0 {{Min:[I;0,100,0],Max:[I;1,100,0],Valid:1b,MarkerBox:0b,Name:\"nether\"}}")
+    game.empty_hand()
+    used = scan_one(game, (0, 100, 0))
+    checks.that("dimensions: the nether snapshot is scanned", used is not None, used)
+    game.raw("close", timeout=30)
+    game.wait(3)
+    text = "\n".join(game.command("bc snapshot"))
+    checks.that("dimensions: the nether sees both snapshots",
+                text.count(" blueprint ") == 2 and '"over"' in text and '"nether"' in text, text)
+
+    # Back in the overworld, both are still there: one cache, no per-dimension merge.
+    game.command("execute in minecraft:overworld run tp @p 8.5 146 12.5")
+    game.wait(20)
+    game.hdb.loaded(300)
+    checks.that("dimensions: the player is back in the overworld", "overworld" in (game.status().get("dimension") or ""),
+                game.status().get("dimension"))
+    text = "\n".join(game.command("bc snapshot"))
+    checks.that("dimensions: the overworld sees both snapshots", text.count(" blueprint ") == 2, text)
+
+    # Delete "over" (row 1: names sort nether, over) through the library screen.
+    game.set(3, TOP, 2, LIBRARY)
+    game.stand(3.5, TOP, 4.5)
+    game.raw("look-at", "block", 3, TOP, 2, "south", timeout=30)
+    game.raw("interact", 3, TOP, 2, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    ui = game.ui()
+    origin = (ui["slot-300"]["bounds"][0] - 175, ui["slot-300"]["bounds"][1] - 67)
+    game.raw("click-at", round(origin[0] + 80), round(origin[1] + 62), timeout=30)
+    game.wait(3)
+    button = game.ui()["delete"]["bounds"]
+    game.raw("click-at", round(button[0] + button[2] / 2), round(button[1] + button[3] / 2), timeout=30)
+    game.wait(5)
+    game.raw("close", timeout=30)
+    game.wait(3)
+    text = "\n".join(game.command("bc snapshot"))
+    checks.that("dimensions: deleting in the overworld removes the entry",
+                text.count(" blueprint ") == 1 and '"nether"' in text and '"over"' not in text, text)
+
+    # A restart reads the overworld's pages only: neither dimension resurrects the deleted one.
+    game.quit()
+    game.start()
+    game.open_world(world)
+    text = "\n".join(game.command("bc snapshot"))
+    checks.that("dimensions: after the restart the overworld still has only the nether entry",
+                text.count(" blueprint ") == 1 and '"nether"' in text and '"over"' not in text, text)
+    game.command("execute in minecraft:the_nether run tp @p 8.5 100 12.5")
+    game.wait(20)
+    text = "\n".join(game.command("bc snapshot"))
+    checks.that("dimensions: after the restart the nether has only the nether entry",
+                text.count(" blueprint ") == 1 and '"nether"' in text and '"over"' not in text, text)
 
 
 def copy(game, checks):
