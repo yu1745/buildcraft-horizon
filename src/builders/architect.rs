@@ -359,14 +359,19 @@ fn scan_cell(host: &mut dyn ServerHost, level: LevelRef, job: &mut ScanJob, orig
     }
     // A chunk can report loaded a tick before its blocks are readable (still generating).
     // `scan_block` would turn that missing state into air; wait instead.
-    if level.block_state(&*host, at).is_none() {
+    let Some(state) = level.block_state(&*host, at) else {
         return CellResult::Waiting;
-    }
-    let Some(block) = scan_block(host, level, at) else { return CellResult::Scanned };
+    };
     if job.kind == Kind::Template {
-        job.snapshot.set_filled(local, !block.is_air());
+        // BCCE's template scan is `!level.isEmptyBlock`: it never runs the blueprint rules, so
+        // bedrock, barriers and rule-ignored blocks are still filled cells.
+        let Some(name) = host.block_state_string(state) else {
+            return CellResult::Waiting;
+        };
+        job.snapshot.set_filled(local, !is_air_name(&name));
         return CellResult::Scanned;
     }
+    let Some(block) = scan_block(host, level, at) else { return CellResult::Scanned };
     if block.is_air() {
         job.snapshot.set_palette_index(local, 0);
         return CellResult::Scanned;

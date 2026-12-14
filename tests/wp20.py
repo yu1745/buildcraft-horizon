@@ -560,6 +560,11 @@ def template(game, checks):
     game.set(1, TOP, 0, "minecraft:stone")
     game.set(2, TOP, 1, "minecraft:oak_planks")
     state = make_architect(game, (0, TOP, 2))
+    # A template marks every non-air block, whatever the blueprint rules would strip. The
+    # marker cell at (0,TOP,1) is only reused after the table has claimed the box.
+    game.set(0, TOP, 1, "minecraft:bedrock")
+    game.set(3, TOP, 0, "minecraft:barrier")
+    game.set(3, TOP, 1, "minecraft:ender_chest")
     game.empty_hand()
     used = scan_one(game, (0, TOP, 2), TEMPLATE)
     checks.that("template: the table consumes the blank template and outputs its used form", used is not None, used)
@@ -568,8 +573,8 @@ def template(game, checks):
     checks.that("template: the entry is a 4x1x2 template", " 4x1x2 " in line and " template " in line, line)
     blocks = snapshot_blocks(game, hsh, (4, 1, 2))
     filled = {local for local, text in blocks.items() if "filled=true" in text}
-    checks.that("template: exactly the two filled cells are set",
-                filled == {(1, 0, 0), (2, 0, 1)}, sorted(filled))
+    checks.that("template: every non-air cell is set, including rule-stripped blocks",
+                filled == {(1, 0, 0), (2, 0, 1), (0, 0, 1), (3, 0, 0), (3, 0, 1)}, sorted(filled))
 
 
 def rotate(game, checks):
