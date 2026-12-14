@@ -552,19 +552,7 @@ impl Snapshot {
             entities.push(SchematicEntity { kind, nbt, pos, hanging_pos, hanging_facing, rotation });
         }
         let content_end = reader.at;
-        let header = match reader.u8()? {
-            0 => None,
-            1 => Some(Header {
-                owner: u128::from_le_bytes(reader.take(16)?.try_into().ok()?),
-                owner_name: reader.text()?,
-                created: i64::from_le_bytes(reader.take(8)?.try_into().ok()?),
-                name: reader.text()?,
-                allow_creative: reader.u8()? != 0,
-                can_rotate: reader.u8()? != 0,
-                can_excavate: reader.u8()? != 0,
-            }),
-            _ => return None,
-        };
+        let header = read_header(&mut reader)?;
         let hash: [u8; 32] = reader.take(32)?.try_into().ok()?;
         if reader.at != bytes.len() {
             return None;
@@ -587,6 +575,45 @@ impl Snapshot {
         Some(snapshot)
     }
 
+    /// What a library row shows, read past the cells without decoding or hashing them: a world
+    /// load lists every stored snapshot inside one host callback.
+    pub fn info(bytes: &[u8]) -> Option<Info> {
+        let mut reader = Reader { bytes, at: 0 };
+        if reader.take(4)? != MAGIC || reader.u8()? != VERSION {
+            return None;
+        }
+        let kind = match reader.u8()? {
+            0 => Kind::Template,
+            1 => Kind::Blueprint,
+            _ => return None,
+        };
+        reader.u8()?;
+        let size = [reader.i32()?, reader.i32()?, reader.i32()?];
+        let cells = cells_of(size)? as usize;
+        reader.take(12)?;
+        for _ in 0..reader.u16()? {
+            read_block(&mut reader)?;
+        }
+        match kind {
+            Kind::Blueprint => {
+                let width = if reader.u8()? == 1 { 2 } else { 1 };
+                reader.take(cells * width)?;
+            }
+            Kind::Template => {
+                reader.take(cells.div_ceil(64) * 8)?;
+            }
+        }
+        for _ in 0..reader.u16()? {
+            reader.text()?;
+            reader.blob()?;
+            // Position, hanging position, hanging facing, rotation.
+            reader.take(3 * 8 + 3 * 4 + 2)?;
+        }
+        let header = read_header(&mut reader)?;
+        let hash: [u8; 32] = reader.take(32)?.try_into().ok()?;
+        (reader.at == bytes.len()).then_some(Info { key: Key { hash, header }, kind, size })
+    }
+
     /// The checks BCCE runs after reading a snapshot: palette indices, entity bounds, limits.
     fn sanitize(&self) -> Option<()> {
         if self.palette.len() > MAX_PALETTE || self.entities.len() > MAX_ENTITIES {
@@ -606,6 +633,30 @@ impl Snapshot {
         }
         Some(())
     }
+}
+
+/// A stored snapshot's key, kind and size: everything the library lists.
+#[derive(Clone, Debug)]
+pub struct Info {
+    pub key: Key,
+    pub kind: Kind,
+    pub size: [i32; 3],
+}
+
+fn read_header(reader: &mut Reader<'_>) -> Option<Option<Header>> {
+    Some(match reader.u8()? {
+        0 => None,
+        1 => Some(Header {
+            owner: u128::from_le_bytes(reader.take(16)?.try_into().ok()?),
+            owner_name: reader.text()?,
+            created: i64::from_le_bytes(reader.take(8)?.try_into().ok()?),
+            name: reader.text()?,
+            allow_creative: reader.u8()? != 0,
+            can_rotate: reader.u8()? != 0,
+            can_excavate: reader.u8()? != 0,
+        }),
+        _ => return None,
+    })
 }
 
 fn put_block(out: &mut Vec<u8>, block: &SchematicBlock) {

@@ -105,6 +105,7 @@ pub fn client_entries() -> Vec<Entry> {
 }
 
 pub fn client_reset() {
+    super::client_snapshots::client_reset();
     if let Ok(mut list) = CLIENT_LIST.lock() {
         list.clear();
     }

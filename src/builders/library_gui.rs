@@ -238,12 +238,12 @@ impl Menu for LibraryMenu {
             });
             if let Some(hex) = selected
                 && let Some(hash) = super::snapshot::sha256::from_hex(&hex)
-                && let Some(snapshot) = super::storage::get(host, &super::snapshot::snap::Key { hash, header: None })
+                && let Some(key) = super::storage::key(host, &hash)
                 && let Some(player) = host.player(event.context.player)
-                && (snapshot.key.header.as_ref().is_some_and(|header| header.owner == player.uuid())
+                && (key.header.as_ref().is_some_and(|header| header.owner == player.uuid())
                     || player.is_creative(&*host) == Some(true))
             {
-                super::storage::remove(host, &snapshot.key);
+                super::storage::remove(host, &key);
                 event.entity.nbt.insert("Selected".into(), Tag::String("".into()));
                 super::library::broadcast_list(host);
                 return true;

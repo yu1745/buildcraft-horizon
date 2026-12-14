@@ -656,9 +656,9 @@ impl BlockEntityPart for ArchitectEntity {
         let mut failed_scan = false;
         let mut completed = false;
         let mut scanned: Vec<Pos> = Vec::new();
-        if let Ok(mut jobs) = JOBS.lock()
-            && let Some(job) = jobs.get_mut(&key)
-        {
+        // Out of the table while the world is read: a host call may come back into `clear_job`.
+        let running = JOBS.lock().ok().and_then(|mut jobs| jobs.remove(&key));
+        if let Some(mut job) = running {
             let min = position(&nbt, MIN).unwrap_or([0; 3]);
             let per_tick = job.kind_max();
             let cells = job.snapshot.cells();
@@ -672,7 +672,7 @@ impl BlockEntityPart for ArchitectEntity {
                 let x = (cursor % sx as usize) as i32;
                 let z = ((cursor / sx as usize) % sz as usize) as i32;
                 let y = (cursor / (sx as usize * sz as usize)) as i32;
-                match scan_cell(host, level, job, min, [x, y, z]) {
+                match scan_cell(host, level, &mut job, min, [x, y, z]) {
                     CellResult::Scanned => {
                         job.cursor += 1;
                         scanned.push([min[0] + x, min[1] + y, min[2] + z]);
@@ -693,6 +693,9 @@ impl BlockEntityPart for ArchitectEntity {
                 if job.cursor >= cells {
                     completed = true;
                 }
+            }
+            if let Ok(mut jobs) = JOBS.lock() {
+                jobs.insert(key.clone(), job);
             }
         }
         if !scanned.is_empty()

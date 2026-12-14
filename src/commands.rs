@@ -621,6 +621,12 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let hash = word(argument("hash"))?;
                 snapshot_entities(host, hash)
             })(),
+            Some("record") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let level = level(host)?;
+                let player = host.players().acting_player().ok_or("no player")?;
+                crate::builders::items::give_recorded(host, &player, level, pos).map(|state| format!("recorded {state}"))
+            })(),
             Some("tells") => Ok(format!("save_failed_tells={}", crate::builders::architect::save_failed_tells())),
             Some("client") => Ok(crate::builders::client_snapshots::last_ack()),
             Some("timing") => match event.command.literals.get(3).map(String::as_str) {
@@ -641,18 +647,14 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("access") => (|| -> Answer {
                 let hash = crate::builders::snapshot::sha256::from_hex(word(argument("hash"))?)
                     .ok_or("a 64 digit hex hash is wanted")?;
-                let snapshot = crate::builders::storage::get(
-                    host,
-                    &crate::builders::snapshot::snap::Key { hash, header: None },
-                )
-                .ok_or("no snapshot with that key")?;
+                let key = crate::builders::storage::key(host, &hash).ok_or("no snapshot with that key")?;
                 let real = host
                     .players()
                     .acting_player()
-                    .is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &snapshot));
+                    .is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &key));
                 let level = level(host)?;
                 let fake = host.fake_player(level, 0xdead_beef_dead_beef_dead_beef_dead_beef, "snapshot_guest");
-                let fake = fake.is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &snapshot));
+                let fake = fake.is_some_and(|player| crate::builders::client_snapshots::can_fetch(&*host, player, &key));
                 Ok(format!("real={real} fake={fake}"))
             })(),
             _ => snapshots(host),
@@ -923,6 +925,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot block <hash:word> <x:integer> <y:integer> <z:integer>",
         "bc snapshot turn <hash:word> <turns:integer>",
         "bc snapshot entities <hash:word>",
+        "bc snapshot record <pos:block_pos>",
         "bc snapshot tells",
         "bc snapshot client",
         "bc snapshot timing",

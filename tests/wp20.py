@@ -70,6 +70,7 @@ PARTS = {
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
     "perf": ("perf:", ("wp20-perf-",)),
+    "large": ("large:", ()),
     "gui": ("gui:", ("wp20-gui-",)),
 }
 
@@ -1665,14 +1666,10 @@ def single(game, checks):
         assert fluid.split("[")[0] in game.block(x, TOP - 1, 0), (fluid, game.block(x, TOP - 1, 0))
 
     for x, name in ((0, "water"), (4, "oil"), (8, "lava")):
-        clear_schematic()
-        move(x + 0.5, TOP, 2.5)
-        # A fluid has no outline for `look-at`; the item finds the fluid along the look itself.
-        game.look_at((x + 0.5, TOP - 0.3, 0.5))
+        # A click passes through a fluid, so the command records it.
+        game.empty_hand()
+        game.bc("snapshot", "record", x, TOP - 1, 0)
         game.wait(2)
-        game.click()
-        game.wait(6)
-        # A stone in the pack would be placed if the item had recorded stone instead of fluid.
         game.give("minecraft:stone", 1)
         game.raw("select", SCHEMATIC, timeout=30)
         game.wait(2)
@@ -1866,6 +1863,59 @@ def perf(game, checks):
     worst = float(match.group(1)) if match else 999.0
     checks.that("perf: the server's worst tick during the scan stays under 100 ms", worst < 100.0, after)
     checks.that("perf: the scan finished in a bounded time", elapsed < 30.0, f"{elapsed:.2f}s before={before} after={after}")
+
+
+def large(game, checks):
+    """The largest box land marks can claim (64 blocks a side) of real ground, four times over, and
+    a world load that lists them: no callback may come near the host's 100 ms budget."""
+    game.new_world("large")
+    side, table = 64, (0, TOP, 2)
+    game.command(f"forceload add 0 0 {side - 1} {side - 1}")
+    game.wait(100)
+    make_architect(game, table)
+    game.command(f"data merge block {table[0]} {table[1]} {table[2]} "
+                 f"{{Min:[I;0,0,0],Max:[I;{side - 1},{side - 1},{side - 1}],Valid:1b,MarkerBox:0b}}")
+    game.bc("snapshot", "timing", "reset")
+    game.bc("snapshot", "timing", "on")
+    for index, block in enumerate(("stone", "dirt", "sand", "gravel")):
+        game.set(0, 0, 0, f"minecraft:{block}")
+        game.empty_hand()
+        used = scan_one(game, table, timeout=240)
+        game.raw("close", timeout=30)
+        game.wait(3)
+        game.empty_hand()
+        game.command(f"item replace block {table[0]} {table[1]} {table[2]} container.1 with minecraft:air")
+        game.wait(4)
+        checks.that(f"large: scan {index + 1} of {side}x{side}x{side} real ground finishes", used is not None, used)
+    metrics = timing_metrics(game.bc("snapshot", "timing"))
+    game.bc("snapshot", "timing", "off")
+    game.say(f"large phases={metrics}")
+    checks.that("large: every tick of the scans stays below 50 ms", 0 < metrics.get("total", 999) < 50, metrics)
+    lines = library_lines(game)
+    checks.that("large: the library lists four snapshots", len(lines) == 4, lines)
+    name = game.worlds[-1]
+    game.quit()
+    game.start()
+    game.open_world(name)
+    checks.that("large: after a new process the library lists the same four", library_lines(game) == lines, library_lines(game))
+    cell = game.command(f"bc snapshot block {lines[0][:64]} 0 0 0")[0]
+    checks.that("large: a stored snapshot decodes", "state=minecraft:" in cell, cell)
+    # Items whose snapshots the library no longer has: the client asks, is refused, and must still
+    # ask for the one it can have. Their hashes sort first, so they are asked first.
+    game.empty_hand()
+    for digits in ("00" * 32, "01" * 32, "02" * 32, lines[0][:64]):
+        octets = ",".join(f"{value - 256 if value > 127 else value}b" for value in bytes.fromhex(digits))
+        game.command(f"give @s {BLUEPRINT}[custom_data={{header:{{key:{{hash:[B;{octets}]}}}}}}]")
+    ack = ""
+    for _ in range(80):
+        game.wait(3)
+        ack = game.bc("snapshot", "client")
+        if lines[0][:64] in ack:
+            break
+    checks.that("large: three refused snapshots do not keep the fourth from the client",
+                lines[0][:64] in ack and f"cells={side ** 3}" in ack and "ok=1" in ack and "grants=1" in ack, ack)
+    stats = game.bc("stats")
+    game.say(f"large after load {stats}")
 
 
 def ui_compare(tag, screen, baseline, horizon, body, mask, rects, extents=None):

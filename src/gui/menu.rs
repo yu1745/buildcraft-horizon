@@ -74,7 +74,7 @@ impl Rules {
     }
 
     fn any(&self) -> bool {
-        !self.outputs.is_empty() || !self.fixed.is_empty()
+        !self.outputs.is_empty() || !self.fixed.is_empty() || !self.filters.is_empty()
     }
 
     fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {

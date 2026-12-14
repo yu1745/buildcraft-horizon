@@ -420,11 +420,6 @@ impl<'a> Ui<'a> {
         Translations { keys: keys.to_vec(), texts: keys.iter().map(|key| self.tr(key)).collect() }
     }
 
-    /// The client, for a control that has to look an item up (the library's list icons).
-    pub fn host(&self) -> &'a dyn ClientHost {
-        self.host
-    }
-
     /// The pointer, from the panel's top left.
     pub fn mouse(&self) -> [f32; 2] {
         let [x, y] = self.host.cursor();
@@ -571,7 +566,7 @@ impl<'a> Ui<'a> {
     }
 
     /// The host, for a control that has to ask it something (an item's stack size, an icon).
-    pub fn host(&self) -> &dyn ClientHost {
+    pub fn host(&self) -> &'a dyn ClientHost {
         self.host
     }
 

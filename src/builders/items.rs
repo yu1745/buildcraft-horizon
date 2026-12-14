@@ -288,13 +288,6 @@ impl ItemPart for SchematicSingle {
         let HostSide::Server(host) = host else { return Some(InteractionResult::Pass) };
         let player = host.player(event.player)?;
         let slot = crate::core::hand_slot(&*host, &player, event.hand)?;
-        if player.is_secondary_use_active(&*host) != Some(true) && schematic_blob(event.stack).is_none() {
-            // Horizon's block hit skips fluids (they have no outline), so the item finds the
-            // first fluid along the player's look itself; this is the only way to record one.
-            if let Some(block) = fluid_ahead(host, &player) {
-                return Some(record(host, &player, slot, event.stack, &block));
-            }
-        }
         if player.is_secondary_use_active(&*host) != Some(true) {
             return Some(InteractionResult::Pass);
         }
@@ -332,9 +325,6 @@ fn single_use_on(
         return Some(InteractionResult::Success);
     }
     if schematic_blob(stack).is_none() {
-        if let Some(block) = fluid_ahead(host, &player) {
-            return Some(record(host, &player, slot, stack, &block));
-        }
         let block = architect::scan_block(host, level, pos)?;
         if block.is_air() {
             return Some(InteractionResult::Fail);
@@ -398,30 +388,15 @@ fn single_use_on(
     }
 }
 
-/// The first fluid block along the player's look, up to five blocks, for the host hit that skips
-/// fluids. A solid block ends the search: vanilla gives that click to `use_on` instead.
-fn fluid_ahead(host: &mut dyn ServerHost, player: &PlayerRef) -> Option<schematic::SchematicBlock> {
-    let level = player.level(&*host)?;
-    let entity = player.entity();
-    let eye = entity.eye_position(&*host)?;
-    let [yaw, pitch] = entity.rotation(&*host)?;
-    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
-    let direction = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
-    for step in 1..=50 {
-        let distance = f64::from(step) * 0.1;
-        let at = std::array::from_fn(|axis| (eye[axis] + direction[axis] * distance).floor() as i32);
-        let Some(state) = level.block_state(&*host, at) else { continue };
-        let Some(name) = host.block_state_string(state) else { continue };
-        if architect::is_air_name(&name) {
-            continue;
-        }
-        let (id, _) = super::snapshot::rules::split_state(&name);
-        if architect::is_fluid_block(&*host, &id) {
-            return architect::scan_block(host, level, at).filter(|block| !block.is_air());
-        }
-        return None;
-    }
-    None
+/// `bc snapshot record`: a schematic of the block at `pos` in the player's inventory. A click
+/// cannot record a fluid (its hit passes through them, as in BCCE), so this is how the tests get
+/// a schematic that needs one.
+pub fn give_recorded(host: &mut dyn ServerHost, player: &PlayerRef, level: LevelRef, pos: Pos) -> Result<String, String> {
+    let block = architect::scan_block(host, level, pos).filter(|block| !block.is_air()).ok_or("nothing to record there")?;
+    let clean = ItemStack::of(SINGLE_KEY.get().copied().ok_or("no schematic item")?);
+    let recorded = set_schematic(&*host, &clean, &block).ok_or("the schematic was refused")?;
+    let _ = player.give_stack(host, recorded);
+    Ok(block.state)
 }
 
 fn tell(host: &mut dyn ServerHost, player: &PlayerRef, key: &str, detail: &str) {

@@ -16,14 +16,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
-use super::snapshot::snap::{Key, Snapshot};
+use super::snapshot::snap::{Info, Key, Snapshot};
 
-pub const NAME: &str = "snapshots_meta";
 pub const PAGE_BYTES: usize = 128 * 1024;
 const NAMESPACE: &str = "buildcraftbuilders";
 const META_NAME: &str = "snapshots_meta";
 const PAGE_PREFIX: &str = "snapshots_page_";
-const LEGACY_NAME: &str = "snapshots";
 const VERSION: i32 = 2;
 /// Keys, length prefixes and the compound wrapper that a page carries per record.
 const RECORD_OVERHEAD: usize = 64;
@@ -95,7 +93,8 @@ impl Page {
 
 #[derive(Default)]
 struct Library {
-    snapshots: BTreeMap<[u8; 32], Snapshot>,
+    /// What each record holds. The contents stay encoded in `pages` and are decoded by [`get`].
+    snapshots: BTreeMap<[u8; 32], Info>,
     pages: Vec<Page>,
     /// Pages the last successful write left on disk (to clear ones no longer used).
     written_pages: usize,
@@ -142,26 +141,6 @@ pub fn reset() {
     if let Ok(mut library) = LIBRARY.lock() {
         *library = Library::default();
     }
-}
-
-fn decode_legacy(bytes: &[u8]) -> BTreeMap<[u8; 32], Snapshot> {
-    let mut out = BTreeMap::new();
-    if bytes.len() < 8 || &bytes[..4] != b"BCL1" {
-        return out;
-    }
-    let count = u32::from_le_bytes(bytes[4..8].try_into().unwrap_or([0; 4])) as usize;
-    let mut at = 8;
-    for _ in 0..count.min(1_000_000) {
-        let Some(length) = bytes.get(at..at + 4).and_then(|part| part.try_into().ok()).map(u32::from_le_bytes) else {
-            break;
-        };
-        at += 4;
-        let Some(record) = bytes.get(at..at + length as usize) else { break };
-        at += length as usize;
-        let Some(snapshot) = Snapshot::from_bytes(record) else { continue };
-        out.insert(snapshot.key.hash, snapshot);
-    }
-    out
 }
 
 fn get_raw(host: &mut dyn ServerHost, name: &str) -> Option<Compound> {
@@ -219,25 +198,16 @@ pub fn load(host: &mut dyn ServerHost, dimension: &str) {
             _ => 0,
         };
         for index in 0..pages {
-            let Some(data) = get_raw(host, &page_name(index)) else { continue };
-            let Some(page) = Page::decode(&data) else { continue };
+            // A page that does not read keeps its place: the later pages are written by number.
+            let page = get_raw(host, &page_name(index)).and_then(|data| Page::decode(&data)).unwrap_or_default();
             for (hash, bytes) in &page.records {
-                if let Some(snapshot) = Snapshot::from_bytes(bytes) {
-                    library.snapshots.insert(*hash, snapshot);
+                if let Some(info) = Snapshot::info(bytes).filter(|info| info.key.hash == *hash) {
+                    library.snapshots.insert(*hash, info);
                 }
             }
             library.pages.push(page);
         }
         library.written_pages = pages;
-    } else if let Some(legacy) = get_raw(host, LEGACY_NAME)
-        && let Some(Tag::ByteArray(bytes)) = legacy.get(&"v1".into())
-    {
-        // A world saved before pages: read the one blob, then write pages on the next flush.
-        for (hash, snapshot) in decode_legacy(bytes) {
-            store_record(&mut library.pages, hash, snapshot.to_bytes());
-            library.snapshots.insert(hash, snapshot);
-        }
-        library.dirty = true;
     }
     library.bump();
     library.loaded = true;
@@ -290,7 +260,7 @@ pub fn save(host: &mut dyn ServerHost, snapshot: &Snapshot) -> bool {
         Some(existing) if existing.key.header.is_some() || snapshot.key.header.is_none() => return true,
         _ => {}
     }
-    library.snapshots.insert(hash, snapshot.clone());
+    library.snapshots.insert(hash, Info { key: snapshot.key.clone(), kind: snapshot.kind, size: snapshot.size });
     library.bump();
     if store_record(&mut library.pages, hash, snapshot.to_bytes()) {
         library.dirty = true;
@@ -299,12 +269,23 @@ pub fn save(host: &mut dyn ServerHost, snapshot: &Snapshot) -> bool {
     flush(host)
 }
 
+/// Decodes and checks one snapshot: a caller that needs it every tick keeps it.
 pub fn get(host: &mut dyn ServerHost, key: &Key) -> Option<Snapshot> {
+    let bytes = record(host, &key.hash)?;
+    Snapshot::from_bytes(&bytes)
+}
+
+/// The stored bytes of a snapshot, as they are sent to a client.
+pub fn record(host: &mut dyn ServerHost, hash: &[u8; 32]) -> Option<Vec<u8>> {
     ensure_loaded(host);
-    LIBRARY
-        .lock()
-        .ok()
-        .and_then(|library| library.snapshots.get(&key.hash).cloned())
+    let library = LIBRARY.lock().ok()?;
+    library.pages.iter().find_map(|page| page.records.get(hash)).cloned()
+}
+
+/// The key as it was saved, with its header.
+pub fn key(host: &mut dyn ServerHost, hash: &[u8; 32]) -> Option<Key> {
+    ensure_loaded(host);
+    LIBRARY.lock().ok()?.snapshots.get(hash).map(|info| info.key.clone())
 }
 
 pub fn has(host: &mut dyn ServerHost, key: &Key) -> bool {
@@ -394,10 +375,6 @@ pub fn flush(host: &mut dyn ServerHost) -> bool {
     }
     for index in pages..library.written_pages {
         let _ = host.attachments().discard(Holder::Level, NAMESPACE, &page_name(index), false);
-    }
-    // Drop the pre-page blob once its snapshots are safely in pages.
-    if get_raw(host, LEGACY_NAME).is_some() {
-        let _ = host.attachments().discard(Holder::Level, NAMESPACE, LEGACY_NAME, false);
     }
     library.written_pages = pages;
     library.dirty = false;
