@@ -432,8 +432,10 @@ fn rules_match_properties_and_nbt() {
     properties.insert("half".into(), "upper".into());
     assert_eq!(rules.matching("minecraft:oak_door", &properties, None).len(), 1);
     assert!(rules.ignored("minecraft:command_block", &BTreeMap::new(), None));
+    let (base, properties) = snapshot::rules::split_selector("minecraft:chest");
     let selector = snapshot::rules::Selector {
-        base: "minecraft:chest".into(),
+        base,
+        properties,
         expressions: vec![snapshot::rules::Expression {
             key: vec!["Lock".into()],
             operation: snapshot::rules::Compare::Equal,

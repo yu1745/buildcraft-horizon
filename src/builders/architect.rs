@@ -7,9 +7,11 @@
 //! library before the blank item is consumed.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Instant;
 
 use mod_api::*;
 
@@ -52,21 +54,86 @@ struct ScanJob {
     failed: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinishStage {
+    Entities,
+    Encode,
+    Save,
+    Publish,
+}
+
+/// A finished scan whose remaining work is spread over later ticks. BCCE does it all in the
+/// tick that reads the last cell; Horizon keeps the same total time and progress but bounds each
+/// tick's work so a large save cannot overrun the host's callback budget.
+struct Finishing {
+    snapshot: Snapshot,
+    min: Pos,
+    stage: FinishStage,
+}
+
 static JOBS: LazyLock<Mutex<BTreeMap<(String, Pos), ScanJob>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static FINISHING: LazyLock<Mutex<BTreeMap<(String, Pos), Finishing>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 /// Tables opened by a player without creative mode or permission 2: their next tick clears
 /// `AllowCreative` in the saved data (`setSnapshotSettingsFromPlayer`'s cap).
 static NO_CREATIVE: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 /// How many save-failure lines the owner was actually sent (the tests' `bc snapshot tells`).
 static SAVE_FAILED_TELLS: AtomicU32 = AtomicU32::new(0);
 
+const PHASES: [&str; 9] = ["setup", "scan", "visual", "entities", "encode", "save", "list", "tail", "total"];
+const PHASE_TOTAL: usize = 8;
+static TIMING_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Default)]
+struct Timing {
+    max_ns: [u64; 9],
+    ticks: u64,
+    scans: u64,
+}
+
+static TIMING: LazyLock<Mutex<Timing>> = LazyLock::new(|| Mutex::new(Timing::default()));
+
+/// Enables the per-phase clock reads used to find a tick that overruns the host's budget.
+pub fn timing_enable(on: bool) {
+    TIMING_ON.store(on, Ordering::Relaxed);
+}
+
+pub fn timing_reset() {
+    if let Ok(mut timing) = TIMING.lock() {
+        *timing = Timing::default();
+    }
+}
+
+pub fn timing_report() -> String {
+    let timing = TIMING.lock().unwrap_or_else(|error| error.into_inner());
+    let mut out = format!("ticks={} scans={}", timing.ticks, timing.scans);
+    for (index, name) in PHASES.iter().enumerate() {
+        let _ = write!(out, " {name}={:.3}", timing.max_ns[index] as f64 / 1e6);
+    }
+    out
+}
+
+fn timing_record(index: usize, elapsed: std::time::Duration) {
+    if let Ok(mut timing) = TIMING.lock() {
+        let ns = elapsed.as_nanos().min(u128::from(u64::MAX)) as u64;
+        if ns > timing.max_ns[index] {
+            timing.max_ns[index] = ns;
+        }
+    }
+}
+
 pub fn reset() {
     if let Ok(mut jobs) = JOBS.lock() {
         jobs.clear();
+    }
+    if let Ok(mut finishing) = FINISHING.lock() {
+        finishing.clear();
     }
     if let Ok(mut tables) = NO_CREATIVE.lock() {
         tables.clear();
     }
     SAVE_FAILED_TELLS.store(0, Ordering::Relaxed);
+    timing_enable(false);
+    timing_reset();
 }
 
 fn int(nbt: &Compound, key: &str) -> i32 {
@@ -124,6 +191,9 @@ fn put_flag(nbt: &mut Compound, key: &str, value: bool) {
 fn clear_job(dimension: &str, pos: Pos) {
     if let Ok(mut jobs) = JOBS.lock() {
         jobs.remove(&(dimension.to_owned(), pos));
+    }
+    if let Ok(mut finishing) = FINISHING.lock() {
+        finishing.remove(&(dimension.to_owned(), pos));
     }
 }
 
@@ -472,6 +542,17 @@ impl BlockEntityPart for ArchitectEntity {
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
+        let timing = TIMING_ON.load(Ordering::Relaxed);
+        let tick_start = timing.then(Instant::now);
+        let mut phase_start = tick_start;
+        macro_rules! mark {
+            ($index:expr) => {
+                if let Some(start) = phase_start {
+                    timing_record($index, start.elapsed());
+                    phase_start = Some(Instant::now());
+                }
+            };
+        }
         let at = event.pos;
         let dimension = host.dimension().to_owned();
         let Some(level) = host.level(&dimension) else { return };
@@ -490,8 +571,19 @@ impl BlockEntityPart for ArchitectEntity {
         let requested = input.as_ref().and_then(|stack| input_kind(&*host, stack));
 
         let key = (dimension.clone(), at);
+        let finishing_kind = FINISHING.lock().ok().and_then(|finishing| finishing.get(&key).map(|entry| entry.snapshot.kind));
+        let mut finishing_exists = finishing_kind.is_some();
+        if finishing_exists && (!valid || failed || output.is_some() || requested != finishing_kind) {
+            if let Ok(mut finishing) = FINISHING.lock() {
+                finishing.remove(&key);
+            }
+            finishing_exists = false;
+            put_flag(&mut nbt, SCANNING, false);
+            put_int(&mut nbt, PROGRESS, 0);
+            changed = true;
+        }
         let mut job_exists = JOBS.lock().is_ok_and(|jobs| jobs.contains_key(&key));
-        let should_scan = valid && !failed && output.is_none() && requested.is_some();
+        let should_scan = valid && !failed && output.is_none() && requested.is_some() && !finishing_exists;
         if job_exists && (!should_scan || requested != JOBS.lock().ok().and_then(|jobs| jobs.get(&key).map(|job| job.kind))) {
             if let Ok(mut jobs) = JOBS.lock() {
                 jobs.remove(&key);
@@ -532,9 +624,10 @@ impl BlockEntityPart for ArchitectEntity {
             changed = true;
         }
 
+        mark!(0);
         // One bounded slice of the scan.
-        let mut finished = false;
         let mut failed_scan = false;
+        let mut completed = false;
         let mut scanned: Vec<Pos> = Vec::new();
         if let Ok(mut jobs) = JOBS.lock()
             && let Some(job) = jobs.get_mut(&key)
@@ -571,15 +664,17 @@ impl BlockEntityPart for ArchitectEntity {
                 put_int(&mut nbt, PROGRESS, ((job.cursor as f64 / cells.max(1) as f64) * 1000.0) as i32);
                 changed = true;
                 if job.cursor >= cells {
-                    finished = true;
+                    completed = true;
                 }
             }
         }
+        mark!(1);
         if !scanned.is_empty()
             && let (Some(min), Some(max)) = (position(&nbt, MIN), position(&nbt, MAX))
         {
             super::scan_visual::send(host, level, at, min, max, &scanned);
         }
+        mark!(2);
         if failed_scan {
             if let Ok(mut jobs) = JOBS.lock() {
                 jobs.remove(&key);
@@ -591,7 +686,7 @@ impl BlockEntityPart for ArchitectEntity {
             tell_save_failed(host, owner_of(&event.entity.nbt), at);
             changed = true;
         }
-        if finished {
+        if completed {
             let mut job = JOBS.lock().ok().and_then(|mut jobs| jobs.remove(&key));
             if let Some(job) = job.as_mut() {
                 let min = position(&nbt, MIN).unwrap_or([0; 3]);
@@ -606,48 +701,103 @@ impl BlockEntityPart for ArchitectEntity {
                     can_excavate: flag(&nbt, CAN_EXCAVATE, true),
                 });
                 if job.snapshot.kind == snap::Kind::Blueprint {
-                    let mut snapshot = job.snapshot.clone();
-                    snapshot.offset = [
-                        min[0] - front(at, snapshot.facing)[0],
-                        min[1] - front(at, snapshot.facing)[1],
-                        min[2] - front(at, snapshot.facing)[2],
+                    job.snapshot.offset = [
+                        min[0] - front(at, job.snapshot.facing)[0],
+                        min[1] - front(at, job.snapshot.facing)[1],
+                        min[2] - front(at, job.snapshot.facing)[2],
                     ];
-                    // Entity positions are relative to the box's lower corner.
-                    let mut base = snapshot.clone();
-                    base.offset = [0; 3];
-                    let mut entities_snapshot = base;
-                    scan_entities_for(host, level, &mut entities_snapshot, min);
-                    snapshot.entities = entities_snapshot.entities;
-                    job.snapshot = snapshot;
                 }
-                job.snapshot.compute_key();
-                // The saved bytes are the only copy the library ever reads back. If they do not
-                // decode (an entity outside the box, a bad palette), fail the save and keep the
-                // input instead of writing a snapshot that vanishes on the next load.
-                let reloads = Snapshot::from_bytes(&job.snapshot.to_bytes()).is_some();
-                if !reloads {
-                    put_flag(&mut nbt, SAVE_FAILED, true);
-                    put_text(&mut nbt, "Error", "snapshot does not load back");
-                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
-                } else if !storage::save(host, &job.snapshot) {
-                    put_flag(&mut nbt, SAVE_FAILED, true);
-                    put_text(&mut nbt, "Error", "cannot save snapshot");
-                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
-                } else if let Some(stack) = output_stack(&*host, &job.snapshot) {
-                    event.entity.items.resize(2, None);
-                    event.entity.items[0] = input.clone().and_then(|stack| stack.shrink(1));
-                    event.entity.items[1] = Some(stack);
-                    put_int(&mut nbt, PROGRESS, 1000);
-                    super::library::broadcast_list(host);
-                    award_architect(host, owner_of(&event.entity.nbt));
+                put_int(&mut nbt, PROGRESS, 999);
+                let stage = if job.snapshot.kind == snap::Kind::Blueprint {
+                    FinishStage::Entities
                 } else {
-                    put_flag(&mut nbt, SAVE_FAILED, true);
-                    tell_save_failed(host, owner_of(&event.entity.nbt), at);
+                    FinishStage::Encode
+                };
+                if let Ok(mut finishing) = FINISHING.lock() {
+                    finishing.insert(key.clone(), Finishing { snapshot: job.snapshot.clone(), min, stage });
+                }
+                changed = true;
+            }
+        }
+
+        // One bounded finishing step a tick: entities, key+encode check, library save, publish.
+        if !completed && !failed_scan {
+            let step = FINISHING.lock().ok().and_then(|mut finishing| finishing.remove(&key));
+            if let Some(mut entry) = step {
+                match entry.stage {
+                    FinishStage::Entities => {
+                        if entry.snapshot.kind == snap::Kind::Blueprint {
+                            let mut base = entry.snapshot.clone();
+                            base.offset = [0; 3];
+                            scan_entities_for(host, level, &mut base, entry.min);
+                            entry.snapshot.entities = base.entities;
+                        }
+                        entry.stage = FinishStage::Encode;
+                        if let Ok(mut finishing) = FINISHING.lock() {
+                            finishing.insert(key.clone(), entry);
+                        }
+                        changed = true;
+                        mark!(3);
+                    }
+                    FinishStage::Encode => {
+                        entry.snapshot.compute_key();
+                        // The saved bytes are the only copy the library ever reads back. If
+                        // they do not decode (an entity outside the box, a bad palette), fail
+                        // the save and keep the input instead of writing a snapshot that
+                        // vanishes on the next load.
+                        let reloads = Snapshot::from_bytes(&entry.snapshot.to_bytes()).is_some();
+                        if !reloads {
+                            put_flag(&mut nbt, SAVE_FAILED, true);
+                            put_text(&mut nbt, "Error", "snapshot does not load back");
+                            put_flag(&mut nbt, SCANNING, false);
+                            put_int(&mut nbt, PROGRESS, 0);
+                            tell_save_failed(host, owner_of(&event.entity.nbt), at);
+                        } else {
+                            entry.stage = FinishStage::Save;
+                            if let Ok(mut finishing) = FINISHING.lock() {
+                                finishing.insert(key.clone(), entry);
+                            }
+                        }
+                        changed = true;
+                        mark!(4);
+                    }
+                    FinishStage::Save => {
+                        if storage::save(host, &entry.snapshot) {
+                            entry.stage = FinishStage::Publish;
+                            if let Ok(mut finishing) = FINISHING.lock() {
+                                finishing.insert(key.clone(), entry);
+                            }
+                        } else {
+                            put_flag(&mut nbt, SAVE_FAILED, true);
+                            put_text(&mut nbt, "Error", "cannot save snapshot");
+                            put_flag(&mut nbt, SCANNING, false);
+                            put_int(&mut nbt, PROGRESS, 0);
+                            tell_save_failed(host, owner_of(&event.entity.nbt), at);
+                        }
+                        changed = true;
+                        mark!(5);
+                    }
+                    FinishStage::Publish => {
+                        if let Some(stack) = output_stack(&*host, &entry.snapshot) {
+                            event.entity.items.resize(2, None);
+                            event.entity.items[0] = input.clone().and_then(|stack| stack.shrink(1));
+                            event.entity.items[1] = Some(stack);
+                            put_int(&mut nbt, PROGRESS, 1000);
+                            put_flag(&mut nbt, SCANNING, false);
+                            super::library::broadcast_list(host);
+                            mark!(6);
+                            award_architect(host, owner_of(&event.entity.nbt));
+                            let _ = host.block_entity_sync(at);
+                        } else {
+                            put_flag(&mut nbt, SAVE_FAILED, true);
+                            put_flag(&mut nbt, SCANNING, false);
+                            put_int(&mut nbt, PROGRESS, 0);
+                            tell_save_failed(host, owner_of(&event.entity.nbt), at);
+                        }
+                        changed = true;
+                    }
                 }
             }
-            put_flag(&mut nbt, SCANNING, false);
-            changed = true;
-            let _ = host.block_entity_sync(at);
         }
 
         // Keep the menu's data slots current.
@@ -667,9 +817,19 @@ impl BlockEntityPart for ArchitectEntity {
             changed = true;
         }
         crate::gui::menu::grown(host, event);
+        mark!(7);
         if changed {
             event.entity.nbt = nbt;
             *event.reply = BlockEntityTickReply::Changed;
+        }
+        if let (true, Some(start)) = (timing, tick_start) {
+            timing_record(PHASE_TOTAL, start.elapsed());
+            if let Ok(mut stats) = TIMING.lock() {
+                stats.ticks += 1;
+                if completed {
+                    stats.scans += 1;
+                }
+            }
         }
     }
 

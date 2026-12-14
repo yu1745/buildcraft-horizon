@@ -604,6 +604,21 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             })(),
             Some("tells") => Ok(format!("save_failed_tells={}", crate::builders::architect::save_failed_tells())),
             Some("client") => Ok(crate::builders::client_snapshots::last_ack()),
+            Some("timing") => match event.command.literals.get(3).map(String::as_str) {
+                Some("on") => {
+                    crate::builders::architect::timing_enable(true);
+                    Ok("timing on".into())
+                }
+                Some("off") => {
+                    crate::builders::architect::timing_enable(false);
+                    Ok("timing off".into())
+                }
+                Some("reset") => {
+                    crate::builders::architect::timing_reset();
+                    Ok("timing reset".into())
+                }
+                _ => Ok(crate::builders::architect::timing_report()),
+            },
             Some("access") => (|| -> Answer {
                 let hash = crate::builders::snapshot::sha256::from_hex(word(argument("hash"))?)
                     .ok_or("a 64 digit hex hash is wanted")?;
@@ -835,6 +850,10 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot entities <hash:word>",
         "bc snapshot tells",
         "bc snapshot client",
+        "bc snapshot timing",
+        "bc snapshot timing on",
+        "bc snapshot timing off",
+        "bc snapshot timing reset",
         "bc snapshot access <hash:word>",
         "bc advancement",
         "bc map",

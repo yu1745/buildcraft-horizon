@@ -80,20 +80,21 @@ pub struct Expression {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selector {
-    /// `ns:block` or `ns:block[prop=value, ...]`.
+    /// The block id, split out once when the rules are parsed.
     pub base: String,
+    /// The selector's required state properties, split out once when the rules are parsed.
+    pub properties: BTreeMap<String, String>,
     pub expressions: Vec<Expression>,
 }
 
 impl Selector {
     /// Whether the selector names this block id and state, and its NBT expressions hold.
     pub fn matches(&self, id: &str, properties: &BTreeMap<String, String>, nbt: Option<&Nbt>) -> bool {
-        let (base, wanted) = split_selector(&self.base);
-        if base != id {
+        if self.base != id {
             return false;
         }
-        for (key, value) in wanted {
-            if properties.get(&key) != Some(&value) {
+        for (key, value) in &self.properties {
+            if properties.get(key) != Some(value) {
                 return false;
             }
         }
@@ -183,6 +184,9 @@ impl Rule {
 #[derive(Clone, Debug, Default)]
 pub struct RuleSet {
     pub rules: Vec<Rule>,
+    /// Rule indices by the block id their selectors name: a scan looks up one id instead of
+    /// walking every rule for every cell.
+    by_id: BTreeMap<String, Vec<usize>>,
 }
 
 impl RuleSet {
@@ -193,12 +197,30 @@ impl RuleSet {
         for item in items {
             rules.push(parse_rule(item)?);
         }
-        Ok(Self { rules })
+        let mut by_id: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (index, rule) in rules.iter().enumerate() {
+            let mut seen = std::collections::BTreeSet::new();
+            for selector in &rule.selectors {
+                if seen.insert(selector.base.clone()) {
+                    by_id.entry(selector.base.clone()).or_default().push(index);
+                }
+            }
+        }
+        Ok(Self { rules, by_id })
     }
 
     /// BCCE's `RulesLoader.getRules`: every rule with a matching selector.
     pub fn matching<'a>(&'a self, id: &str, properties: &BTreeMap<String, String>, nbt: Option<&Nbt>) -> Vec<&'a Rule> {
-        self.rules.iter().filter(|rule| rule.matches(id, properties, nbt)).collect()
+        self.by_id
+            .get(id)
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|index| self.rules.get(*index))
+                    .filter(|rule| rule.matches(id, properties, nbt))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn ignored(&self, id: &str, properties: &BTreeMap<String, String>, nbt: Option<&Nbt>) -> bool {
@@ -252,9 +274,13 @@ fn parse_rule(json: &Json) -> Result<Rule, String> {
 
 fn parse_selector(json: &Json) -> Result<Selector, String> {
     match json {
-        Json::String(base) => Ok(Selector { base: base.clone(), expressions: Vec::new() }),
+        Json::String(base) => {
+            let (base, properties) = split_selector(base);
+            Ok(Selector { base, properties, expressions: Vec::new() })
+        }
         Json::Object(_) => {
             let base = json.get("base").and_then(Json::string).ok_or("selector has no base")?.to_owned();
+            let (base, properties) = split_selector(&base);
             let mut expressions = Vec::new();
             if let Some(list) = json.get("nbt").and_then(Json::array) {
                 for expression in list {
@@ -274,7 +300,7 @@ fn parse_selector(json: &Json) -> Result<Selector, String> {
                     expressions.push(Expression { key, operation, value: Nbt::from_json(value) });
                 }
             }
-            Ok(Selector { base, expressions })
+            Ok(Selector { base, properties, expressions })
         }
         _ => Err("selector is neither text nor an object".into()),
     }

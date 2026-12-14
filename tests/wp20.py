@@ -308,6 +308,13 @@ class Game:
         time.sleep(0.4)
         return path
 
+    def stopped_groups(self):
+        """How many wasm groups the client has reported stopped in its log so far."""
+        try:
+            return (EVIDENCE / "client.log").read_text(errors="replace").count("stopped its group")
+        except OSError:
+            return 0
+
     def delete_worlds(self):
         self.title()
         for world in self.raw("worlds", timeout=30)["worlds"]:
@@ -1217,6 +1224,16 @@ def progress_of(game, table):
     return (int(match.group(1)) if match else None), data
 
 
+def timing_metrics(text):
+    """The max-millisecond fields of `bc snapshot timing`."""
+    out = {}
+    for key in ("setup", "scan", "visual", "entities", "encode", "save", "list", "tail", "total", "ticks", "scans"):
+        match = re.search(rf"\b{key}=([0-9.]+)", text)
+        if match:
+            out[key] = float(match.group(1))
+    return out
+
+
 def click_widget(game, widget, target=None):
     ui = game.ui()
     bounds = ui[widget]["bounds"]
@@ -1231,6 +1248,8 @@ def click_widget(game, widget, target=None):
 def midscan(game, checks):
     """Input removed, table broken and a block changed while a scan runs."""
     game.new_world("midscan")
+    game.bc("snapshot", "timing", "reset")
+    game.bc("snapshot", "timing", "on")
     game.command("forceload add 0 0")
     game.command("forceload add 1 0")
     game.command(f"fill 0 {TOP} 0 31 {TOP + 15} 15 minecraft:stone")
@@ -1321,6 +1340,46 @@ def midscan(game, checks):
                 and "minecraft:oak_log" in game.command(f"bc snapshot block {added[0][:64]} 0 0 0")[0]
                 and "minecraft:glass" in game.command(f"bc snapshot block {added[0][:64]} 31 15 15")[0],
                 f"value={value} used={used} added={added}")
+
+    # The host once stopped the group on the first scan after a re-placed table. Repeat that
+    # exact break/re-place cycle five times and report the worst callback and its phase.
+    worst = 0.0
+    worst_phases = {}
+    for round_index, block in enumerate(("minecraft:stone", "minecraft:dirt", "minecraft:sand",
+                                         "minecraft:gravel", "minecraft:glass")):
+        ui = game.ui()
+        if ui.get("slot-301", {}).get("stack"):
+            click_widget(game, "slot-301", "slot-0")
+        game.raw("close", timeout=30)
+        game.wait(2)
+        game.empty_hand()
+        before_round = library_lines(game)
+        game.set(0, TOP, 0, block)
+        game.bc("snapshot", "timing", "reset")
+        begin()
+        value = wait_progress()
+        game.set(*table, "minecraft:air")
+        game.wait(10)
+        game.empty_hand()
+        make_architect(game, table)
+        game.command(f"data merge block 0 {TOP} 16 "
+                     f"{{Min:[I;0,{TOP},0],Max:[I;31,{TOP + 15},15],Valid:1b,MarkerBox:0b}}")
+        game.wait(3)
+        game.empty_hand()
+        used = scan_one(game, table, timeout=90)
+        added = [line for line in library_lines(game) if line not in before_round]
+        report = game.bc("snapshot", "timing")
+        metrics = timing_metrics(report)
+        total = metrics.get("total", 999.0)
+        if total > worst:
+            worst, worst_phases = total, metrics
+        checks.that(f"midscan repeat {round_index + 1}: the replaced table scans cleanly",
+                    used is not None and len(added) == 1 and "total=" in report,
+                    f"used={used} added={added} timing={report}")
+    game.bc("snapshot", "timing", "off")
+    game.say(f"midscan worst_callback max_total_ms={worst:.3f} phases={worst_phases}")
+    checks.that("midscan: the worst callback stays below the host's 100 ms budget",
+                worst < 100.0, worst_phases)
 
 
 def resume(game, checks):
@@ -1906,10 +1965,15 @@ def main():
         for name in wanted:
             prefix = PARTS[name][0][0]
             print(f"== {name} ==", flush=True)
+            before_stops = game.stopped_groups()
             if name == "save":
                 save(game, checks, args.skip_reenter)
             else:
                 globals()[name](game, checks)
+            after_stops = game.stopped_groups()
+            if after_stops > before_stops:
+                checks.that(f"{name}: the mod's wasm group did not stop", False,
+                            f"{after_stops - before_stops} new \"stopped its group\" line(s)")
         if not args.skip_reenter:
             game.delete_worlds()
     finally:
