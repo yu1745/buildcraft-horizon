@@ -561,7 +561,7 @@ def place(game, checks):
     checks.that("place: the crosshair is on the robot before the wrench click",
                 aimed.get("id") == int(robot["entity"]), aimed)
     game.raw("key", "shift", "down", timeout=20)
-    game.raw("interact-entity", int(robot["entity"]), timeout=30)
+    game.raw("mouse", "right", "click", timeout=30)
     game.wait(6)
     game.raw("key", "shift", "up", timeout=20)
     checks.that("place: shift+wrench removed the robot and freed the station",
