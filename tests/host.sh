@@ -24,6 +24,11 @@ transport() {
     rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
     "$out/transport-tests"
 }
+# A fluid pipe's seven sections (wp10): the delay ring, the equal split, the behaviours.
+fluidpipe() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/fluidpipe.rs" -o "$out/fluidpipe-tests"
+    "$out/fluidpipe-tests"
+}
 gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
     "$out/gui-tests"
@@ -73,6 +78,11 @@ wp17() {
     rustc "$rustc" --edition 2024 --test "$root/tests/wp17.rs" -o "$out/wp17-tests"
     "$out/wp17-tests"
 }
+# The snapshot data, rules, rotation and security (wp20); no Horizon type.
+builders() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/builders.rs" -o "$out/builders-tests"
+    "$out/builders-tests"
+}
 # The bake tool as the importer runs it: five engine shells and the gate's 240 states.
 bake() {
     rm -rf -- "$out/bake-tool"
@@ -87,7 +97,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake|wp17) "$suite" ;;
+            engine|advance|transport|fluidpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|builders|bake|wp17) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -95,6 +105,7 @@ else
     engine
     advance
     transport
+    fluidpipe
     plug
     models
     gui
@@ -105,6 +116,7 @@ else
     marker
     chunk
     statement
+    builders
     bake
     wp17
 fi
