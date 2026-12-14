@@ -209,6 +209,17 @@ pub fn tank(draw: &mut dyn BlockEntityDrawContext, pos: Pos, index: usize, capac
     drawn > 0
 }
 
+/// What the client currently draws for tank `index` at `pos`: the fluid, the interpolated amount
+/// and the amount last told, or `None` while it has nothing. Work package 14's tank renderer needs
+/// a neighbour's smoothed contents to hide the face between two joined tanks; this is the same
+/// `FluidSmoother` state `tank` draws from, not a second copy.
+pub fn shown(pos: Pos, index: usize, partial: f64) -> Option<(String, f64, u32)> {
+    let client = lock();
+    let smoother = client.machines.get(&pos)?.tanks.get(index)?;
+    let (fluid, amount) = smoother.for_render(partial)?;
+    Some((fluid.0.clone(), amount, smoother.target()))
+}
+
 /// What the client has drawn, for the server's log (the client's WASM has no log of its own).
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
 pub struct Report {
