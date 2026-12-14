@@ -196,15 +196,67 @@ pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
     let state = load_state(host, pos);
     let visible = read_visible(host, pos);
     Some(format!(
-        "battery={} distill_power={} pending={} recipe={} active={} power_average={} power_max={}",
+        "battery={} distill_power={} pending={} recipe={} has_work={} active={} power_average={} power_max={} average={}",
         state.battery,
         state.distill_power,
         state.pending_refund,
         if state.recipe_key.is_empty() { "-" } else { &state.recipe_key },
+        u8::from(has_work_now(host, pos)),
         u8::from(visible.active),
         visible.power_average,
         visible.power_max,
+        state.average.average_long(),
     ))
+}
+
+pub fn debug_set_tank(host: &mut dyn ServerHost, pos: Pos, tank: &str, fluid: &str, amount: u64) -> Option<()> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let spec = spec();
+    let index = spec.tanks.iter().position(|known| known.name == tank)?;
+    if amount > 0 {
+        let id = debug_fluid_id(fluid);
+        host.fluid_key(&id)?;
+        let capacity = u64::from(spec.tanks[index].capacity);
+        store::edit(host, pos, spec, |tanks| {
+            if let Some(tank) = tanks.get_mut(index) {
+                tank.set_fluid(Some(GameStack {
+                    fluid: store::FluidId::new(&id),
+                    components: None,
+                    amount: amount.min(capacity),
+                }));
+            }
+        })?;
+    } else {
+        store::edit(host, pos, spec, |tanks| {
+            if let Some(tank) = tanks.get_mut(index) {
+                tank.set_fluid(None);
+            }
+        })?;
+    }
+    Some(())
+}
+
+pub fn debug_set_energy(host: &mut dyn ServerHost, pos: Pos, micro: i64) -> Option<()> {
+    let level = host.level(host.dimension())?;
+    if level.block(&*host, pos)? != block() {
+        return None;
+    }
+    let mut state = load_state(host, pos);
+    state.battery = micro.clamp(0, BATTERY_CAPACITY);
+    save_state(host, pos, &state);
+    Some(())
+}
+
+fn debug_fluid_id(name: &str) -> String {
+    match name {
+        "water" => "minecraft:water".to_owned(),
+        "lava" => "minecraft:lava".to_owned(),
+        name if name.contains(':') => name.to_owned(),
+        name => format!("buildcraftenergy:{name}"),
+    }
 }
 
 fn stored_stack<'a>(stored: &'a store::Stored, name: &str) -> Option<&'a GameStack> {
@@ -242,7 +294,7 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
     }
     // BCCE sends the render data at most once every two ticks (`SafeTimeTracker` minimum 2);
     // an active-state change is sent at once.
-    if old.active == want.active || time % 2 == 0 {
+    if old.active != want.active || time % 2 == 0 {
         let _ = VISIBLE.set(host, holder(pos), want);
     }
 }

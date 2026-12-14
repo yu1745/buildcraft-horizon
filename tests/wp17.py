@@ -11,6 +11,7 @@ traces and every metric go to evidence/wp17/. The exit code is 1 when a check fa
 """
 import argparse
 import json
+import math
 import os
 import re
 import signal
@@ -27,7 +28,7 @@ EVIDENCE = ROOT / "evidence" / "wp17"
 DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
 TOP = 64
-PARTS = ("split",)
+PARTS = ("split", "recipes", "ramp", "refund", "faces")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -157,6 +158,25 @@ class Game:
     def block(self, pos):
         return self.raw("getblock", *pos, timeout=30)["block"]
 
+    def give(self, item, count=1, select=True):
+        self.raw("give", item, count, timeout=30)
+        self.wait(4)
+        if select:
+            self.raw("select", item, timeout=30)
+            self.wait(4)
+
+    def look_at(self, point):
+        eye = self.status()["player"]["eye"]
+        dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
+        yaw = math.degrees(math.atan2(-dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+
+    def aim(self, pos):
+        self.look_at([pos[axis] + 0.5 for axis in range(3)])
+        self.wait(2)
+        return (self.status().get("looking_at") or {}).get("block") or {}
+
     def title(self):
         if not self.in_world():
             return
@@ -203,6 +223,11 @@ class Checks:
     def failed(self):
         return [result for result in self.results if not result["ok"]]
 
+    def aimed(self, name, pos):
+        cross = self.game.aim(pos)
+        self.that(name, cross.get("pos") == list(pos), f"crosshair={cross}")
+        return cross.get("pos") == list(pos)
+
 
 def recipe(name, fluid):
     data = json.loads((ROOT / "data/buildcraftfactory/refinery/recipe" / name).read_text())
@@ -246,7 +271,43 @@ def machine_state(game, pos):
         "distill_power": int(fields["distill_power"]),
         "pending": int(fields["pending"]),
         "recipe": fields["recipe"],
+        "has_work": fields.get("has_work") == "1",
+        "active": fields.get("active") == "1",
+        "average": int(fields.get("average", 0)),
     }
+
+
+def ramped_power(maximum, stored, capacity=1_024_000_000, fraction=0.5):
+    if maximum <= 0:
+        return 0
+    denominator = max(1, int(capacity * fraction))
+    if stored >= denominator or maximum >= max(0, denominator - stored):
+        return maximum
+    return maximum * (stored + maximum) // denominator
+
+
+def set_energy(game, pos, micro):
+    game.command(f"bc distiller energy {pos[0]} {pos[1]} {pos[2]} {micro}")
+
+
+def set_tank(game, pos, tank, fluid, amount):
+    game.command(f"bc distiller tank {pos[0]} {pos[1]} {pos[2]} {tank} {fluid} {amount}")
+
+
+def clear_distiller(game, pos):
+    for tank in ("in", "gasOut", "liquidOut"):
+        set_tank(game, pos, tank, "empty", 0)
+
+
+def move_fluid(game, source, source_side, target, target_side, amount=1000):
+    line = game.bc("fluid", "move", *source, source_side, *target, target_side, amount)
+    match = re.search(r"moved=(\d+)", line)
+    return int(match[1]) if match else None
+
+
+def destination_tank(game, pos):
+    game.set(pos, "buildcraftfactory:tank")
+    return pos
 
 
 def split(game, checks):
@@ -313,7 +374,236 @@ def split(game, checks):
                  "recipe_power": recipe_power, "mj": after_mj, "told": told})
 
 
-RUN = {"split": split}
+def recipes(game, checks):
+    wanted = [
+        recipe("distiller.json", "buildcraftenergy:oil"),
+        recipe("distiller.json", "buildcraftenergy:fuel_mixed_light"),
+        recipe("distiller.json", "buildcraftenergy:oil_dense_heat_2"),
+    ]
+    game.new_world("recipes")
+    pos = (4, TOP, 4)
+    engine_pos = (4, TOP, 5)
+    power = (4, TOP - 1, 5)
+    game.set(pos, f"{DISTILLER}[facing=west]")
+    game.set(engine_pos, f"{ENGINE}[type=creative,facing=north]")
+    game.command(f"data merge block {engine_pos[0]} {engine_pos[1]} {engine_pos[2]} {{CurrentOutputIndex:1}}")
+    game.set(power, "minecraft:stone")
+    for entry in wanted:
+        clear_distiller(game, pos)
+        set_energy(game, pos, 0)
+        game.wait(2)
+        fluid = entry["input"]["fluid"].removeprefix("buildcraftenergy:")
+        game.bc("fluid", "set", *pos, fluid, entry["input"]["amount_mb"])
+        before_engine = engine(game, engine_pos)
+        game.set(power, "minecraft:redstone_block")
+        done = False
+        for _ in range(100):
+            game.wait(2)
+            tanks, _ = contents(game, pos)
+            if (tanks.get("gasOut", (None, 0, 0))[0:2] == (entry["gas"]["fluid"], entry["gas"]["amount_mb"])
+                    and tanks.get("liquidOut", (None, 0, 0))[0:2]
+                    == (entry["liquid"]["fluid"], entry["liquid"]["amount_mb"])):
+                done = True
+                break
+        game.set(power, "minecraft:stone")
+        game.wait(4)
+        tanks, _ = contents(game, pos)
+        state = machine_state(game, pos)
+        after_engine = engine(game, engine_pos)
+        pushed = after_engine["pushed"] - before_engine["pushed"]
+        generated = after_engine["gen"] - before_engine["gen"]
+        spent = pushed - state["battery"] - state["distill_power"] - state["pending"]
+        checks.that(f"recipes: {entry['id']} produces both outputs",
+                    done and tanks.get("in", (None, 0, 0))[1] == 0
+                    and tanks.get("gasOut", (None, 0, 0))[0:2]
+                    == (entry["gas"]["fluid"], entry["gas"]["amount_mb"])
+                    and tanks.get("liquidOut", (None, 0, 0))[0:2]
+                    == (entry["liquid"]["fluid"], entry["liquid"]["amount_mb"]),
+                    (entry["id"], tanks))
+        checks.that(f"recipes: {entry['id']} spends exactly {entry['power_uj']} uMJ",
+                    generated == pushed and spent == entry["power_uj"],
+                    {"generated": generated, "pushed": pushed, "state": state, "spent": spent})
+
+
+def ramp(game, checks):
+    game.new_world("ramp")
+    pos = (4, TOP, 4)
+    game.set(pos, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, pos)
+    set_energy(game, pos, 0)
+    game.bc("fluid", "set", *pos, "oil", 8)
+    game.wait(2)
+    previous = machine_state(game, pos)["distill_power"]
+    for stored in (100_000_000, 300_000_000, 600_000_000):
+        set_energy(game, pos, stored)
+        game.wait(1)
+        state = machine_state(game, pos)
+        expected = ramped_power(6_000_000, stored)
+        spent = state["distill_power"] - previous
+        checks.that(f"ramp: battery {stored} pays the BCCE ramped power",
+                    state["battery"] == stored - expected and spent == expected,
+                    {"stored": stored, "expected": expected, "spent": spent, "state": state})
+        previous = state["distill_power"]
+
+    held = machine_state(game, pos)["distill_power"]
+    set_energy(game, pos, 0)
+    game.wait(5)
+    dormant = machine_state(game, pos)
+    tanks, _ = contents(game, pos)
+    checks.that("ramp: with no power the paid progress and input stay untouched",
+                dormant["distill_power"] == held and dormant["battery"] == 0
+                and tanks.get("in", (None, 0, 0))[1] == 8,
+                {"held": held, "state": dormant, "tanks": tanks})
+
+
+def refund(game, checks):
+    game.new_world("refund")
+    change = (2, TOP, 2)
+    game.set(change, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, change)
+    set_energy(game, change, 100_000_000)
+    game.bc("fluid", "set", *change, "oil", 8)
+    game.wait(1)
+    paid = machine_state(game, change)
+    set_tank(game, change, "in", "oil_distilled", 2)
+    game.wait(1)
+    changed = machine_state(game, change)
+    checks.that("refund: changing the input fluid refunds the in-flight power",
+                paid["distill_power"] > 0 and changed["distill_power"] == 0
+                and changed["pending"] == 0 and changed["battery"] == 100_000_000,
+                {"paid": paid, "changed": changed})
+    for _ in range(30):
+        game.wait(2)
+        tanks, _ = contents(game, change)
+        if tanks.get("gasOut", (None, 0, 0))[0:2] == ("buildcraftenergy:fuel_gaseous", 4):
+            break
+    game.wait(4)
+    state = machine_state(game, change)
+    tanks, _ = contents(game, change)
+    checks.that("refund: after the refund the new recipe completes on its own power",
+                tanks.get("gasOut", (None, 0, 0))[0:2] == ("buildcraftenergy:fuel_gaseous", 4)
+                and tanks.get("liquidOut", (None, 0, 0))[0:2] == ("buildcraftenergy:fuel_light", 1)
+                and state["battery"] == 94_000_000 and state["distill_power"] == 0
+                and state["pending"] == 0,
+                {"state": state, "tanks": tanks})
+
+    blocked = (6, TOP, 2)
+    sink = destination_tank(game, (10, TOP, 2))
+    game.set(blocked, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, blocked)
+    set_tank(game, blocked, "gasOut", "fuel_gaseous", 3990)
+    set_energy(game, blocked, 600_000_000)
+    game.bc("fluid", "set", *blocked, "oil", 8)
+    game.wait(5)
+    state = machine_state(game, blocked)
+    tanks, _ = contents(game, blocked)
+    checks.that("refund: a nearly full gas tank blocks the recipe without spending power",
+                not state["has_work"] and state["distill_power"] == 0 and state["pending"] == 0
+                and state["battery"] == 600_000_000
+                and tanks.get("in", (None, 0, 0))[1] == 8,
+                {"state": state, "tanks": tanks})
+    moved = move_fluid(game, blocked, "up", sink, "down", 1000)
+    for _ in range(40):
+        game.wait(2)
+        tanks, _ = contents(game, blocked)
+        if tanks.get("gasOut", (None, 0, 0))[0:2] == ("buildcraftenergy:fuel_gaseous", 3006):
+            break
+    game.wait(4)
+    state = machine_state(game, blocked)
+    tanks, _ = contents(game, blocked)
+    checks.that("refund: freeing output room lets the recipe finish and conserves its 32 MJ",
+                moved == 1000
+                and tanks.get("gasOut", (None, 0, 0))[0:2] == ("buildcraftenergy:fuel_gaseous", 3006)
+                and tanks.get("liquidOut", (None, 0, 0))[0:2] == ("buildcraftenergy:oil_heavy", 3)
+                and tanks.get("in", (None, 0, 0))[1] == 0
+                and state["battery"] == 568_000_000 and state["distill_power"] == 0
+                and state["pending"] == 0,
+                {"moved": moved, "state": state, "tanks": tanks})
+
+    escrow = (10, TOP, 6)
+    game.set(escrow, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, escrow)
+    set_energy(game, escrow, 100_000_000)
+    game.bc("fluid", "set", *escrow, "oil", 8)
+    game.wait(1)
+    first = machine_state(game, escrow)
+    escrow_power = first["distill_power"]
+    set_energy(game, escrow, 1_024_000_000)
+    set_tank(game, escrow, "in", "oil_distilled", 1)
+    game.wait(1)
+    held = machine_state(game, escrow)
+    total = 1_024_000_000 + escrow_power
+    checks.that("refund: a full battery leaves cancelled progress in the escrow",
+                escrow_power > 0 and held["pending"] == escrow_power
+                and held["distill_power"] == 0 and held["battery"] == 1_024_000_000
+                and held["battery"] + held["pending"] + held["distill_power"] == total,
+                {"first": first, "held": held, "total": total})
+    set_tank(game, escrow, "in", "oil", 8)
+    for _ in range(8):
+        game.wait(1)
+        state = machine_state(game, escrow)
+        if state["pending"] == 0:
+            break
+    checks.that("refund: new work frees the escrow back into the battery",
+                state["pending"] == 0 and state["battery"] == 1_024_000_000
+                and state["battery"] + state["pending"] + state["distill_power"] == total,
+                {"state": state, "total": total})
+
+
+def faces(game, checks):
+    game.new_world("faces")
+    pos = (4, TOP, 4)
+    tank = destination_tank(game, (9, TOP, 9))
+    game.set(pos, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, pos)
+    set_energy(game, pos, 0)
+    game.wait(2)
+    for name in ("north", "south", "west", "east"):
+        clear_distiller(game, pos)
+        game.bc("fluid", "set", *tank, "oil", 1000)
+        allowed = move_fluid(game, tank, "down", pos, name, 1000)
+        tanks, _ = contents(game, pos)
+        checks.that(f"faces: {name} accepts the valid input oil",
+                    allowed == 1000 and tanks["in"][0:2] == ("buildcraftenergy:oil", 1000),
+                    {"moved": allowed, "tanks": tanks})
+        clear_distiller(game, pos)
+        game.bc("fluid", "set", *tank, "water", 1000)
+        refused = move_fluid(game, tank, "down", pos, name, 1000)
+        tanks, _ = contents(game, pos)
+        checks.that(f"faces: {name} refuses a non-recipe input",
+                    refused == 0 and tanks["in"][1] == 0, {"moved": refused, "tanks": tanks})
+        set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+        refused = move_fluid(game, tank, "down", pos, name, 1000)
+        checks.that(f"faces: {name} refuses input into the gas tank",
+                    refused == 0, {"moved": refused, "tanks": contents(game, pos)[0]})
+        set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+        drained = move_fluid(game, pos, name, tank, "down", 1000)
+        checks.that(f"faces: {name} cannot drain the gas tank",
+                    drained == 0 and contents(game, pos)[0]["gasOut"][1] == 1000, drained)
+
+    clear_distiller(game, pos)
+    game.bc("fluid", "set", *tank, "oil", 1000)
+    checks.that("faces: up refuses input oil", move_fluid(game, tank, "down", pos, "up", 1000) == 0)
+    checks.that("faces: down refuses input oil", move_fluid(game, tank, "down", pos, "down", 1000) == 0)
+
+    set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+    moved = move_fluid(game, pos, "up", tank, "down", 1000)
+    checks.that("faces: up drains the gas tank", moved == 1000 and contents(game, pos)[0]["gasOut"][1] == 0, moved)
+    set_tank(game, pos, "liquidOut", "oil_heavy", 1000)
+    checks.that("faces: up refuses the liquid tank",
+                move_fluid(game, pos, "up", tank, "down", 1000) == 0
+                and contents(game, pos)[0]["liquidOut"][1] == 1000)
+    moved = move_fluid(game, pos, "down", tank, "down", 1000)
+    checks.that("faces: down drains the liquid tank",
+                moved == 1000 and contents(game, pos)[0]["liquidOut"][1] == 0, moved)
+
+    set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+    checks.that("faces: down refuses to drain the gas tank",
+                move_fluid(game, pos, "down", tank, "down", 1000) == 0
+                and contents(game, pos)[0]["gasOut"][1] == 1000)
+
+
+RUN = {"split": split, "recipes": recipes, "ramp": ramp, "refund": refund, "faces": faces}
 
 
 def main():
