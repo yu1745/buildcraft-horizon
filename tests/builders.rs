@@ -11,6 +11,138 @@ use snapshot::rules::{Lookup, RuleSet, Stack};
 use snapshot::schematic::{self, BlockKind, SchematicBlock};
 use snapshot::snap::{Header, Snapshot};
 
+#[test]
+fn rotation_keeps_the_properties_vanilla_keeps() {
+    use snapshot::rotate::rotate_state;
+
+    // (input, the state after 0, 1, 2 and 3 clockwise quarter turns). Every state is spelled
+    // with its properties in the order `rotate_state` writes them, so the whole string is
+    // compared; no case is a plain round trip.
+    let cases: &[(&str, [&str; 4])] = &[
+        (
+            "minecraft:oak_stairs[facing=east,half=top,shape=inner_left,waterlogged=false]",
+            [
+                "minecraft:oak_stairs[facing=east,half=top,shape=inner_left,waterlogged=false]",
+                "minecraft:oak_stairs[facing=south,half=top,shape=inner_left,waterlogged=false]",
+                "minecraft:oak_stairs[facing=west,half=top,shape=inner_left,waterlogged=false]",
+                "minecraft:oak_stairs[facing=north,half=top,shape=inner_left,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:oak_door[facing=west,half=upper,hinge=right,open=true,powered=false]",
+            [
+                "minecraft:oak_door[facing=west,half=upper,hinge=right,open=true,powered=false]",
+                "minecraft:oak_door[facing=north,half=upper,hinge=right,open=true,powered=false]",
+                "minecraft:oak_door[facing=east,half=upper,hinge=right,open=true,powered=false]",
+                "minecraft:oak_door[facing=south,half=upper,hinge=right,open=true,powered=false]",
+            ],
+        ),
+        (
+            "minecraft:chest[facing=north,type=left,waterlogged=false]",
+            [
+                "minecraft:chest[facing=north,type=left,waterlogged=false]",
+                "minecraft:chest[facing=east,type=left,waterlogged=false]",
+                "minecraft:chest[facing=south,type=left,waterlogged=false]",
+                "minecraft:chest[facing=west,type=left,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:oak_log[axis=x]",
+            ["minecraft:oak_log[axis=x]", "minecraft:oak_log[axis=z]", "minecraft:oak_log[axis=x]", "minecraft:oak_log[axis=z]"],
+        ),
+        (
+            "minecraft:rail[shape=north_south,waterlogged=false]",
+            [
+                "minecraft:rail[shape=north_south,waterlogged=false]",
+                "minecraft:rail[shape=east_west,waterlogged=false]",
+                "minecraft:rail[shape=north_south,waterlogged=false]",
+                "minecraft:rail[shape=east_west,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:rail[shape=south_east,waterlogged=false]",
+            [
+                "minecraft:rail[shape=south_east,waterlogged=false]",
+                "minecraft:rail[shape=south_west,waterlogged=false]",
+                "minecraft:rail[shape=north_west,waterlogged=false]",
+                "minecraft:rail[shape=north_east,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:powered_rail[powered=false,shape=ascending_east,waterlogged=false]",
+            [
+                "minecraft:powered_rail[powered=false,shape=ascending_east,waterlogged=false]",
+                "minecraft:powered_rail[powered=false,shape=ascending_south,waterlogged=false]",
+                "minecraft:powered_rail[powered=false,shape=ascending_west,waterlogged=false]",
+                "minecraft:powered_rail[powered=false,shape=ascending_north,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:jigsaw[orientation=north_up]",
+            [
+                "minecraft:jigsaw[orientation=north_up]",
+                "minecraft:jigsaw[orientation=east_up]",
+                "minecraft:jigsaw[orientation=south_up]",
+                "minecraft:jigsaw[orientation=west_up]",
+            ],
+        ),
+        (
+            "minecraft:vine[east=false,north=false,south=true,up=false,west=true]",
+            [
+                "minecraft:vine[east=false,north=false,south=true,up=false,west=true]",
+                "minecraft:vine[east=false,north=true,south=false,up=false,west=true]",
+                "minecraft:vine[east=true,north=true,south=false,up=false,west=false]",
+                "minecraft:vine[east=true,north=false,south=true,up=false,west=false]",
+            ],
+        ),
+        (
+            "minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]",
+            [
+                "minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=true]",
+                "minecraft:oak_fence[east=true,north=true,south=false,waterlogged=false,west=false]",
+                "minecraft:oak_fence[east=true,north=false,south=true,waterlogged=false,west=false]",
+                "minecraft:oak_fence[east=false,north=false,south=true,waterlogged=false,west=true]",
+            ],
+        ),
+        (
+            "minecraft:redstone_wire[east=side,north=none,power=7,south=up,west=side]",
+            [
+                "minecraft:redstone_wire[east=side,north=none,power=7,south=up,west=side]",
+                "minecraft:redstone_wire[east=none,north=side,power=7,south=side,west=up]",
+                "minecraft:redstone_wire[east=side,north=up,power=7,south=none,west=side]",
+                "minecraft:redstone_wire[east=up,north=side,power=7,south=side,west=none]",
+            ],
+        ),
+        (
+            "minecraft:oak_sign[rotation=3,waterlogged=false]",
+            [
+                "minecraft:oak_sign[rotation=3,waterlogged=false]",
+                "minecraft:oak_sign[rotation=7,waterlogged=false]",
+                "minecraft:oak_sign[rotation=11,waterlogged=false]",
+                "minecraft:oak_sign[rotation=15,waterlogged=false]",
+            ],
+        ),
+        (
+            "minecraft:red_bed[facing=north,occupied=false,part=head]",
+            [
+                "minecraft:red_bed[facing=north,occupied=false,part=head]",
+                "minecraft:red_bed[facing=east,occupied=false,part=head]",
+                "minecraft:red_bed[facing=south,occupied=false,part=head]",
+                "minecraft:red_bed[facing=west,occupied=false,part=head]",
+            ],
+        ),
+    ];
+    for (input, expected) in cases {
+        for turns in 0..4 {
+            assert_eq!(
+                rotate_state(input, turns),
+                expected[turns as usize],
+                "{input} after {turns} quarter turns"
+            );
+        }
+    }
+}
+
 struct Mock;
 
 impl Lookup for Mock {

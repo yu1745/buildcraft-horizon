@@ -58,7 +58,11 @@ pub fn rotate_state(state: &str, turns: u8) -> String {
             "facing" | "horizontal_facing" | "facing_horizontal" => (key.clone(), turn_dir(value, turns)),
             "axis" => (
                 key.clone(),
-                swap_axis(value).map(str::to_owned).unwrap_or_else(|| value.clone()),
+                if turns % 2 == 1 {
+                    swap_axis(value).map(str::to_owned).unwrap_or_else(|| value.clone())
+                } else {
+                    value.clone()
+                },
             ),
             "rotation" => (
                 key.clone(),
@@ -67,31 +71,11 @@ pub fn rotate_state(state: &str, turns: u8) -> String {
                     .map(|rotation| ((rotation + i32::from(turns) * 4).rem_euclid(16)).to_string())
                     .unwrap_or_else(|_| value.clone()),
             ),
-            "shape" => (key.clone(), rotate_shape(value, turns).to_owned()),
-            "type" if base.ends_with("chest") || base.ends_with("trapped_chest") => {
-                let rotated = if turns == 2 {
-                    match value.as_str() {
-                        "left" => "right",
-                        "right" => "left",
-                        other => other,
-                    }
-                } else {
-                    value.as_str()
-                };
-                (key.clone(), rotated.to_owned())
-            }
-            "hinge" => {
-                let rotated = if turns == 2 {
-                    match value.as_str() {
-                        "left" => "right",
-                        "right" => "left",
-                        other => other,
-                    }
-                } else {
-                    value.as_str()
-                };
-                (key.clone(), rotated.to_owned())
-            }
+            "orientation" => (key.clone(), rotate_orientation(value, turns)),
+            // Vanilla only rotates a rail's `shape`; a stair's shape, a door's hinge and a
+            // chest's type are the mirror's business, not a rotation's.
+            "shape" if base.ends_with("rail") => (key.clone(), rotate_rail_shape(value, turns)),
+            "shape" | "type" | "hinge" => (key.clone(), value.clone()),
             "north" | "south" | "east" | "west" => (turn_dir(key, turns), value.clone()),
             _ => (key.clone(), value.clone()),
         };
@@ -111,30 +95,40 @@ pub fn rotate_state(state: &str, turns: u8) -> String {
     text
 }
 
-fn rotate_shape(value: &str, turns: u8) -> &str {
-    // Stairs and fences: the left/right handedness swaps on a quarter turn; `straight`,
-    // `ascending_*` and `north_south`/`east_west` are handled by `facing` or the rail arm below.
-    match (value, turns % 2) {
-        ("inner_left", 1) => "inner_right",
-        ("inner_right", 1) => "inner_left",
-        ("outer_left", 1) => "outer_right",
-        ("outer_right", 1) => "outer_left",
-        ("north_south", _) => "east_west",
-        ("east_west", _) => "north_south",
-        ("ascending_north", 1) => "ascending_east",
-        ("ascending_east", 1) => "ascending_south",
-        ("ascending_south", 1) => "ascending_west",
-        ("ascending_west", 1) => "ascending_north",
-        ("ascending_north", 2) => "ascending_south",
-        ("ascending_south", 2) => "ascending_north",
-        ("ascending_east", 2) => "ascending_west",
-        ("ascending_west", 2) => "ascending_east",
-        ("ascending_north", 3) => "ascending_west",
-        ("ascending_west", 3) => "ascending_south",
-        ("ascending_south", 3) => "ascending_east",
-        ("ascending_east", 3) => "ascending_north",
-        _ => value,
+/// `RailBlock.rotate`: the four curved shapes turn with the box, the two straight ones swap on
+/// an odd turn, and an ascending rail's direction turns like any horizontal direction.
+fn rotate_rail_shape(value: &str, turns: u8) -> String {
+    if let Some(direction) = value.strip_prefix("ascending_") {
+        return format!("ascending_{}", turn_dir(direction, turns));
     }
+    let (start, end) = match value {
+        "north_south" | "east_west" => {
+            return if turns % 2 == 1 {
+                if value == "north_south" { "east_west" } else { "north_south" }.to_owned()
+            } else {
+                value.to_owned()
+            };
+        }
+        "north_east" => ("north", "east"),
+        "south_east" => ("south", "east"),
+        "south_west" => ("south", "west"),
+        "north_west" => ("north", "west"),
+        _ => return value.to_owned(),
+    };
+    let (start, end) = (turn_dir(start, turns), turn_dir(end, turns));
+    // Rail names put the north/south arm first (`south_west`, never `west_south`).
+    if matches!(start.as_str(), "east" | "west") && matches!(end.as_str(), "north" | "south") {
+        format!("{end}_{start}")
+    } else {
+        format!("{start}_{end}")
+    }
+}
+
+/// `Rotation.rotate(Orientation)`: both the front and the top direction turn; the enum's name
+/// keeps the front first (`north_up`, `up_north`).
+fn rotate_orientation(value: &str, turns: u8) -> String {
+    let Some((front, top)) = value.split_once('_') else { return value.to_owned() };
+    format!("{}_{}", turn_dir(front, turns), turn_dir(top, turns))
 }
 
 /// Turns a relative position inside a box clockwise `turns` times, keeping its Y.
@@ -183,10 +177,10 @@ mod tests {
     #[test]
     fn states_turn_their_own_properties() {
         assert_eq!(rotate_state("minecraft:oak_stairs[facing=east,half=bottom,shape=inner_left]", 1),
-            "minecraft:oak_stairs[facing=south,half=bottom,shape=inner_right]");
+            "minecraft:oak_stairs[facing=south,half=bottom,shape=inner_left]");
         assert_eq!(rotate_state("minecraft:oak_log[axis=x]", 1), "minecraft:oak_log[axis=z]");
         assert_eq!(rotate_state("minecraft:oak_door[facing=west,half=lower,hinge=left,open=false]", 2),
-            "minecraft:oak_door[facing=east,half=lower,hinge=right,open=false]");
+            "minecraft:oak_door[facing=east,half=lower,hinge=left,open=false]");
         assert_eq!(rotate_state("minecraft:lever[face=wall,facing=north,powered=true]", 1),
             "minecraft:lever[face=wall,facing=east,powered=true]");
     }

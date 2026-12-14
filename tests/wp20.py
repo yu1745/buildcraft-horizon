@@ -306,6 +306,59 @@ def area(line):
     return [[int(match[index]) for index in range(1, 4)], [int(match[index]) for index in range(4, 7)]] if match else None
 
 
+def state_parts(text):
+    """A state string as (id, {property: value})."""
+    match = re.match(r"([^\[\s]+)(?:\[([^\]]*)\])?", text.strip())
+    if not match:
+        return "", {}
+    properties = {}
+    if match.group(2):
+        for pair in match.group(2).split(","):
+            key, value = pair.split("=", 1)
+            properties[key] = value
+    return match.group(1), properties
+
+
+def snapshot_state(text):
+    match = re.search(r"state=([^ \n]+)", text)
+    return match.group(1) if match else "minecraft:air"
+
+
+def turn_dir(direction, turns):
+    ring = ["north", "east", "south", "west"]
+    return ring[(ring.index(direction) + turns) % 4] if direction in ring else direction
+
+
+RAIL_TURNS = {
+    "north_south": ["east_west", "north_south", "east_west"],
+    "east_west": ["north_south", "east_west", "north_south"],
+    "south_east": ["south_west", "north_west", "north_east"],
+    "south_west": ["north_west", "north_east", "south_east"],
+    "north_west": ["north_east", "south_east", "south_west"],
+    "north_east": ["south_east", "south_west", "north_west"],
+    "ascending_east": ["ascending_south", "ascending_west", "ascending_north"],
+    "ascending_south": ["ascending_west", "ascending_north", "ascending_east"],
+    "ascending_west": ["ascending_north", "ascending_east", "ascending_south"],
+    "ascending_north": ["ascending_east", "ascending_south", "ascending_west"],
+}
+
+
+def expected_rotated(text, turns):
+    """The whole state vanilla's `BlockState.rotate` gives, property for property."""
+    ident, properties = state_parts(text)
+    out = dict(properties)
+    if ident.endswith("_stairs") or ident.endswith("_door") or ident.endswith("chest"):
+        out["facing"] = turn_dir(properties["facing"], turns)
+    elif ident.endswith("_log"):
+        if turns % 2 == 1:
+            out["axis"] = {"x": "z", "z": "x"}.get(properties.get("axis", ""), properties.get("axis", ""))
+    elif ident.endswith("rail"):
+        out["shape"] = RAIL_TURNS[properties["shape"]][turns - 1]
+    elif ident.endswith("_sign"):
+        out["rotation"] = str((int(properties["rotation"]) + 4 * turns) % 16)
+    return ident, out
+
+
 def connect_volume(game, marks, stands, faces=None):
     """Place volume markers and join them with the connector, one click each."""
     for pos in marks:
@@ -525,10 +578,26 @@ def rotate(game, checks):
     connect_volume(game, marks, stands)
     line = game.bc("marker", 0, TOP, 2)
     checks.that("rotate: the markers give a 2x3x3 box", area(line) == [[0, TOP, 0], [1, TOP + 2, 2]], line)
-    game.set(1, TOP, 0, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
-    game.set(0, TOP, 1, "minecraft:chest[facing=north,type=single,waterlogged=false]")
-    game.set(0, TOP + 1, 1, "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
+    content = {
+        (1, TOP, 0): "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]",
+        (1, TOP + 1, 2): "minecraft:oak_stairs[facing=east,half=bottom,shape=outer_left,waterlogged=false]",
+        (0, TOP, 1): "minecraft:chest[facing=north,type=single,waterlogged=false]",
+        (0, TOP + 2, 0): "minecraft:chest[facing=north,type=left,waterlogged=false]",
+        (0, TOP + 2, 1): "minecraft:chest[facing=north,type=right,waterlogged=false]",
+        (1, TOP, 1): "minecraft:oak_log[axis=x]",
+        (0, TOP, 0): "minecraft:rail[shape=north_south,waterlogged=false]",
+        (1, TOP + 1, 1): "minecraft:rail[shape=south_east,waterlogged=false]",
+        (0, TOP + 1, 0): "minecraft:powered_rail[powered=false,shape=ascending_east,waterlogged=false]",
+        (0, TOP + 1, 2): "minecraft:oak_door[facing=west,half=lower,hinge=right,open=false,powered=false]",
+        (0, TOP + 2, 2): "minecraft:oak_door[facing=west,half=upper,hinge=right,open=false,powered=false]",
+        (0, TOP + 1, 1): "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]",
+    }
+    for (x, y, z), text in content.items():
+        game.set(x, y, z, text)
     make_architect(game, (0, TOP, 3))
+    data = architect_data(game, (0, TOP, 3))
+    checks.that("rotate: the table claims the whole 2x3x3 marker area",
+                f"Min: [I; 0, {TOP}, 0]" in data and f"Max: [I; 1, {TOP + 2}, 2]" in data, data)
     game.empty_hand()
     used = scan_one(game, (0, TOP, 3))
     checks.that("rotate: the blueprint is scanned", used is not None, used)
@@ -542,7 +611,7 @@ def rotate(game, checks):
         checks.that(f"rotate: {turns} quarter turn swaps X/Z on an odd turn",
                     turned_size == ("3x3x2" if turns % 2 else "2x3x3"), line)
         turned = snapshot_blocks(game, hsh, tuple(int(v) for v in turned_size.split("x")))
-        wrong = 0
+        wrong = []
         for (x, y, z), text in original.items():
             if turns == 1:
                 tx, tz = size[2] - 1 - z, x
@@ -552,17 +621,13 @@ def rotate(game, checks):
                 tx, tz = z, size[0] - 1 - x
             else:
                 tx, tz = x, z
-            expect_state = None
-            if "oak_stairs" in text:
-                expect_state = ["east", "south", "west", "north"][(0 + turns) % 4]
-            elif "chest" in text:
-                expect_state = ["north", "east", "south", "west"][(0 + turns) % 4]
             got = turned.get((tx, y, tz), "")
-            if ("air" in text) != ("air" in got):
-                wrong += 1
-            elif expect_state and f"facing={expect_state}" not in got:
-                wrong += 1
-        checks.that(f"rotate: {turns} quarter turn maps every cell and turns the states", wrong == 0, f"wrong={wrong}")
+            want_id, want = expected_rotated(snapshot_state(text), turns)
+            got_id, got_properties = state_parts(snapshot_state(got))
+            if (want_id, want) != (got_id, got_properties):
+                wrong.append(f"{(x, y, z)}->{(tx, y, tz)} want {want_id}{want} got {got_id}{got_properties}")
+        checks.that(f"rotate: {turns} quarter turn maps every cell and every property",
+                    not wrong, " | ".join(wrong[:4]))
     four = game.bc("snapshot", "turn", base, 4).split()[0]
     checks.that("rotate: four quarter turns return the original content key", four == base, (four, base))
 
