@@ -1129,10 +1129,7 @@ fn load_entry(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<En
     let kind = simulation(kind)?;
     let entity = host.block_entity(level, pos)?;
     let nbt = entity.data(&*host)?;
-    let mut engine = load_engine(&nbt, kind);
-    if engine.kind == Kind::Fe {
-        engine.upgrade_mj = fe_upgrade_mj(host, entity);
-    }
+    let engine = load_engine(&nbt, kind);
     Some(Entry {
         first: engine.stats.ticks == 0,
         engine,
@@ -1325,6 +1322,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 entry.powered = powered;
                 // A placed or broken neighbour may be the engine's new push target.
                 entry.target = None;
+                // A `/data merge` that set `Manual` or a tank may not have reached the update
+                // tag yet; a neighbour change is the moment the block entity's answer matters.
+                entry.reload = true;
             }
             None => {
                 if let Some(mut entry) = load_entry(host, level, pos) {
@@ -1338,6 +1338,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     for pos in std::mem::take(&mut state.pending_rotate) {
         if let Some(entry) = state.engines.get_mut(&pos) {
             entry.rotate = true;
+            entry.reload = true;
         }
         state.active.insert(pos);
     }
@@ -1499,10 +1500,6 @@ fn adopt_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut E
     let stats = entry.engine.stats.clone();
     entry.engine = load_engine(nbt, entry.engine.kind);
     entry.engine.stats = stats;
-    if entry.engine.kind == Kind::Fe {
-        let Some(entity) = host.block_entity(level, pos) else { return };
-        entry.engine.upgrade_mj = fe_upgrade_mj(host, entity);
-    }
     entry.manual = util::byte(nbt, "Manual") != 0;
     entry.owner = util::text(nbt, "Owner").unwrap_or_default();
     entry.solid_coolant = util::byte(nbt, "SolidCoolant") != 0;
@@ -1569,7 +1566,7 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
         (entry.engine.pumping, entry.engine.part, entry.engine.stage, entry.facing);
     let kind = kind_name(entry.engine.kind);
     let entity = match entry.engine.kind {
-        Kind::Stirling => match host.block_entity(level, pos) {
+        Kind::Stirling | Kind::Fe => match host.block_entity(level, pos) {
             Some(entity) => Some(entity),
             None => return Outcome::Gone,
         },
@@ -1608,6 +1605,7 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
             }
         }
         Kind::Fe => {
+            entry.engine.upgrade_mj = entity.map_or(0, |entity| fe_upgrade_mj(host, entity));
             let mut supply = engine::NoSupply;
             let mut target = GameReceiver::cached(host, level, pos, kind, entry.facing, entry.target);
             entry.engine.tick(powered, time, biome, &mut supply, &mut target);

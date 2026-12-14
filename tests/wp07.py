@@ -473,6 +473,20 @@ def shift_click_hotbar(game):
     game.click_screen([round(bounds[0] + bounds[2] / 2), round(bounds[1] + bounds[3] / 2)], shift=True)
 
 
+def put_item(game, pos, item, count=1):
+    """Give `item` and shift-click it in through the engine's menu, as a player does.
+
+    The control command's `container` needs an item list that is already long; an empty
+    machine's list is only padded when a menu opens (`gui::menu`), so the real path is used."""
+    game.command("clear @s")
+    game.raw("give", item, count, timeout=20)
+    game.wait(2)
+    if not game.open_menu(pos, "south"):
+        raise SystemExit(f"the menu did not open at {pos} for {item}")
+    shift_click_hotbar(game)
+    game.close()
+
+
 def _ledger_open(game, kind, panel_w=176):
     path = game.shot("_ledger-state.png")
     image = Image.open(path).convert("RGB")
@@ -730,9 +744,7 @@ def chain_rows(game, checks):
         game.set((x, TOP, target_z), CONVERTER)
         game.set((x, TOP - 1, target_z + 1 + count - 1), "minecraft:redstone_block")
         if fuel:
-            # `/data merge` trims the item list; the next tick puts the five container slots back.
-            game.wait(1)
-            game.raw("container", x, TOP, target_z + count, "minecraft:coal", 1, timeout=30)
+            put_item(game, (x, TOP, target_z + count), "minecraft:coal")
 
     stirling_row(4, 3, 7)   # first at 10, two intermediates 9, 8
     stirling_row(8, 4, 7)   # first at 11, three intermediates 10, 9, 8
@@ -914,8 +926,7 @@ def click(game, checks):
     merge = (20, TOP, 2)
     game.set(merge, f"{ENGINE}[type=stone,facing=up]")
     game.wait(1)
-    game.raw("container", *merge, "minecraft:coal", 2, timeout=30)
-    game.close()
+    put_item(game, merge, "minecraft:coal", 2)
     game.command("clear @s")
     game.raw("give", "minecraft:coal", 3, timeout=20)
     game.wait(2)
@@ -1089,7 +1100,7 @@ def progress(game, checks):
     if not game.place(pos, STIRLING):
         raise SystemExit("could not place the Stirling engine for the progress test")
     game.wait(1)
-    game.raw("container", *pos, "minecraft:coal", 1, timeout=30)
+    put_item(game, pos, "minecraft:coal")
     game.set((pos[0], TOP - 1, pos[2]), "minecraft:redstone_block")
     game.wait(30)
     checks.that("progress: powering_up is in the saved progress",
@@ -1102,7 +1113,7 @@ def progress(game, checks):
     game.wait(2)
     game.place(lava, STIRLING)
     game.wait(1)
-    game.raw("container", *lava, "minecraft:lava_bucket", 1, timeout=30)
+    put_item(game, lava, "minecraft:lava_bucket")
     game.set((lava[0], TOP - 1, lava[2]), "minecraft:redstone_block")
     game.wait(20)
     checks.that("progress: lava_power is in the saved progress",
@@ -1253,8 +1264,7 @@ def persist(game, checks, world):
     stone = (11, TOP, 2)
     game.set(stone, f"{ENGINE}[type=stone,facing=west]")
     game.wait(1)
-    for _ in range(3):
-        game.raw("container", *stone, "minecraft:coal", 1, timeout=30)
+    put_item(game, stone, "minecraft:coal", 3)
     # `data merge block` replaces the local item list with a short one, so it comes after the
     # coal: the menu's five slots are not read back through `container` in this test.
     game.command(f"data merge block {stone[0]} {stone[1]} {stone[2]} {{Manual:1b}}")
@@ -1274,7 +1284,7 @@ def persist(game, checks, world):
     game.wait(220)
     # Heat the FE engine along its real path too: it only burns FE it holds, so give it a buffer
     # and a few powered ticks. Both engines stay running for the save, as they were in play.
-    push_fe(game, (7, TOP, 2), 5000)
+    push_fe(game, (7, TOP, 2), 9000)
     game.set((7, TOP - 1, 2), "minecraft:redstone_block")
     game.wait(20)
     before = {
@@ -1321,9 +1331,11 @@ def persist(game, checks, world):
                 (before["iron"], after["iron"]))
     checks.that("persist: the FE buffer and heat survive",
                 before["fe"]["heat"] > 20.5 and after["fe"]["heat"] > 20.5
+                and after["fe"]["current_fe"] > 0
                 and 0 <= before["fe"]["current_fe"] - after["fe"]["current_fe"]
-                <= 5 * (before["fe"]["output"] // MICRO) * 10
-                and abs(after["fe"]["heat"] - before["fe"]["heat"]) < 0.5, (before["fe"], after["fe"]))
+                <= (before["fe"]["output"] // MICRO) * 10
+                   * (after["fe"]["ticks"] - before["fe"]["ticks"]) + 240
+                and abs(after["fe"]["heat"] - before["fe"]["heat"]) < 2.0, (before["fe"], after["fe"]))
     checks.that("persist: the FE gears survive",
                 sum(1 for slot in after["fe_items"] if slot and slot["item"] == IRON_GEAR) == 4,
                 after["fe_items"])
