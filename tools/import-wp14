@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Imports what the tank (work package 14) needs from BCCE and generates its declarations:
+# the block's and item's models and textures, the GUI texture, the loot table and the recipe, then
+# tools/wp14_assets.py's blockstate, block/item/menu/advancement declarations and creative-tab
+# entry. Language keys are appended, never replaced.
+#   tools/import-wp14 [--output DIR] [--force]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+
+selection=(
+    --model buildcraftfactory:block/tank
+    --model buildcraftfactory:block/tank_joined_below
+    --model buildcraftfactory:item/tank
+    --texture buildcraftfactory:blocks/tank/end
+    --texture buildcraftfactory:blocks/tank/side
+    --texture buildcraftfactory:blocks/tank/side_joined_below
+    --texture buildcraftfactory:gui/tank
+    --include data/buildcraftfactory/loot_table/blocks/tank.json
+    --include data/buildcraftfactory/recipe/tank.json
+    --lang-key block.buildcraftfactory.tank
+    --lang-key buildcraft.help.tank.slot.title
+    --lang-key buildcraft.help.tank.slot.desc
+    --lang-key buildcraft.help.tank.generic
+    --lang-key advancements.buildcraftfactory.fluid_storage.title
+    --lang-key advancements.buildcraftfactory.fluid_storage.description
+)
+tmp=$(mktemp -d "$root/.build-wp14-import-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+"$root/tools/import-bcce" --output "$tmp" --report "$tmp/import-report.json" "${selection[@]}" "${args[@]}"
+python3 -B "$root/tools/wp14_merge.py" --source "$tmp" --output "$output"
+python3 -B "$root/tools/wp14_assets.py" --output "$output"

@@ -622,6 +622,11 @@ def craft(game, checks):
     game.raw("setblock", 3, TOP, 0, "minecraft:crafting_table", timeout=30)
     game.wait(4)
     known = recipes()
+    # Horizon drops a recipe whose ingredient is 1.21.1's `{"item": ...}` object, saying so only in
+    # the log: an ingredient here is an id or `#tag`.
+    refused = [entry["path"] for entry in known.values()
+               if any(not isinstance(ingredient, str) for ingredient in entry["grid"].values() if ingredient)]
+    checks.that("craft: every recipe writes its ingredients the way Horizon reads them", not refused, refused)
     # What the player carries: every ingredient the recipes ask for, tags resolved to a concrete
     # item, so each grid can be filled. One stack a recipe needs is one item, and `give` tops up.
     everything = set()
@@ -795,7 +800,8 @@ def craft(game, checks):
               NS + ":map_location", NS + ":paintbrush/clean", NS + ":paintbrush/red",
               NS + ":paintbrush/white", "buildcraftenergy:engine_stone",
               "buildcraftenergy:engine_iron", "buildcrafttransport:wood_item",
-              "buildcrafttransport:void_item", "buildcrafttransport:stripes_item"]
+              "buildcrafttransport:void_item", "buildcrafttransport:stripes_item",
+              "buildcrafttransport:filtered_buffer"]
     picked = [] if limit else [item for item in OTHERS if item in known]
     done = []
     for item in picked:

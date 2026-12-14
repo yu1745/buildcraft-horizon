@@ -28,6 +28,10 @@ fluid() {
     rustc "$rustc" --edition 2024 --test "$root/tests/fluid.rs" -o "$out/fluid-tests"
     "$out/fluid-tests"
 }
+tank() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/tank.rs" -o "$out/tank-tests"
+    "$out/tank-tests"
+}
 # The MJ battery, the FE boundary and the dynamo simulation (wp06).
 mj() {
     rustc "$rustc" --edition 2024 --test "$root/tests/mj.rs" -o "$out/mj-tests"
@@ -69,7 +73,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|mj|marker|chunk|bake) "$suite" ;;
+            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -81,6 +85,7 @@ else
     gui
     inventory
     fluid
+    tank
     mj
     marker
     chunk

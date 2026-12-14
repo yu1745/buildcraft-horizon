@@ -22,7 +22,7 @@ use mod_api::*;
 use crate::gui::help::{self, Help};
 use crate::gui::remember;
 use crate::gui::ledger::{ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH, Line};
-use crate::gui::pos::{Rect, Side, available_width, inventory_y, text_width};
+use crate::gui::pos::{Rect, Side, available_width, text_width};
 use crate::gui::scroll::{Scroll, Thumb};
 use crate::gui::widget::{self, SHEET, Click, Id, Look};
 
@@ -59,6 +59,11 @@ pub trait Menu: Sync {
     fn shift(&self, data: &[i32]) -> [f32; 2] {
         let _ = data;
         [0.0, 0.0]
+    }
+    /// Where the player's inventory rows start in the panel: BCCE's `addFullPlayerInventory`,
+    /// which a few menus place elsewhere than the usual 82 rows above the bottom.
+    fn inventory_y(&self) -> f32 {
+        crate::gui::pos::inventory_y(self.size()[1])
     }
     /// Where the host draws the menu's container slots' top left corners, from the panel's; an
     /// empty list for a menu without slots. The host numbers them after the player's 36. `None`
@@ -119,7 +124,7 @@ pub fn screen(menu: &'static dyn Menu) -> Screen {
         height: menu.size()[1],
         slots: menu.slots(),
         inventory_x: 8.0,
-        inventory_y: inventory_y(menu.size()[1]),
+        inventory_y: menu.inventory_y(),
         own_background: true,
         own_labels: true,
         ..Default::default()
@@ -369,6 +374,13 @@ impl<'a> Ui<'a> {
         self.data
     }
 
+    /// The bytes the server named this opening with ([`crate::gui::menu::session`]); empty when it
+    /// named none. A menu that keeps what it shows in the block entity reads the position it put
+    /// after the four token bytes here.
+    pub fn session(&self) -> &[u8] {
+        self.client.session.as_deref().unwrap_or_default()
+    }
+
     /// The translation of `key`, or the key where the language has none.
     pub fn tr(&self, key: &str) -> String {
         self.host.translate(key).unwrap_or_else(|| key.to_owned())
@@ -394,6 +406,11 @@ impl<'a> Ui<'a> {
     /// The screen's size.
     pub fn screen(&self) -> [f32; 2] {
         self.client.screen
+    }
+
+    /// The menu panel's size.
+    pub fn size(&self) -> [f32; 2] {
+        self.client.panel()
     }
 
     /// Part `src` of sprite `name`, stretched over `rect`.
@@ -474,6 +491,10 @@ impl<'a> Ui<'a> {
                     self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, inner, inner), look_image_sheet(look), [icon[0], icon[1], inner, inner]);
                 }
             }
+            Look::Sprite { sheet, normal, active: on } => {
+                let src = if active { on.unwrap_or(normal) } else { normal };
+                self.sprite(rect, sheet, src);
+            }
             Look::Vanilla => {
                 let _ = self.draw.widget_button(rect.on_screen(self.client.panel_origin()), &Text::literal(button.text.clone()), button.enabled, hovered && button.enabled);
             }
@@ -534,7 +555,7 @@ impl<'a> Ui<'a> {
     /// of nine and the hotbar. For a panel whose texture does not draw them: the game's slot
     /// frame ([`Self::slot`]) round a grey inside.
     pub fn inventory(&mut self) {
-        let top = inventory_y(self.client.panel()[1]);
+        let top = self.client.menu.inventory_y();
         for row in 0..4 {
             for column in 0..9 {
                 self.slot(Rect::new(8.0 + 18.0 * column as f32, top + if row == 3 { 54.0 } else { 18.0 * row as f32 }, 18.0, 18.0), 0xff_8b_8b_8b);
@@ -747,6 +768,7 @@ impl<'a> Ui<'a> {
 fn look_image_sheet(look: Look) -> &'static str {
     match look {
         Look::Image { sheet, .. } => sheet,
+        Look::Sprite { sheet, .. } => sheet,
         _ => "",
     }
 }

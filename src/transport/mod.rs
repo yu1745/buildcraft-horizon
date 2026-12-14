@@ -12,6 +12,10 @@
 //! that come and go and of the level's tick from here.
 
 pub mod client;
+pub mod behaviour;
+pub mod body;
+pub mod filtered;
+pub mod menu;
 pub mod plug;
 pub mod sim;
 mod wire;
@@ -23,6 +27,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::*;
 
 use sim::{Item, Net, Sink};
+use sim::Stack as _;
 use wire::{Message, Start};
 
 use crate::energy::MjHandler;
@@ -86,6 +91,11 @@ struct Level {
     bytes_max: usize,
     /// Bytes of payload sent so far.
     bytes_total: usize,
+    /// Obsidian pipes still waiting out BCCE's `DROP_GAP` after they loaded.
+    waiting: std::collections::BTreeMap<Pos, i64>,
+    /// Pipes whose behaviour changed outside a menu or wrench (an automatic turn, a filter
+    /// cursor, an expired preset): written back to the block entity and synced, a few a tick.
+    state_pending: BTreeSet<Pos>,
 }
 
 impl Level {
@@ -103,6 +113,8 @@ impl Level {
             bytes_last: 0,
             bytes_max: 0,
             bytes_total: 0,
+            waiting: std::collections::BTreeMap::new(),
+            state_pending: BTreeSet::new(),
         }
     }
 }
@@ -117,6 +129,9 @@ struct Server {
     /// Pipes changed before their level had a table (the block is written before its entity
     /// loads): their connections are checked once the level is seen.
     early: BTreeSet<(String, Pos)>,
+    /// Pipes whose block entity is to be synced at the level's next tick (a menu press changed
+    /// its NBT after the hook that writes it).
+    sync: BTreeSet<(String, Pos)>,
 }
 
 static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::default()));
@@ -124,6 +139,28 @@ static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::def
 static PIPE_ITEMS: LazyLock<Mutex<Vec<(ItemKey, &'static str)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 static PIPE: OnceLock<BlockKey> = OnceLock::new();
 static NEWS: OnceLock<ToClient<Message>> = OnceLock::new();
+/// Item entities a pipe dropped: an obsidian pipe does not suck them back for `DROP_GAP` ticks
+/// (`PipeBehaviourObsidian.entityDropTime`).
+static DROPPED: LazyLock<Mutex<Vec<(EntityRef, i64)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Keeps the entries that still bar a pick-up at `now` (`entityDropTime`: only the tick stored
+/// for an entity matters, so an older entry of another entity goes now, not at this drop's end).
+fn prune_dropped(entries: &mut Vec<(EntityRef, i64)>, now: i64) {
+    entries.retain(|(_, at)| *at > now);
+}
+
+fn note_dropped(entity: EntityRef, until: i64, now: i64) {
+    let mut dropped = DROPPED.lock().unwrap();
+    prune_dropped(&mut dropped, now);
+    dropped.push((entity, until));
+}
+
+fn was_dropped(entity: EntityRef, now: i64) -> bool {
+    let mut dropped = DROPPED.lock().unwrap();
+    let held = dropped.iter().any(|(known, until)| *known == entity && now < *until);
+    dropped.retain(|(known, until)| *known != entity || now < *until);
+    held
+}
 /// The last few shape and placement answers, for a test to read (`bc trace`).
 static TRACE: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -234,9 +271,13 @@ pub fn mask_of(property: impl Fn(&str) -> Option<String>) -> u8 {
 pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
     if neighbour.block() == block_key() {
         let other = kind_named(level.state_property(neighbour, "kind").unwrap_or_default());
-        return sim::connects(sim::material(me), sim::material(other));
+        return sim::connects_kinds(me, other);
     }
-    level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
+    if crate::energy::is_engine_block(neighbour.block()) {
+        return false;
+    }
+    sim::MATERIALS[sim::material(me) as usize].to_inventory
+        && level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
 }
 
 /// Whether the pipe at `mine` joins its neighbour at `around` on `side`: no blocking pluggable
@@ -250,6 +291,86 @@ fn clear(blocked: impl Fn(Pos) -> u8, mine: Pos, side: usize, around: Pos) -> bo
 /// (`RECONNECTS_A_TICK` a tick): for a part that blocks or unblocks a face.
 pub fn recheck(name: &str, pos: Pos) {
     let _ = with_known(name, |_, level| level.reconnect.insert(pos));
+}
+
+/// Writes a pipe's own state into the level's table (`PipeBehaviour.writeToNbt`'s fields): what
+/// routing reads without asking the block entity.
+pub fn set_behaviour(name: &str, pos: Pos, state: &behaviour::State) {
+    let _ = with_known(name, |_, level| {
+        if let Some(pipe) = level.net.pipes.get_mut(&pos) {
+            behaviour::to_pipe(state, pipe);
+            pipe.state_dirty = false;
+        }
+    });
+}
+
+/// The pipe's own state from the level's table, which is the runtime truth once the block entity
+/// has loaded.
+pub fn state_at(name: &str, pos: Pos) -> Option<behaviour::State> {
+    with_known(name, |_, level| level.net.pipe(pos).map(behaviour::from_pipe)).flatten()
+}
+
+/// Asks for a pipe's block entity to be synced at the level's next tick: a menu press changes
+/// the NBT after the host has written it, and the tag clients get must be built from the new NBT.
+pub fn queue_sync(name: &str, pos: Pos) {
+    SERVER.lock().unwrap().sync.insert((name.to_owned(), pos));
+}
+
+/// The sides of `mask` that join another pipe, from the level's table.
+pub fn pipe_sides(name: &str, pos: Pos, mask: u8) -> u8 {
+    with_known(name, |_, level| {
+        (0..6u8)
+            .filter(|side| mask & (1 << side) != 0 && level.net.has(sim::offset(pos, *side)))
+            .fold(0, |joined, side| joined | (1 << side))
+    })
+    .unwrap_or(0)
+}
+
+/// The kind of the pipe at `pos` in any loaded level, for a hook told only a position.
+pub fn kind_at(pos: Pos) -> Option<u8> {
+    SERVER.lock().unwrap().levels.iter().find_map(|level| level.net.pipe(pos).map(|pipe| pipe.kind))
+}
+
+/// The kind of the pipe at `pos` in level `name`: the same coordinates in another dimension do
+/// not name it.
+pub fn kind_at_level(name: &str, pos: Pos) -> Option<u8> {
+    with_known(name, |_, level| level.net.pipe(pos).map(|pipe| pipe.kind)).flatten()
+}
+
+/// A pipe's own state for the test commands (`bc pipe`), from its block entity.
+pub fn debug_state(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<behaviour::State> {
+    let state = level.block_state(&*host, pos)?;
+    let kind = sim::material(kind_of_state(&*host, state));
+    if let Some(name) = level.dimension().id(&*host)
+        && let Some(state) = state_at(&name, pos)
+    {
+        return Some(state);
+    }
+    let nbt = host.block_entity(level, pos)?.data(&*host)?;
+    Some(behaviour::read(&*host, &nbt, kind))
+}
+
+/// Writes a pipe's state back (`bc pipe`): its block entity, the level's table and its
+/// connections.
+pub fn debug_store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &behaviour::State) -> bool {
+    if !behaviour::store(host, level, pos, state) {
+        return false;
+    }
+    if let Some(name) = level.dimension().id(&*host) {
+        recheck(&name, pos);
+    }
+    true
+}
+
+/// An emzuli preset activated by a gate's action (`bc pipe preset`): active for this tick and
+/// the next (`PipeBehaviourEmzuli.onActionActivate` adds the slot and its TTL, nothing else).
+pub fn activate_preset(name: &str, pos: Pos, slot: usize) -> bool {
+    with_known(name, |_, level| {
+        let Some(pipe) = level.net.pipes.get_mut(&pos) else { return false };
+        pipe.activate_preset(slot);
+        true
+    })
+    .unwrap_or(false)
 }
 
 /// Tells the clients of the pipe at `pos` that its block entity changed: they ask for it again,
@@ -282,12 +403,25 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
             .flatten()
             .unwrap_or_default();
         let joined = if pipe {
-            sim::connects(kind, sim::material(kind_named(&other)))
+            sim::connects_kinds(
+                sim::MATERIALS[kind as usize].id,
+                kind_named(&other),
+            )
+        } else if !sim::MATERIALS[kind as usize].to_inventory {
+            false
+        } else if crate::energy::is_engine_block(neighbour.block()) {
+            false
         } else {
             level.capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize])).is_some()
         };
         mask | u8::from(joined) << side
     })
+}
+
+/// The paint of the pipe at `pos`, from its block entity; `None` for an unpainted pipe and for a
+/// pipe whose entity is not there.
+fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> Option<u8> {
+    behaviour::load(host, level, pos, kind).and_then(|state| state.paint)
 }
 
 /// The pipe's block takes the connections its neighbours give it. Nothing of the server's table
@@ -299,7 +433,31 @@ fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let Some(me) = level.block_state(host, pos) else { return };
     let states = host.block_states();
     let mask = mask_of(|key| me.property(&states, key).ok().flatten().map(str::to_owned));
-    let wanted = wanted_mask(host, level, name, pos, kind);
+    let mut wanted = wanted_mask(host, level, name, pos, kind);
+    if sim::flow(sim::MATERIALS[kind as usize].id) != sim::Flow::Structure && wanted != 0 {
+        let mine = paint_at(host, level, pos, kind);
+        for side in 0..6u8 {
+            if wanted & (1 << side) == 0 {
+                continue;
+            }
+            let around = sim::offset(pos, side);
+            let Some(neighbour) = level.block_state(host, around) else { continue };
+            if neighbour.block() != block_key() {
+                continue;
+            }
+            let states = host.block_states();
+            let other = neighbour.property(&states, "kind").ok().flatten().unwrap_or_default();
+            let other_kind = kind_named(other);
+            if sim::flow(other_kind) == sim::Flow::Structure {
+                wanted &= !(1 << side);
+                continue;
+            }
+            let other = paint_at(host, level, around, sim::material(other_kind));
+            if !sim::colours_connect(mine, other) {
+                wanted &= !(1 << side);
+            }
+        }
+    }
     for side in 0..6 {
         if wanted >> side & 1 != mask >> side & 1 {
             host.set_block_property(pos, sim::SIDES[side], if wanted >> side & 1 != 0 { "true" } else { "false" });
@@ -336,6 +494,89 @@ struct Spent {
     woke: bool,
 }
 
+/// Moves the stacks of item entities that crossed an obsidian pipe into it, with no MJ cost
+/// (`PipeBehaviourObsidian.onEntityCollide`). BCCE takes the whole entity's stack.
+fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) {
+    // The engine tells `entity_inside` of a mob in a block it passes through and not of an item
+    // (measured: an item summoned at a pipe's centre never came), so the pipes look for themselves.
+    let boxes: Vec<Pos> = with_known(name, |_, state| {
+        state
+            .net
+            .pipes
+            .iter()
+            .filter(|(_, pipe)| pipe.kind == sim::OBSIDIAN_ITEM && pipe.mask.count_ones() == 1)
+            .map(|(pos, _)| *pos)
+            .collect()
+    })
+    .unwrap_or_default();
+    if boxes.is_empty() {
+        return;
+    }
+    let mut touched: Vec<(u32, Pos)> = Vec::new();
+    for pos in boxes {
+        let min = [f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2])];
+        let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
+        let Some(found) = level.entities_in(&*host, min, max) else { continue };
+        for entity in found {
+            let Some(item) = host.item_entity(entity) else { continue };
+            if item.stack(&*host).is_none() {
+                continue;
+            }
+            let id = entity.id();
+            if !touched.iter().any(|(known, at)| *known == id && *at == pos) {
+                touched.push((id, pos));
+            }
+        }
+    }
+    let mut taken: Vec<(u32, Pos, u8, ItemStack)> = Vec::new();
+    for (id, pos) in touched {
+        let Some(entity) = host.entity(id) else { continue };
+        let Some(item) = host.item_entity(entity) else { continue };
+        let Some(stack) = item.stack(&*host) else { continue };
+        if was_dropped(entity, now) {
+            continue;
+        }
+        if !with_known(name, |_, state| state.net.pipe(pos).is_some_and(|pipe| pipe.kind == sim::OBSIDIAN_ITEM)).unwrap_or(false) {
+            continue;
+        }
+        let Some(state) = level.block_state(&*host, pos) else { continue };
+        let states = host.block_states();
+        if kind_named(&state.property(&states, "kind").ok().flatten().unwrap_or_default()) != "obsidian_item" {
+            continue;
+        }
+        let mut mask = 0u8;
+        for side in 0..6 {
+            if state.property(&states, sim::SIDES[side]).ok().flatten().as_deref() == Some("true") {
+                mask |= 1 << side;
+            }
+        }
+        if mask.count_ones() != 1 {
+            continue;
+        }
+        let open = sim::opposite(mask.trailing_zeros() as u8);
+        entity.discard(host);
+        taken.push((id, pos, open, stack));
+    }
+    if taken.is_empty() {
+        return;
+    }
+    let mut woke = Vec::new();
+    let _ = with_known(name, |_, state| {
+        for (_id, pos, open, stack) in taken {
+            let uid = state.net.next_uid;
+            state.net.next_uid += 1;
+            if let Some(pipe) = state.net.pipes.get_mut(&pos) {
+                pipe.items.push(Item::enter(stack, open, sim::OBSIDIAN_SPEED, now, uid));
+                state.dirty = true;
+                woke.push(pos);
+            }
+        }
+    });
+    for pos in woke {
+        let _ = with_known(name, |_, state| wake(host, level, state, pos));
+    }
+}
+
 /// One level's tick: the pipes gone without their side effects spill, every pipe advances, the
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
@@ -357,7 +598,27 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     for pos in rechecks {
         reconnect(host, level, name, pos);
     }
-    let messages = with_level(host, name, |host, server, state| {
+    // Pipe menus change the block entity's NBT after the hook that writes it: the sync goes out
+    // at the next tick, a fixed number at a time.
+    let syncs: Vec<Pos> = {
+        let mut server = SERVER.lock().unwrap();
+        if server.levels.iter().any(|level| level.name == name) {
+            let mine: Vec<Pos> = server.sync.iter().filter(|(found, _)| found == name).map(|(_, pos)| *pos).collect();
+            let taken: Vec<Pos> = mine.into_iter().take(WAKES_A_TICK).collect();
+            for pos in &taken {
+                server.sync.remove(&(name.to_owned(), *pos));
+            }
+            taken
+        } else {
+            Vec::new()
+        }
+    };
+    for pos in syncs {
+        if host.block_entity(level, pos).is_some() {
+            host.block_entity_sync(pos);
+        }
+    }
+    let (messages, state_writes) = with_level(host, name, |host, server, state| {
         let (mine, rest): (Vec<(String, Pos)>, Vec<(String, Pos)>) =
             std::mem::take(&mut server.gone).into_iter().partition(|(found, _)| found == name);
         server.gone = rest.into_iter().collect();
@@ -371,6 +632,28 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
+        for pos in state.net.pipes.iter_mut().filter_map(|(pos, pipe)| {
+            if pipe.state_dirty {
+                pipe.state_dirty = false;
+                Some(*pos)
+            } else {
+                None
+            }
+        }) {
+            state.state_pending.insert(pos);
+        }
+        let writes: Vec<(Pos, behaviour::State)> = state
+            .state_pending
+            .iter()
+            .take(32)
+            .filter_map(|pos| state.net.pipe(*pos).map(|pipe| (*pos, behaviour::from_pipe(pipe))))
+            .collect();
+        for _ in 0..32 {
+            // A pipe that went meanwhile leaves the queue too.
+            if state.state_pending.pop_first().is_none() {
+                break;
+            }
+        }
         state.dirty |= !starts.is_empty()
             || stats != (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         state.starts_last = starts.len();
@@ -390,9 +673,15 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.dirty = false;
             state.idle = 0;
         }
-        Message::pack(host, &starts, FRAME_STARTS, false)
+        (Message::pack(host, &starts, FRAME_STARTS, false), writes)
     })
     .unwrap_or_default();
+    for (pos, pipe) in state_writes {
+        if !behaviour::store(host, level, pos, &pipe) {
+            let _ = with_known(name, |_, state| state.state_pending.insert(pos));
+        }
+    }
+    collisions(host, level, name, now);
     // Dropped items are entities: spawned once the table is free to be locked again.
     for (pos, items) in spill {
         for stack in items {
@@ -415,9 +704,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
 }
 
 /// The power an engine pushed into the wooden pipe at `pos` of `level`, spent at once on items
-/// out of the inventory it faces (`PipeBehaviourWood.receivePower`).
+/// out of the inventory it faces (`PipeBehaviourWood.receivePower`): what it took, one MJ an item.
 pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64, execute: bool) -> i64 {
-    let Some(name) = level_name(host, level) else { return micro };
+    let Some(name) = level_name(host, level) else { return 0 };
     let mut starts: Vec<Start> = Vec::new();
     let spent = with_level(host, &name, |host, _, state| {
         let now = level.game_time(host).unwrap_or(0);
@@ -432,7 +721,116 @@ pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64,
             let _ = with_known(&name, |_, state| wake(host, level, state, pos));
             spent.micro
         }
-        None => micro,
+        None => 0,
+    }
+}
+
+/// The power an engine pushed into an obsidian pipe: spent on dropped items in front of its one
+/// open face, at half a MJ an item and a quarter a block (`PipeBehaviourObsidian`). What it took.
+fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64, execute: bool) -> i64 {
+    if micro <= 0 {
+        return 0;
+    }
+    let Some(name) = level.dimension().id(&*host) else { return 0 };
+    let now = level.game_time(host).unwrap_or(0);
+    let Some((open, mask)) = with_known(&name, |_, state| {
+        let pipe = state.net.pipe(pos)?;
+        (pipe.kind == sim::OBSIDIAN_ITEM && pipe.mask.count_ones() == 1).then(|| (sim::opposite(pipe.mask.trailing_zeros() as u8), pipe.mask))
+    })
+    .flatten()
+    else {
+        return 0;
+    };
+    let _ = mask;
+    if with_known(&name, |_, state| state.waiting.get(&pos).is_some_and(|until| now < *until)).unwrap_or(false) {
+        return 0;
+    }
+    let normal = sim::NORMAL[open as usize];
+    let centre = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
+    // `receivePower` returns after the first entity that gives something up: one push feeds one
+    // entity, not every entity in front of the face.
+    let mut accepted = None;
+    for distance in 1..=4 {
+        let moved = f64::from(distance);
+        let min: [f64; 3] = std::array::from_fn(|axis| {
+            let along = f64::from(normal[axis]) * moved;
+            if normal[axis] == 0 { centre[axis] - 0.4 - f64::from(distance) } else { centre[axis] + along - 0.9 }
+        });
+        let max: [f64; 3] = std::array::from_fn(|axis| {
+            let along = f64::from(normal[axis]) * moved;
+            if normal[axis] == 0 { centre[axis] + 0.4 + f64::from(distance) } else { centre[axis] + along + 0.9 }
+        });
+        let Some(found) = level.entities_in(host, min, max) else { continue };
+        for entity in found {
+            if was_dropped(entity, now) {
+                continue;
+            }
+            let Some(item) = host.item_entity(entity) else { continue };
+            let Some(stack) = item.stack(&*host) else { continue };
+            let Some(at) = entity.block_position(host) else { continue };
+            let distance = (0..3).map(|axis| (at[axis] - pos[axis]).pow(2) as f64).sum::<f64>().sqrt();
+            let cost = sim::obsidian_cost(distance);
+            if cost <= 0 || micro < cost {
+                continue;
+            }
+            let max = (micro / cost).max(1) as u32;
+            let taken = stack.count().min(max);
+            if taken == 0 {
+                continue;
+            }
+            if execute {
+                let rest = stack.with_count(stack.count() - taken);
+                match rest {
+                    Some(rest) => {
+                        let _ = item.set_stack(host, rest);
+                    }
+                    None => {
+                        entity.discard(host);
+                    }
+                }
+                let uid = with_known(&name, |_, state| {
+                    let uid = state.net.next_uid;
+                    state.net.next_uid += 1;
+                    state.dirty = true;
+                    uid
+                })
+                .unwrap_or(1);
+                if let Some(part) = stack.with_count(taken) {
+                    let item = Item::enter(part, open, sim::OBSIDIAN_SPEED, now, uid);
+                    let added = with_known(&name, |_, state| {
+                        let pipe = state.net.pipes.get_mut(&pos)?;
+                        pipe.items.push(item.clone());
+                        Some(pipe.kind)
+                    })
+                    .flatten()
+                    .is_some();
+                    if added {
+                        let _ = with_known(&name, |_, state| wake(host, level, state, pos));
+                    }
+                }
+            }
+            let spent = cost.saturating_mul(i64::from(taken));
+            accepted = Some(spent.min(micro));
+            break;
+        }
+        if accepted.is_some() {
+            break;
+        }
+    }
+    // BCCE's idle draw: a push with nothing to suck still takes one MJ.
+    accepted.unwrap_or_else(|| micro.min(sim::MJ_PER_ITEM))
+}
+
+/// The test's `bc pipe power`: the same MJ entry an engine's push uses. An engine next to a
+/// pipe also joins it as an item side (Horizon's engines expose their fuel slot as an ITEMS
+/// capability, unlike BCCE's), so a test that needs one item side powers the pipe here instead.
+/// Answers the power left.
+pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64) -> i64 {
+    let obsidian = level.block_state(host, pos).is_some_and(|state| kind_of_state(host, state) == "obsidian_item");
+    if obsidian {
+        micro - obsidian_powered(host, level, pos, micro, true)
+    } else {
+        micro - powered(host, level, pos, micro, true)
     }
 }
 
@@ -446,7 +844,28 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         let states = host.block_states();
         mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned))
     };
-    let _ = with_level(host, &name, |_, _, pipe| pipe.net.set_pipe(pos, kind, mask));
+    let saved = host.block_entity(level, pos).and_then(|entity| entity.data(&*host)).map(|nbt| behaviour::read(&*host, &nbt, kind));
+    let now = level.game_time(host).unwrap_or(0);
+    // A saved kind lets the update tag name a pipe whose dimension's table is not asked. An old
+    // save without it gets one now, before the first menu or automatic turn writes the rest.
+    if let Some(entity) = host.block_entity(level, pos)
+        && let Some(mut nbt) = entity.data(&*host)
+        && !matches!(nbt.get(&"kind".into()), Some(Tag::Byte(found)) if *found as u8 == kind)
+    {
+        crate::util::put(&mut nbt, "kind", Tag::Byte(kind as i8));
+        let _ = entity.replace_data(host, nbt);
+    }
+    let _ = with_level(host, &name, |_, _, pipe| {
+        pipe.net.set_pipe(pos, kind, mask);
+        if kind == sim::OBSIDIAN_ITEM {
+            pipe.waiting.insert(pos, now + 20);
+        }
+        if let Some(saved) = &saved
+            && let Some(entry) = pipe.net.pipes.get_mut(&pos)
+        {
+            behaviour::to_pipe(saved, entry);
+        }
+    });
 }
 
 /// The block at `pos` of the level became a pipe of `kind` and connections `mask`, or stopped
@@ -630,18 +1049,30 @@ struct WoodPipe {
     at: BlockSide,
 }
 
+impl WoodPipe {
+    /// `receivePower` of the pipe's behaviour: what it took of `micro`.
+    fn push(&self, host: &mut dyn ServerHost, micro: i64, execute: bool) -> i64 {
+        let name = level_name(host, self.at.level).unwrap_or_default();
+        if kind_at_level(&name, self.at.pos) == Some(sim::OBSIDIAN_ITEM) {
+            obsidian_powered(host, self.at.level, self.at.pos, micro, execute)
+        } else {
+            powered(host, self.at.level, self.at.pos, micro, execute)
+        }
+    }
+}
+
 impl MjHandler for WoodPipe {
     fn amount(&self, _: &mut dyn ServerHost) -> i64 {
         0
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
-        // `getPowerRequested`: of a push of 512 MJ, what a take would leave.
-        512 * MICRO - powered(host, self.at.level, self.at.pos, 512 * MICRO, false)
+        // `getPowerRequested`: of a push of 512 MJ, what it would take.
+        self.push(host, 512 * MICRO, false)
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
-        powered(host, self.at.level, self.at.pos, micro, true)
+        self.push(host, micro, true)
     }
 
     fn pulsed(&self) -> bool {
@@ -697,18 +1128,37 @@ impl BlockEntityPart for PipeEntity {
         } else {
             tag.insert("wires".into(), Tag::ByteArray(Vec::new()));
         }
+        // The pipe's own state: its facing, filters, mode and paint. The server's table knows the
+        // kind (the block entity does not); a plain pipe has no such key at all.
+        let kind = match event.entity.nbt.get(&"kind".into()) {
+            Some(Tag::Byte(kind)) if (0..=16).contains(kind) => Some(*kind as u8),
+            _ => kind_at(event.pos),
+        };
+        if let Some(kind) = kind
+            && let Some(state) = behaviour::update_tag(&event.entity.nbt, kind)
+        {
+            tag.insert("i".into(), Tag::Compound(state));
+        }
         Some(tag)
     }
 
     fn block_entity_data_received(&self, host: &dyn ClientHost, event: &mut BlockEntityDataReceivedEvent<'_>) {
         plug::render::received(host, event.entity, &event.tag);
         if let Some(pos) = event.entity.position(host) {
+            behaviour::received(host, pos, &event.tag);
             client::wake(pos);
         }
     }
 
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let Some(player) = host.player(event.context.player) else { return };
+        let Some(level) = player.level(&*host) else { return };
+        let _ = menu::press(host, event, level);
+    }
+
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         client::submit(event.draw, event.pos);
     }
 }
@@ -728,10 +1178,16 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let entity = r.block_entity_type("pipe").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, PipeEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(pipe, PipeBlock);
+    filtered::register(r)?;
+    menu::register(r)?;
     plug::register(r);
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
         plug::mj_handler(at)
-            .or_else(|| (kind_of_state(host, state) == "wood_item").then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>))
+            .or_else(|| {
+                let kind = sim::material(kind_of_state(host, state));
+                (sim::MATERIALS[kind as usize].extracts || kind == sim::OBSIDIAN_ITEM)
+                    .then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
+            })
     });
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()
