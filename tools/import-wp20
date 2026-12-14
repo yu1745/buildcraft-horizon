@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Imports what work package 20 needs from BCCE and generates its declarations:
+# the architect/library models, the blueprint/template/schematic item models and textures,
+# the three GUI textures, loot tables and recipes, the two menus and the block states.
+# Language keys are appended, never replaced.
+#   tools/import-wp20 [--output DIR] [--force]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+localizations=$root/.build-localizations
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+    mkdir -p "$localizations"
+    [[ -d $localizations/.git ]] || git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
+
+# Every key with one of these prefixes, in both languages.
+mapfile -t lang < <(python3 -B - "$source/src/main/resources/assets/buildcraft/lang" "$localizations/buildcraft/lang" <<'PY'
+import json, sys, pathlib
+en = json.loads((pathlib.Path(sys.argv[1]) / "en_us.json").read_text(encoding="utf-8"))
+zh = json.loads((pathlib.Path(sys.argv[2]) / "zh_cn.json").read_text(encoding="utf-8"))
+prefixes = ("block.buildcraftbuilders.", "item.buildcraftbuilders.", "item.blueprint.",
+            "gui.buildcraftbuilders.library.", "block.architect.", "buildcraft.help.architect.",
+            "buildcraft.help.library.", "buildcraft.architect.",
+            "advancements.buildcraftbuilders.architect.")
+for key in sorted(en):
+    if key in zh and key.startswith(prefixes):
+        print(key)
+PY
+)
+
+selection=(
+    --model buildcraftbuilders:block/architect_off
+    --model buildcraftbuilders:block/architect_on
+    --model buildcraftbuilders:block/library
+    --model buildcraftbuilders:item/architect
+    --model buildcraftbuilders:item/library
+    --model buildcraftbuilders:item/snapshot/blueprint_clean
+    --model buildcraftbuilders:item/snapshot/blueprint_used
+    --model buildcraftbuilders:item/snapshot/template_clean
+    --model buildcraftbuilders:item/snapshot/template_used
+    --model buildcraftbuilders:item/schematic_single/clean
+    --model buildcraftbuilders:item/schematic_single/used
+    --texture buildcraftbuilders:gui/architect
+    --texture buildcraftbuilders:gui/electronic_library
+    --texture buildcraftbuilders:gui/electronic_library_legacy
+    --include data/buildcraftbuilders/loot_table/blocks/architect.json
+    --include data/buildcraftbuilders/loot_table/blocks/library.json
+    --include data/buildcraftbuilders/recipe/architect.json
+    --include data/buildcraftbuilders/recipe/library.json
+    --include data/buildcraftbuilders/recipe/blueprint.json
+    --include data/buildcraftbuilders/recipe/template.json
+    --include data/buildcraftbuilders/recipe/schematic_single.json
+)
+for key in "${lang[@]}"; do
+    selection+=(--lang-key "$key")
+done
+
+tmp=$(mktemp -d "$root/.build-wp20-import-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+"$root/tools/import-bcce" --output "$tmp" --report "$tmp/import-report.json" "${selection[@]}" "${args[@]}"
+# Copy the imported files in without clobbering anything another package already wrote.
+python3 -B - "$tmp" "$output" <<'PY'
+import json, pathlib, shutil, sys
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+skip = {".bc-import-manifest.json", ".bc-import.lock", ".bc-generated.json"}
+for path in src.rglob("*"):
+    if not path.is_file() or path.relative_to(src).as_posix() in skip:
+        continue
+    target = dst / path.relative_to(src)
+    if target.exists():
+        if path.relative_to(src).parts[:3] == ("assets", "buildcraft", "lang"):
+            old = json.loads(target.read_text(encoding="utf-8"))
+            new = json.loads(path.read_text(encoding="utf-8"))
+            changed = False
+            for key, value in new.items():
+                if key not in old:
+                    old[key] = value
+                    changed = True
+            if changed:
+                target.write_text(json.dumps(old, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        continue
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, target)
+PY
+python3 -B "$root/tools/wp20_assets.py" --output "$output"
+python3 -B "$root/tools/wp20_rules.py" --source "$source" --output "$output/assets/buildcraftbuilders/horizon"

@@ -5,6 +5,7 @@
 //! Joules, and wooden and stone item pipes.
 
 pub mod commands;
+pub mod builders;
 pub mod chunkload;
 pub mod compat;
 pub mod core;
@@ -32,6 +33,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
+        let ready = ready.and_then(|()| builders::register(r));
         let ready = ready.and_then(|()| compat::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
@@ -74,10 +76,12 @@ impl Hooks for BuildCraft {
         event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>,
     ) {
         core::register_model_properties(event);
+        builders::items::register_model_properties(event);
     }
 
     fn item_model_range_property(&self, _: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
         core::model_property(event);
+        builders::items::model_property(event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
@@ -143,6 +147,7 @@ impl Hooks for BuildCraft {
         transport::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
+        builders::tick(host);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
     }
@@ -150,6 +155,7 @@ impl Hooks for BuildCraft {
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
         core::marker::level_loaded(host, event.dimension);
         chunkload::loaded(host, event.dimension);
+        builders::level_loaded(host);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -172,6 +178,7 @@ impl Hooks for BuildCraft {
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         transport::stopping(host);
+        builders::flush(host);
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
@@ -182,6 +189,7 @@ impl Hooks for BuildCraft {
         factory::unloaded(None);
         chunkload::reset();
         core::marker::reset();
+        builders::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -194,6 +202,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
+        builders::library::client_reset();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -215,6 +224,7 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
+        builders::library::client_reset();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its

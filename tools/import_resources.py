@@ -309,7 +309,7 @@ def select(files, items, blocks, models, textures, includes, lang_keys, drop_pro
         names = load_json(content)
         wanted = sorted(key for key in lang_keys if key in names)
         translated.update(wanted)
-        if wanted or Path(path).stem == languages[0]:
+        if wanted or Path(path).stem == LOCALES[0]:
             chosen[Path(path)] = json_bytes({key: names[key] for key in wanted})
     pending = set(lang_keys) - translated
     if pending:
