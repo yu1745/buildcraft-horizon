@@ -173,7 +173,10 @@ class Game:
             self.wait(4)
 
     def look_at(self, point):
-        eye = self.status()["player"]["eye"]
+        player = self.status()["player"]
+        eye = player.get("eye")
+        if eye is None:
+            eye = [player["position"][0], player["position"][1] + 1.62, player["position"][2]]
         dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
         yaw = math.degrees(math.atan2(-dx, dz))
         pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
