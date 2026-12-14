@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|bake|wp17
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -68,6 +68,11 @@ statement() {
     rustc "$rustc" --edition 2024 --test "$root/tests/statement.rs" -o "$out/statement-tests"
     "$out/statement-tests"
 }
+# The distiller and heat exchanger rules (wp17).
+wp17() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp17.rs" -o "$out/wp17-tests"
+    "$out/wp17-tests"
+}
 # The bake tool as the importer runs it: five engine shells and the gate's 240 states.
 bake() {
     rm -rf -- "$out/bake-tool"
@@ -82,7 +87,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake) "$suite" ;;
+            engine|advance|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake|wp17) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -101,4 +106,5 @@ else
     chunk
     statement
     bake
+    wp17
 fi
