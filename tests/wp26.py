@@ -387,9 +387,9 @@ def robot_list(game):
         if "id" in item and "entity" in item:
             item["pos"] = vec(item["pos"])
             item["target"] = vec(item["target"]) if item.get("target", "none") != "none" else None
-        energy, capacity = item["energy"].split("/")
-        item["energy"] = int(float(energy))
-        item["capacity"] = int(float(capacity))
+            energy, capacity = item["energy"].split("/")
+            item["energy"] = int(float(energy))
+            item["capacity"] = int(float(capacity))
             robots.append(item)
     return robots
 
