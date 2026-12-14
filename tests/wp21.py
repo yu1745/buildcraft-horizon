@@ -37,6 +37,8 @@ BUILDER = "buildcraftbuilders:builder"
 BLUEPRINT = "buildcraftbuilders:blueprint"
 TEMPLATE = "buildcraftbuilders:template"
 SCHEMATIC = "buildcraftbuilders:schematic_single"
+MODULE = "buildcraftcore:redstone_control_module"
+WRENCH = "buildcraftcore:wrench"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 PARTS = {
     "probe": ("probe:", ("wp21-probe-",)),
@@ -439,7 +441,7 @@ def blueprint_box(state):
 def engine_pushed(game, pos):
     lines = game.command(f"data get block {pos[0]} {pos[1]} {pos[2]} Pushed")
     text = " ".join(lines)
-    match = re.search(r"Pushed:\s*(\d+)L", text)
+    match = re.search(r"(\d+)L", text)
     return int(match.group(1)) if match else None
 
 
@@ -1015,6 +1017,213 @@ def shortage(game, checks):
                 and all(text.startswith("minecraft:stone") for text in placed)
                 and left == {BLUEPRINT: 1},
                 f"state={state} placed={placed} left={left}")
+
+
+def use_item_on_builder(game, builder, face, item):
+    """Stand facing the builder, hold `item` and right click the builder."""
+    game.give(item, 1, select=True)
+    (dx, dz), _ = STAND_FOR[face]
+    game.stand(builder[0] + dx, TOP, builder[2] + dz)
+    hit = game.aim(builder, face)
+    if "block" not in hit:
+        raise SystemExit(f"could not aim at the builder at {builder}")
+    game.click()
+    game.wait(5)
+
+
+def inventory_count(game, item):
+    return game.raw("inventory", timeout=30)["counts"].get(item, 0)
+
+
+def energy(game, checks):
+    """A real engine charges the builder; the engine's push, received and spent all balance."""
+    game.new_world("energy")
+    source, size = (10, TOP, 0), (2, 1, 2)
+
+    def setup():
+        for x in (10, 11):
+            for z in (0, 1):
+                game.set(x, TOP, z, "minecraft:stone")
+
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=setup)
+    checks.that("energy: the 2x1x2 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    cells = [(x, y, z) for y in range(low[1], high[1] + 1)
+             for z in range(low[2], high[2] + 1) for x in range(low[0], high[0] + 1)]
+    debris = cells[0]
+    # Dirt on one target cell forces one break task: hardness 0.5 -> 32*(0.5+1) = 48 MJ
+    # target, at two progress per microMJ = 24 MJ actually withdrawn.
+    game.set(*debris, "minecraft:dirt")
+    supply(game, builder, "minecraft:stone", len(cells))
+    engine = (builder[0] + 1, TOP, builder[2])
+    signal = (engine[0], TOP, engine[2] + 1)
+    game.set(*engine, "buildcraftcore:engine[type=creative,facing=west]")
+    game.set(*signal, "minecraft:redstone_block")
+    expected = expected_place_spend(builder, cells) + 24_000_000
+    seen = ""
+    for _ in range(400):
+        game.wait(5)
+        seen = game.bc("builder", *builder)
+        if "done=true" in seen:
+            break
+    checks.that("energy: the engine-powered job completes and breaks the debris",
+                "done=true" in seen and "placed=4" in seen and "broken=1" in seen, seen)
+    # Cut the engine's signal, let any buffered stroke land, then read all three ledgers.
+    game.set(*signal, "minecraft:air")
+    game.wait(20)
+    state = builder_state(game, builder)
+    pushed = engine_pushed(game, engine)
+    engine_line = game.bc("engine", *engine)
+    received = int(state.get("received", "0"))
+    spent = int(state.get("spent", "0"))
+    battery = int(state.get("battery", "0"))
+    checks.that("energy: the engine paid exactly what the builder received",
+                pushed is not None and pushed > 0 and received == pushed
+                and f"pushed={pushed}" in engine_line,
+                f"pushed={pushed} received={received} engine={engine_line}")
+    checks.that("energy: the tasks spent exactly their placement and breaking cost",
+                spent == expected,
+                f"spent={spent} expected={expected} state={state}")
+    checks.that("energy: battery equals received minus spent",
+                battery == received - spent,
+                f"battery={battery} received={received} spent={spent}")
+    mj = game.command(f"bc mj {builder[0]} {builder[1]} {builder[2]}")[0]
+    checks.that("energy: the MJ capability reads the same stored charge",
+                f"mj={battery}/16000000000" in mj, mj)
+
+
+def pause(game, checks):
+    """The redstone module pauses work without charge; a signal resumes it."""
+    game.new_world("pause")
+    source, size = (10, TOP, 0), (2, 1, 2)
+
+    def setup():
+        for x in (10, 11):
+            for z in (0, 1):
+                game.set(x, TOP, z, "minecraft:stone")
+
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=setup)
+    checks.that("pause: the 2x1x2 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    use_item_on_builder(game, builder, face, MODULE)
+    state = game.block(*builder)
+    screen = game.status().get("screen")
+    checks.that("pause: the module installs by right click and no menu opens",
+                "redstone_module=true" in state and screen != "container",
+                f"state={state} screen={screen}")
+    game.wait(5)
+    builder_info = builder_state(game, builder)
+    checks.that("pause: with the module installed and no signal the builder is paused",
+                builder_info.get("paused") == "true" and builder_info.get("status") == "2",
+                builder_info)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 4)
+    game.wait(30)
+    builder_info = builder_state(game, builder)
+    checks.that("pause: a paused builder spends no energy and places nothing",
+                builder_info.get("paused") == "true" and builder_info.get("placed") == "0"
+                and builder_info.get("spent") == "0"
+                and builder_info.get("battery") == "16000000000",
+                builder_info)
+    signal = (builder[0] - 1, TOP, builder[2])
+    game.set(*signal, "minecraft:redstone_block")
+    wait_done(game, builder, checks, "pause")
+    state_after = builder_state(game, builder)
+    low, high = blueprint_box(state_after)
+    cells = [game.block(x, y, z) for y in range(low[1], high[1] + 1)
+             for z in range(low[2], high[2] + 1) for x in range(low[0], high[0] + 1)]
+    checks.that("pause: the signal resumes and completes the blueprint",
+                state_after.get("done") == "true" and state_after.get("placed") == "4"
+                and state_after.get("paused") == "false" and int(state_after.get("spent", "0")) > 0
+                and all(text.startswith("minecraft:stone") for text in cells),
+                f"state={state_after} cells={cells}")
+    # In survival the module is consumed when installed and returned when wrenched off.
+    game.command("gamemode survival")
+    game.wait(3)
+    game.empty_hand()
+    game.give(WRENCH)
+    hit = game.aim(builder, face)
+    game.click()
+    game.wait(5)
+    state = game.block(*builder)
+    checks.that("pause: a wrench removes the module and returns it in survival",
+                "redstone_module=false" in state and inventory_count(game, MODULE) == 1,
+                f"state={state} inventory={game.raw('inventory', timeout=30)['counts']}")
+    game.empty_hand()
+    game.give(MODULE)
+    game.aim(builder, face)
+    game.click()
+    game.wait(5)
+    state = game.block(*builder)
+    checks.that("pause: installing in survival consumes one module and claims the click",
+                "redstone_module=true" in state and inventory_count(game, MODULE) == 0
+                and game.status().get("screen") != "container",
+                f"state={state} inventory={game.raw('inventory', timeout=30)['counts']}")
+    game.empty_hand()
+    game.give(WRENCH)
+    game.aim(builder, face)
+    game.click()
+    game.wait(5)
+    checks.that("pause: wrenching the survival-installed module returns it",
+                "redstone_module=false" in game.block(*builder)
+                and inventory_count(game, MODULE) == 1,
+                f"state={game.block(*builder)} inventory={game.raw('inventory', timeout=30)['counts']}")
+
+    # Mid-job signal loss: an 8x8x8 job cannot finish on one battery, so removing the signal
+    # pauses it in flight and re-adding it (with recharge) finishes every cell.
+    game.command("gamemode creative")
+    game.wait(3)
+    game.new_world("pause-mid")
+    source2, size2 = (10, TOP, 0), (8, 8, 8)
+    hsh = scan_area(game, (20, TOP, 4), source2, size2, setup=lambda: game.command(
+        f"fill {source2[0]} {source2[1]} {source2[2]} "
+        f"{source2[0] + size2[0] - 1} {source2[1] + size2[1] - 1} {source2[2] + size2[2] - 1} minecraft:stone"))
+    checks.that("pause-mid: the 8x8x8 blueprint scans", hsh is not None, hsh)
+    builder2 = (0, TOP, 2)
+    face2 = place_builder(game, builder2, "south")
+    put_blueprint_in_builder(game, builder2, face2)
+    use_item_on_builder(game, builder2, face2, MODULE)
+    charge_full(game, builder2)
+    supply(game, builder2, "minecraft:stone", size2[0] * size2[1] * size2[2])
+    signal2 = (builder2[0] - 1, TOP, builder2[2])
+    game.set(*signal2, "minecraft:redstone_block")
+    moving = None
+    for _ in range(120):
+        game.wait(1)
+        candidate = builder_state(game, builder2)
+        if int(candidate.get("placed", "0")) > 0 and candidate.get("done") == "false":
+            moving = candidate
+            break
+    checks.that("pause-mid: the builder starts placing before the signal is cut",
+                moving is not None, moving)
+    game.set(*signal2, "minecraft:air")
+    game.wait(5)
+    before = builder_state(game, builder2)
+    game.wait(25)
+    after = builder_state(game, builder2)
+    checks.that("pause-mid: cutting the signal pauses work with no energy or progress change",
+                before.get("paused") == "true" and after.get("paused") == "true"
+                and after.get("done") == "false"
+                and before.get("placed") == after.get("placed")
+                and before.get("battery") == after.get("battery")
+                and before.get("spent") == after.get("spent"),
+                f"before={before} after={after}")
+    game.set(*signal2, "minecraft:redstone_block")
+    wait_done(game, builder2, checks, "pause-mid resume", keep_full=True)
+    final = builder_state(game, builder2)
+    low, high = blueprint_box(final)
+    corners = [game.block(x, y, z)
+               for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+    checks.that("pause-mid: restoring the signal finishes all 512 cells",
+                final.get("done") == "true" and final.get("placed") == "512"
+                and all(text.startswith("minecraft:stone") for text in corners),
+                f"state={final} corners={corners}")
 
 
 def main():

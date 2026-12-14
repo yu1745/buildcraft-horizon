@@ -420,6 +420,7 @@ struct Runtime {
     place_tasks: Vec<HostPlaceTask>,
     recheck: Vec<usize>,
     recheck_set: BTreeSet<usize>,
+    world_changes: Vec<Pos>,
     deferred_pending: BTreeSet<usize>,
     deferred_cursor: usize,
     failed_entities: BTreeSet<usize>,
@@ -471,6 +472,11 @@ impl Runtime {
         let delta = [pos[0] - offset[0], pos[1] - offset[1], pos[2] - offset[2]];
         let local = task::world_to_local(self.snapshot.size, self.turns, delta)?;
         snap::index_of(self.snapshot.size, local)
+    }
+
+    fn contains_world(&self, pos: Pos) -> bool {
+        let inside = (0..3).all(|axis| pos[axis] >= self.low[axis] && pos[axis] <= self.high[axis]);
+        inside && self.index_of_world(pos).is_some()
     }
 
     fn update_counts(&mut self, index: usize, next: u8) {
@@ -551,6 +557,17 @@ pub fn clear_at(dimension: &str, pos: Pos) {
 }
 
 pub fn block_changed(dimension: &str, pos: Pos) {
+    // Only a change inside a live builder's box can affect it. Ignoring everything else keeps
+    // fill commands and the builder's own placements from filling the queue and makes changes
+    // made before a builder existed irrelevant.
+    let relevant = RUNTIMES.lock().ok().is_some_and(|runtimes| {
+        runtimes
+            .iter()
+            .any(|((dim, _), runtime)| dim == dimension && runtime.contains_world(pos))
+    });
+    if !relevant {
+        return;
+    }
     if let Ok(mut changed) = CHANGED.lock() {
         if changed.len() < 8192 && !changed.iter().any(|(dim, at)| dim == dimension && *at == pos) {
             changed.push((dimension.to_owned(), pos));
@@ -589,18 +606,12 @@ pub fn world_tick(host: &mut dyn ServerHost) {
         Err(_) => return,
     };
     for ((dim, _), runtime) in runtimes.iter_mut().filter(|((dim, _), _)| *dim == dimension) {
-        if !runtime.check_results.is_empty() {
-            for pos in &batch {
-                if let Some(index) = runtime.index_of_world(*pos) {
-                    runtime.update_counts(index, task::CHECK_UNKNOWN);
-                    // A changed destination may be an active task target; its reservation must
-                    // not stay spent while the world is reclassified.
-                    runtime.cancel_tasks_at_world(*pos);
-                    runtime.deferred_pending.remove(&index);
-                    if runtime.recheck_set.insert(index) {
-                        runtime.recheck.push(index);
-                    }
-                }
+        if runtime.check_results.is_empty() {
+            continue;
+        }
+        for pos in &batch {
+            if runtime.contains_world(*pos) && runtime.world_changes.len() < 256 {
+                runtime.world_changes.push(*pos);
             }
         }
     }
@@ -968,6 +979,7 @@ fn init_runtime(
         place_tasks: Vec::new(),
         recheck: Vec::new(),
         recheck_set: BTreeSet::new(),
+        world_changes: Vec::new(),
         deferred_pending: BTreeSet::new(),
         deferred_cursor: 0,
         failed_entities: BTreeSet::new(),
@@ -2336,6 +2348,18 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
 }
 
 fn reset_for_base(runtime: &mut Runtime) {
+    let mut refund = 0i64;
+    for task in runtime.break_tasks.drain(..) {
+        refund = refund.saturating_add(task.reserved);
+    }
+    let draining: Vec<HostPlaceTask> = runtime.place_tasks.drain(..).collect();
+    for task in draining {
+        refund = refund.saturating_add(task.task.reserved);
+        runtime.release_place_reservation(&task);
+    }
+    if refund > 0 {
+        runtime.queue_power_refund(refund);
+    }
     runtime.positions = None;
     runtime.orders = None;
     runtime.orders_ready = false;
@@ -2349,10 +2373,9 @@ fn reset_for_base(runtime: &mut Runtime) {
     runtime.break_cursor = 0;
     runtime.place_cursor = 0;
     runtime.check_cursor = 0;
-    runtime.break_tasks.clear();
-    runtime.place_tasks.clear();
     runtime.recheck.clear();
     runtime.recheck_set.clear();
+    runtime.world_changes.clear();
     runtime.deferred_pending.clear();
     runtime.reserved_items.clear();
     runtime.reserved_fluids.clear();
@@ -2562,6 +2585,19 @@ fn tick_builder(
     let mut rt_owned = runtime.take().expect("runtime exists");
     let (changed, menu) = {
     let runtime = &mut rt_owned;
+    // Block changes are collected by `world_tick` and applied here, where the runtime's
+    // battery and task reservations are written back to the block entity at the end of the
+    // tick. Refunds for cancelled tasks therefore survive the next tick's NBT read.
+    for pos in std::mem::take(&mut runtime.world_changes) {
+        if let Some(index) = runtime.index_of_world(pos) {
+            runtime.update_counts(index, task::CHECK_UNKNOWN);
+            runtime.cancel_tasks_at_world(pos);
+            runtime.deferred_pending.remove(&index);
+            if runtime.recheck_set.insert(index) {
+                runtime.recheck.push(index);
+            }
+        }
+    }
     let mut config_changed = false;
     let now_need_material = flag(nbt, NEED_MATERIAL, runtime.need_material);
     let now_can_rotate = flag(nbt, CAN_ROTATE, runtime.can_rotate);
@@ -2859,25 +2895,7 @@ fn return_module_item(
         return;
     };
     let stack = ItemStack::of(key);
-    let mut returned = false;
-    if let Some(slots) = player.inventory_slots(&*host) {
-        for (slot, existing) in &slots {
-            if existing.item() == key && existing.count() < host.max_stack_size(key).unwrap_or(64) {
-                let mut next = existing.clone();
-                let _ = next.set_count(next.count() + 1);
-                if player.set_inventory_slot(&mut *host, *slot, Some(next)).is_ok() {
-                    returned = true;
-                    break;
-                }
-            }
-        }
-        if !returned && let Some((slot, _)) = slots.iter().find(|(index, stack)| *index < 36 && stack.count() == 0) {
-            if player.set_inventory_slot(&mut *host, *slot, Some(stack.clone())).is_ok() {
-                returned = true;
-            }
-        }
-    }
-    if !returned {
+    if player.give_stack(&mut *host, stack.clone()).is_err() {
         let _ = level.spawn_item(
             host,
             f64::from(at[0]) + 0.5,
@@ -3190,14 +3208,16 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
             runtime.low,
             runtime.high,
             runtime.debug_skip.clone(),
+            runtime.break_tasks.iter().map(|task| format!("{},{},{}:{}:{}", task.pos[0], task.pos[1], task.pos[2], task.power, task.reserved)).collect::<Vec<_>>().join(";"),
+            runtime.place_tasks.iter().map(|task| format!("{},{},{}:{}:{}", task.task.pos[0], task.task.pos[1], task.task.pos[2], task.task.power, task.task.reserved)).collect::<Vec<_>>().join(";"),
         )
     }));
     if let Some(r) = runtime {
         return format!(
-            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} to_break={} to_place={} need_material={} can_rotate={} can_excavate={} low=[{},{},{}] high=[{},{},{}] skip={}",
+            "kind={} status={} paused={} done={} battery={} capacity={} received={} spent={} reserved={} pending_refund={} base_index={} bases={} placed={} broken={} break_tasks={} place_tasks={} deferred={} unknown={} correct={} cells={} to_break={} to_place={} need_material={} can_rotate={} can_excavate={} low=[{},{},{}] high=[{},{},{}] skip={} bt=[{}] pt=[{}]",
             match r.0 { Kind::Blueprint => "blueprint", Kind::Template => "template" },
             r.1, r.2, r.3, r.4, r.5, r.6, r.7, r.8, r.9, r.10, r.11, r.12, r.13, r.14, r.15, r.16, r.17, r.18, r.19, r.20, r.21, r.22, r.23, r.24,
-            r.25[0], r.25[1], r.25[2], r.26[0], r.26[1], r.26[2], r.27
+            r.25[0], r.25[1], r.25[2], r.26[0], r.26[1], r.26[2], r.27, r.28, r.29
         );
     }
     let Some(level) = host.level(&dimension) else { return "none".into() };
