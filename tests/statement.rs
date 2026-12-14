@@ -214,6 +214,25 @@ fn the_old_filtered_buffer_tags_read_as_the_inventory_level_trigger() {
 }
 
 #[test]
+fn every_statement_has_its_imported_icon_and_keys_in_both_languages() {
+    register_core();
+    // `file!()` is the absolute path tests/host.sh passes to rustc, so its parent's parent is
+    // the module root.
+    let root = std::path::Path::new(file!()).parent().unwrap().parent().unwrap();
+    let english = std::fs::read_to_string(root.join("assets/buildcraft/lang/en_us.json")).unwrap();
+    let chinese = std::fs::read_to_string(root.join("assets/buildcraft/lang/zh_cn.json")).unwrap();
+    for statement in statements() {
+        let icon = statement.icon();
+        let path = icon.split_once(':').map(|(_, path)| path).unwrap_or(icon);
+        let texture = root.join("assets/buildcraftcore/textures").join(format!("{path}.png"));
+        assert!(texture.is_file(), "{} has no icon at {}", statement.id(), texture.display());
+        let key = format!("\"{}\"", statement.description_key());
+        assert!(english.contains(&key), "{} has no English key {}", statement.id(), statement.description_key());
+        assert!(chinese.contains(&key), "{} has no Chinese key {}", statement.id(), statement.description_key());
+    }
+}
+
+#[test]
 fn a_parameter_click_puts_the_cursor_item_in_and_takes_it_out_without_touching_the_cursor() {
     register_core();
     let stack_param = Parameter::Stack(StackParam::empty());
