@@ -19,8 +19,19 @@ pub fn property(host: &dyn ServerHost, level: LevelRef, pos: Pos, key: &str) -> 
     level.block_state(host, pos).and_then(|state| state.property(&states, key).ok().flatten()).map(str::to_owned)
 }
 
+/// A compound's `key` without allocating a Java string per lookup (the SDK's own key buffer is
+/// private): compare the stored UTF-16 units to the key's ASCII bytes.
+fn field<'a>(nbt: &'a Compound, key: &str) -> Option<&'a Tag> {
+    let bytes = key.as_bytes();
+    nbt.iter().find_map(|(name, tag)| {
+        (name.0.len() == bytes.len()
+            && name.0.iter().zip(bytes).all(|(unit, byte)| *unit == u16::from(*byte)))
+            .then_some(tag)
+    })
+}
+
 pub fn long(nbt: &Compound, key: &str) -> i64 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Long(value)) => *value,
         Some(Tag::Int(value)) => i64::from(*value),
         _ => 0,
@@ -28,38 +39,65 @@ pub fn long(nbt: &Compound, key: &str) -> i64 {
 }
 
 pub fn int(nbt: &Compound, key: &str) -> i32 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Int(value)) => *value,
         _ => 0,
     }
 }
 
 pub fn float(nbt: &Compound, key: &str) -> f32 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Float(bits)) => f32::from_bits(*bits),
         _ => 0.0,
     }
 }
 
 pub fn double(nbt: &Compound, key: &str) -> Option<f64> {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Double(bits)) => Some(f64::from_bits(*bits)),
         _ => None,
     }
 }
 
 pub fn byte(nbt: &Compound, key: &str) -> i8 {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::Byte(value)) => *value,
         _ => 0,
     }
 }
 
 pub fn text(nbt: &Compound, key: &str) -> Option<String> {
-    match nbt.get(&key.into()) {
+    match field(nbt, key) {
         Some(Tag::String(value)) => value.to_string().ok(),
         _ => None,
     }
+}
+
+/// A stable hash of `text`, for comparing a saved owner name without allocating one per tick.
+fn text_hash_units(text: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for unit in text.encode_utf16() {
+        hash ^= u64::from(unit);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// The hash of a compound's string `key` (`0` when it is absent), without building the string.
+pub fn text_hash(nbt: &Compound, key: &str) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    if let Some(Tag::String(value)) = field(nbt, key) {
+            for unit in &value.0 {
+                hash ^= u64::from(*unit);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+    }
+    hash
+}
+
+/// The same hash for a plain string.
+pub fn text_hash_of(text: &str) -> u64 {
+    text_hash_units(text)
 }
 
 pub fn put(nbt: &mut Compound, key: &str, value: Tag) {

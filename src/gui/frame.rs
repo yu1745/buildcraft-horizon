@@ -49,6 +49,18 @@ pub trait Menu: Sync {
     fn name(&self) -> &'static str;
     /// The panel's size, width then height.
     fn size(&self) -> [f32; 2];
+    /// The panel size to draw and hang ledgers from, when its real panel differs from the
+    /// screen's box (dispatcher menus). Defaults to [`Self::size`].
+    fn panel(&self, data: &[i32]) -> [f32; 2] {
+        let _ = data;
+        self.size()
+    }
+    /// Where the panel is drawn from the screen's box: a type whose panel is shorter but keeps
+    /// the same screen, such as the Stirling engine in the shared engine screen.
+    fn shift(&self, data: &[i32]) -> [f32; 2] {
+        let _ = data;
+        [0.0, 0.0]
+    }
     /// Where the player's inventory rows start in the panel: BCCE's `addFullPlayerInventory`,
     /// which a few menus place elsewhere than the usual 82 rows above the bottom.
     fn inventory_y(&self) -> f32 {
@@ -278,6 +290,8 @@ pub struct Client {
     menu: &'static dyn Menu,
     session: Option<crate::gui::menu::Session>,
     origin: [f32; 2],
+    panel: [f32; 2],
+    shift: [f32; 2],
     screen: [f32; 2],
     elements: Vec<Element>,
     tips: Vec<(Rect, Tip)>,
@@ -302,6 +316,8 @@ impl Client {
             menu,
             session,
             origin: [0.0, 0.0],
+            panel: menu.size(),
+            shift: [0.0, 0.0],
             screen: [0.0, 0.0],
             elements: Vec::new(),
             tips: Vec::new(),
@@ -317,7 +333,11 @@ impl Client {
     }
 
     fn panel(&self) -> [f32; 2] {
-        self.menu.size()
+        self.panel
+    }
+
+    fn panel_origin(&self) -> [f32; 2] {
+        [self.origin[0] + self.shift[0], self.origin[1] + self.shift[1]]
     }
 
     /// The control at `at` (from the panel's top left), the last drawn first.
@@ -392,7 +412,7 @@ impl<'a> Ui<'a> {
 
     /// The panel's top left on screen.
     pub fn origin(&self) -> [f32; 2] {
-        self.client.origin
+        self.client.panel_origin()
     }
 
     /// The translations of `keys`, gathered now: a closure cannot use `self` while a control does.
@@ -403,7 +423,8 @@ impl<'a> Ui<'a> {
     /// The pointer, from the panel's top left.
     pub fn mouse(&self) -> [f32; 2] {
         let [x, y] = self.host.cursor();
-        [x - self.client.origin[0], y - self.client.origin[1]]
+        let origin = self.client.panel_origin();
+        [x - origin[0], y - origin[1]]
     }
 
     /// The screen's size.
@@ -422,17 +443,18 @@ impl<'a> Ui<'a> {
     }
 
     pub fn sprite_tinted(&mut self, rect: Rect, name: &str, src: [f32; 4], tint: Option<u32>) {
-        let _ = self.draw.sprite(name, src, rect.on_screen(self.client.origin), tint);
+        let _ = self.draw.sprite(name, src, rect.on_screen(self.client.panel_origin()), tint);
     }
 
     /// A flat rectangle, 0xAARRGGBB.
     pub fn fill(&mut self, rect: Rect, colour: u32) {
-        self.draw.fill(rect.on_screen(self.client.origin), colour);
+        self.draw.fill(rect.on_screen(self.client.panel_origin()), colour);
     }
 
     /// A line of text with its top left at `at`.
     pub fn text(&mut self, at: [f32; 2], text: &str, colour: u32, shadow: bool) {
-        self.draw.text(text, [self.client.origin[0] + at[0], self.client.origin[1] + at[1]], colour, shadow);
+        let origin = self.client.panel_origin();
+        self.draw.text(text, [origin[0] + at[0], origin[1] + at[1]], colour, shadow);
     }
 
     /// A line of text at `rect`'s top left.
@@ -455,7 +477,7 @@ impl<'a> Ui<'a> {
     /// Draws what `inside` draws cut to `rect` (`GuiGraphics.enableScissor`): a list that scrolls,
     /// a viewport.
     pub fn clip<R>(&mut self, rect: Rect, inside: impl FnOnce(&mut Self) -> R) -> R {
-        let clipped = self.draw.push_clip(rect.on_screen(self.client.origin)).is_ok();
+        let clipped = self.draw.push_clip(rect.on_screen(self.client.panel_origin())).is_ok();
         let drawn = inside(self);
         if clipped {
             let _ = self.draw.pop_clip();
@@ -498,7 +520,7 @@ impl<'a> Ui<'a> {
                 self.sprite(rect, sheet, src);
             }
             Look::Vanilla => {
-                let _ = self.draw.widget_button(rect.on_screen(self.client.origin), &Text::literal(button.text.clone()), button.enabled, hovered && button.enabled);
+                let _ = self.draw.widget_button(rect.on_screen(self.client.panel_origin()), &Text::literal(button.text.clone()), button.enabled, hovered && button.enabled);
             }
         }
         self.client.elements.push(Element { id, rect, kind: Kind::Button { look, button } });
@@ -510,7 +532,8 @@ impl<'a> Ui<'a> {
         if let Some(stack) = &stack {
             let count = stack.count();
             let text = (count > 1).then(|| count.to_string());
-            self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+            let origin = self.client.panel_origin();
+            self.draw.gui_draw_item_with(stack, [origin[0] + rect.x, origin[1] + rect.y], text.as_deref());
         }
         self.client.elements.push(Element { id, rect, kind: Kind::Ghost { stack } });
     }
@@ -530,7 +553,8 @@ impl<'a> Ui<'a> {
         if let Some(stack) = &stack {
             let count = stack.count();
             let text = (count > 1).then(|| count.to_string());
-            self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+            let origin = self.client.panel_origin();
+            self.draw.gui_draw_item_with(stack, [origin[0] + rect.x, origin[1] + rect.y], text.as_deref());
         }
         self.client.elements.push(Element { id: Id(0), rect, kind: Kind::Preview { stack } });
     }
@@ -555,7 +579,8 @@ impl<'a> Ui<'a> {
     pub fn item(&mut self, rect: Rect, stack: &ItemStack) {
         let count = stack.count();
         let text = (count > 1).then(|| count.to_string());
-        self.draw.gui_draw_item_with(stack, [self.client.origin[0] + rect.x, self.client.origin[1] + rect.y], text.as_deref());
+        let origin = self.client.panel_origin();
+        self.draw.gui_draw_item_with(stack, [origin[0] + rect.x, origin[1] + rect.y], text.as_deref());
     }
 
     /// `GuiElementStatement`: a statement slot, its icon, and a padlock when it cannot change.
@@ -701,7 +726,7 @@ impl<'a> Ui<'a> {
     /// A text field (`EditBox`): one line, up to `max_len` characters. Click in it to type, Enter
     /// sends it to the server ([`Menu::typed`]). What has been typed so far.
     pub fn field(&mut self, id: Id, rect: Rect, max_len: usize) -> String {
-        let on_screen = rect.on_screen(self.client.origin);
+        let on_screen = rect.on_screen(self.client.panel_origin());
         let widget = match self.client.state.field_ids.get(&id) {
             Some(widget) => *widget,
             None => {
@@ -770,7 +795,7 @@ impl<'a> Ui<'a> {
             while y < rect.bottom() {
                 let mut x = rect.x;
                 while x < rect.right() {
-                    let origin = ui.client.origin;
+                    let origin = ui.client.panel_origin();
                     ui.draw.fluid(fluid, [origin[0] + x, origin[1] + y], 16.0);
                     x += 16.0;
                 }
@@ -806,7 +831,7 @@ impl<'a> Ui<'a> {
         let Ui { draw, host, client, data: _ } = self;
         let selected = client.selected.clone();
         // `availableHelpTextWidth()`: to the narrower of 150 and what the screen has on this side.
-        let room = available_width(Side::Left.anchor_x(client.origin, client.panel()), client.screen[0], false, CLOSED_WIDTH);
+        let room = available_width(Side::Left.anchor_x(client.panel_origin(), client.panel()), client.screen[0], false, CLOSED_WIDTH);
         let width = text_width(room, 150.0);
         let translate = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
         let mut measure = |text: &str| draw.text_width(text);
@@ -869,7 +894,7 @@ impl<'a> Ui<'a> {
         }
         client.state.seen.clear();
         let _ = client.state.fields.draw(&mut **draw, *host, host.cursor());
-        let (origin, panel, screen) = (client.origin, client.panel(), client.screen);
+        let (origin, panel, screen) = (client.panel_origin(), client.panel(), client.screen);
         let ledgers = std::mem::take(&mut client.ledgers);
         client.shown.show(ledgers);
         client.shown.measure(&**draw, origin, panel, screen);
@@ -892,6 +917,8 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2],
     let first = known.is_none();
     let mut client = known.unwrap_or_else(|| Client::new(menu, session));
     client.origin = origin;
+    client.panel = menu.panel(data);
+    client.shift = menu.shift(data);
     client.screen = draw.size();
     client.elements.clear();
     client.tips.clear();
@@ -915,17 +942,18 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2],
 /// outlines and the ghost slots the pointer is on.
 pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     let Some(client) = take() else { return };
-    let at = [host.cursor()[0] - client.origin[0], host.cursor()[1] - client.origin[1]];
+    let origin = client.panel_origin();
+    let at = [host.cursor()[0] - origin[0], host.cursor()[1] - origin[1]];
     if client.shown.draws_open(HELP_KEY) {
         // Every control with help is outlined; the one explained more so (`help_split`'s quadrants).
         for help in &client.helps {
             let selected = client.selected.as_ref().is_some_and(|selected| help::same_target(help, selected));
-            highlight(draw, selected, help.rect.contains(at), help.rect.on_screen(client.origin), help.colour);
+            highlight(draw, selected, help.rect.contains(at), help.rect.on_screen(origin), help.colour);
         }
     }
     for element in &client.elements {
         if matches!(element.kind, Kind::Ghost { stack: Some(_) } | Kind::Preview { stack: Some(_) }) && element.rect.contains(at) {
-            draw.fill(element.rect.on_screen(client.origin), 0x70_ff_ff_ff);
+            draw.fill(element.rect.on_screen(origin), 0x70_ff_ff_ff);
         }
     }
     if let Some(drag) = &client.statement_drag {
@@ -999,12 +1027,14 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
     let mut client = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8))?;
     let session = crate::gui::menu::session(host);
     let hit = (client.session == session).then(|| {
+        let panel_at = [at[0] - client.shift[0], at[1] - client.shift[1]];
+        let origin = client.panel_origin();
         let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
-        if let Some(key) = client.shown.click(screen_at, client.origin, client.panel(), client.screen) {
+        if let Some(key) = client.shown.click(screen_at, origin, client.panel(), client.screen) {
             remember(key, client.shown.get(key).is_some_and(|(_, open)| open.is_open()));
             return Some(0);
         }
-        let found = client.element_at(at)?.clone();
+        let found = client.element_at(panel_at)?.clone();
         let click = client.state.click.take().unwrap_or_else(|| Click::from_right(right));
         let carried = host
             .screen_menu()
@@ -1021,7 +1051,7 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
             }
             Kind::Ghost { .. } => Some(widget::encode(found.id, click)),
             Kind::Scroll { scroll, .. } if scroll.scrollable() => {
-                client.state.offsets.insert(found.id, scroll.at(at[1] - found.rect.y));
+                client.state.offsets.insert(found.id, scroll.at(panel_at[1] - found.rect.y));
                 Some(0)
             }
             Kind::Preview { .. } => None,
@@ -1107,22 +1137,24 @@ fn param_tooltip(host: &dyn ClientHost, param: &crate::statement::core::Paramete
 pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, menu: &'static dyn Menu) {
     let Some(client) = take().filter(|client| std::ptr::eq(client.menu as *const dyn Menu as *const u8, menu as *const dyn Menu as *const u8)) else { return };
     if client.session == crate::gui::menu::session(host) {
+        let panel_at = [at[0] - client.shift[0], at[1] - client.shift[1]];
+        let origin = client.panel_origin();
         let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
-        client.shown.tooltip(screen_at, client.origin, client.panel(), client.screen, lines);
-        if let Some(stack) = client.element_at(at).and_then(|element| match &element.kind {
+        client.shown.tooltip(screen_at, origin, client.panel(), client.screen, lines);
+        if let Some(stack) = client.element_at(panel_at).and_then(|element| match &element.kind {
             Kind::Ghost { stack } | Kind::Preview { stack } => stack.as_ref(),
             _ => None,
         }) {
             lines.push(host.hover_name(stack));
         }
-        if let Some(choice) = client.popup.as_ref().and_then(|popup| popup.choice_at(at)) {
+        if let Some(choice) = client.popup.as_ref().and_then(|popup| popup.choice_at(panel_at)) {
             // `GuiElementStatementVariant.addToolTips`: the candidates too, not just the slots.
             match choice {
                 Choice::Statement(Some(wrapper)) => wrapper_tooltip(host, wrapper, lines),
                 Choice::Param(Some(param)) => param_tooltip(host, param, lines),
                 _ => {}
             }
-        } else if let Some(element) = client.element_at(at) {
+        } else if let Some(element) = client.element_at(panel_at) {
             match &element.kind {
                 Kind::Statement { wrapper: Some(wrapper), .. } => {
                     wrapper_tooltip(host, wrapper, lines);
@@ -1134,7 +1166,7 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
             }
         }
         let tr = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
-        if let Some((_, tip)) = client.tips.iter().rev().find(|(rect, _)| rect.contains(at)) {
+        if let Some((_, tip)) = client.tips.iter().rev().find(|(rect, _)| rect.contains(panel_at)) {
             lines.extend(tip.line(&tr).split('\n').map(str::to_owned));
         }
     }
@@ -1153,7 +1185,8 @@ pub mod input {
         let Some(mut client) = take() else { return false };
         client.state.click = Some(Click::from_press(button, modifiers));
         client.state.held = None;
-        let at = [mouse[0] - client.origin[0], mouse[1] - client.origin[1]];
+        let origin = client.panel_origin();
+        let at = [mouse[0] - origin[0], mouse[1] - origin[1]];
         if client.popup.is_some() && !client.elements.iter().any(|element| element.rect.contains(at) && matches!(element.kind, Kind::StatementChoice { .. })) {
             client.popup = None;
         }
@@ -1195,7 +1228,8 @@ pub mod input {
     /// when the press it ends was: a release the screen took ends what it began.
     pub fn released(_host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32) -> bool {
         let Some(mut client) = take() else { return false };
-        let at = [screen.mouse[0] - client.origin[0], screen.mouse[1] - client.origin[1]];
+        let origin = client.panel_origin();
+        let at = [screen.mouse[0] - origin[0], screen.mouse[1] - origin[1]];
         if let Some(popup) = client.popup.take() {
             if let Some(choice) = popup.choice_at(at).cloned() {
                 crate::statement::wire::pick(popup.target.0, &choice);
@@ -1239,7 +1273,8 @@ pub mod input {
     /// `screen_mouse_scrolled_pre`: the wheel turns the scrollbar whose list the pointer is on.
     pub fn scrolled(mouse: [f32; 2], delta: [f64; 2]) -> bool {
         let Some(mut client) = take() else { return false };
-        let at = [mouse[0] - client.origin[0], mouse[1] - client.origin[1]];
+        let origin = client.panel_origin();
+        let at = [mouse[0] - origin[0], mouse[1] - origin[1]];
         let Some(element) = client.elements.iter().rev().find(|element| matches!(&element.kind, Kind::Scroll { wheel, scroll } if wheel.contains(at) && scroll.scrollable())) else {
             give(client);
             return false;
@@ -1259,7 +1294,8 @@ pub mod input {
         // The statement demo's diagnostic key: open the popup of the slot under the pointer
         // without a press, so a screenshot can compare the open popup with BCCE's texture.
         if key == "key.keyboard.f6" && client.menu.name() == crate::statement::menu::MENU {
-            let at = [host.cursor()[0] - client.origin[0], host.cursor()[1] - client.origin[1]];
+            let origin = client.panel_origin();
+            let at = [host.cursor()[0] - origin[0], host.cursor()[1] - origin[1]];
             if let Some(element) = client.element_at(at).cloned() {
                 match &element.kind {
                     Kind::Statement { options, .. } => {
@@ -1323,7 +1359,7 @@ impl Client {
         let Some((id, grab)) = self.state.drag.filter(|_| button == 0) else { return false };
         let Some(element) = self.elements.iter().find(|element| element.id == id) else { return false };
         let Kind::Scroll { scroll, .. } = &element.kind else { return false };
-        let offset = scroll.at_offset(mouse[1] - self.origin[1] - element.rect.y, grab);
+        let offset = scroll.at_offset(mouse[1] - self.panel_origin()[1] - element.rect.y, grab);
         self.state.offsets.insert(id, offset);
         true
     }

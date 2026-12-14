@@ -101,32 +101,51 @@ fn probe(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     Ok(format!("kind={kind} conn=[{sides}]items={} {listed}", items.len()))
 }
 
-/// What the server holds for the engine at `pos`.
-fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
-    let name = host.dimension();
-    let level = host.level(name).ok_or("no level")?;
-    let (kind, facing) = energy::placed(&*host, level, pos).ok_or("no engine there")?;
+/// What the server holds for the engine at `pos` in `level`.
+fn engine_line(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> Answer {
+    let (kind, _) = energy::placed(&*host, level, pos).ok_or("no engine there")?;
     let entity = host.block_entity(level, pos).ok_or("no engine there")?;
-    let nbt = entity.data(host).ok_or("no engine there")?;
+    let view = energy::view(host, level, name, pos).ok_or("no engine there")?;
     let mut line = format!(
-        "type={kind} facing={} heat={:.2} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} signal={} owner={:?} frozen={}",
-        util::SIDES[facing],
-        util::double(&nbt, "Heat").unwrap_or(0.0),
-        util::long(&nbt, "Power"),
-        util::long(&nbt, "Output"),
-        util::float(&nbt, "Progress"),
-        util::int(&nbt, "Part"),
-        util::byte(&nbt, "Pumping"),
-        util::int(&nbt, "Stage"),
-        util::int(&nbt, "Burn"),
-        util::int(&nbt, "Total"),
+        "type={kind} facing={} heat={:.4} power={} output={} progress={:.3} part={} pumping={} stage={} burn={}/{} paid={:.4} active={}/{} ticks={} gen={} pushed={} signal={} manual={} penalty={} pending={:.4} blocked={} owner={:?} frozen={} biome={:.3}",
+        util::SIDES[view.facing],
+        view.engine.heat,
+        view.engine.power,
+        view.engine.output,
+        view.engine.progress,
+        view.engine.part,
+        u8::from(view.engine.pumping),
+        view.engine.stage as i32,
+        view.engine.burn_time,
+        view.engine.total_burn_time,
+        view.engine.paid_ticks,
+        view.engine.active_power,
+        view.engine.active_heat,
+        view.engine.stats.ticks,
+        view.engine.stats.generated,
+        view.engine.stats.pushed,
         u8::from(level.has_neighbor_signal(host, pos)),
-        util::text(&nbt, "Owner"),
-        u8::from(energy::is_frozen(pos)),
+        u8::from(view.manual),
+        view.engine.penalty_cooling,
+        view.engine.residue_mb,
+        u8::from(view.engine.residue_blocked),
+        Some(view.owner.clone()),
+        u8::from(energy::is_frozen(name, pos)),
+        view.biome,
     );
     if kind == "stone" {
         let fuel = entity.item_slot(host, 0).ok().flatten().map_or("none".to_owned(), |stack| format!("{:?}x{}", stack.item(), stack.count()));
         let _ = write!(line, " fuel={fuel}");
+    }
+    if kind == "iron" {
+        let [fuel, coolant, residue] = energy::tank_levels(host, pos);
+        let _ = write!(line, " fuel={}:{} coolant={}:{} residue={}:{}", fuel.0, fuel.1, coolant.0, coolant.1, residue.0, residue.1);
+    }
+    if kind == "fe" {
+        let _ = write!(line, " fe={} index={}", view.engine.current_fe, view.engine.output_index);
+    }
+    if kind == "creative" {
+        let _ = write!(line, " index={}", view.engine.output_index);
     }
     Ok(line)
 }
@@ -431,10 +450,53 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             }),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
-        "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
+        "engine" => (|| {
+            let name = event.command.dimension.id(&*host).ok_or("no level")?;
+            let level = host.level(&name).ok_or("no level")?;
+            let pos = block_pos(argument("pos"))?;
+            engine_line(host, level, &name, pos)
+        })(),
+        "tank" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            let index = integer(argument("index"))?.max(0) as usize;
+            let fluid = word(argument("fluid"))?.to_owned();
+            let fluid = match fluid.as_str() {
+                "empty" | "-" => "minecraft:empty".to_owned(),
+                "water" => "minecraft:water".to_owned(),
+                name if name.contains(':') => name.to_owned(),
+                name if crate::fluid::table::FLUIDS.iter().any(|known| known.name() == name) => {
+                    format!("buildcraftenergy:{name}")
+                }
+                name => name.to_owned(),
+            };
+            let amount = integer(argument("amount"))?;
+            energy::set_tank(host, pos, index, &fluid, amount).then_some("tank set".to_owned()).ok_or_else(|| "no such tank".to_owned())
+        })(),
+        "boom" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            let radius = integer(argument("radius"))? as f32;
+            let level = level(host)?;
+            let [x, y, z] = pos.map(|value| f64::from(value) + 0.5);
+            level
+                .explode(
+                    host,
+                    None,
+                    [x, y, z],
+                    radius,
+                    false,
+                    ExplosionInteraction::Block,
+                    ExplosionSettings {
+                        calculator: Some(ExplosionCalculator { explodes_blocks: true, damages_entities: true, knockback_multiplier: None, immune_blocks: None }),
+                        ..ExplosionSettings::default()
+                    },
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            Ok("boomed".to_owned())
+        })(),
         "freeze" => block_pos(argument("pos")).map(|pos| {
-            energy::set_frozen(pos, !energy::is_frozen(pos));
-            format!("{pos:?} {}", if energy::is_frozen(pos) { "frozen" } else { "running" })
+            let name = host.dimension();
+            energy::set_frozen(name, pos, !energy::is_frozen(name, pos));
+            format!("{pos:?} {}", if energy::is_frozen(name, pos) { "frozen" } else { "running" })
         }),
         "marker" => match event.command.literals.get(2).map(String::as_str) {
             Some("line") => (|| -> Answer {
@@ -483,8 +545,18 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             _ => Ok(crate::core::marker::describe_boxes(&*host)),
         },
         "map" => map_line(host),
-        // The advancement criteria the game granted to this world, for the acceptance checks.
-        "advancement" => Ok(crate::core::marker::advancements()),
+        // The advancement criteria the game told the mod about, and the acting player's saved
+        // progress: a code trigger is written through `player.set_advancements`, which replaces
+        // the whole progress map without firing a criterion-progress event.
+        "advancement" => {
+            let events = crate::core::marker::advancements();
+            let saved = host
+                .players()
+                .acting_player()
+                .and_then(|player| player.advancements(&*host))
+                .unwrap_or_default();
+            Ok(format!("{events} saved={saved}"))
+        }
         "chunk" => match event.command.literals.get(2).map(String::as_str) {
             Some("list") => Ok(crate::chunkload::describe(host.dimension())),
             Some("orphan") => (|| -> Answer {
@@ -607,6 +679,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe dir <pos:block_pos> <side:word>",
         "bc trace",
         "bc engine <pos:block_pos>",
+        "bc tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",
         "bc mj fe <pos:block_pos> <amount:integer>",

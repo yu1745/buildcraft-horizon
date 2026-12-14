@@ -16,6 +16,10 @@ engine() {
     rustc "$rustc" --edition 2024 --test "$root/tests/engine.rs" -o "$out/engine-tests"
     "$out/engine-tests"
 }
+advance() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/advance.rs" -o "$out/advance-tests"
+    "$out/advance-tests"
+}
 transport() {
     rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
     "$out/transport-tests"
@@ -78,12 +82,13 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake) "$suite" ;;
+            engine|advance|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
 else
     engine
+    advance
     transport
     plug
     models

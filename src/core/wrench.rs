@@ -55,6 +55,13 @@ impl ItemPart for Wrench {
             HostSide::Server(host) => {
                 let player = host.player(event.player)?;
                 let level = player.level(host)?;
+                let name = level.dimension().id(&*host);
+                if let Some(name) = name
+                    && crate::energy::view(host, level, &name, event.pos)
+                        .is_some_and(|view| view.engine.stage == crate::energy::engine::Stage::Overheat)
+                {
+                    let _ = crate::energy::advance::grant_player(host, player, "buildcraftenergy:to_much_power");
+                }
                 let outcome = rotate::rotate(host, level, event.pos);
                 if outcome != Outcome::Pass {
                     play_slide_sound(host, level, event.pos, outcome);

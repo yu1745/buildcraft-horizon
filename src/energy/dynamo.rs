@@ -119,6 +119,7 @@ impl Dynamo {
             Stage::Yellow => 2,
             Stage::Red => 3,
             Stage::Overheat => 4,
+            Stage::Black => 5,
         }
     }
 
@@ -129,7 +130,7 @@ impl Dynamo {
             Stage::Green => 0.05,
             Stage::Yellow => 0.06,
             Stage::Red => 0.07,
-            Stage::Overheat => 0.0,
+            Stage::Overheat | Stage::Black => 0.0,
         }
     }
 

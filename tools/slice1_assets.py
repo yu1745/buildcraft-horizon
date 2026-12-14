@@ -382,7 +382,7 @@ def generate(source, baked):
     files[Path("assets/buildcraftcore/blockstates/engine.json")] = json_bytes({"variants": states})
     files[Path("data/buildcraftcore/horizon/block/engine.json")] = json_bytes({
         "template": "minecraft:stone", "item": False,
-        "properties": {"occludes": False, "hardness": 2.0, "explosion_resistance": 6.0},
+        "properties": {"occludes": False, "hardness": 5.0, "explosion_resistance": 10.0, "requires_tool": True},
         "state_properties": {"type": {"type": "enum", "values": list(ENGINE_TYPES)},
                              "facing": {"type": "enum", "values": list(DIRS)}},
         "default_state": {"type": "wood", "facing": "up"},
