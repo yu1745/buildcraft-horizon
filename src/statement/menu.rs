@@ -14,7 +14,7 @@ use mod_api::*;
 
 use crate::gui::frame::{Button, Menu, Ui};
 use crate::gui::pos::Rect;
-use crate::gui::statement::{self, Choice, Drag};
+use crate::gui::statement::Drag;
 use crate::gui::widget::{Click, Id, Sheet};
 use crate::statement::core::{
     self, ControlMode, FullStatement, Parameter, Rule, StackParam, StatementClass, Wrapper,
@@ -96,11 +96,14 @@ impl Menu for Demo {
         let data = ui.data().to_vec();
         let trigger = wrapper_at(&data, D_T);
         let action = wrapper_at(&data, D_A);
+        let triggers = available(&data, D_TCOUNT, StatementClass::Trigger);
+        let trigger_count = data.get(D_TCOUNT).copied().unwrap_or(0).max(0) as usize;
+        let actions = available(&data, D_TCOUNT + 1 + trigger_count * 2, StatementClass::Action);
         ui.text(TITLE, "wp04: statement controls", INK, false);
         ui.text(TRIG_LABEL, "Trigger", INK, false);
         ui.text(ACT_LABEL, "Action", INK, false);
-        ui.statement_slot(TRIGGER, TRIG, trigger, true);
-        ui.statement_slot(ACTION, ACT, action, true);
+        ui.statement_slot(TRIGGER, TRIG, trigger, StatementClass::Trigger, &triggers, true);
+        ui.statement_slot(ACTION, ACT, action, StatementClass::Action, &actions, true);
         for (index, at) in [TP0, TP1].into_iter().enumerate() {
             ui.statement_param(Id(3 + index as u16), at, param_at(ui.host(), &data, D_TP[index]), trigger, index, true);
         }
@@ -154,9 +157,21 @@ fn wrapper_at(data: &[i32], at: usize) -> Option<Wrapper> {
     if index <= 0 {
         return None;
     }
-    let all = core::statements();
-    let statement = all.get(usize::try_from(index - 1).ok()?)?;
-    Wrapper::wrap(*statement, (part < 6).then_some(part))
+    let statement = core::statement_at(usize::try_from(index - 1).ok()?)?;
+    Wrapper::wrap(statement, (part < 6).then_some(part))
+}
+
+fn available(data: &[i32], at: usize, class: StatementClass) -> Vec<Wrapper> {
+    let count = data.get(at).copied().unwrap_or(0).max(0) as usize;
+    (0..count)
+        .filter_map(|index| data.get(at + 1 + index * 2..at + 3 + index * 2))
+        .filter_map(|entry| {
+            let statement = entry[0].checked_sub(1).and_then(|index| core::statement_at(index as usize))?;
+            let side = entry[1].clamp(0, 6) as u8;
+            Wrapper::wrap(statement, (side < 6).then_some(side))
+        })
+        .filter(|wrapper| wrapper.statement.class() == class)
+        .collect()
 }
 
 fn param_at(host: &dyn ClientHost, data: &[i32], at: usize) -> Option<Parameter> {
@@ -175,7 +190,6 @@ fn param_at(host: &dyn ClientHost, data: &[i32], at: usize) -> Option<Parameter>
 
 fn source_groups(data: &[i32], at: usize) -> (Vec<Vec<Drag>>, usize) {
     let count = data.get(at).copied().unwrap_or(0).max(0) as usize;
-    let statements = core::statements();
     let mut groups: Vec<Vec<Drag>> = Vec::new();
     let mut part = 255u8;
     for index in 0..count {
@@ -185,8 +199,8 @@ fn source_groups(data: &[i32], at: usize) -> (Vec<Vec<Drag>>, usize) {
             groups.push(Vec::new());
             part = side;
         }
-        if let Some(statement) = id.checked_sub(1).and_then(|id| statements.get(id as usize))
-            && let Some(wrapper) = Wrapper::wrap(*statement, (side < 6).then_some(side))
+        if let Some(statement) = id.checked_sub(1).and_then(|id| core::statement_at(id as usize))
+            && let Some(wrapper) = Wrapper::wrap(statement, (side < 6).then_some(side))
             && let Some(group) = groups.last_mut()
         {
             group.push(Drag::Statement(Some(wrapper)));
@@ -230,17 +244,13 @@ fn source_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Vec<i32>
     {
         return data.clone();
     }
+    let (triggers, actions) = sources(host, level, pos);
     let mut out = Vec::new();
-    let mut container = DemoContainer::new(host.dimension().to_owned(), pos, Some(1), true);
-    let mut cache = host::Cache::default();
-    let mut world = host::ServerWorld { host, level, container: &mut container, cache: &mut cache };
-    let triggers = core::available_triggers(&mut world, 1);
     out.push(triggers.len() as i32);
     for wrapper in &triggers {
         out.push(registry_index(wrapper));
         out.push(i32::from(wrapper.part));
     }
-    let actions = core::available_actions(&mut world, 1);
     out.push(actions.len() as i32);
     for wrapper in &actions {
         out.push(registry_index(wrapper));
@@ -250,11 +260,17 @@ fn source_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Vec<i32>
     out
 }
 
+/// The statements the demo at `pos` offers, grouped by the side they came from as the source
+/// lists draw them. `/bc statement sources` prints this for the acceptance tests.
+pub fn sources(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> (Vec<Wrapper>, Vec<Wrapper>) {
+    let mut container = DemoContainer::new(host.dimension().to_owned(), pos, Some(1), true);
+    let mut cache = host::Cache::default();
+    let mut world = host::ServerWorld { host, level, container: &mut container, cache: &mut cache };
+    (core::available_triggers(&mut world, 1), core::available_actions(&mut world, 1))
+}
+
 fn registry_index(wrapper: &Wrapper) -> i32 {
-    core::statements()
-        .iter()
-        .position(|statement| std::ptr::eq(*statement, wrapper.statement))
-        .map_or(0, |index| index as i32 + 1)
+    core::statement_index(wrapper.statement).map_or(0, |index| index as i32 + 1)
 }
 
 fn put_wrapper(wrapper: Option<Wrapper>, out: &mut Vec<i32>) {

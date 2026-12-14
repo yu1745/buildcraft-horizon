@@ -3,8 +3,9 @@
 //! immediate: these draw through [`crate::gui::frame::Ui`], register what the press and release
 //! hooks need, and hand a chosen value to `crate::statement::wire`.
 //!
-//! BCCE's `misc_slots.png`: an 18×18 frame at (0,0), the blocked frame at (18,0), the "not set"
-//! question mark at (36,0), and a 36×36 nine-sliced hover box at (18,18) sliced 8/8 by 28/28/36.
+//! BCCE's `misc_slots.png`: an 18×18 frame at (0,0), the blocked overlay at (18,0), the "not set"
+//! question mark at (36,0), the six side-coloured frames from (0,18) down, and a 36×36
+//! nine-sliced selection box at (18,18) sliced 8/8 by 28/28/36.
 
 use crate::gui::frame::Ui;
 use crate::gui::pos::Rect;
@@ -37,6 +38,21 @@ pub struct Popup {
     pub choices: Vec<(Rect, Choice)>,
 }
 
+impl Popup {
+    /// The choice at `at`, skipping the empty cell BCCE puts at `OFFSET_HOVER[0]`.
+    pub fn choice_at(&self, at: [f32; 2]) -> Option<&Choice> {
+        self.choices.iter().find(|(rect, choice)| rect.contains(at) && !choice.is_placeholder()).map(|(_, choice)| choice)
+    }
+}
+
+impl Choice {
+    /// The leading empty cell of a non-ordered statement popup: it holds a place in
+    /// `OFFSET_HOVER` but is neither drawn nor selectable.
+    pub fn is_placeholder(&self) -> bool {
+        matches!(self, Self::Statement(None))
+    }
+}
+
 /// What is being dragged: BCCE's `GuiElementStatementDrag`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drag {
@@ -44,19 +60,21 @@ pub enum Drag {
     Param(Option<Parameter>),
 }
 
-/// `GuiElementStatement.SLOT_COLOUR`: the slot frame, an opaque black padding and the light grey
-/// fill BCCE's `GuiIcon` draws.
-pub fn slot(ui: &mut Ui<'_>, rect: Rect, blocked: bool, hovered: bool) {
-    let row = if blocked { 18.0 } else { 0.0 };
-    ui.sprite(rect, SHEET, [0.0, row, 18.0, 18.0]);
-    if hovered && !blocked {
-        ui.sprite(rect, SHEET, [18.0, 18.0, 18.0, 18.0]);
+/// `GuiElementStatement.SLOT_COLOUR`, with `ICON_SLOT_BLOCKED` drawn over it for a blocked slot.
+pub fn slot(ui: &mut Ui<'_>, rect: Rect, blocked: bool) {
+    ui.sprite(rect, SHEET, [0.0, 0.0, 18.0, 18.0]);
+    if blocked {
+        ui.sprite(rect, SHEET, [18.0, 0.0, 18.0, 18.0]);
     }
 }
 
 /// `GuiElementStatementSource.drawGuiSlot`: the slot and the statement's icon.
-pub fn draw_statement(ui: &mut Ui<'_>, rect: Rect, statement: Option<Wrapper>, hovered: bool) {
-    slot(ui, rect, false, hovered);
+pub fn draw_statement(ui: &mut Ui<'_>, rect: Rect, statement: Option<Wrapper>) {
+    let row = match statement {
+        Some(wrapper) if wrapper.part < core::CENTER => (1.0 + f32::from(wrapper.part)) * 18.0,
+        _ => 0.0,
+    };
+    ui.sprite(rect, SHEET, [0.0, row, 18.0, 18.0]);
     if let Some(wrapper) = statement {
         ui.icon(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), wrapper.statement.icon());
     }
@@ -64,8 +82,8 @@ pub fn draw_statement(ui: &mut Ui<'_>, rect: Rect, statement: Option<Wrapper>, h
 
 /// `ParameterRenderer`: the slot, then what the parameter's draw type asks (sprite, item stack,
 /// a question mark for an empty exact stack).
-pub fn draw_param(ui: &mut Ui<'_>, rect: Rect, param: Option<&Parameter>, hovered: bool) {
-    slot(ui, rect, false, hovered);
+pub fn draw_param(ui: &mut Ui<'_>, rect: Rect, param: Option<&Parameter>) {
+    slot(ui, rect, false);
     let Some(param) = param else { return };
     let draw = param.draw_type();
     let mut sprite_first = true;
@@ -133,14 +151,33 @@ pub fn popup_box(rect: Rect, count: usize) -> Rect {
 /// Draws the popup of `target` if it is open, and registers its choices for the press hook.
 pub fn draw_popup(ui: &mut Ui<'_>, popup: &Popup) {
     let box_rect = popup_box(popup.rect, popup.choices.len());
-    ui.fill(box_rect, 0xdd_20_20_20);
-    ui.sprite(box_rect, SHEET, [18.0, 18.0, 36.0, 36.0]);
+    draw_box(ui, box_rect);
     for (rect, choice) in &popup.choices {
+        if choice.is_placeholder() {
+            continue;
+        }
         match choice {
-            Choice::Statement(statement) => draw_statement(ui, *rect, *statement, rect.contains(ui.mouse())),
-            Choice::Param(param) => draw_param(ui, *rect, param.as_ref(), rect.contains(ui.mouse())),
+            Choice::Statement(statement) => draw_statement(ui, *rect, *statement),
+            Choice::Param(param) => draw_param(ui, *rect, param.as_ref()),
         }
         ui.register_choice(popup.target, *rect, choice.clone());
+    }
+}
+
+/// BCCE's `SELECTION_HOVER`: a 36×36 sprite sliced 8/8 by 28/28 over destination `rect`.
+pub fn draw_box(ui: &mut Ui<'_>, rect: Rect) {
+    let x = [rect.x, rect.x + 8.0, rect.right() - 8.0, rect.right()];
+    let y = [rect.y, rect.y + 8.0, rect.bottom() - 8.0, rect.bottom()];
+    let u = [18.0, 26.0, 46.0, 54.0];
+    let v = [18.0, 26.0, 46.0, 54.0];
+    for row in 0..3 {
+        for column in 0..3 {
+            ui.sprite(
+                Rect::new(x[column], y[row], x[column + 1] - x[column], y[row + 1] - y[row]),
+                SHEET,
+                [u[column], v[row], u[column + 1] - u[column], v[row + 1] - v[row]],
+            );
+        }
     }
 }
 

@@ -146,6 +146,29 @@ impl StackParam {
     }
 }
 
+/// `BuildCraftApi.ITEM_LISTS.isList`: item lists are not ported yet (no `ItemListAdapter`
+/// counterpart on Horizon), so this is the hook a later package replaces.
+pub fn stack_is_list(_: &StackParam) -> bool {
+    false
+}
+
+/// `BuildCraftApi.ITEM_LISTS.matches`: the list hook, with no list registered it never answers.
+pub fn item_list_matches(_: &StackParam, _: &StackParam) -> bool {
+    false
+}
+
+/// `StackUtil.canStacksOrListsMerge`: the same item and components, or a list answering for
+/// either side. Until lists are ported the list branch is the documented degradation.
+pub fn stacks_or_lists_merge(filter: &StackParam, test: &StackParam) -> bool {
+    if stack_is_list(filter) {
+        return item_list_matches(filter, test);
+    }
+    if stack_is_list(test) {
+        return item_list_matches(test, filter);
+    }
+    test.same_item(filter)
+}
+
 /// BCCE's `StatementMouseClick`: which button, and Shift.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Click {
@@ -226,7 +249,7 @@ impl Parameter {
             Self::Stack(_) => DrawType::SpriteStack,
             Self::StackExact(_) => DrawType::SpriteStack,
             Self::GateSideOnly(_) => DrawType::SpriteOnly,
-            Self::Custom { kind, .. } => parameter_types().get(kind).map_or(DrawType::SpriteStack, |ty| (ty.draw_type)(self)),
+            Self::Custom { kind, .. } => parameter_type(kind).map_or(DrawType::SpriteStack, |ty| (ty.draw_type)(self)),
         }
     }
 
@@ -269,7 +292,7 @@ impl Parameter {
                 Some(Self::StackExact(next))
             }
             Self::GateSideOnly(_) => None,
-            Self::Custom { kind, .. } => parameter_types().get(kind).and_then(|ty| (ty.on_click)(self, carried, click, max_stack)),
+            Self::Custom { kind, .. } => parameter_type(kind).and_then(|ty| (ty.on_click)(self, carried, click, max_stack)),
         }
     }
 
@@ -278,7 +301,7 @@ impl Parameter {
         match self {
             // `StatementParamGateSideOnly`: the current value first, then the other.
             Self::GateSideOnly(specific) => vec![Self::GateSideOnly(*specific), Self::GateSideOnly(!specific)],
-            Self::Custom { kind, .. } => parameter_types().get(kind).map_or_else(Vec::new, |ty| (ty.possible)(self)),
+            Self::Custom { kind, .. } => parameter_type(kind).map_or_else(Vec::new, |ty| (ty.possible)(self)),
             _ => Vec::new(),
         }
     }
@@ -286,14 +309,14 @@ impl Parameter {
     /// `IStatementParameter.isPossibleOrdered`.
     pub fn possible_ordered(&self) -> bool {
         match self {
-            Self::Custom { kind, .. } => parameter_types().get(kind).is_some_and(|ty| (ty.possible_ordered)(self)),
+            Self::Custom { kind, .. } => parameter_type(kind).is_some_and(|ty| (ty.possible_ordered)(self)),
             _ => false,
         }
     }
 
     pub fn rotate_left(&self) -> Parameter {
         match self {
-            Self::Custom { kind, .. } => parameter_types().get(kind).map_or_else(|| self.clone(), |ty| (ty.rotate_left)(self)),
+            Self::Custom { kind, .. } => parameter_type(kind).map_or_else(|| self.clone(), |ty| (ty.rotate_left)(self)),
             _ => self.clone(),
         }
     }
@@ -625,6 +648,23 @@ impl Wrapper {
     }
 }
 
+/// `GuiElementStatement.onMouseClicked`'s candidate list: the wrapper's family, with a leading
+/// empty cell when the family is not ordered (`OFFSET_HOVER[0]`), then only those the container
+/// offers (`StatementContext.getAllPossible`). The empty cell is kept and is not selectable.
+pub fn statement_choices(wrapper: Option<Wrapper>, available: &[Wrapper]) -> Vec<Option<Wrapper>> {
+    let Some(wrapper) = wrapper else { return Vec::new() };
+    let mut out: Vec<Option<Wrapper>> = Vec::new();
+    if !wrapper.is_possible_ordered() {
+        out.push(None);
+    }
+    for candidate in wrapper.possible() {
+        if available.contains(&candidate) {
+            out.push(Some(candidate));
+        }
+    }
+    out
+}
+
 fn contains_variant(variants: &'static [&'static dyn Statement], candidate: &'static dyn Statement) -> bool {
     variants.iter().any(|variant| std::ptr::eq(*variant, candidate) || variant.id() == candidate.id())
 }
@@ -867,7 +907,7 @@ pub fn read_parameter(nbt: &Nbt) -> Option<Parameter> {
             Some(Parameter::StackExact(if stack.id().is_some() { stack } else { StackParam::empty() }))
         }
         "buildcraft:redstoneGateSideOnly" => Some(Parameter::GateSideOnly(nbt.get_byte("isOn").is_some_and(|value| value != 0))),
-        other => parameter_types().get(other).and_then(|ty| (ty.read)(nbt)),
+        other => parameter_type(other).and_then(|ty| (ty.read)(nbt)),
     }
 }
 
@@ -895,7 +935,7 @@ pub fn write_parameter(param: &Parameter) -> Nbt {
         }
         Parameter::Custom { kind, data } => {
             let mut nbt = data.clone();
-            if let Some(ty) = parameter_types().get(kind) {
+            if let Some(ty) = parameter_type(kind) {
                 (ty.write)(param, &mut nbt);
             }
             nbt
@@ -926,6 +966,16 @@ pub fn statements() -> Vec<&'static dyn Statement> {
     REGISTRY.lock().unwrap().statements.clone()
 }
 
+/// The statement at a registry index, without cloning the table.
+pub fn statement_at(index: usize) -> Option<&'static dyn Statement> {
+    REGISTRY.lock().unwrap().statements.get(index).copied()
+}
+
+/// The registry index of a registered statement, without cloning the table.
+pub fn statement_index(statement: &'static dyn Statement) -> Option<usize> {
+    REGISTRY.lock().unwrap().statements.iter().position(|known| std::ptr::eq(*known, statement))
+}
+
 pub fn find_statement(id: &str) -> Option<&'static dyn Statement> {
     REGISTRY.lock().unwrap().by_id.get(id).copied()
 }
@@ -945,8 +995,8 @@ pub fn register_parameter(kind: &str, ty: ParameterType) {
     REGISTRY.lock().unwrap().parameters.insert(kind.to_owned(), ty);
 }
 
-fn parameter_types() -> BTreeMap<String, ParameterType> {
-    REGISTRY.lock().unwrap().parameters.clone()
+fn parameter_type(kind: &str) -> Option<ParameterType> {
+    REGISTRY.lock().unwrap().parameters.get(kind).copied()
 }
 
 /// Registers the core statements and parameters once: `BCCoreStatements`' static block.
@@ -1279,7 +1329,9 @@ impl Statement for TriggerInventory {
     fn is_active(&self, world: &mut dyn World, ctx: StmtCtx, params: &[Option<Parameter>]) -> bool {
         let searched = params.first().and_then(Option::as_ref).and_then(Parameter::item_stack);
         let need = match self.state {
-            InventoryState::Empty | InventoryState::Contains => ItemNeed::default(),
+            // The capacity is not used by these two, but asking for it makes their snapshot
+            // share one cache entry with SPACE/FULL/level on the same container.
+            InventoryState::Empty | InventoryState::Contains => ItemNeed { capacity: true, ..ItemNeed::default() },
             InventoryState::Space | InventoryState::Full => ItemNeed {
                 capacity: true,
                 probe_one: searched.is_some(),
@@ -1295,7 +1347,9 @@ impl Statement for TriggerInventory {
         let mut found_items = false;
         let mut found_space = false;
         for slot in &slots {
-            let merges = searched.as_ref().is_none_or(|searched| slot.held.as_ref().is_none_or(|held| held.same_item(searched)));
+            let merges = searched
+                .as_ref()
+                .is_none_or(|searched| slot.held.as_ref().is_none_or(|held| stacks_or_lists_merge(searched, held)));
             found_items |= slot.held.is_some() && merges;
             let effective = match &slot.held {
                 Some(_) => slot.cap_held,
@@ -1308,7 +1362,9 @@ impl Statement for TriggerInventory {
             match &searched {
                 None => found_space = true,
                 Some(searched) => {
-                    if slot.held.as_ref().is_none_or(|held| held.same_item(searched)) {
+                    if stack_is_list(searched) {
+                        found_space = true;
+                    } else if slot.held.as_ref().is_none_or(|held| stacks_or_lists_merge(searched, held)) {
                         found_space |= slot.probe_one;
                     }
                 }
@@ -1373,7 +1429,7 @@ impl Statement for TriggerInventoryLevel {
                     Some(_) => item_space += u64::from(slot.probe_full),
                 },
                 Some(held) => {
-                    if searched.as_ref().is_none_or(|searched| held.same_item(searched)) {
+                    if searched.as_ref().is_none_or(|searched| stacks_or_lists_merge(searched, held)) {
                         item_space += u64::from(slot.cap_held);
                         found_items += u64::from(slot.count);
                     }

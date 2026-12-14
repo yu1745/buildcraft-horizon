@@ -220,7 +220,8 @@ pub enum Kind {
     /// A statement slot (`GuiElementStatement`).
     Statement {
         wrapper: Option<crate::statement::core::Wrapper>,
-        options: Vec<crate::statement::core::Wrapper>,
+        class: crate::statement::core::StatementClass,
+        options: Vec<Option<crate::statement::core::Wrapper>>,
         can_interact: bool,
     },
     /// A statement parameter slot (`GuiElementStatementParam`).
@@ -558,13 +559,21 @@ impl<'a> Ui<'a> {
     }
 
     /// `GuiElementStatement`: a statement slot, its icon, and a padlock when it cannot change.
-    pub fn statement_slot(&mut self, id: Id, rect: Rect, wrapper: Option<crate::statement::core::Wrapper>, can_interact: bool) {
-        let options = wrapper.map(|wrapper| wrapper.possible()).unwrap_or_default();
-        statement::draw_statement(self, rect, wrapper, rect.contains(self.mouse()) && can_interact);
+    pub fn statement_slot(
+        &mut self,
+        id: Id,
+        rect: Rect,
+        wrapper: Option<crate::statement::core::Wrapper>,
+        class: crate::statement::core::StatementClass,
+        available: &[crate::statement::core::Wrapper],
+        can_interact: bool,
+    ) {
+        let options = crate::statement::core::statement_choices(wrapper, available);
+        statement::draw_statement(self, rect, wrapper);
         if !can_interact && wrapper.is_some() {
             self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), &format!("{}lock", crate::gui::ledger::ICONS), [0.0, 0.0, 16.0, 16.0]);
         }
-        self.client.elements.push(Element { id, rect, kind: Kind::Statement { wrapper, options, can_interact } });
+        self.client.elements.push(Element { id, rect, kind: Kind::Statement { wrapper, class, options, can_interact } });
     }
 
     /// `GuiElementStatementParam`: one parameter of the slot's statement.
@@ -579,10 +588,9 @@ impl<'a> Ui<'a> {
     ) {
         let max = statement.map_or(0, |wrapper| wrapper.statement.max_parameters());
         if index >= max {
-            statement::slot(self, rect, true, false);
-            self.sprite(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), statement::SHEET, [18.0, 0.0, 16.0, 16.0]);
+            statement::slot(self, rect, true);
         } else {
-            statement::draw_param(self, rect, param.as_ref(), rect.contains(self.mouse()) && can_interact);
+            statement::draw_param(self, rect, param.as_ref());
         }
         self.client.elements.push(Element {
             id,
@@ -602,8 +610,8 @@ impl<'a> Ui<'a> {
                 let y = rect.y + (row + column / 4) as f32 * 18.0;
                 let cell = Rect::new(x, y, 18.0, 18.0);
                 match value {
-                    Drag::Statement(wrapper) => statement::draw_statement(self, cell, *wrapper, cell.contains(self.mouse())),
-                    Drag::Param(param) => statement::draw_param(self, cell, param.as_ref(), cell.contains(self.mouse())),
+                    Drag::Statement(wrapper) => statement::draw_statement(self, cell, *wrapper),
+                    Drag::Param(param) => statement::draw_param(self, cell, param.as_ref()),
                 }
                 self.client.elements.push(Element { id: Id(next), rect: cell, kind: Kind::StatementSource { value: value.clone() } });
                 next = next.saturating_add(1);
@@ -923,10 +931,15 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     if let Some(drag) = &client.statement_drag {
         let [x, y] = host.cursor();
         let rect = Rect::new(x - 9.0, y - 9.0, 18.0, 18.0);
-        draw.sprite(statement::SHEET, [0.0, 0.0, 18.0, 18.0], [rect.x, rect.y, 18.0, 18.0], None);
+        let tint = if can_place(&client, drag, at) { None } else { Some(0xff_b3_b3_b3) };
+        let row = match drag {
+            Drag::Statement(Some(wrapper)) if wrapper.part < crate::statement::core::CENTER => (1.0 + f32::from(wrapper.part)) * 18.0,
+            _ => 0.0,
+        };
+        draw.sprite(statement::SHEET, [0.0, row, 18.0, 18.0], [rect.x, rect.y, 18.0, 18.0], tint);
         match drag {
             Drag::Statement(Some(wrapper)) => {
-                draw.sprite(wrapper.statement.icon(), [0.0, 0.0, 16.0, 16.0], [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], None);
+                draw.sprite(wrapper.statement.icon(), [0.0, 0.0, 16.0, 16.0], [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], tint);
             }
             Drag::Param(Some(param)) => {
                 if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {
@@ -941,6 +954,18 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         }
     }
     give(client);
+}
+
+/// `GuiElementStatementDrag.checkCanSet`: the pointer is over a slot that takes this value.
+fn can_place(client: &Client, drag: &Drag, at: [f32; 2]) -> bool {
+    client.element_at(at).is_some_and(|element| match (&element.kind, drag) {
+        (Kind::Statement { class, can_interact: true, .. }, Drag::Statement(Some(wrapper))) => wrapper.statement.class() == *class,
+        (Kind::Statement { can_interact: true, .. }, Drag::Statement(None)) => true,
+        (Kind::StatementParam { can_interact: true, index, statement, .. }, Drag::Param(_)) => {
+            statement.is_none_or(|wrapper| *index < wrapper.statement.max_parameters())
+        }
+        _ => false,
+    })
 }
 
 /// `SPRITE_HELP_SPLIT`: a quadrant of `help_split` (16 by 16) drawn nine-sliced, its border two
@@ -1002,15 +1027,19 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
             Kind::Preview { .. } => None,
             Kind::Scroll { .. } => None,
             Kind::Field => Some(0),
-            Kind::Statement { wrapper, options, can_interact } => {
+            Kind::Statement { wrapper, options, can_interact, .. } => {
                 if !*can_interact {
                     return None;
+                }
+                if (click.shift || host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift")) && !click.right {
+                    crate::statement::wire::send_statement(found.id.0, None);
+                    return Some(0);
                 }
                 if click.right {
                     client.statement_drag = Some(Drag::Statement(*wrapper));
                     return Some(0);
                 }
-                let choices: Vec<Choice> = options.iter().copied().map(|wrapper| Choice::Statement(Some(wrapper))).collect();
+                let choices: Vec<Choice> = options.iter().copied().map(Choice::Statement).collect();
                 open_popup(&mut client, found.id, found.rect, choices);
                 Some(0)
             }
@@ -1038,11 +1067,8 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
                 client.statement_drag = Some(value.clone());
                 Some(0)
             }
-            Kind::StatementChoice { choice, target } => {
-                crate::statement::wire::pick(target.0, choice);
-                client.popup = None;
-                Some(0)
-            }
+            // BCCE commits a variant on release (`GuiElementStatementVariant.onMouseReleased`).
+            Kind::StatementChoice { .. } => Some(0),
         }
     });
     give(client);
@@ -1055,6 +1081,25 @@ fn open_popup(client: &mut Client, target: Id, rect: Rect, choices: Vec<Choice>)
     }
     let rects = statement::popup_rects(rect, choices.len());
     client.popup = Some(Popup { target, rect, choices: rects.into_iter().zip(choices).collect() });
+}
+
+/// `StatementWrapper.getTooltip`: the description, then the face for a sided statement.
+fn wrapper_tooltip(host: &dyn ClientHost, wrapper: &crate::statement::core::Wrapper, lines: &mut Vec<String>) {
+    lines.push(host.translate(wrapper.statement.description_key()).unwrap_or_else(|| wrapper.statement.description_key().to_owned()));
+    if wrapper.part < crate::statement::core::CENTER {
+        let face = crate::util::SIDES[usize::from(wrapper.part)];
+        let face = host.translate(&format!("direction.{face}")).unwrap_or_else(|| face.to_owned());
+        let line = host.translate("gate.side").unwrap_or_else(|| "gate.side".to_owned());
+        lines.push(line.replace("%s", &face));
+    }
+}
+
+fn param_tooltip(host: &dyn ClientHost, param: &crate::statement::core::Parameter, lines: &mut Vec<String>) {
+    if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {
+        lines.push(host.hover_name(&stack));
+    } else if matches!(param, crate::statement::core::Parameter::GateSideOnly(true)) {
+        lines.push(host.translate("gate.parameter.redstone.gateSideOnly").unwrap_or_else(|| "Gate Side Only".to_owned()));
+    }
 }
 
 /// `screen_tooltip`: what is under the pointer names itself: a ledger still moving, a control's
@@ -1070,17 +1115,20 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
         }) {
             lines.push(host.hover_name(stack));
         }
-        if let Some(element) = client.element_at(at) {
+        if let Some(choice) = client.popup.as_ref().and_then(|popup| popup.choice_at(at)) {
+            // `GuiElementStatementVariant.addToolTips`: the candidates too, not just the slots.
+            match choice {
+                Choice::Statement(Some(wrapper)) => wrapper_tooltip(host, wrapper, lines),
+                Choice::Param(Some(param)) => param_tooltip(host, param, lines),
+                _ => {}
+            }
+        } else if let Some(element) = client.element_at(at) {
             match &element.kind {
                 Kind::Statement { wrapper: Some(wrapper), .. } => {
-                    lines.push(host.translate(wrapper.statement.description_key()).unwrap_or_else(|| wrapper.statement.description_key().to_owned()));
+                    wrapper_tooltip(host, wrapper, lines);
                 }
                 Kind::StatementParam { param: Some(param), .. } => {
-                    if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {
-                        lines.push(host.hover_name(&stack));
-                    } else if matches!(param, crate::statement::core::Parameter::GateSideOnly(true)) {
-                        lines.push(host.translate("gate.parameter.redstone.gateSideOnly").unwrap_or_else(|| "Gate Side Only".to_owned()));
-                    }
+                    param_tooltip(host, param, lines);
                 }
                 _ => {}
             }
@@ -1148,6 +1196,15 @@ pub mod input {
     pub fn released(_host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32) -> bool {
         let Some(mut client) = take() else { return false };
         let at = [screen.mouse[0] - client.origin[0], screen.mouse[1] - client.origin[1]];
+        if let Some(popup) = client.popup.take() {
+            if let Some(choice) = popup.choice_at(at).cloned() {
+                crate::statement::wire::pick(popup.target.0, &choice);
+            }
+            client.state.held = None;
+            give(client);
+            let _ = button;
+            return true;
+        }
         if let Some(drag) = client.statement_drag.take() {
             if let Some(element) = client.element_at(at) {
                 match (&drag, &element.kind) {

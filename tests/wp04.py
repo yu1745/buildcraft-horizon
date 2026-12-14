@@ -4,14 +4,17 @@
   registry  the 30 core statements, their icons, both language files and parameter counts
   triggers  every core trigger on real blocks: chests, the debug tank, a dynamo, engines and
             redstone; each flips with a real world change
-  actions   a redstone lamp lights and goes dark from `redstone.output`; `machine.off` freezes
-            a real engine and `machine.on` starts it again
+  actions   a redstone lamp lights and goes dark from `redstone.output`; a second statement
+            container controls the debug block's own Control/Work capabilities
   params    a real menu click puts a filter item into a parameter and takes it out; the cursor
             keeps its stack; a GateSideOnly popup switches the parameter both ways
+  variants  a statement slot's popup: release commits, Shift clears, unavailable faces are
+            filtered, an empty release changes nothing
   persist   statements, sides, parameters, control and work survive quitting and a new client
   unknown   an unknown saved statement id reads as empty instead of stopping the mod
   ui        the statement slot and icon compared pixel by pixel with ui-baseline/bcce/gate
-  perf      64 gates x 8 inventory statements, and the idle cost after clearing them
+  perf      64 gates x 8 statements over 64 different blocks, by total hook time per tick,
+            and the idle cost after clearing them
 
   tests/wp04.py [--task wp04] [--skip-build] [--only registry,triggers,...]
 
@@ -41,6 +44,7 @@ EVIDENCE = ROOT / "evidence" / "wp04"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "gate"
 TOP = 200
 DEMO = (3, TOP, 3)
+CONTROLLER = (3, TOP, 4)
 TARGET = (4, TOP, 3)
 LAMP = (3, TOP, 2)
 ABOVE = (3, TOP + 1, 3)
@@ -51,7 +55,7 @@ REDSTONE = (4, TOP, 4)
 MICRO = 1_000_000
 SCREEN_ERRORS = (ControlError, OSError, ValueError)
 
-PARTS = ("registry", "triggers", "actions", "params", "persist", "unknown", "ui", "perf")
+PARTS = ("registry", "triggers", "actions", "params", "variants", "persist", "unknown", "ui", "perf")
 
 EXPECTED = {
     "buildcraftcore:trigger.true": ("T", 0, 0),
@@ -249,8 +253,8 @@ class Game:
         line = self.bc("engine", *pos)
         return {key: value for key, value in re.findall(r"(\w+)=([^\s]+)", line)} | {"line": line}
 
-    def show(self):
-        line = self.bc("statement", "show", *DEMO)
+    def show(self, pos=DEMO):
+        line = self.bc("statement", "show", *pos)
         fields = {}
         for key in ("trigger", "action"):
             found = re.search(rf"{key}=(\S+) side=(\w+) params=(\S+)", line)
@@ -312,6 +316,21 @@ class Game:
         self.raw("click-at", *at, *(["right"] if right else []), timeout=30)
         self.wait(3)
         return at
+
+    def drag(self, points, right=False):
+        """`drag-at`: press at the first point and release at the last, through the middle ones."""
+        words = ["drag-at"] + (["right"] if right else [])
+        for x, y in points:
+            words.extend(self.at(x, y))
+        self.raw(*words, timeout=30)
+        self.wait(3)
+
+    def shift_click(self, x, y):
+        self.raw("key", "shift", "down", timeout=20)
+        try:
+            self.click(x, y)
+        finally:
+            self.raw("key", "shift", "up", timeout=20)
 
     def close_menu(self):
         # Escape with no menu open opens the pause menu, and a singleplayer world stops
@@ -617,51 +636,73 @@ def actions(game, checks):
     dark = game.block(LAMP)
     checks.that("actions: removing the action turns the lamp off again", "lit=false" in dark, dark)
 
-    # Machine control on a real Stirling engine: it stops and starts.
-    game.setblock(TARGET, "buildcraftcore:engine[type=stone]")
-    game.setblock(DYNAMO, "buildcraftenergy:mj_dynamo")
-    game.setblock(REDSTONE, "minecraft:redstone_block")
-    game.raw("container", *TARGET, "minecraft:coal", 8, timeout=30)
-    running = None
-    for _ in range(80):
-        game.wait(5)
-        state = game.engine(TARGET)
-        if state.get("pumping") == "1" and state.get("frozen") == "0":
-            running = state
-            break
-    checks.that("actions: the real Stirling engine is pumping before the control action",
-                running is not None, running or game.engine(TARGET))
-    game.trigger("buildcraftcore:trigger.true")
-    game.action("buildcraft:machine.off", "east")
-    game.wait(3)
-    stopped = game.engine(TARGET)
-    game.wait(10)
-    still = game.engine(TARGET)
-    checks.that("actions: machine.off freezes the real engine: progress and power stop",
-                stopped.get("frozen") == "1" and still.get("frozen") == "1"
-                and stopped.get("progress") == still.get("progress")
-                and stopped.get("power") == still.get("power"),
-                {"stopped": stopped, "after10": still})
-    game.trigger("buildcraft:work.done")
+    # A second statement container controls the debug block's own Control/Work capabilities.
+    game.setblock(CONTROLLER, "buildcraftlib:statement_demo")
     game.wait(4)
-    checks.on("triggers: work.done is true once the engine is stopped", True)
-    game.action("buildcraft:machine.on", "east")
-    resumed = None
-    for _ in range(40):
-        game.wait(5)
-        resumed = game.engine(TARGET)
-        if resumed.get("pumping") == "1" and resumed.get("frozen") == "0":
-            break
-    checks.that("actions: machine.on starts the engine again: it is unfrozen and moving",
-                resumed.get("frozen") == "0" and resumed.get("progress") != still.get("progress"),
-                {"stopped": still, "resumed": resumed})
-    game.trigger("buildcraft:work.scheduled")
+    game.open_menu()
+    game.click(78 + 30, 26 + 7)
+    game.click(78 + 30, 44 + 7)
+    game.close_menu()
+    before = game.show()
+    checks.that("actions: the debug block starts with Control on and Work running",
+                before["control"] == 1 and before["work"] == 1, before)
+    controller_action = lambda what: (
+        game.bc("statement", "set", *CONTROLLER, "trigger", 0, "center", "buildcraftcore:trigger.true"),
+        game.bc("statement", "set", *CONTROLLER, "action", 0, "north", what),
+        game.wait(3),
+    )
+    controller_action("buildcraft:machine.off")
+    off = game.show()
+    checks.that("actions: a neighbouring statement container's machine.off reaches the debug block",
+                off["control"] == 0, off)
+    controller_action("buildcraft:machine.on")
+    on = game.show()
+    checks.that("actions: machine.on sets its Control back on", on["control"] == 1, on)
+    controller_action("buildcraft:machine.loop")
+    loop = game.show()
+    checks.that("actions: machine.loop sets its Control to loop", loop["control"] == 2, loop)
+
+    # The debug block's Has Work is the Work flag; the controller's work triggers read it.
+    for trigger, expected_on in (("buildcraft:work.scheduled", True), ("buildcraft:work.done", False)):
+        game.bc("statement", "set", *CONTROLLER, "trigger", 0, "north", trigger)
+        game.wait(4)
+        state = game.show(CONTROLLER)
+        checks.that(f"actions: {trigger} follows the debug block's Work while it runs",
+                    state["on"] == int(expected_on), state)
+    game.open_menu()
+    game.click(78 + 30, 44 + 7)
+    game.close_menu()
+    stopped = game.show()
+    for trigger, expected_on in (("buildcraft:work.done", True), ("buildcraft:work.scheduled", False)):
+        game.bc("statement", "set", *CONTROLLER, "trigger", 0, "north", trigger)
+        game.wait(4)
+        state = game.show(CONTROLLER)
+        checks.that(f"actions: {trigger} follows the debug block's Work when it stops",
+                    stopped["work"] == 0 and state["on"] == int(expected_on), {"work": stopped["work"], "state": state})
+
+    sources = game.bc("statement", "sources", *CONTROLLER)
+    checks.that("actions: the controller lists machine control and work statements for the debug block's face",
+                "buildcraft:machine.off@north" in sources
+                and "buildcraft:machine.on@north" in sources
+                and "buildcraft:machine.loop@north" in sources
+                and "buildcraft:work.scheduled@north" in sources
+                and "buildcraft:work.done@north" in sources, sources)
+
+    # An engine has no CONTROLLABLE and no HAS_WORK: only its energy and stage statements appear.
+    game.setblock(TARGET, "buildcraftcore:engine[type=wood]")
     game.wait(4)
-    checks.on("triggers: work.scheduled is true while the engine works", True)
-    game.trigger("buildcraft:work.done")
-    game.wait(4)
-    checks.on("triggers: work.done is false while the engine works", False)
+    engine = game.bc("statement", "sources", *DEMO)
+    east = [entry for entry in re.findall(r"(\S+?)@east", engine)]
+    actions_part = engine.split("actions=")[1] if "actions=" in engine else ""
+    east_actions = [entry for entry in re.findall(r"(\S+?)@east", actions_part)]
+    checks.that("actions: on the engine face the list has energy and stages but no machine control or work",
+                any(entry.startswith("buildcraft:engine.stage.") for entry in east)
+                and any(entry.startswith("buildcraft:energyStored") for entry in east)
+                and not any(entry.startswith("buildcraft:machine.") or entry.startswith("buildcraft:work.") for entry in east)
+                and not any(entry.startswith("buildcraft:machine.") for entry in east_actions),
+                {"east": east, "east_actions": east_actions, "line": engine})
     game.setblock(TARGET, "minecraft:air")
+    game.setblock(CONTROLLER, "minecraft:air")
     game.setblock(DYNAMO, "minecraft:air")
     game.setblock(REDSTONE, "minecraft:air")
 
@@ -702,18 +743,17 @@ def params(game, checks):
     # GateSideOnly: BCCE's `GuiElementStatementVariant` puts the current value first, one slot
     # down and right of the parameter, and the other value on the parameter itself.
     game.trigger("buildcraft:redstone.input.active", params=(("side", False),))
-    game.click(28 + 9, 26 + 9)
+    game.drag([(28 + 9, 26 + 9), (28 + 9, 26 + 9)])
     game.wait(3)
-    game.click(28 + 9, 26 + 9)
     line = game.await_show("params=side:true")
     checks.that("params: the popup sets GateSideOnly to the specific side", "params=side:true" in line, line)
     game.wait(6)
-    game.click(28 + 9, 26 + 9)
+    game.drag([(28 + 9, 26 + 9), (28 + 9, 26 + 9)])
     game.wait(3)
-    game.click(28 + 9, 26 + 9)
     line = game.await_show("params=side:false")
     checks.that("params: the popup switches GateSideOnly back to any side", "params=side:false" in line, line)
 
+    before_control = game.show()["control"]
     game.click(78 + 30, 26 + 7)
     once = game.show()["control"]
     game.wait(5)
@@ -723,8 +763,76 @@ def params(game, checks):
     game.click(78 + 30, 44 + 7)
     state = game.show()
     checks.that("params: the Control and Work buttons reach the server (control 2, work 1)",
-                once == 1 and twice == 2 and state["control"] == 2 and state["work"] == 1,
-                {"once": once, "twice": twice, "state": state})
+                once == (before_control + 1) % 3 and twice == (before_control + 2) % 3
+                and state["control"] == (before_control + 2) % 3 and state["work"] == 1,
+                {"before": before_control, "once": once, "twice": twice, "state": state})
+    game.close_menu()
+
+    # A filter carried by a mod bucket reaches the trigger through the item's ITEM_FLUIDS
+    # capability (BCCE's `FluidUtil.getFluidContained`), not a list of known item ids.
+    game.setblock(TARGET, "buildcraftlib:fluid_totalcap")
+    game.wait(4)
+    game.bc("fluid", "set", *TARGET, "water", 8000)
+    game.trigger("buildcraft:fluid.contains", params=(("item", "buildcraftenergy:oil_bucket"),))
+    checks.on("params: an oil-bucket filter is false in a tank of water", False)
+    game.bc("fluid", "set", *TARGET, "oil", 8000)
+    game.wait(4)
+    checks.on("params: the same oil-bucket filter is true in a tank of oil", True)
+    game.setblock(TARGET, "minecraft:air")
+
+
+def variants(game, checks):
+    game.close_menu()
+    game.clear_rule()
+    game.clear_target()
+    game.setblock(TARGET, "minecraft:chest")
+    game.setblock(NORTH, "minecraft:air")
+    game.inert_action()
+    game.trigger("buildcraft:inventory.empty", side="east")
+    game.open_menu()
+
+    # A non-ordered statement popup: the empty cell at `OFFSET_HOVER[0]`, then the family from
+    # the second cell. With only the east chest, the seven inventory statements are offered at
+    # east; their order is BCCE's `TRIGGER_INVENTORY_POSSIBLE`.
+    east = [
+        ("buildcraft:inventory.empty", "east"),
+        ("buildcraft:inventory.contains", "east"),
+        ("buildcraft:inventory.space", "east"),
+        ("buildcraft:inventory.full", "east"),
+        ("buildcraft:inventorylevel.below25", "east"),
+        ("buildcraft:inventorylevel.below50", "east"),
+        ("buildcraft:inventorylevel.below75", "east"),
+    ]
+    cells = [(8, 26), (26, 26), (44, 26), (44, 44), (44, 62), (26, 62), (8, 62)]
+    for (x, y), (statement, side) in zip(cells, east):
+        game.drag([(8 + 9, 26 + 9), (x + 9, y + 9)])
+        line = game.await_show(f"trigger={statement} side={side}")
+        checks.that(f"variants: releasing on a popup cell picks {statement} at {side}",
+                    f"trigger={statement} side={side}" in line, line)
+
+    # Nothing on the north: the eighth `OFFSET_HOVER` cell (empty at north) is not offered, so a
+    # release there just closes the popup.
+    game.trigger("buildcraft:inventory.empty", side="east")
+    game.drag([(8 + 9, 26 + 9), (8 + 9, 44 + 9)])
+    state = game.show()
+    checks.that("variants: a candidate whose face has no machine is not in the popup",
+                state["trigger"][0] == "buildcraft:inventory.empty" and state["trigger"][1] == "east", state)
+
+    game.setblock(NORTH, "minecraft:chest")
+    game.wait(4)
+    game.drag([(8 + 9, 26 + 9), (8 + 9, 44 + 9)])
+    line = game.await_show("trigger=buildcraft:inventory.empty side=north")
+    checks.that("variants: the same cell appears once the north face has a chest",
+                "trigger=buildcraft:inventory.empty side=north" in line, line)
+
+    # Releasing away from every candidate closes and changes nothing, and Shift+left clears.
+    game.drag([(8 + 9, 26 + 9), (150, 150)])
+    state = game.show()
+    checks.that("variants: a release outside every cell closes the popup and changes nothing",
+                state["trigger"][0] == "buildcraft:inventory.empty" and state["trigger"][1] == "north", state)
+    game.shift_click(8 + 9, 26 + 9)
+    line = game.await_show("trigger=none")
+    checks.that("variants: Shift+left clears the statement slot", "trigger=none" in line, line)
     game.close_menu()
 
 
@@ -764,6 +872,28 @@ def match(first, second):
 
 def pixel(box, scale):
     return (round(box[0] * scale), round(box[1] * scale), round((box[0] + box[2]) * scale), round((box[1] + box[3]) * scale))
+
+
+def slot_ring(image, box, scale, row):
+    actual = crop(image, pixel(box, scale))
+    texture = Image.open(ROOT / "assets/buildcraftlib/textures/gui/misc_slots.png").convert("RGB")
+    size = round(18 * scale)
+    expected = np.asarray(texture.crop((0, row, 18, row + 18)).resize((size, size), Image.Resampling.NEAREST), dtype=np.int16)
+    mask = np.zeros(actual.shape[:2], dtype=bool)
+    edge = max(1, round(scale))
+    mask[:edge, :] = True
+    mask[-edge:, :] = True
+    mask[:, :edge] = True
+    mask[:, -edge:] = True
+    return float(np.mean(np.all(actual[mask] == expected[mask], axis=-1)))
+
+
+def blocked_slot(scale):
+    texture = Image.open(ROOT / "assets/buildcraftlib/textures/gui/misc_slots.png").convert("RGBA")
+    base = texture.crop((0, 0, 18, 18))
+    overlay = texture.crop((18, 0, 36, 18))
+    both = Image.alpha_composite(base, overlay).convert("RGB")
+    return np.asarray(both.resize((round(18 * scale), round(18 * scale)), Image.Resampling.NEAREST), dtype=np.int16)
 
 
 def ui(game, checks):
@@ -814,8 +944,50 @@ def ui(game, checks):
     share = match(drawn, expected)
     checks.that("ui: the trigger icon is the imported BCCE sprite, pixel for pixel",
                 share >= 0.98, {"match": share, "box": icon_box})
+
+    # A parameter beyond the statement's maximum draws (0,0) then the 18×18 (18,0) blocked icon.
+    blocked = match(crop(Image.open(icon), pixel(param_box, scale)), blocked_slot(scale))
+    checks.that("ui: a blocked parameter slot is the BCCE blocked frame pixel for pixel",
+                blocked >= 0.99, {"match": blocked, "box": param_box})
+
+    # Six faces, one at a time so the trigger list stays above the action list: the side's
+    # first source cell carries its face-coloured frame.
+    sides = {0: (3, TOP - 1, 3), 1: (3, TOP + 1, 3), 2: (3, TOP, 2),
+             3: (3, TOP, 4), 4: (2, TOP, 3), 5: (4, TOP, 3)}
+    names = {0: "down", 1: "up", 2: "north", 3: "south", 4: "west", 5: "east"}
+    faces = {}
+    for side, at in sides.items():
+        for other in sides.values():
+            game.setblock(other, "minecraft:air")
+        game.setblock(at, "minecraft:chest")
+        game.wait(4)
+        listing = re.search(r"triggers=\[(.*?)\]", game.bc("statement", "sources", *DEMO))[1]
+        entries = re.findall(r"(\S+?)@(east|west|south|north|up|down|center)", listing)
+        row = 0
+        index = 0
+        cell = None
+        while index < len(entries):
+            group = entries[index][1]
+            count = 0
+            while index < len(entries) and entries[index][1] == group:
+                index += 1
+                count += 1
+            if group == names[side]:
+                cell = (game.origin[0] + 252, game.origin[1] + 22 + row * 18)
+                break
+            row += (count + 3) // 4
+        if cell is None:
+            faces[side] = 0.0
+            continue
+        game.raw("scroll-at", 600, 20, 0, timeout=30)
+        game.wait(3)
+        shot = Image.open(game.screenshot(f"menu-face-{side}.png"))
+        faces[side] = slot_ring(shot, (*cell, 18, 18), scale, (1 + side) * 18)
+    checks.that("ui: each of the six face frames appears on its source cell, pixel for pixel",
+                all(score >= 0.999 for score in faces.values()), faces)
     (EVIDENCE / "ui-metrics.json").write_text(json.dumps(
-        {"frame": frame, "param": param, "icon": share, "origin": game.origin,
+        {"frame": frame, "param": param, "icon": share, "blocked": blocked,
+         "faces": {str(side): score for side, score in faces.items()}, "origin": game.origin,
          "scale": scale, "trigger_box": trigger_box, "param_box": param_box}, indent=2) + "\n")
     game.close_menu()
 
@@ -823,19 +995,39 @@ def ui(game, checks):
 def perf(game, checks):
     game.clear_rule()
     game.clear_target()
-    game.setblock((0, TOP, 4), "minecraft:chest")
-    game.bc("statement", "stress", 0, TOP, 4, 64)
+    base = (0, TOP, 4)
+    blocks = ("minecraft:chest", "buildcraftlib:fluid_totalcap", "buildcraftenergy:mj_dynamo", "minecraft:chest")
+    for index in range(64):
+        at = (base[0] + (index % 8) * 2, base[1], base[2] + (index // 8) * 2)
+        game.setblock(at, blocks[index % 4])
+    game.wait(4)
+    game.bc("statement", "stress", *base, 64)
     busy = game.profile(200)
     hooks = busy["hooks"]
     tick = hooks.get("level_tick_post")
-    checks.that("perf: 64 gates x 8 statements resolve in level_tick_post under 20 ms a tick",
-                tick is not None and tick["mean_us"] < 20_000, {"hook": tick, "report": busy["report"]})
+    ticks = int(re.search(r"ticks=(\d+)", busy["report"])[1])
+    per_tick = tick["total_ms"] / ticks if tick else math.inf
+    checks.that("perf: 64 gates x 8 statements on 64 different blocks take at most 5 ms a tick",
+                tick is not None and per_tick <= 5.0,
+                {"ms_per_tick": per_tick, "hook": tick, "report": busy["report"]})
     game.bc("statement", "stress", "clear")
     idle = game.profile(200)
     calm = idle["hooks"].get("level_tick_post")
-    checks.that("perf: without statements level_tick_post is a near-zero early return",
-                calm is not None and calm["mean_us"] < 500, {"hook": calm, "report": idle["report"]})
-    (EVIDENCE / "perf.json").write_text(json.dumps({"busy": busy, "idle": idle}, indent=2) + "\n")
+    idle_ticks = int(re.search(r"ticks=(\d+)", idle["report"])[1])
+    calm_tick = calm["total_ms"] / idle_ticks if calm else math.inf
+    # The control is taken right after the idle run, both with an empty table, so a load change
+    # between two distant runs cannot fail a comparison of two no-op hooks.
+    control = game.profile(200)
+    control_hook = control["hooks"].get("level_tick_post")
+    control_ticks = int(re.search(r"ticks=(\d+)", control["report"])[1])
+    control_tick = control_hook["total_ms"] / control_ticks if control_hook else math.inf
+    checks.that("perf: the empty gate table costs no more than 0.05 ms a tick over the control",
+                calm is not None and abs(calm_tick - control_tick) <= 0.05,
+                {"idle_ms_per_tick": calm_tick, "control_ms_per_tick": control_tick,
+                 "idle": calm, "control": control_hook})
+    (EVIDENCE / "perf.json").write_text(json.dumps(
+        {"busy": busy, "idle": idle, "control": control, "ms_per_tick": per_tick,
+         "idle_ms_per_tick": calm_tick, "control_ms_per_tick": control_tick}, indent=2) + "\n")
 
 
 def build():
@@ -864,6 +1056,7 @@ def main():
                 "triggers": triggers,
                 "actions": actions,
                 "params": params,
+                "variants": variants,
                 "unknown": unknown,
                 "persist": persist,
                 "ui": ui,

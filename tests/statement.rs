@@ -502,10 +502,10 @@ fn a_gate_registered_while_a_snapshot_resolves_survives_the_merge() {
     table.register(late);
     let mut resolved = Vec::new();
     for gate in snapshot {
-        let before = gate.clone();
+        let (pos, side, revision) = (gate.pos, gate.side, gate.revision());
         let mut after = gate;
         after.last.is_on = true;
-        resolved.push((before, after));
+        resolved.push((pos, side, revision, after));
     }
     table.merge("level", resolved);
     assert!(table.gate("level", [1, 64, 1], Some(0)).unwrap().last.is_on);
@@ -521,10 +521,10 @@ fn a_gate_removed_while_a_snapshot_resolves_is_not_resurrected() {
     assert!(table.unregister("level", [1, 64, 1], Some(0)));
     let mut resolved = Vec::new();
     for gate in snapshot {
-        let before = gate.clone();
+        let (pos, side, revision) = (gate.pos, gate.side, gate.revision());
         let mut after = gate;
         after.last.is_on = true;
-        resolved.push((before, after));
+        resolved.push((pos, side, revision, after));
     }
     table.merge("level", resolved);
     assert!(table.gate("level", [1, 64, 1], Some(0)).is_none());
@@ -540,15 +540,29 @@ fn rules_changed_while_a_snapshot_resolves_keep_the_hooks_version() {
     assert!(table.replace_rules("level", [1, 64, 1], Some(0), changed, vec![true], true));
     let mut resolved = Vec::new();
     for gate in snapshot {
-        let before = gate.clone();
+        let (pos, side, revision) = (gate.pos, gate.side, gate.revision());
         let mut after = gate;
         after.rules.clear();
         after.last.is_on = true;
-        resolved.push((before, after));
+        resolved.push((pos, side, revision, after));
     }
     table.merge("level", resolved);
     let live = table.gate("level", [1, 64, 1], Some(0)).unwrap();
     assert_eq!(live.rules.len(), 1);
     assert_eq!(live.connections, [true]);
     assert!(live.and_logic);
+}
+
+#[test]
+fn a_statement_popup_starts_with_an_empty_cell_and_drops_unavailable_candidates() {
+    register_core();
+    let empty = find_statement("buildcraft:inventory.empty").unwrap();
+    let current = Wrapper::wrap(empty, Some(4)).unwrap();
+    let available = [Wrapper::wrap(empty, Some(2)).unwrap(), Wrapper::wrap(empty, Some(4)).unwrap()];
+    let choices = statement_choices(Some(current), &available);
+    assert_eq!(choices.first(), Some(&None));
+    assert!(choices.iter().skip(1).all(Option::is_some));
+    assert!(choices[1..].iter().flatten().all(|wrapper| wrapper.part == 2 || wrapper.part == 4));
+    assert!(choices[1..].iter().flatten().any(|wrapper| *wrapper == current));
+    assert!(choices[1..].iter().flatten().all(|wrapper| wrapper.statement.class() == StatementClass::Trigger));
 }
