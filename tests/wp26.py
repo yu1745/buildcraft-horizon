@@ -945,8 +945,9 @@ def damage(game, checks):
     checks.that("damage: a hit whose causing entity is an Enemy is refused",
                 info(rid)["energy"] == before, info(rid))
     game.command("kill @e[tag=attacker]")
-    game.raw("summon", "minecraft:falling_block", 4.5, TOP + 2, 2.5,
-             '{BlockState:{Name:"minecraft:sand"},NoGravity:1b,Time:1b,Tags:["attacker"]}', timeout=30)
+    game.command(
+        'summon minecraft:falling_block 4.5 ' + str(TOP + 2) + ' 2.5 '
+        '{BlockState:{Name:"minecraft:sand"},NoGravity:1b,Time:1b,Tags:["attacker"]}')
     game.wait(2)
     game.command(f"damage @e[type={ROBOT_KIND}] 1 minecraft:falling_block by @e[tag=attacker,limit=1]")
     game.wait(4)

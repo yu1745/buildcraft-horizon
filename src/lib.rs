@@ -120,7 +120,7 @@ impl Hooks for BuildCraft {
         core::marker::client::resolve_pipelines(host);
     }
 
-    /// The map location's item model asks for BCCE's `map_type` number.
+    /// The item models ask for BCCE's numeric properties (`map_type`, `used`, robot board/charge).
     fn register_range_select_item_model_property(
         &self,
         _: &RegistrationContext,
@@ -128,11 +128,22 @@ impl Hooks for BuildCraft {
     ) {
         core::register_model_properties(event);
         builders::items::register_model_properties(event);
+        robotics::register_model_properties(event);
     }
 
     fn item_model_range_property(&self, _: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
         core::model_property(event);
         builders::items::model_property(event);
+        robotics::model_property(event);
+    }
+
+    /// The robotics creative tab's robot stacks carry per-board and per-charge custom data.
+    fn build_creative_mode_tab_contents(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut BuildCreativeModeTabContentsEvent<'_>,
+    ) {
+        robotics::creative_tab_contents(host, event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {

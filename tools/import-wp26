@@ -2,8 +2,11 @@
 """Imports the resources work package 26 needs from BCCE.
 
  - the robot entity textures under `textures/entity/` (the renderer's sprites);
+ - the robot item's 3D models for every board (on/off), rewritten to those entity sprites;
+ - the robot item definition (`range_dispatch` on the board and charge properties);
  - the robot station's three pluggable models and their textures;
- - the `robot_station` item model, the `robot` item model and item declarations;
+ - the `robot_station` item model and both item declarations, plus BCCE's recipes;
+ - the robotics creative tab (items added by the client hook);
  - the `entity` and `station` block-atlas sources;
  - the robot item/board names and tooltip keys, appended to the two language files.
 
@@ -16,26 +19,32 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, recipe, write  # noqa: E402
 
 GENERATED = ".bc-generated-wp26.json"
 NS = "buildcraftrobotics"
 BOARDS = ("empty", "picker", "carrier", "fluid_carrier", "lumberjack", "harvester", "miner", "planter",
           "farmer", "leave_cutter", "butcher", "shovelman", "pump", "delivery", "knight", "bomber",
           "stripes", "builder", "shepherd", "fisher", "beekeeper")
+
+
+def legacy_name(key):
+    return "".join(part[:1].upper() + part[1:] for part in key.split("_"))
+
+
 LANG_KEYS = [
     "item.buildcraftrobotics.robot",
+    "item.buildcraftrobotics.robot.empty",
+    "item.buildcraftrobotics.robot.charged",
     "item.buildcraftrobotics.robot_station",
+    "tooltip.buildcraftrobotics.robot.board",
     "tooltip.buildcraftrobotics.robot.energy",
     "tooltip.buildcraftrobotics.in_dev",
     "itemGroup.buildcraft.boards",
+    "entity.buildcraftrobotics.robot",
     *[f"item.buildcraftrobotics.robot.{board}" for board in BOARDS],
     *[f"buildcraft.boardRobot.{board}" for board in BOARDS],
-    "buildcraft.boardRobotMiner.desc",
-    *[f"buildcraft.boardRobot{name}.desc" for name in (
-        "Picker", "Carrier", "FluidCarrier", "Lumberjack", "Harvester", "Planter", "Farmer",
-        "LeaveCutter", "Butcher", "Shepherd", "Shovelman", "Pump", "Delivery", "Knight",
-        "Bomber", "Stripes", "Builder", "Fisher", "Beekeeper")],
+    *[f"buildcraft.boardRobot{legacy_name(board)}.desc" for board in BOARDS if board != "empty"],
 ]
 
 
@@ -67,6 +76,47 @@ def item_files(name, key, stack):
     }
 
 
+def robot_model_definition():
+    """BCCE's `models/item/robot.json` overrides as a 26.3 nested `range_dispatch`:
+    `buildcraftrobotics:robot` picks the board (board model value) and
+    `buildcraftrobotics:robot_power` picks the charged or uncharged texture."""
+    def power_dispatch(key):
+        return {
+            "type": "minecraft:range_dispatch",
+            "property": "buildcraftrobotics:robot_power",
+            "entries": [
+                {"threshold": 1.0,
+                 "model": {"type": "minecraft:model", "model": f"{NS}:item/robot/{key}"}},
+            ],
+            "fallback": {"type": "minecraft:model", "model": f"{NS}:item/robot/off/{key}"},
+        }
+
+    entries = []
+    for index, key in enumerate(BOARDS):
+        if index == 0:
+            continue
+        entries.append({
+            "threshold": round(index / 100, 2),
+            "model": power_dispatch(key),
+        })
+    return {
+        "model": {
+            "type": "minecraft:range_dispatch",
+            "property": "buildcraftrobotics:robot",
+            "entries": entries,
+            "fallback": power_dispatch("empty"),
+        }
+    }
+
+
+def robot_model(resources, relative):
+    doc = load_json((resources / "assets" / NS / relative).read_bytes())
+    for name, texture in list(doc.get("textures", {}).items()):
+        if isinstance(texture, str):
+            doc["textures"][name] = texture.replace(f"{NS}:entities/", f"{NS}:entity/")
+    return json_bytes(doc)
+
+
 def main():
     source = Path(subprocess.check_output([sys.executable, "-B", str(ROOT / "tools/bcce_source.py")], text=True).strip())
     resources = source / "src/main/resources"
@@ -84,17 +134,29 @@ def main():
     for name in ("robot_station_linked", "robot_station_reserved"):
         files[Path("assets/buildcrafttransport/textures/pipes", f"{name}.png")] = (
             resources / "assets/buildcrafttransport/textures/pipes" / f"{name}.png").read_bytes()
-    # Station item model, robot base texture and a simple item model for this stage.
+    # Station item model and the robot's 3D models for every board.
     files[Path("assets", NS, "models/item/robot_station.json")] = (
         robotics / "models/item/robot_station.json").read_bytes()
-    base_png = robotics / "textures/entities/robot_base.png"
-    files[Path("assets", NS, "textures/item/robot_base.png")] = base_png.read_bytes()
-    files[Path("assets", NS, "models/item/robot.json")] = json_bytes({
-        "parent": "minecraft:item/generated",
-        "textures": {"layer0": f"{NS}:item/robot_base"},
+    for relative in ("models/robot.json", "models/robot_off.json"):
+        files[Path("assets", NS, relative)] = robot_model(resources, relative)
+    for key in BOARDS:
+        for sub in (f"models/item/robot/{key}.json", f"models/item/robot/off/{key}.json"):
+            files[Path("assets", NS, sub)] = robot_model(resources, sub)
+    # BCCE's recipes: robot and robot_station, in the 26.3 ingredient/result form.
+    for name in ("robot", "robot_station"):
+        doc = load_json((resources / "data" / NS / "recipe" / f"{name}.json").read_bytes())
+        files[Path("data", NS, "recipe", f"{name}.json")] = json_bytes(recipe(doc))
+    # The robotics tab; its robot variants and station come from the client hook because
+    # data-driven tabs can only name plain item ids.
+    files[Path("data", NS, "horizon/creative_tab/boards.json")] = json_bytes({
+        "title": "itemGroup.buildcraft.boards",
+        "icon": f"{NS}:robot",
+        "items": [],
     })
     files.update(item_files("robot", "item.buildcraftrobotics.robot", 1))
     files.update(item_files("robot_station", "item.buildcraftrobotics.robot_station", 64))
+    # `item_files` writes the plain model definition; the robot item's is the two-level dispatch.
+    files[Path("assets", NS, "items/robot.json")] = json_bytes(robot_model_definition())
 
     # Block atlas sources: the entity textures and station sprites.
     atlas = Path("assets/minecraft/atlases/blocks.json")

@@ -105,6 +105,18 @@ pub fn drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
     entity::living_drops(host, event);
 }
 
+pub fn register_model_properties(event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>) {
+    item::register_model_properties(event);
+}
+
+pub fn model_property(event: &mut ItemModelRangePropertyEvent<'_>) {
+    item::model_property(event);
+}
+
+pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+    item::creative_tab_contents(host, event);
+}
+
 pub fn living_incoming_damage(
     level: &mut dyn LevelRandomHost,
     event: &mut LivingIncomingDamageEvent<'_>,

@@ -183,7 +183,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             if !item::is_robot_item(&*host, &stack) {
                 return Err("the main hand does not hold a robot".into());
             }
-            let data = item::read_data(host, &stack);
+            let data = item::read_data(&stack);
             let board = data.board();
             let packed = u8::from(data.packed.is_some());
             let name = item::name_key(board);

@@ -8,8 +8,8 @@ use mod_api::*;
 use mod_api::text::TextStyle;
 
 use super::core::{
-    board_by_id, Board, Data, PackedRobot, RobotItemData, StationKey, EMPTY_BOARD, MOVE_SPEED,
-    NULL_ROBOT_ID,
+    board_by_id, Board, Data, PackedRobot, RobotItemData, StationKey, BOARDS, DEFAULT_CAPACITY,
+    EMPTY_BOARD, MOVE_SPEED, NULL_ROBOT_ID,
 };
 use super::entity::{self, RobotState};
 use crate::transport::plug::Pipe;
@@ -18,13 +18,22 @@ pub const ROBOT_ITEM: &str = "buildcraftrobotics:robot";
 pub const STATION_ITEM: &str = "buildcraftrobotics:robot_station";
 
 static ROBOT_KEY: OnceLock<ItemKey> = OnceLock::new();
+static STATION_KEY: OnceLock<ItemKey> = OnceLock::new();
+
+pub const ROBOT_MODEL_PROPERTY: &str = "buildcraftrobotics:robot";
+pub const ROBOT_POWER_PROPERTY: &str = "buildcraftrobotics:robot_power";
 
 pub fn register(r: &mut dyn Registrar) {
     let _ = ROBOT_KEY.set(r.item_key(ROBOT_ITEM));
+    let _ = STATION_KEY.set(r.item_key(STATION_ITEM));
 }
 
 pub fn robot_item_key() -> Option<ItemKey> {
     ROBOT_KEY.get().copied()
+}
+
+pub fn station_item_key() -> Option<ItemKey> {
+    STATION_KEY.get().copied()
 }
 
 pub fn is_robot_item(host: &dyn Host, stack: &ItemStack) -> bool {
@@ -125,13 +134,13 @@ pub fn create_stack(
     with_item_name(host, stack, &name_key(board))
 }
 
-pub fn read_data(host: &mut dyn ServerHost, stack: &ItemStack) -> RobotItemData {
+pub fn read_data(stack: &ItemStack) -> RobotItemData {
     let tag = crate::core::data::custom_data(stack);
     RobotItemData::from_data(&compound_to_data(&Tag::Compound(tag)))
 }
 
-pub fn name_of(host: &mut dyn ServerHost, stack: &ItemStack) -> String {
-    let data = read_data(host, stack);
+pub fn name_of(stack: &ItemStack) -> String {
+    let data = read_data(stack);
     name_key(data.board())
 }
 
@@ -219,7 +228,7 @@ pub fn place_on_station(
     if !is_robot_item(&*host, stack) {
         return false;
     }
-    let data = read_data(host, stack);
+    let data = read_data(stack);
     if data.board().id == EMPTY_BOARD.id {
         return true;
     }
@@ -341,15 +350,57 @@ pub fn is_robot_stack(host: &dyn Host, stack: &ItemStack) -> bool {
 }
 
 /// The model item property of `ItemRobot`: `modelIndex / 100`.
-pub fn board_model_value(host: &mut dyn ServerHost, stack: &ItemStack) -> f32 {
-    let data = read_data(host, stack);
+pub fn board_model_value(stack: &ItemStack) -> f32 {
+    let data = read_data(stack);
     data.board().model_value()
 }
 
 /// The model item property of `ItemRobot`: whether the robot has any charge.
-pub fn has_energy(host: &mut dyn ServerHost, stack: &ItemStack) -> f32 {
-    let data = read_data(host, stack);
+pub fn has_energy(stack: &ItemStack) -> f32 {
+    let data = read_data(stack);
     if data.energy > 0 { 1.0 } else { 0.0 }
+}
+
+/// `Hooks::register_range_select_item_model_property`: the two properties BCCE's item model
+/// overrides dispatch on (`buildcraftrobotics:robot` board model value and `robot_power`).
+pub fn register_model_properties(event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>) {
+    event.properties.push(ROBOT_MODEL_PROPERTY.into());
+    event.properties.push(ROBOT_POWER_PROPERTY.into());
+}
+
+/// `Hooks::item_model_range_property`: BCCE's `getRobotModelValue` and `hasEnergy` predicates.
+pub fn model_property(event: &mut ItemModelRangePropertyEvent<'_>) {
+    if event.property == ROBOT_MODEL_PROPERTY {
+        event.value = board_model_value(event.stack);
+    } else if event.property == ROBOT_POWER_PROPERTY {
+        event.value = has_energy(event.stack);
+    }
+}
+
+/// `Hooks::build_creative_mode_tab_contents` for `buildcraftrobotics:boards`: BCCE's
+/// `ItemRobot.addCreativeTabItems` (the empty robot at 0 MJ, then each board at 0 and full
+/// capacity) followed by the docking station. The stacks carry custom data, so they cannot be
+/// listed in the data-driven tab's item ids.
+pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
+    if event.tab != "buildcraftrobotics:boards" {
+        return;
+    }
+    if let Some(stack) = create_stack(&*host, "empty", 0, None) {
+        event.items.push(stack);
+    }
+    for board in BOARDS.iter().skip(1) {
+        if let Some(stack) = create_stack(&*host, board.key, 0, None) {
+            event.items.push(stack);
+        }
+        if let Some(stack) = create_stack(&*host, board.key, DEFAULT_CAPACITY, None) {
+            event.items.push(stack);
+        }
+    }
+    if let Some(key) = station_item_key()
+        && let Some(stack) = ItemStack::new(key, 1)
+    {
+        event.items.push(stack);
+    }
 }
 
 /// Item part for the robot item: tooltip lines only; placing goes through the station pluggable
@@ -370,7 +421,7 @@ impl ItemPart for RobotItemPart {
         let mut bold = TextStyle::default();
         bold.bold = Some(true);
         event.lines.push((
-            Text::translate(format!("item.buildcraftrobotics.robot.{}", board.key), Vec::new())
+            Text::translate(format!("buildcraft.boardRobot.{}", board.key), Vec::new())
                 .with_style(bold),
             u32::MAX,
         ));
