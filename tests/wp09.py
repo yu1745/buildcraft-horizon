@@ -701,14 +701,19 @@ def emzuli(game, checks):
     game.raw("container", 1, TOP, 3, "minecraft:coal", 8, timeout=30)
     game.ring(source, item, 8)
     game.wait(4)
+    # The emzuli is a wooden pipe (IMjRedstoneReceiver), so a Stirling engine only pushes at a
+    # piston midpoint, one MJ a stroke, and the preset stays active for two ticks after an
+    # activation. Keep activating it every tick or two; an early Stirling stroke takes about a
+    # hundred ticks to reach its midpoint, so 60 iterations of five ticks is not enough.
     seen = []
-    for _ in range(60):
+    for round in range(400):
         game.bc("pipe", "preset", *pipe_at, 0)
-        game.wait(3)
-        probe = game.bc("probe", *stone)
-        seen += [int(value) for value in re.findall(r"colour=(-?\d+)", probe)]
-        if game.chest(sink, item) >= 8:
+        if round % 2 == 0:
+            probe = game.bc("probe", *stone)
+            seen += [int(value) for value in re.findall(r"colour=(-?\d+)", probe)]
+        if round % 8 == 0 and game.chest(sink, item) >= 8:
             break
+        game.wait(1)
     arrived = game.chest(sink, item)
     checks.that("emzuli: the active preset extracts its filter's item, coloured red (14)",
                 14 in seen and arrived == 8, f"colours={sorted(set(seen))} sink={arrived}")
@@ -718,9 +723,9 @@ def emzuli(game, checks):
     game.bc("pipe", "colour", *daizuli, "blue")
     game.wait(4)
     game.ring(source, item, 8)
-    for _ in range(30):
+    for _ in range(240):
         game.bc("pipe", "preset", *pipe_at, 0)
-        game.wait(3)
+        game.wait(1)
     stuck = game.chest(sink, item)
     checks.that("emzuli: with the daizuli blue, 8 more extracted items cannot pass it",
                 stuck == arrived, f"sink={stuck}")

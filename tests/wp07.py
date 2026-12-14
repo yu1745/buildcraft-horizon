@@ -1594,9 +1594,11 @@ def pipes_items(game, checks):
         checks.that(f"pipes_items: a pipe placed before a {kind} engine joins it only when it is the Stirling engine",
                     joined == (kind == "stone"), (kind, joined, game.block(*pipe_pos)))
         pipe_first.append(pipe_pos)
-    game.stand(4, TOP, -3)
-    game.raw("look", 0, 15, timeout=30)
-    game.wait(5)
+    game.set((4, TOP + 2, 0), "minecraft:stone")
+    game.stand(4, TOP + 3, 0)
+    game.raw("look", 0, 46, timeout=30)
+    no_toasts(game)
+    game.wait(100)
     shot = game.shot("pipes_items-engines.png")
     checks.that("pipes_items: the five-engine pipe connection screenshot is saved",
                 shot.exists() and shot.stat().st_size > 10_000, shot.name)
