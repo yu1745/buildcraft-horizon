@@ -170,6 +170,7 @@ impl Hooks for BuildCraft {
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
+        factory::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -210,6 +211,7 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         energy::client_reset();
+        factory::client_level();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -231,6 +233,7 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
+        factory::client_level();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its

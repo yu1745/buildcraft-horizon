@@ -94,6 +94,9 @@ pub fn has_handler(host: &dyn Host, state: BlockState) -> bool {
     if name == energy::BLOCK || name == energy::dynamo_block::BLOCK {
         return true;
     }
+    if name == crate::factory::heat_exchange::BLOCK || name == crate::factory::distiller::BLOCK {
+        return true;
+    }
     let path = name.split_once(':').map_or(name, |(_, path)| path);
     const EXACT: [&str; 32] = [
         "chest", "trapped_chest", "ender_chest", "piston", "sticky_piston", "hopper", "dispenser",
@@ -120,6 +123,20 @@ pub fn rotate(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Outc
     let Some(facts) = facts(host, state) else { return Outcome::Pass };
     if facts.name == energy::BLOCK || facts.name == energy::dynamo_block::BLOCK {
         return rotate_engine(host, level, pos);
+    }
+    if facts.name == crate::factory::heat_exchange::BLOCK {
+        return if crate::factory::heat_exchange::rotate(host, level, pos) {
+            Outcome::Rotated
+        } else {
+            Outcome::Failed
+        };
+    }
+    if facts.name == crate::factory::distiller::BLOCK {
+        let horizontal = facts.facing.as_deref().and_then(util::direction);
+        return match horizontal {
+            Some(side) => cycle(host, pos, "facing", &ROTATE_HORIZONTAL, side),
+            None => Outcome::Failed,
+        };
     }
     let path = facts.name.split(':').nth(1).unwrap_or("");
     let horizontal = facts.facing.as_deref().and_then(util::direction);

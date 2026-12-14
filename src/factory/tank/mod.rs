@@ -123,7 +123,7 @@ pub(crate) fn local_fluid(host: &mut dyn ServerHost, pos: Pos) -> Option<store::
 /// `ItemFragileFluidContainer.addFluidDrops`: 500 mB a shard, the last one carrying the rest.
 /// The pre-remove hook has no `Host` to build the stack's components through, so the same
 /// `custom_data.fluid` shape is written directly; wp01's shard part reads it unchanged.
-fn shards(fluid: &str, amount: u32) -> Vec<ItemStack> {
+pub(crate) fn shards(fluid: &str, amount: u32) -> Vec<ItemStack> {
     let Some(item) = crate::core::items::FRAGILE_KEY.get().copied() else { return Vec::new() };
     let mut out = Vec::new();
     for part in crate::fluid::drops::shard_amounts(u64::from(amount)) {
