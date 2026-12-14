@@ -1957,6 +1957,8 @@ def main():
     parser.add_argument("--skip-reenter", action="store_true")
     args = parser.parse_args()
     EVIDENCE.mkdir(parents=True, exist_ok=True)
+    for log_name in ("commands.log", "client.log"):
+        (EVIDENCE / log_name).write_text("")
     wanted = [name.strip() for name in args.only.split(",") if name.strip()] or list(PARTS)
     game = Game(args.task, open(EVIDENCE / "commands.log", "a"))
     checks = Checks(game)
