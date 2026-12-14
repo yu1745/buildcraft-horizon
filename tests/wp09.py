@@ -263,6 +263,11 @@ class Game:
         slots = self.raw("container", *pos, timeout=30)["slots"]
         return sum(slot["count"] for slot in slots if slot and slot["item"] == item)
 
+    def pushed(self, pos):
+        """The microMJ an engine has pushed out since it was placed."""
+        answer = " ".join(self.raw("command", f"data get block {pos[0]} {pos[1]} {pos[2]} Pushed", timeout=30)["chat"])
+        return int(re.search(r"(\d+)L", answer)[1])
+
     def container(self, pos):
         return self.raw("container", *pos, timeout=30)["slots"]
 
@@ -482,8 +487,15 @@ def wood(game, checks):
     right = game.chest(sink, item)
     stats = game.stats()
     checks.that("wood: a real Stirling engine drives a wooden pipe, 16 items from one chest to another, none lost",
-                right == 16 and left == 0 and stats["dropped"] == 0 and "pumping=1" in engine,
+                right == 16 and left == 0 and stats["dropped"] == 0,
                 f"source={left} sink={right} engine={engine} {stats['line']}")
+    # An item costs 1 MJ (`PipeBehaviourWood.extract`), and a pipe with nothing to take costs none:
+    # BCCE's engine stops pumping once `getPowerToExtract` is 0.
+    pushed = game.pushed(motor)
+    checks.that("wood: the engine paid exactly 1 MJ for each of the 16 items", pushed == 16_000_000, pushed)
+    game.wait(200)
+    checks.that("wood: an empty chest draws no power", game.pushed(motor) == pushed and "pumping=0" in game.bc("engine", *motor),
+                (game.pushed(motor), game.bc("engine", *motor)))
 
 
 def diamond(game, checks):
@@ -741,6 +753,8 @@ def obsidian(game, checks):
     got = game.chest(chest, "minecraft:gold_ingot")
     checks.that("obsidian: a real engine pushes MJ and the pipe sucks 3 dropped items through its one open face",
                 got == 3 and "east+" in probe and "pumping=1" in power, f"{probe} {power} chest={got}")
+    # Each costs half a MJ and a quarter a block; a stroke that finds nothing draws one MJ.
+    checks.that("obsidian: the engine paid for the items it sucked", game.pushed(motor) >= 3 * 750_000, game.pushed(motor))
 
     # BCCE's `onEntityCollide`: an item inside the pipe's block, with only one open face, is taken
     # with no MJ at all. The engine's `entity_inside` hook is not told of an item in a block it can

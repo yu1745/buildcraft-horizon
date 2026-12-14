@@ -431,7 +431,6 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             }),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
-        "hooks" => Ok(transport::hook_debug()),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
             energy::set_frozen(pos, !energy::is_frozen(pos));
@@ -606,7 +605,6 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe power <pos:block_pos> <micro:integer>",
         "bc pipe dir <pos:block_pos> <side:word>",
         "bc trace",
-        "bc hooks",
         "bc engine <pos:block_pos>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",
