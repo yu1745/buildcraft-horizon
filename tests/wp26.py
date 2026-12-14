@@ -445,6 +445,16 @@ def held_item(game):
     return fields(game.bc("robot", "held"))
 
 
+def select_packed_robot(game):
+    """Select the hotbar slot holding the dismantled (packed) robot item, if one is there."""
+    hotbar = game.raw("inventory", timeout=30).get("hotbar") or []
+    for entry in hotbar:
+        if entry.get("item") == ROBOT and "bc_packed_robot" in (entry.get("components") or ""):
+            game.select(str(entry["slot"] + 1))
+            return entry
+    return None
+
+
 def make_robot_item(game, board, energy, count=1):
     line = game.bc("robot", "item", board, energy)
     if count > 1:
@@ -562,6 +572,13 @@ def place(game, checks):
                 aimed.get("id") == int(robot["entity"]), aimed)
     game.raw("key", "shift", "down", timeout=20)
     game.wait(2)
+    # Sneaking lowers the eye by 0.35 blocks: aim again from the crouched eye and check the
+    # crosshair is still on the robot before the wrench click.
+    game.look_at(robot["center"])
+    game.wait(2)
+    aimed_sneak = game.aimed_entity()
+    checks.that("place: the crosshair is on the robot while sneaking before the wrench click",
+                aimed_sneak.get("id") == int(robot["entity"]), aimed_sneak)
     game.raw("mouse", "right", "click", timeout=30)
     game.wait(6)
     game.raw("key", "shift", "up", timeout=20)
@@ -572,7 +589,10 @@ def place(game, checks):
     # The pipe at (4, 200, 4) is solid; stand beside it so the drops are in reach.
     game.stand(4.5, TOP, 5.5)
     game.wait(20)
-    game.select(ROBOT)
+    packed = select_packed_robot(game)
+    checks.that("place: the dismantled robot item was picked up",
+                packed is not None,
+                game.raw("inventory", timeout=30).get("hotbar"))
     held = held_item(game)
     checks.that("place: the recovered robot item has the same board, energy, cargo and name",
                 held.get("board") == "miner" and held.get("energy") == "50000"
