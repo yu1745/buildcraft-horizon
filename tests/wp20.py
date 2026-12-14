@@ -55,6 +55,7 @@ PARTS = {
     "scan": ("scan:", ("wp20-scan-",)),
     "template": ("template:", ("wp20-template-",)),
     "rotate": ("rotate:", ("wp20-rotate-",)),
+    "unloaded": ("unloaded:", ("wp20-unloaded-",)),
     "copy": ("copy:", ("wp20-copy-",)),
     "single": ("single:", ("wp20-single-",)),
     "save": ("save:", ()),
@@ -630,6 +631,72 @@ def rotate(game, checks):
                     not wrong, " | ".join(wrong[:4]))
     four = game.bc("snapshot", "turn", base, 4).split()[0]
     checks.that("rotate: four quarter turns return the original content key", four == base, (four, base))
+
+
+def unloaded(game, checks):
+    game.new_world("unloaded")
+    # Keep the table's chunk loaded while the far end of the box is out of view.
+    game.command("forceload add 0 0")
+    game.wait(4)
+    # A far block can only be placed in a loaded chunk: ticket it, place it, then let the
+    # chunk go so the scan really meets an unloaded column that still holds the block.
+    game.command("forceload add 400 0")
+    game.wait(4)
+    game.set(400, TOP, 0, "minecraft:stone")
+    checks.that("unloaded: the far block is in place before the chunk unloads",
+                game.block(400, TOP, 0) == "minecraft:stone", game.block(400, TOP, 0))
+    game.command("forceload remove 400 0")
+    for _ in range(120):
+        game.wait(2)
+        if game.block(400, TOP, 0) != "minecraft:stone":
+            break
+    checks.that("unloaded: the far chunk unloaded",
+                game.block(400, TOP, 0) != "minecraft:stone", game.block(400, TOP, 0))
+    game.set(0, TOP - 1, -1, "minecraft:stone")
+    game.set(0, TOP, -1, VOLUME)
+    make_architect(game, (0, TOP, 0))
+    game.command(f"data merge block 0 {TOP} 0 {{Min:[I;0,{TOP},0],Max:[I;400,{TOP},0],Valid:1b,MarkerBox:0b}}")
+    game.wait(100)
+    data = architect_data(game, (0, TOP, 0))
+    checks.that("unloaded: the 401-cell box is configured", f"Max: [I; 400, {TOP}, 0]" in data, data)
+
+    game.empty_hand()
+    game.give(BLUEPRINT)
+    game.stand(0.5, TOP, 2.5)
+    game.raw("look-at", "block", 0, TOP, 0, "south", timeout=30)
+    game.raw("interact", 0, TOP, 0, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    ui = game.ui()
+    game.raw("click-at", *[round(ui["slot-0"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(2)
+    game.raw("click-at", *[round(ui["slot-300"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(30)
+    before = game.slots((0, TOP, 0))
+    data = architect_data(game, (0, TOP, 0))
+    progress = int(re.search(r"Progress: (\d+)", data).group(1)) if re.search(r"Progress: (\d+)", data) else -1
+    checks.that("unloaded: the scan stops at the unloaded cell instead of finishing short",
+                before[1] is None and 0 <= progress < 1000, f"slots={before} data={data}")
+
+    # Walk towards the far end so each waiting chunk is in view when the scan reaches it;
+    # jumping straight to the end would unload the chunk the scan is stopped on.
+    for x in range(60, 421, 60):
+        game.stand(x + 0.5, TOP, 2.5)
+        for _ in range(40):
+            game.wait(2)
+            if game.slots((0, TOP, 0))[1]:
+                break
+        if game.slots((0, TOP, 0))[1]:
+            break
+    after = game.slots((0, TOP, 0))
+    checks.that("unloaded: the same scan finishes once the far chunk loads",
+                after[1] is not None, after)
+    line = game.bc("snapshot")
+    hsh = line.split()[0] if line else ""
+    checks.that("unloaded: the finished blueprint is the whole 401x1x1 box",
+                " 401x1x1 " in line, line)
+    far = game.bc("snapshot", "block", hsh, 400, 0, 0)
+    checks.that("unloaded: the far cell kept its block", "minecraft:stone" in far, far)
+    game.command("forceload remove 0 0")
 
 
 def copy(game, checks):

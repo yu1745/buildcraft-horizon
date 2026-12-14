@@ -47,6 +47,7 @@ struct ScanJob {
     palette: BTreeMap<Vec<u8>, u16>,
     ticks: u32,
     kind: Kind,
+    failed: bool,
 }
 
 static JOBS: LazyLock<Mutex<BTreeMap<(String, Pos), ScanJob>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -334,33 +335,39 @@ pub fn scan_entities(host: &mut dyn ServerHost, level: LevelRef, snapshot: &mut 
     }
 }
 
+enum CellResult {
+    Scanned,
+    /// The chunk is not loaded: stay on this cell until it is.
+    Waiting,
+    /// The palette is full: the snapshot cannot be represented (BCCE's `saveFailed`).
+    Failed,
+}
+
 /// One cell of a running scan, in canonical (x,y,z) index order.
-fn scan_cell(host: &mut dyn ServerHost, level: LevelRef, job: &mut ScanJob, origin: Pos, local: [i32; 3]) -> bool {
+fn scan_cell(host: &mut dyn ServerHost, level: LevelRef, job: &mut ScanJob, origin: Pos, local: [i32; 3]) -> CellResult {
     let at = [origin[0] + local[0], origin[1] + local[1], origin[2] + local[2]];
     if !level.is_loaded(&*host, at) {
-        return false;
+        return CellResult::Waiting;
     }
-    let Some(block) = scan_block(host, level, at) else { return true };
+    // A chunk can report loaded a tick before its blocks are readable (still generating).
+    // `scan_block` would turn that missing state into air; wait instead.
+    if level.block_state(&*host, at).is_none() {
+        return CellResult::Waiting;
+    }
+    let Some(block) = scan_block(host, level, at) else { return CellResult::Scanned };
     if job.kind == Kind::Template {
         job.snapshot.set_filled(local, !block.is_air());
-        return true;
+        return CellResult::Scanned;
     }
-    let mut content = Vec::new();
-    content.extend_from_slice(&snap::encode_block(&block));
-    let index = match job.palette.get(&content) {
-        Some(index) => *index,
-        None => {
-            let index = job.snapshot.palette.len() as u16;
-            if job.snapshot.palette.len() >= snap::MAX_PALETTE {
-                return true;
-            }
-            job.palette.insert(content, index);
-            job.snapshot.palette.push(block);
-            index
-        }
+    if block.is_air() {
+        job.snapshot.set_palette_index(local, 0);
+        return CellResult::Scanned;
+    }
+    let Some(index) = snap::palette_index(&mut job.snapshot.palette, &mut job.palette, block) else {
+        return CellResult::Failed;
     };
     job.snapshot.set_palette_index(local, index);
-    true
+    CellResult::Scanned
 }
 
 /// Starts a scan if the table is ready. `false` when the box is invalid.
@@ -379,7 +386,7 @@ fn start(host: &mut dyn ServerHost, level: LevelRef, at: Pos, nbt: &Compound, ki
         Kind::Template => Snapshot::template(size, facing),
     };
     snapshot.offset = [min[0] - front(at, facing)[0], min[1] - front(at, facing)[1], min[2] - front(at, facing)[2]];
-    Ok(ScanJob { snapshot, cursor: 0, palette: BTreeMap::new(), ticks: 0, kind })
+    Ok(ScanJob { snapshot, cursor: 0, palette: BTreeMap::new(), ticks: 0, kind, failed: false })
 }
 
 /// The table's item slots: 0 is the blank input, 1 the used output.
@@ -460,6 +467,7 @@ impl BlockEntityPart for ArchitectEntity {
 
         // One bounded slice of the scan.
         let mut finished = false;
+        let mut failed_scan = false;
         if let Ok(mut jobs) = JOBS.lock()
             && let Some(job) = jobs.get_mut(&key)
         {
@@ -476,19 +484,35 @@ impl BlockEntityPart for ArchitectEntity {
                 let x = (cursor % sx as usize) as i32;
                 let z = ((cursor / sx as usize) % sz as usize) as i32;
                 let y = (cursor / (sx as usize * sz as usize)) as i32;
-                job.cursor += 1;
-                if !scan_cell(host, level, job, min, [x, y, z]) {
-                    job.cursor = cells;
-                    break;
+                match scan_cell(host, level, job, min, [x, y, z]) {
+                    CellResult::Scanned => job.cursor += 1,
+                    CellResult::Waiting => break,
+                    CellResult::Failed => {
+                        job.failed = true;
+                        failed_scan = true;
+                        break;
+                    }
                 }
                 let _ = sy;
             }
             job.ticks += 1;
-            put_int(&mut nbt, PROGRESS, ((job.cursor as f64 / cells.max(1) as f64) * 1000.0) as i32);
-            changed = true;
-            if job.cursor >= cells {
-                finished = true;
+            if !failed_scan {
+                put_int(&mut nbt, PROGRESS, ((job.cursor as f64 / cells.max(1) as f64) * 1000.0) as i32);
+                changed = true;
+                if job.cursor >= cells {
+                    finished = true;
+                }
             }
+        }
+        if failed_scan {
+            if let Ok(mut jobs) = JOBS.lock() {
+                jobs.remove(&key);
+            }
+            put_flag(&mut nbt, SAVE_FAILED, true);
+            put_flag(&mut nbt, SCANNING, false);
+            put_int(&mut nbt, PROGRESS, 0);
+            put_text(&mut nbt, "Error", "snapshot palette is too large");
+            changed = true;
         }
         if finished {
             let mut job = JOBS.lock().ok().and_then(|mut jobs| jobs.remove(&key));

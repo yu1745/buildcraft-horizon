@@ -9,7 +9,32 @@ use std::collections::BTreeMap;
 use snapshot::nbt::Nbt;
 use snapshot::rules::{Lookup, RuleSet, Stack};
 use snapshot::schematic::{self, BlockKind, SchematicBlock};
-use snapshot::snap::{Header, Snapshot};
+use snapshot::snap::{self, Header, Snapshot};
+
+#[test]
+fn palette_full_rejects_a_new_state_but_keeps_known_ones() {
+    let mut palette = Vec::new();
+    let mut known = BTreeMap::new();
+    for index in 0..snap::MAX_PALETTE {
+        let mut block = SchematicBlock::air();
+        block.kind = BlockKind::Default;
+        block.state = format!("minecraft:test_{index}");
+        block.place_block = block.state.clone();
+        assert_eq!(snap::palette_index(&mut palette, &mut known, block), Some(index as u16));
+    }
+    let mut extra = SchematicBlock::air();
+    extra.kind = BlockKind::Default;
+    extra.state = "minecraft:test_extra".into();
+    extra.place_block = extra.state.clone();
+    assert_eq!(snap::palette_index(&mut palette, &mut known, extra), None);
+    assert_eq!(palette.len(), snap::MAX_PALETTE);
+    // A content already in the palette still resolves when the palette is full.
+    let mut same = SchematicBlock::air();
+    same.kind = BlockKind::Default;
+    same.state = "minecraft:test_7".into();
+    same.place_block = same.state.clone();
+    assert_eq!(snap::palette_index(&mut palette, &mut known, same), Some(7));
+}
 
 #[test]
 fn rotation_keeps_the_properties_vanilla_keeps() {

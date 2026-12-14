@@ -640,6 +640,27 @@ pub fn encode_block(block: &SchematicBlock) -> Vec<u8> {
     out
 }
 
+/// The palette index of `block`, adding it when its content is new. None when a new entry would
+/// exceed [`MAX_PALETTE`]: a scan that meets it fails the save instead of writing air
+/// (BCCE `Blueprint` palette limit).
+pub fn palette_index(
+    palette: &mut Vec<SchematicBlock>,
+    known: &mut BTreeMap<Vec<u8>, u16>,
+    block: SchematicBlock,
+) -> Option<u16> {
+    let content = encode_block(&block);
+    if let Some(index) = known.get(&content) {
+        return Some(*index);
+    }
+    if palette.len() >= MAX_PALETTE {
+        return None;
+    }
+    let index = u16::try_from(palette.len()).ok()?;
+    known.insert(content, index);
+    palette.push(block);
+    Some(index)
+}
+
 pub fn decode_block(bytes: &[u8]) -> Option<SchematicBlock> {
     let mut reader = Reader { bytes, at: 0 };
     let block = read_block(&mut reader)?;
