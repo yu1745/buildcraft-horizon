@@ -952,6 +952,11 @@ def look(game, checks):
     game.bc("robot", "sleep", rid, 0)
     game.wait(4)
     game.shot("wp26-look-cargo-empty.png")
+    game.wait(4)
+    game.shot("wp26-look-cargo-noop.png")
+    noop_diff = differs(EVIDENCE / "wp26-look-cargo-empty.png", EVIDENCE / "wp26-look-cargo-noop.png", 8, robot_box)
+    checks.that("look: two frames of the same stationary robot are pixel-identical",
+                noop_diff == 0, {"changed_pixels": noop_diff})
     game.bc("robot", "give", rid, "minecraft:stone", 12)
     game.bc("robot", "give", rid, "minecraft:diamond_chestplate", 1)
     game.wait(4)
