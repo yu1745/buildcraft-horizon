@@ -624,6 +624,7 @@ fn provider(host: &mut dyn ServerHost, at: BlockSide) -> Option<Box<dyn Resource
 /// not used because it is taken out of the world while its tick runs, and attachments would not
 /// answer there.
 static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -672,6 +673,14 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(set) = lock(&LOADED).get_mut(dimension) {
         set.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
+    *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
+}
+
+pub fn debug_unloads(host: &dyn Host, pos: Pos) -> u64 {
+    lock(&UNLOADS)
+        .get(&(host.dimension().to_owned(), [pos[0] >> 4, pos[2] >> 4]))
+        .copied()
+        .unwrap_or(0)
 }
 
 pub fn unloaded(dimension: Option<&str>) {

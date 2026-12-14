@@ -28,7 +28,7 @@ EVIDENCE = ROOT / "evidence" / "wp17"
 DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
 TOP = 64
-PARTS = ("split", "recipes", "ramp", "refund", "faces")
+PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -150,6 +150,13 @@ class Game:
                 return
             self.command(f"tp @s {x + 0.5} {y + 30} {z + 0.5}")
         raise SystemExit(f"could not stand the player at {x} {y} {z} (last position {position})")
+
+    def open_world(self, name):
+        if self.in_world():
+            self.title()
+        self.raw("open", name, 0, "creative", timeout=120)
+        self.hdb.loaded(300)
+        self.wait(10)
 
     def set(self, pos, block):
         self.raw("setblock", *pos, block, timeout=30)
@@ -477,7 +484,7 @@ def ramp(game, checks):
         if stored == 600_000_000:
             held_pos = pos
     checks.that("ramp: the requested power rises with the battery",
-                0 < observed[100_000_000] < observed[300_000_000] == 6_000_000
+                0 < observed[100_000_000] < observed[300_000_000] < observed[600_000_000] == 6_000_000
                 and observed[100_000_000] < 2_000_000,
                 observed)
 
@@ -647,7 +654,223 @@ def faces(game, checks):
                 and contents(game, pos)[0]["gasOut"][1] == 1000)
 
 
-RUN = {"split": split, "recipes": recipes, "ramp": ramp, "refund": refund, "faces": faces}
+def held_item(game):
+    return (game.raw("inventory", timeout=30).get("held") or {}).get("item")
+
+
+def screen(game):
+    return game.raw("screen", timeout=30).get("screen")
+
+
+def hand(game, checks):
+    game.new_world("hand")
+    pos = (4, TOP, 4)
+    game.set(pos, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, pos)
+    set_energy(game, pos, 0)
+    game.command("gamemode survival")
+    game.stand(pos[0], TOP, pos[2] + 2)
+
+    game.command("clear")
+    game.give("buildcraftenergy:oil_bucket", 1)
+    checks.aimed("hand: the crosshair is on the distiller with an oil bucket", pos)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.wait(6)
+    tanks, _ = contents(game, pos)
+    checks.that("hand: a full bucket fills the input tank and becomes empty",
+                tanks["in"][0:2] == ("buildcraftenergy:oil", 1000)
+                and held_item(game) == "minecraft:bucket" and screen(game) in (None, "none", "playing"),
+                {"tanks": tanks, "held": held_item(game), "screen": screen(game)})
+
+    set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+    game.command("clear")
+    game.give("minecraft:bucket", 1)
+    checks.aimed("hand: the crosshair is on the distiller with an empty bucket", pos)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.wait(6)
+    tanks, _ = contents(game, pos)
+    checks.that("hand: an empty bucket drains the gas output first",
+                tanks["gasOut"][1] == 0 and tanks["in"][1] == 1000
+                and held_item(game) == "buildcraftenergy:fuel_gaseous_bucket",
+                {"tanks": tanks, "held": held_item(game)})
+
+    set_tank(game, pos, "liquidOut", "oil_heavy", 1000)
+    game.command("clear")
+    game.give("minecraft:bucket", 1)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.wait(6)
+    tanks, _ = contents(game, pos)
+    checks.that("hand: an empty bucket then drains the liquid output",
+                tanks["liquidOut"][1] == 0
+                and held_item(game) == "buildcraftenergy:oil_heavy_bucket",
+                {"tanks": tanks, "held": held_item(game)})
+
+    clear_distiller(game, pos)
+    game.command("clear")
+    game.give("buildcraftenergy:fuel_light_bucket", 1)
+    before = held_item(game)
+    checks.aimed("hand: the crosshair is on the distiller with a refused bucket", pos)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.wait(6)
+    tanks, _ = contents(game, pos)
+    around = [game.block((pos[0], pos[1] + 1, pos[2])), game.block((pos[0], pos[1], pos[2] + 1)),
+              game.block((pos[0], pos[1], pos[2] - 1))]
+    checks.that("hand: a refused bucket does not pour into the world or the distiller",
+                tanks["in"][1] == 0 and held_item(game) == before
+                and all("air" in block for block in around),
+                {"tanks": tanks, "held": held_item(game), "around": around})
+
+    game.command("clear")
+    game.command("gamemode creative")
+    game.set((pos[0], pos[1], pos[2] + 1), "minecraft:air")
+    game.give("minecraft:stick", 1)
+    checks.aimed("hand: the crosshair is on the distiller with an ordinary item", pos)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.wait(6)
+    checks.that("hand: the distiller has no menu", screen(game) not in ("container",),
+                screen(game))
+
+    clear_distiller(game, pos)
+    game.command("clear")
+    game.give("buildcraftenergy:oil_bucket", 1)
+    game.set((pos[0], pos[1], pos[2] + 1), "minecraft:air")
+    game.raw("key", "shift", "down", timeout=20)
+    game.raw("interact", *pos, "south", timeout=60)
+    game.raw("key", "shift", "up", timeout=20)
+    game.wait(6)
+    tanks, _ = contents(game, pos)
+    spilled = game.block((pos[0], pos[1], pos[2] + 1))
+    checks.that("hand: sneaking with a bucket passes the distiller and pours into the world",
+                tanks["in"][1] == 0 and "oil" in spilled,
+                {"tanks": tanks, "spilled": spilled, "held": held_item(game)})
+
+
+def shard_drops(game):
+    lines = game.command("execute as @e[type=minecraft:item] run data get entity @s Item")
+    found = []
+    for line in lines:
+        if "buildcraftcore:fragile_fluid_shard" not in line:
+            continue
+        fluid = re.search(r'fluid:\s*\{\s*id:\s*"([^"]+)"', line)
+        amount = re.search(r"amount:\s*(\d+)", line)
+        if fluid and amount:
+            found.append((fluid.group(1), int(amount.group(1))))
+    return found
+
+
+def drop(game, checks):
+    game.new_world("drop")
+    pos = (4, TOP, 4)
+    game.set(pos, f"{DISTILLER}[facing=west]")
+    set_energy(game, pos, 0)
+    set_tank(game, pos, "in", "oil", 3400)
+    set_tank(game, pos, "gasOut", "fuel_gaseous", 1000)
+    set_tank(game, pos, "liquidOut", "oil_heavy", 600)
+    game.wait(2)
+    game.command("kill @e[type=minecraft:item]")
+    game.stand(pos[0], TOP, pos[2] + 3)
+    checks.aimed("drop: the crosshair is on the distiller about to be broken", pos)
+    reply = game.raw("break", *pos, timeout=60)
+    game.wait(8)
+    shards = shard_drops(game)
+    by_fluid = {}
+    for fluid, amount in shards:
+        by_fluid.setdefault(fluid, []).append(amount)
+    expected = {
+        "buildcraftenergy:oil": [400, 500, 500, 500, 500, 500, 500],
+        "buildcraftenergy:fuel_gaseous": [500, 500],
+        "buildcraftenergy:oil_heavy": [100, 500],
+    }
+    checks.that("drop: every tank's fluid falls out as 500 mB shards and the remainder",
+                {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+                == {fluid: sorted(amounts) for fluid, amounts in expected.items()},
+                {"shards": shards, "reply": reply})
+
+
+def settle_distiller(game, pos, battery, input_fluid, input_amount, gas=None, liquid=None):
+    clear_distiller(game, pos)
+    set_energy(game, pos, 0)
+    if input_amount:
+        game.bc("fluid", "set", *pos, input_fluid, input_amount)
+    if gas:
+        set_tank(game, pos, "gasOut", gas[0], gas[1])
+    if liquid:
+        set_tank(game, pos, "liquidOut", liquid[0], liquid[1])
+    set_energy(game, pos, battery)
+    game.wait(2)
+    return machine_state(game, pos), contents(game, pos)[0]
+
+
+def persist(game, checks):
+    world = game.new_world("persist")
+    progress = (2, TOP, 2)
+    escrow = (8, TOP, 8)
+    stored = (11, TOP, 10)
+    game.set(progress, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, progress)
+    set_energy(game, progress, 100_000_000)
+    game.bc("fluid", "set", *progress, "oil", 8)
+    game.wait(2)
+    set_energy(game, progress, 0)
+    set_tank(game, progress, "gasOut", "fuel_gaseous", 123)
+    set_tank(game, progress, "liquidOut", "oil_heavy", 45)
+    game.wait(2)
+
+    game.set(escrow, f"{DISTILLER}[facing=west]")
+    clear_distiller(game, escrow)
+    set_energy(game, escrow, 100_000_000)
+    game.bc("fluid", "set", *escrow, "oil", 8)
+    game.wait(2)
+    set_energy(game, escrow, 1_024_000_000)
+    set_tank(game, escrow, "in", "oil_distilled", 1)
+    game.wait(2)
+
+    game.set(stored, f"{DISTILLER}[facing=west]")
+    settle_distiller(game, stored, 123_456_789, "", 0,
+                     ("fuel_gaseous", 500), ("oil_heavy", 600))
+
+    positions = (progress, escrow, stored)
+    before = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+    checks.that("persist: the fixture really has progress, escrow and stored battery",
+                before[0][0]["distill_power"] > 0 and before[1][0]["pending"] > 0
+                and before[1][0]["battery"] == 1_024_000_000
+                and before[2][0]["battery"] == 123_456_789,
+                before)
+
+    game.title()
+    game.stop()
+    game.start()
+    game.open_world(world)
+    game.wait(10)
+    after = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+    checks.that("persist: tanks, battery, progress and escrow survive a new process",
+                after == before, {"before": before, "after": after})
+
+    game.command("tp @s 20000 100 20000")
+    game.wait(120)
+    unloads = {}
+    for pos in positions:
+        line = game.command(f"bc distiller unloads {pos[0]} {pos[1]} {pos[2]}")[0]
+        unloads[pos] = int(line.rsplit("=", 1)[1])
+    checks.that("persist: leaving the area really unloads the distillers' chunk",
+                all(count > 0 for count in unloads.values()), unloads)
+    game.stand(0, TOP, 0)
+    game.wait(20)
+    reloaded = [(machine_state(game, pos), contents(game, pos)[0]) for pos in positions]
+    checks.that("persist: unloading and reloading the chunk preserves the exact state",
+                reloaded == before, {"before": before, "reloaded": reloaded})
+
+
+RUN = {
+    "split": split,
+    "recipes": recipes,
+    "ramp": ramp,
+    "refund": refund,
+    "faces": faces,
+    "hand": hand,
+    "drop": drop,
+    "persist": persist,
+}
 
 
 def main():
