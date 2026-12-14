@@ -61,6 +61,22 @@ impl Board {
     pub fn texture_path(&self) -> String {
         format!("entities/{}", self.robot_texture)
     }
+
+    /// `BoardEntry.legacyLangKey`: the suffix of `buildcraft.boardRobot*.desc`.
+    pub fn legacy_lang_key(&self) -> String {
+        match self.key {
+            "empty" => "boardRobotClean".to_owned(),
+            "fluid_carrier" => "boardRobotFluidCarrier".to_owned(),
+            "leave_cutter" => "boardRobotLeaveCutter".to_owned(),
+            _ => {
+                let mut chars = self.key.chars();
+                match chars.next() {
+                    Some(first) => format!("boardRobot{}{}", first.to_ascii_uppercase(), chars.as_str()),
+                    None => "boardRobot".to_owned(),
+                }
+            }
+        }
+    }
 }
 
 /// In BCCE's registration order; `model_index` is persisted in item models and must only grow.

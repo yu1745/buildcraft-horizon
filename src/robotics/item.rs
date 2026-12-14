@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use mod_api::*;
+use mod_api::text::TextStyle;
 
 use super::core::{
     board_by_id, Board, Data, PackedRobot, RobotItemData, StationKey, EMPTY_BOARD, MOVE_SPEED,
@@ -314,7 +315,31 @@ impl ItemPart for RobotItemPart {
         if board.id == EMPTY_BOARD.id {
             return;
         }
-        let _ = (host, event, data);
+        let mut bold = TextStyle::default();
+        bold.bold = Some(true);
+        event.lines.push((
+            Text::translate(format!("item.buildcraftrobotics.robot.{}", board.key), Vec::new())
+                .with_style(bold),
+            u32::MAX,
+        ));
+        let mut gray = TextStyle::default();
+        gray.color = Some("gray".to_owned());
+        event.lines.push((
+            Text::translate(format!("buildcraft.{}.desc", board.legacy_lang_key()), Vec::new())
+                .with_style(gray.clone()),
+            u32::MAX,
+        ));
+        let energy = crate::mj::format_micro(super::core::robot_energy_to_micro_mj(i64::from(data.energy)));
+        let capacity = crate::mj::format_micro(super::core::robot_energy_to_micro_mj(i64::from(data.energy_capacity)));
+        event.lines.push((
+            Text::translate(
+                "tooltip.buildcraftrobotics.robot.energy",
+                vec![Text::literal(energy), Text::literal(capacity)],
+            )
+            .with_style(gray),
+            u32::MAX,
+        ));
+        let _ = host;
     }
 }
 

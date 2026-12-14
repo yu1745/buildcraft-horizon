@@ -13,7 +13,7 @@ use mod_api::*;
 
 use super::core::{
     board_by_id, board_by_key, step_toward, Battery, RobotView, StationBook, StationKey,
-    StationState, CARGO_SLOTS, DEFAULT_CAPACITY, MOVE_SPEED, NULL_ROBOT_ID,
+    StationState, CARGO_SLOTS, DEFAULT_CAPACITY, MAX_WEARABLES, MOVE_SPEED, NULL_ROBOT_ID,
     MAX_CHARGE_MICRO_PER_TICK, RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE,
 };
 
@@ -1043,6 +1043,9 @@ pub fn charge_from_station(
     }
     let accepted = state.battery.accept_micro(micro.min(request), true);
     if accepted > 0 {
+        if state.ticks_charging <= 25 {
+            state.ticks_charging += 5;
+        }
         write_state(host, entity, &state);
         publish_view(host, entity, &state);
         mark_touched(entity);
@@ -1167,6 +1170,12 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),
     };
+    if let Some(living) = host.living(entity)
+        && living.health(&*host).is_some_and(|health| health <= 0.0)
+    {
+        put_hot(hot);
+        return Flow::Cancel;
+    }
     if take_touched(entity) {
         hot.state = load_saved(host, entity);
         hot.dirty = false;
@@ -1312,19 +1321,41 @@ fn drops_for_state(host: &mut dyn ServerHost, dimension: &str, state: &RobotStat
 
 fn dismantle_robot(host: &mut dyn ServerHost, dimension: &str, entity: EntityRef) {
     let Some(state) = state_of_in(host, dimension, entity) else { return };
-    let drops = drops_for_state(host, dimension, &state);
     let center = entity
         .position(&*host)
         .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]])
         .unwrap_or([0.0; 3]);
-    if let Some(level) = host.level(dimension) {
-        for stack in drops {
-            let _ = level.spawn_item(host, center[0], center[1], center[2], stack, 10);
-        }
+    if let Some(last) = state.wearables.last().cloned() {
+        with_state_in(host, dimension, entity, |state| {
+            state.wearables.pop();
+        });
+        drop_at(host, dimension, center, last);
+        return;
+    }
+    if let Some(held) = state.item_in_use.clone() {
+        with_state_in(host, dimension, entity, |state| {
+            state.item_in_use = None;
+        });
+        drop_at(host, dimension, center, held);
+        return;
+    }
+    let drops = drops_for_state(host, dimension, &state);
+    for stack in drops {
+        drop_at(host, dimension, center, stack);
     }
     let _ = entity.discard(host);
     let _ = take_hot(entity.id());
     let _ = take_touched(entity);
+}
+
+fn drop_at(host: &mut dyn ServerHost, dimension: &str, center: [f64; 3], stack: ItemStack) {
+    if let Some(level) = host.level(dimension) {
+        let _ = level.spawn_item(host, center[0], center[1], center[2], stack, 10);
+    }
+}
+
+fn is_wearable(host: &dyn Host, stack: &ItemStack) -> bool {
+    ItemResource::of(stack).equippable_slot(host).is_some()
 }
 
 pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
@@ -1341,6 +1372,8 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
             if player.entity().is_shift_key_down(&*client) == Some(true)
                 && crate::core::wrench::is_wrench(&*client, stack)
             {
+                Some(InteractionResult::Success)
+            } else if is_wearable(&*client, stack) {
                 Some(InteractionResult::Success)
             } else {
                 None
@@ -1359,7 +1392,32 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
                 dismantle_robot(server, event.dimension, entity);
                 return Some(InteractionResult::SuccessServer);
             }
-            None
+            if !is_wearable(&*server, stack) {
+                return None;
+            }
+            let entity = u32::try_from(event.entity).ok().and_then(|id| server.entity(id))?;
+            let state = state_of_in(server, event.dimension, entity)?;
+            if state.wearables.len() >= MAX_WEARABLES {
+                return None;
+            }
+            let mut one = stack.clone();
+            let _ = one.set_count(1);
+            let left = if stack.count() > 1 {
+                let mut rest = stack.clone();
+                let _ = rest.set_count(stack.count() - 1);
+                Some(rest)
+            } else {
+                None
+            };
+            let living = server.living(player.entity())?;
+            if living.set_hand_item(server, event.hand, left).is_ok() {
+                with_state_in(server, event.dimension, entity, |state| {
+                    state.wearables.push(one);
+                });
+                Some(InteractionResult::SuccessServer)
+            } else {
+                None
+            }
         }
     }
 }

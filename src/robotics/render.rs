@@ -15,7 +15,8 @@ use super::entity::{MOD, VIEW};
 
 const MIN: f32 = -0.25;
 const MAX: f32 = 0.25;
-const FULL_BRIGHT: u32 = 0xF0_00_F0;
+/// Horizon packs light as `sky | block << 8`, 16 per light level (`mobs::render::FULL_BRIGHT`).
+const FULL_BRIGHT: u32 = 0xF0_F0;
 
 /// What the client knows of each robot this tick, by network entity id. Updated once per client
 /// tick from the synced views; the renderer reads one entry, never cloning the map.
