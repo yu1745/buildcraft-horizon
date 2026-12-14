@@ -239,7 +239,7 @@ def engine(game, pos):
 
 
 def machine_state(game, pos):
-    text = game.hdb.data(pos)
+    text = game.hdb.data(" ".join(str(value) for value in pos))
 
     def first(pattern, default=0):
         match = re.search(pattern, text)
