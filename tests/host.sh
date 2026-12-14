@@ -20,6 +20,11 @@ transport() {
     rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
     "$out/transport-tests"
 }
+# A fluid pipe's seven sections (wp10): the delay ring, the equal split, the behaviours.
+fluidpipe() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/fluidpipe.rs" -o "$out/fluidpipe-tests"
+    "$out/fluidpipe-tests"
+}
 gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
     "$out/gui-tests"
@@ -73,7 +78,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|bake) "$suite" ;;
+            engine|transport|fluidpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
