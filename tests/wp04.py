@@ -346,7 +346,7 @@ class Game:
         report = " ".join(self.command("bc perf"))
         hooks = {hook: {"calls": int(calls), "total_ms": float(total), "mean_us": float(mean)}
                  for hook, calls, total, mean in re.findall(
-                     r"(\S+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", report)}
+                     r"(\w+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", report)}
         return {"report": report, "hooks": hooks}
 
     def await_show(self, needle, timeout=10.0):
