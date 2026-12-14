@@ -8,6 +8,7 @@ use mod_api::*;
 
 use crate::energy;
 use crate::core::{data, map_location};
+use crate::gui;
 use crate::transport;
 use crate::util::{self, Pos};
 
@@ -127,6 +128,99 @@ fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
         let _ = write!(line, " fuel={fuel}");
     }
     Ok(line)
+}
+
+/// The first face of `pos` that answers `ENERGY` with a buffer, or the centre's.
+fn energy_face(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Capability<dyn EnergyHandler>> {
+    level.capability(host, &ENERGY, pos, None).or_else(|| {
+        (0..6).find_map(|side| level.capability(host, &ENERGY, pos, Some(Direction::ALL[side])))
+    })
+}
+
+/// `bc mj <pos>`: both views of a block's energy, and the dynamo's own numbers when it is one.
+fn mj_line(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Answer {
+    let states = host.block_states();
+    let state = level.block_state(&*host, pos).ok_or("no block there")?;
+    let name = states.name(state.block()).map_err(|error| format!("{error:?}"))?.to_owned();
+    let mj = level.capability(host, &energy::MJ, pos, None);
+    let fe = energy_face(host, level, pos);
+    let mut line = format!("block={name} pos={pos:?}");
+    match &mj {
+        Some(handler) => line.push_str(&format!(" mj={}/{}", handler.amount(host), handler.capacity(host))),
+        None => line.push_str(" mj=none"),
+    }
+    match &fe {
+        Some(handler) => line.push_str(&format!(" fe={}/{}", handler.amount(host), handler.capacity(host))),
+        None => line.push_str(" fe=none"),
+    }
+    if name == energy::dynamo_block::BLOCK {
+        line.push_str(&format!(
+            " facing={} mj_nbt={} fe_nbt={} rate={} heat={:.2} stage={:?} output={}",
+            energy::dynamo_block::facing_of(&*host, level, pos).map_or("?".to_owned(), |side| util::SIDES[side].to_owned()),
+            energy::dynamo_block::mj_stored(host, level, pos).unwrap_or(-1),
+            energy::dynamo_block::fe_stored(host, level, pos).unwrap_or(-1),
+            energy::dynamo_block::rate_at(host, level, pos).unwrap_or(-1),
+            energy::dynamo_block::heat_at(host, level, pos).unwrap_or(0.0),
+            energy::dynamo_block::stage_at(host, level, pos),
+            energy::dynamo_block::output_at(host, level, pos).unwrap_or(-1),
+        ));
+    }
+    Ok(line)
+}
+
+/// `bc dynamo <pos>`: one line of the dynamo's simulation.
+fn dynamo_line(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Answer {
+    if !energy::dynamo_block::is_dynamo(&*host, level, pos) {
+        return Err("no dynamo there".into());
+    }
+    let entity = host.block_entity(level, pos).ok_or("no dynamo there")?;
+    let nbt = entity.data(&*host).ok_or("no dynamo data")?;
+    Ok(format!(
+        "facing={} mj={} fe={} rate={} fe_rate={} heat={:.2} stage={:?} output={} progress={:.3} part={} pumping={} powered={} ticks={}",
+        energy::dynamo_block::facing_of(&*host, level, pos).map_or("?".to_owned(), |side| util::SIDES[side].to_owned()),
+        energy::dynamo_block::mj_stored(host, level, pos).unwrap_or(0),
+        util::int(&nbt, "currentFE"),
+        util::long(&nbt, "Rate"),
+        util::long(&nbt, "Rate") / crate::mj::MICRO_PER_FE,
+        util::double(&nbt, "heat").unwrap_or(0.0),
+        energy::dynamo_block::stage_at(host, level, pos),
+        util::long(&nbt, "Output"),
+        util::float(&nbt, "progress"),
+        util::int(&nbt, "progressPart"),
+        util::byte(&nbt, "Pumping") != 0,
+        util::byte(&nbt, "Redstone") != 0,
+        util::long(&nbt, "Ticks"),
+    ))
+}
+
+/// Writes a dynamo's or converter's stored energy, for the acceptance script.
+fn mj_store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, what: &str, amount: i64) -> Answer {
+    let entity = host.block_entity(level, pos).ok_or("no block entity there")?;
+    let name = host
+        .block_states()
+        .name(level.block_state(&*host, pos).ok_or("no block there")?.block())
+        .map_err(|error| format!("{error:?}"))?
+        .to_owned();
+    let data = match (name.as_str(), what) {
+        (energy::dynamo_block::BLOCK, "mj") => Compound::from([(
+            "mj".into(),
+            Tag::Compound(Compound::from([("stored".into(), Tag::Long(amount.clamp(0, energy::dynamo::MAX_MJ)))])),
+        )]),
+        (energy::dynamo_block::BLOCK, "fe") => {
+            Compound::from([("currentFE".into(), Tag::Int(amount.clamp(0, i64::from(energy::dynamo::MAX_FE)) as i32))])
+        }
+        (crate::compat::BLOCK, "mj") => {
+            let fe = amount.max(0).div_euclid(crate::mj::MICRO_PER_FE);
+            Compound::from([("energy".into(), Tag::Int(fe.clamp(0, i64::from(crate::compat::CAPACITY_FE)) as i32))])
+        }
+        (crate::compat::BLOCK, "fe") => {
+            Compound::from([("energy".into(), Tag::Int(amount.clamp(0, i64::from(crate::compat::CAPACITY_FE)) as i32))])
+        }
+        _ => return Err(format!("{name} has no {what} store for this command")),
+    };
+    entity.merge_data(host, data).map_err(|error| format!("{error:?}"))?;
+    gui::menu::reloaded(host, level, pos);
+    Ok(format!("stored {what} at {pos:?}"))
 }
 
 /// The acting player's held map location, as BCCE's item saved it.
@@ -304,6 +398,73 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         what @ ("plug" | "wire" | "emit" | "signal" | "input" | "aim" | "wrench") => {
             transport::plug::command(host, what, &argument)
         }
+        "mj" => match event.command.literals.get(2).map(String::as_str) {
+            None => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let level = level(host)?;
+                mj_line(host, level, pos)
+            })(),
+            Some("set") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let amount = i64::from(integer(argument("amount"))?);
+                let level = level(host)?;
+                mj_store(host, level, pos, "mj", amount)
+            })(),
+            Some("fe") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let amount = i64::from(integer(argument("amount"))?);
+                let level = level(host)?;
+                mj_store(host, level, pos, "fe", amount)
+            })(),
+            Some("push") | Some("pull") | Some("offer") | Some("txn") => (|| -> Answer {
+                let what = event.command.literals.get(2).map(String::as_str).unwrap_or("push");
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let amount = i64::from(integer(argument("amount"))?);
+                let level = level(host)?;
+                let handler = level
+                    .capability(host, &energy::MJ, pos, Some(Direction::ALL[side as usize]))
+                    .ok_or("no MJ handler on that face")?;
+                if what == "pull" {
+                    let moved = host.transaction(|host, tx| Ok::<i64, ()>(handler.extract(host, tx, amount))).unwrap_or(0);
+                    return Ok(format!("pull offered={amount} moved={moved}"));
+                }
+                let before = handler.amount(host);
+                let mut accepted = 0;
+                if what == "txn" || what == "offer" {
+                    let _ = host.transaction(|host, tx| {
+                        accepted = handler.insert(host, tx, amount);
+                        Err::<(), ()>(())
+                    });
+                    let after = handler.amount(host);
+                    return Ok(format!("{what} offered={amount} accepted={accepted} before={before} after={after}"));
+                }
+                let moved = host.transaction(|host, tx| Ok::<i64, ()>(handler.insert(host, tx, amount))).unwrap_or(0);
+                Ok(format!("push offered={amount} accepted={moved} before={before} after={}", handler.amount(host)))
+            })(),
+            Some("push-fe") | Some("pull-fe") => (|| -> Answer {
+                let what = event.command.literals.get(2).map(String::as_str).unwrap_or("push-fe");
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                let handler = level
+                    .capability(host, &ENERGY, pos, Some(Direction::ALL[side as usize]))
+                    .ok_or("no ENERGY handler on that face")?;
+                let moved = if what == "pull-fe" {
+                    host.transaction(|host, tx| Ok::<u32, ()>(handler.extract(host, tx, amount))).unwrap_or(0)
+                } else {
+                    host.transaction(|host, tx| Ok::<u32, ()>(handler.insert(host, tx, amount))).unwrap_or(0)
+                };
+                Ok(format!("{what} offered={amount} moved={moved}"))
+            })(),
+            Some(other) => Err(format!("bc mj: unknown subcommand {other}")),
+        },
+        "dynamo" => (|| -> Answer {
+            let pos = block_pos(argument("pos"))?;
+            let level = level(host)?;
+            dynamo_line(host, level, pos)
+        })(),
         "inv" => return crate::inventory::debug::run(host, event),
         "fluid" => return crate::fluid::commands::run(host, event),
         "tank" => return crate::factory::tank::commands::run(host, event),
@@ -329,6 +490,16 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc probe <pos:block_pos>",
         "bc trace",
         "bc engine <pos:block_pos>",
+        "bc mj <pos:block_pos>",
+        "bc mj set <pos:block_pos> <amount:integer>",
+        "bc mj fe <pos:block_pos> <amount:integer>",
+        "bc mj push <pos:block_pos> <side:word> <amount:integer>",
+        "bc mj pull <pos:block_pos> <side:word> <amount:integer>",
+        "bc mj offer <pos:block_pos> <side:word> <amount:integer>",
+        "bc mj txn <pos:block_pos> <side:word> <amount:integer>",
+        "bc mj push-fe <pos:block_pos> <side:word> <amount:integer>",
+        "bc mj pull-fe <pos:block_pos> <side:word> <amount:integer>",
+        "bc dynamo <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc plug <pos:block_pos>",
         "bc plug <pos:block_pos> <side:word> <id:text>",

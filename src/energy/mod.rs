@@ -17,6 +17,9 @@
 //! packages that port them.
 
 pub mod engine;
+pub mod dynamo;
+pub mod dynamo_block;
+pub mod mj;
 pub mod piston;
 pub mod render;
 
@@ -356,7 +359,7 @@ fn pack_name(name: &str, out: &mut Vec<i32>) {
     }
 }
 
-fn unpack_name(words: &[i32]) -> String {
+pub(crate) fn unpack_name(words: &[i32]) -> String {
     let mut name = String::new();
     for word in words {
         let word = *word as u16;
@@ -439,6 +442,7 @@ pub fn set_frozen(pos: Pos, frozen: bool) {
 pub fn reset() {
     ANIMS.lock().unwrap().clear();
     FROZEN.lock().unwrap().clear();
+    dynamo_block::reset();
 }
 
 /// Between two updates the client's own guess at a stroke's speed, by heat stage.
@@ -782,6 +786,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     );
     r.block_capability(&MJ, &block, |_, at, _, _| Some(Box::new(EnginePort { at }) as Box<dyn MjHandler>));
     *ITEMS.lock().unwrap() = TYPES.iter().map(|(kind, item)| (r.item_key(item), *kind)).collect();
+    dynamo_block::register(r)?;
     Ok(())
 }
 

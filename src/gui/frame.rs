@@ -130,7 +130,7 @@ impl From<&str> for Tip {
 }
 
 impl Tip {
-    /// A tooltip of one line.
+    /// A tooltip of given text; a newline starts another line.
     pub fn text(text: impl Into<String>) -> Self {
         Self::Text(text.into())
     }
@@ -848,7 +848,7 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
         }
         let tr = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
         if let Some((_, tip)) = client.tips.iter().rev().find(|(rect, _)| rect.contains(at)) {
-            lines.push(tip.line(&tr));
+            lines.extend(tip.line(&tr).split('\n').map(str::to_owned));
         }
     }
     give(client);
