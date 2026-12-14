@@ -1,6 +1,6 @@
 //! Runtime loading of the converted distiller and heat-exchanger recipes.
 //!
-//! The data files live under `data/buildcraftfactory/horizon/recipe/`; the server reads the
+//! The data files live under `data/buildcraftfactory/refinery/recipe/`; the server reads the
 //! winning bytes through `Host::resource` and parses them with the pure parser in
 //! `factory::recipe`. Disabled entries (classic oil industry, missing forestry fluids) stay in
 //! the table with their reason.
@@ -24,7 +24,7 @@ fn resource_text(host: &dyn Host, path: &str) -> Option<String> {
 fn load(host: &mut dyn ServerHost) -> Arc<RecipeSet> {
     let industry = Industry::Modern;
     let mut distiller = Vec::new();
-    match resource_text(host, "buildcraftfactory:horizon/recipe/distiller.json") {
+    match resource_text(host, "buildcraftfactory:refinery/recipe/distiller.json") {
         Some(text) => match recipe::parse_distiller(&text, industry, |fluid| host.fluid_key(fluid).is_some()) {
             Ok(list) => distiller = list,
             Err(error) => {
@@ -44,7 +44,7 @@ fn load(host: &mut dyn ServerHost) -> Arc<RecipeSet> {
         }
     }
     let mut heat = Vec::new();
-    match resource_text(host, "buildcraftfactory:horizon/recipe/heat_exchange.json") {
+    match resource_text(host, "buildcraftfactory:refinery/recipe/heat_exchange.json") {
         Some(text) => match recipe::parse_heat_exchange(&text, industry, |fluid| host.fluid_key(fluid).is_some()) {
             Ok(list) => heat = list,
             Err(error) => {

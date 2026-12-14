@@ -1,6 +1,6 @@
 //! Pure recipe data and matching for work package 17.
 //!
-//! The JSON under `data/buildcraftfactory/horizon/recipe/` is the converted form of BCCE's
+//! The JSON under `data/buildcraftfactory/refinery/recipe/` is the converted form of BCCE's
 //! distiller and heat-exchanger recipes. Disabled entries stay in the data and keep their reason;
 //! nothing is dropped when a fluid or the classic oil industry is not available.
 

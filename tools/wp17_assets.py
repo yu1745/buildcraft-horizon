@@ -2,7 +2,7 @@
 """Generates declarations and converted recipe data for work package 17.
 
 The BCCE recipe JSON uses serializers this engine does not know. The converted data under
-`data/buildcraftfactory/horizon/recipe/` is read by `src/factory/recipe_host.rs`; disabled
+`data/buildcraftfactory/refinery/recipe/` is read by `src/factory/recipe_host.rs`; disabled
 entries stay in the files with their conditions intact.
 """
 import argparse
@@ -282,10 +282,10 @@ def generate(output: Path, source: Path):
         "slots": 4,
         "data_slots": 57,
     })
-    files[Path("data/buildcraftfactory/horizon/recipe/distiller.json")] = json_bytes(
+    files[Path("data/buildcraftfactory/refinery/recipe/distiller.json")] = json_bytes(
         distiller_recipes(source)
     )
-    files[Path("data/buildcraftfactory/horizon/recipe/heat_exchange.json")] = json_bytes(
+    files[Path("data/buildcraftfactory/refinery/recipe/heat_exchange.json")] = json_bytes(
         heat_recipes(source)
     )
     heating, refine = achievements()
