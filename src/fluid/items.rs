@@ -118,8 +118,7 @@ pub struct Container {
 
 impl Container {
     fn content(&self, host: &mut dyn ServerHost) -> Option<Content> {
-        let items = self.place.capability(host, &ITEM_ITEMS)?;
-        contents(&items.resource(host, 0)?.to_stack(1)?)
+        contents(&self.place.stack(host)?)
     }
 
     /// The stack at the place becomes one of `item` holding `content`; 1 when it went through.

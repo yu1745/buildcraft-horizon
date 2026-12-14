@@ -7,12 +7,12 @@
 //! so a trigger never writes.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
 
 use crate::energy;
-use crate::fluid;
 use crate::inventory::nbt;
 use crate::statement::core::{
     self, Click, ControlMode, FluidNeed, FluidParam, FluidSlotView, ItemNeed, ItemSlotView, Nbt, StackParam, StmtCtx, World,
@@ -36,10 +36,36 @@ pub trait Container {
 }
 
 static ENGINE_BLOCK: OnceLock<BlockKey> = OnceLock::new();
+/// The place provider `contained_fluid` reads a filter stack through.
+const STACK_PLACE: &str = "buildcraft:statement_stack";
+static STACKS: LazyLock<Mutex<BTreeMap<u64, ItemStack>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static NEXT_STACK: AtomicU64 = AtomicU64::new(1);
 
 /// The engine block, resolved at registration: the engine stage trigger only answers for it.
 pub fn set_engine_block(block: BlockKey) {
     let _ = ENGINE_BLOCK.set(block);
+}
+
+/// Makes a lone stack reachable as an item place, so `ITEM_FLUIDS` (BCCE's
+/// `FluidUtil.getFluidContained`) answers for it without listing item ids.
+pub fn register_place(r: &mut dyn Registrar) {
+    r.place_provider(STACK_PLACE, Arc::new(StatementStacks));
+}
+
+struct StatementStacks;
+
+impl PlaceProvider for StatementStacks {
+    fn stack(&self, _: &mut dyn ServerHost, key: u64) -> Option<ItemStack> {
+        STACKS.lock().unwrap().get(&key).cloned()
+    }
+
+    fn insert(&self, _: &mut dyn ServerHost, _: &Transaction, _: u64, _: &ItemResource, _: u32) -> u32 {
+        0
+    }
+
+    fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: u64, _: &ItemResource, _: u32) -> u32 {
+        0
+    }
 }
 
 /// A container's statements against one level.
@@ -130,18 +156,27 @@ impl World for ServerWorld<'_> {
             let mut out = Vec::with_capacity(slots);
             for index in 0..slots {
                 let resource = handler.resource(self.host, index);
-                let count = handler.amount(self.host, index);
+                // An empty slot has no amount to ask for: `resource` already answered none.
+                let count = if resource.is_some() { handler.amount(self.host, index) } else { 0 };
                 let held = resource.as_ref().and_then(|resource| {
                     resource.to_stack(count.max(1)).map(|stack| stack_param(self.host, &stack))
                 });
-                let cap_held = resource
-                    .as_ref()
-                    .map(|resource| handler.capacity(self.host, index, resource))
-                    .unwrap_or(0);
-                let cap_searched = searched_resource
-                    .as_ref()
-                    .map(|resource| handler.capacity(self.host, index, resource))
-                    .unwrap_or(64);
+                let cap_held = if need.capacity {
+                    resource
+                        .as_ref()
+                        .map(|resource| handler.capacity(self.host, index, resource))
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                let cap_searched = if need.capacity {
+                    searched_resource
+                        .as_ref()
+                        .map(|resource| handler.capacity(self.host, index, resource))
+                        .unwrap_or(64)
+                } else {
+                    0
+                };
                 let probe_one = if need.probe_one {
                     searched_resource
                         .as_ref()
@@ -294,7 +329,7 @@ impl World for ServerWorld<'_> {
     }
 
     fn set_machine_mode(&mut self, ctx: StmtCtx, mode: ControlMode) -> bool {
-        let Some((level, at, side)) = target(ctx, self.level, self.container.pos()) else {
+        let Some((level, at, side)) = target(ctx, self.level, self.container.target()) else {
             return false;
         };
         level
@@ -374,28 +409,20 @@ fn fluid_param(host: &dyn Host, resource: &FluidResource) -> FluidParam {
     FluidParam { fluid: id, components }
 }
 
-/// What item carries which fluid: the mod's `buildcraftlib:fluid_content` component, and the
-/// game's buckets (`BucketResourceHandler` in Horizon).
+/// What item carries which fluid, through the item's `ITEM_FLUIDS` capability: BCCE's
+/// `FluidUtil.getFluidContained`. The stack is put in a mod place for the lookup, so our own
+/// buckets, canisters and shards and the game's buckets are all answered by their providers.
 pub fn contained_fluid(host: &mut dyn ServerHost, stack: &ItemStack) -> Option<FluidParam> {
-    if let Some(content) = fluid::items::contents(stack) {
-        return Some(FluidParam {
-            fluid: content.fluid,
-            components: content.components.map(|components| from_tag(&Tag::Compound(components))),
-        });
-    }
-    let key = |name: &str| Identifier::parse_namespaced(name).and_then(|id| host.item_key(&id));
-    let id = if Some(stack.item()) == key("minecraft:water_bucket") {
-        "minecraft:water"
-    } else if Some(stack.item()) == key("minecraft:lava_bucket") {
-        "minecraft:lava"
-    } else if Some(stack.item()) == key("minecraft:milk_bucket") {
-        "minecraft:milk"
-    } else if Some(stack.item()) == key("minecraft:powder_snow_bucket") {
-        "minecraft:powder_snow"
-    } else {
-        return None;
-    };
-    Some(FluidParam { fluid: id.to_owned(), components: None })
+    let key = NEXT_STACK.fetch_add(1, Ordering::Relaxed);
+    STACKS.lock().unwrap().insert(key, stack.clone());
+    let place = ItemPlace::Mod { provider: STACK_PLACE, key };
+    let answer = (|| {
+        let handler = place.capability(host, &ITEM_FLUIDS)?;
+        let resource = handler.resource(host, 0)?;
+        (handler.amount(host, 0) > 0).then(|| fluid_param(host, &resource))
+    })();
+    STACKS.lock().unwrap().remove(&key);
+    answer
 }
 
 // ---------------------------------------------------------------------------------------------
