@@ -171,9 +171,10 @@ impl Hooks for BuildCraft {
         builders::level_loaded(host, event.dimension);
     }
 
-    /// A level is about to be saved: the engines' table state goes into their block entities.
-    fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
-        energy::save_level(host, event.dimension);
+    /// The server's data tables were built (first open or `/reload`): the engine fuel list is
+    /// read again from the item registry and its data-pack components.
+    fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
+        energy::tags_updated(host, event);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.

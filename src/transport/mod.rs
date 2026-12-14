@@ -245,10 +245,18 @@ pub fn pipe_items(name: &str, pos: Pos) -> Option<Vec<(u32, Item<ItemStack>)>> {
     })
 }
 
-/// Whether a wooden item pipe (`IMjRedstoneReceiver`) is at `pos`: an engine's first choice to
-/// face, as the redstone engine has to push into one.
+/// Whether an item pipe that takes power as an `IMjRedstoneReceiver` is at `pos`: a wooden,
+/// diamond wooden, emzuli or obsidian item pipe. Such a pipe takes one push at a piston's
+/// midpoint and holds no power, unlike the other MJ receivers (wooden pipes are also the
+/// redstone engine's first choice to face).
 pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
-    level.block_state(host, pos).is_some_and(|state| state.block() == block_key() && kind_of_state(host, state) == "wood_item")
+    level.block_state(host, pos).is_some_and(|state| {
+        state.block() == block_key() && {
+            let kind = kind_of_state(host, state);
+            let material = sim::material(kind);
+            sim::MATERIALS[material as usize].extracts || kind == "obsidian_item"
+        }
+    })
 }
 
 /// The kind named by the `kind` value `kind`, unknown ones being the structure pipe's.
@@ -274,7 +282,11 @@ pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
         return sim::connects_kinds(me, other);
     }
     if crate::energy::is_engine_block(neighbour.block()) {
-        return false;
+        // `BCEnergy.registerCapabilities`: only the Stirling engine registers
+        // `ItemHandler.BLOCK` (its fuel slot, all six faces). The other four engine types
+        // answer no item handler, so an item pipe does not join them.
+        return sim::MATERIALS[sim::material(me) as usize].to_inventory
+            && level.state_property(neighbour, "type") == Some("stone");
     }
     sim::MATERIALS[sim::material(me) as usize].to_inventory
         && level.block_in_tag(neighbour.block(), INVENTORIES) == Some(true)
@@ -409,10 +421,15 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
             )
         } else if !sim::MATERIALS[kind as usize].to_inventory {
             false
-        } else if crate::energy::is_engine_block(neighbour.block()) {
-            false
         } else {
-            level.capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize])).is_some()
+            // `ItemTransactorHelper.getTransactor` is no transactor when the block has no item
+            // handler. The engine block answers a handler for all five types so that a
+            // `before_game` provider can win over the game's five-slot container; the Stirling
+            // answers one slot, the other four answer none, and a zero-slot handler is no
+            // receiver here (`NoSpaceTransactor`).
+            level
+                .capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize]))
+                .is_some_and(|handler| handler.size(host) > 0)
         };
         mask | u8::from(joined) << side
     })
@@ -821,10 +838,7 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
     accepted.unwrap_or_else(|| micro.min(sim::MJ_PER_ITEM))
 }
 
-/// The test's `bc pipe power`: the same MJ entry an engine's push uses. An engine next to a
-/// pipe also joins it as an item side (Horizon's engines expose their fuel slot as an ITEMS
-/// capability, unlike BCCE's), so a test that needs one item side powers the pipe here instead.
-/// Answers the power left.
+/// The test's `bc pipe power`: the same MJ entry an engine's push uses. Answers the power left.
 pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64) -> i64 {
     let obsidian = level.block_state(host, pos).is_some_and(|state| kind_of_state(host, state) == "obsidian_item");
     if obsidian {
