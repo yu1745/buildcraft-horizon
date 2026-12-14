@@ -21,7 +21,7 @@ from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
 
 EVIDENCE = ROOT / "evidence" / "wp24"
 TOP = 200
-PARTS = ("basic",)
+PARTS = ("basic", "laser")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
 
@@ -193,6 +193,38 @@ def stack_ids(slots):
     return [(slot.get("item") or slot.get("id"), slot.get("count")) for slot in slots if slot]
 
 
+def mj_number(text):
+    return int(text)
+
+
+def parse_laser(game, pos):
+    line = game.command(f"bc silicon laser {pos[0]} {pos[1]} {pos[2]}")[0]
+    battery = int(re.search(r"battery=(-?\d+)", line).group(1))
+    target = None
+    found = re.search(r"target=Some\(\[(-?\d+), (-?\d+), (-?\d+)\]\)", line)
+    if found:
+        target = tuple(int(value) for value in found.groups())
+    average = int(re.search(r"average=(-?\d+)", line).group(1))
+    render = int(re.search(r"render=(-?\d+)", line).group(1))
+    return {"battery": battery, "target": target, "average": average, "render": render, "line": line}
+
+
+def prepare_table(game, pos, chest=None):
+    game.set(pos, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    if chest is not None:
+        game.set(chest, "minecraft:chest")
+    filled = game.command(f"bc inv fill {pos[0]} {pos[1]} {pos[2]} center minecraft:white_stained_glass 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not put the lens input in {pos}: {filled}")
+    game.wait(8)
+    saved = game.command(
+        f"bc silicon save {pos[0]} {pos[1]} {pos[2]} buildcraftsilicon:assembly/lens/regular/white")[0]
+    if "saved" not in saved:
+        raise SystemExit(f"could not save the lens recipe at {pos}: {saved}")
+    game.wait(5)
+
+
 def basic(game, checks):
     world = game.new_world("basic")
     table = (0, TOP, 0)
@@ -236,6 +268,119 @@ def basic(game, checks):
     return world
 
 
+def laser(game, checks):
+    world = game.new_world("laser")
+    recipe_energy = 500_000_000
+    directions = [
+        ("down", (0, 202, 0), (0, 200, 0)),
+        ("up", (0, 200, 0), (0, 202, 0)),
+        ("north", (0, 200, 0), (0, 200, -2)),
+        ("south", (0, 200, 0), (0, 200, 2)),
+        ("west", (0, 200, 0), (-2, 200, 0)),
+        ("east", (0, 200, 0), (2, 200, 0)),
+    ]
+    for facing, laser_pos, table_pos in directions:
+        game.set(laser_pos, "minecraft:air")
+        game.set(table_pos, "minecraft:air")
+        prepare_table(game, table_pos)
+        game.set(laser_pos, f"buildcraftsilicon:laser[facing={facing}]")
+        game.wait(4)
+        target = parse_laser(game, laser_pos)
+        checks.that(f"laser: facing {facing} finds the table",
+                    target["target"] == table_pos, target["line"])
+        push(game, laser_pos, "up", 1_024_000_000)
+        game.wait(100)
+        after = parse_laser(game, laser_pos)
+        table_mj = mj_line(game, table_pos)
+        slots = game.raw("container", *table_pos, timeout=30)["slots"]
+        checks.that(f"laser: facing {facing} transfers exactly 500 MJ and consumes the input",
+                    after["battery"] == 1_024_000_000 - recipe_energy
+                    and table_mj == (0, 0) and not stack_ids(slots),
+                    (after["line"], table_mj, stack_ids(slots)))
+        game.set(laser_pos, "minecraft:air")
+        game.set(table_pos, "minecraft:air")
+        game.wait(2)
+
+    # Occlusion: a stone in the path stops the beam at once; removing it recovers.
+    table_pos = (2, TOP, 0)
+    laser_pos = (-2, TOP, 0)
+    blocker = (-1, TOP, 0)
+    prepare_table(game, table_pos)
+    game.set(laser_pos, "buildcraftsilicon:laser[facing=east]")
+    game.wait(4)
+    checks.that("laser: the open path finds the table", parse_laser(game, laser_pos)["target"] == table_pos,
+                parse_laser(game, laser_pos)["line"])
+    push(game, laser_pos, "up", 1_024_000_000)
+    game.wait(2)
+    game.set(blocker, "minecraft:stone")
+    game.wait(4)
+    blocked = parse_laser(game, laser_pos)
+    checks.that("laser: a stone in the path clears the target", blocked["target"] is None, blocked["line"])
+    before = blocked["battery"]
+    game.wait(10)
+    checks.that("laser: a blocked laser spends no more power", parse_laser(game, laser_pos)["battery"] == before,
+                (before, parse_laser(game, laser_pos)))
+    game.set(blocker, "minecraft:air")
+    game.wait(30)
+    recovered = parse_laser(game, laser_pos)
+    checks.that("laser: removing the stone restores target and transfer",
+                recovered["target"] == table_pos and recovered["battery"] < before, (before, recovered))
+
+    # Range: a table seven blocks away is outside the six-block cone.
+    game.set(laser_pos, "minecraft:air")
+    game.set(table_pos, "minecraft:air")
+    far = (7, TOP, 0)
+    near_laser = (0, TOP, 0)
+    prepare_table(game, far)
+    game.set(near_laser, "buildcraftsilicon:laser[facing=east]")
+    game.wait(12)
+    push(game, near_laser, "up", 1_024_000_000)
+    game.wait(5)
+    far_before = parse_laser(game, near_laser)
+    game.wait(10)
+    far_after = parse_laser(game, near_laser)
+    checks.that("laser: a table seven blocks away is not targeted",
+                far_before["target"] is None and far_after["battery"] == far_before["battery"],
+                (far_before, far_after))
+    game.set(near_laser, "minecraft:air")
+    game.set(far, "minecraft:air")
+
+    # Removing the target makes the beam stop and the battery stop draining.
+    prepare_table(game, table_pos)
+    game.set(laser_pos, "buildcraftsilicon:laser[facing=east]")
+    game.wait(4)
+    push(game, laser_pos, "up", 1_024_000_000)
+    game.wait(2)
+    game.set(table_pos, "minecraft:air")
+    game.wait(5)
+    gone = parse_laser(game, laser_pos)
+    game.wait(10)
+    gone_after = parse_laser(game, laser_pos)
+    checks.that("laser: removing the table stops the beam and the drain",
+                gone["target"] is None and gone_after["battery"] == gone["battery"], (gone, gone_after))
+    game.set(laser_pos, "minecraft:air")
+
+    # Two tables: the first completion rotates to the second (or a new target when it is full).
+    first = (2, TOP, 1)
+    second = (2, TOP, -1)
+    prepare_table(game, first)
+    prepare_table(game, second)
+    game.set(laser_pos, "buildcraftsilicon:laser[facing=east]")
+    game.wait(4)
+    push(game, laser_pos, "up", 1_024_000_000)
+    # Below half a battery the BCCE ramp slows down: two 500 MJ recipes from one 1024 MJ
+    # charge take about 307 ticks, not 157.
+    game.wait(340)
+    one = game.raw("container", *first, timeout=30)["slots"]
+    two = game.raw("container", *second, timeout=30)["slots"]
+    after = parse_laser(game, laser_pos)
+    checks.that("laser: two tables both complete and the laser stops at the spent total",
+                not stack_ids(one) and not stack_ids(two)
+                and after["battery"] == 1_024_000_000 - 2 * recipe_energy,
+                (stack_ids(one), stack_ids(two), after))
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -256,6 +401,8 @@ def main():
         game.start()
         if "basic" in parts:
             basic(game, checks)
+        if "laser" in parts:
+            laser(game, checks)
     finally:
         try:
             game.delete_worlds()

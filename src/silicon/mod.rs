@@ -9,7 +9,7 @@ pub mod recipe;
 pub mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
 
@@ -151,6 +151,7 @@ static LASERS: LazyLock<Mutex<BTreeMap<(String, Pos), LaserRuntime>>> = LazyLock
 static TABLES: LazyLock<Mutex<BTreeMap<(String, Pos), TableRuntime>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static RECIPES: LazyLock<Mutex<Option<Vec<RecipeDef>>>> = LazyLock::new(|| Mutex::new(None));
 static PENDING_CHANGES: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
+static LASER_KEY: OnceLock<BlockKey> = OnceLock::new();
 
 fn read_pos(tag: Option<&Tag>) -> Option<Pos> {
     match tag? {
@@ -352,6 +353,34 @@ fn target_accepts(host: &mut dyn ServerHost, level: LevelRef, target: Pos, side:
     port.capacity(host) > port.amount(host)
 }
 
+fn path_clear(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, target: Pos) -> bool {
+    let air = host.block_key("minecraft:air");
+    for cell in laser::path_on(target, pos) {
+        if cell == pos {
+            continue;
+        }
+        if !level.is_loaded(&*host, cell) {
+            return false;
+        }
+        if level.block_state(&*host, cell).map(|state| state.block()) != air {
+            return false;
+        }
+    }
+    level.is_loaded(&*host, target)
+}
+
+fn target_available(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    target: Pos,
+    side: usize,
+    check_path: bool,
+) -> bool {
+    (!check_path || path_clear(host, level, pos, target))
+        && target_accepts(host, level, target, side)
+}
+
 fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing: usize) -> Vec<Pos> {
     let air = host.block_key("minecraft:air");
     let table = host.block_key(TABLE_BLOCK);
@@ -417,7 +446,7 @@ fn tick_one_laser(
     pos: Pos,
     mut runtime: LaserRuntime,
 ) {
-    let Some(laser_key) = host.block_key(LASER_BLOCK) else { return };
+    let Some(laser_key) = LASER_KEY.get().copied().or_else(|| host.block_key(LASER_BLOCK)) else { return };
     if level.block_state(&*host, pos).map(|state| state.block()) != Some(laser_key) {
         return;
     }
@@ -444,16 +473,16 @@ fn tick_one_laser(
     }
 
     if let Some(target) = runtime.target
-        && !target_accepts(host, level, target, side)
+        && !target_available(host, level, pos, target, side, runtime.level_has_updated)
     {
         runtime.target = None;
     }
 
-    let move_random = random(host, 20);
-    if runtime.move_tracker.mark_time_if_delay(now, move_random) || runtime.target.is_none() {
+    let fallback_random = (now as u64).wrapping_mul(6364136223846793005).wrapping_add(pos[0] as u64);
+    if runtime.move_tracker.mark_time_if_delay(now, fallback_random) || runtime.target.is_none() {
         let mut needy = Vec::new();
         for target in runtime.targets.clone() {
-            if target_accepts(host, level, target, side) {
+            if target_available(host, level, pos, target, side, runtime.level_has_updated) {
                 needy.push(target);
             }
         }
@@ -495,7 +524,7 @@ fn tick_one_laser(
     let beam_active = runtime.target.is_some() && runtime.render_power > 0;
     let target_changed = runtime.target != previous_target;
     let beam_changed = beam_active != runtime.last_sent_active;
-    let sync_random = random(host, 16);
+    let sync_random = fallback_random.rotate_left(13);
     let periodic = beam_active && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
     if target_changed || beam_changed || periodic {
         runtime.last_sent_active = beam_active;
@@ -699,7 +728,51 @@ impl Work for TableWorkAt {
 pub struct LaserBlock;
 
 #[mod_api::horizon_part]
-impl BlockPart for LaserBlock {}
+impl BlockPart for LaserBlock {
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        let key = LASER_KEY.get().copied()?;
+        if event.state.block() != key {
+            return None;
+        }
+        // `BlockPlaceContext.getHorizontalDirection()` is `Direction.fromYaw(yaw)` and BCCE
+        // stores its opposite. Minecraft yaw 0 is south; `BY_2D_DATA` is south, west, north, east.
+        let quarter = ((event.context.yaw as f64 / 90.0) + 0.5).floor() as i32;
+        let facing = match quarter.rem_euclid(4) {
+            0 => 2, // south -> north
+            1 => 5, // west -> east
+            2 => 3, // north -> south
+            _ => 4, // east -> west
+        };
+        level.state_with_property(event.state, "facing", util::SIDES[facing]).map(Some)
+    }
+}
+
+pub struct LaserItem;
+
+#[mod_api::horizon_part]
+impl ItemPart for LaserItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some(placer) = event.placer else { return };
+        let entity = placer.entity();
+        let Some(position) = entity.position(&*host) else { return };
+        let Some(eye) = entity.eye_position(&*host) else { return };
+        let close_x = (position[0] - f64::from(event.pos[0])).abs() < 2.0;
+        let close_z = (position[2] - f64::from(event.pos[2])).abs() < 2.0;
+        if !close_x || !close_z {
+            return;
+        }
+        let facing = if eye[1] - f64::from(event.pos[1]) > 2.0 {
+            Some("down")
+        } else if f64::from(event.pos[1]) - eye[1] > 0.0 {
+            Some("up")
+        } else {
+            None
+        };
+        if let Some(facing) = facing {
+            let _ = host.set_block_property(event.pos, "facing", facing);
+        }
+    }
+}
 
 pub struct LaserEntity;
 
@@ -757,9 +830,12 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.register_raw_recipe_serializer(RECIPE_TYPE, RECIPE_TYPE);
 
     let laser = r.block_key(LASER_BLOCK);
+    let _ = LASER_KEY.set(laser);
+    let laser_item = r.item_key(LASER_BLOCK);
     let laser_entity = r.block_entity_type(LASER_ENTITY).blocks(&[LASER_BLOCK]).build();
     r.block_entity_part(&laser_entity, LaserEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(laser, LaserBlock);
+    r.item_part(laser_item, LaserItem);
     r.block_capability(&energy::MJ, &laser, |_, at, _, _| Some(Box::new(LaserPort { at }) as Box<dyn MjHandler>));
 
     let table = r.block_key(TABLE_BLOCK);
@@ -865,7 +941,18 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
                 entry.state = RecipeState::Saved;
                 Ok(format!("saved {recipe_id} at {pos:?}"))
             }
-            _ => Err("use state or save".into()),
+            Some("laser") => {
+                let runtime = ensure_laser(host, level, pos).ok_or("no laser there")?;
+                Ok(format!(
+                    "laser pos={pos:?} battery={} target={:?} average={} render={} candidates={}",
+                    runtime.battery,
+                    runtime.target,
+                    runtime.average.get_average_long(),
+                    runtime.render_power,
+                    runtime.targets.len()
+                ))
+            }
+            _ => Err("use state, save or laser".into()),
         }
     })();
     let line = answer.unwrap_or_else(|error| format!("bc silicon: {error}"));

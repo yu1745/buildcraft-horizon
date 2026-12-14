@@ -693,6 +693,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc mj pull-fe <pos:block_pos> <side:word> <amount:integer>",
         "bc silicon state <pos:block_pos>",
         "bc silicon save <pos:block_pos> <recipe:text>",
+        "bc silicon laser <pos:block_pos>",
         "bc dynamo <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc plug <pos:block_pos>",
