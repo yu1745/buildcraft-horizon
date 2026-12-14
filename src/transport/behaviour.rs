@@ -334,6 +334,7 @@ pub fn store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &State
         return false;
     }
     super::set_behaviour(&name, pos, state);
+    super::fluid::state_changed(host, level, pos, state);
     host.block_entity_sync(pos);
     true
 }
@@ -360,6 +361,37 @@ pub fn wrench(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: Option
     let router = MATERIALS[kind as usize].router;
     let states = host.block_states();
     let mask = super::mask_of(|key| temp.property(&states, key).ok().flatten().map(str::to_owned));
+    if super::sim::flow(super::kind_of_state(&*host, temp)) == super::sim::Flow::Fluid {
+        // A fluid pipe's facing is BCCE's `PipeBehaviourDirectional.onPipeActivate`: the core
+        // advances, a joined face turns it there. An iron pipe joins a pipe or a container; a
+        // wooden one only a container (its extraction side).
+        let kind_name = super::kind_of_state(&*host, temp);
+        let Some(params) = super::fluid::sim::params_named(kind_name) else { return false };
+        if !params.directional {
+            return false;
+        }
+        let name = level.dimension().id(&*host).unwrap_or_default();
+        let valid = if params.router == super::fluid::sim::Router::Iron {
+            mask
+        } else {
+            mask & !super::pipe_sides(&name, pos, mask)
+        };
+        let mut changed = false;
+        match side {
+            None => changed = advance(&mut state, valid),
+            Some(side) if valid & (1 << side) != 0 => {
+                if state.dir != side as i8 {
+                    state.dir = side as i8;
+                    changed = true;
+                }
+            }
+            _ => {}
+        }
+        if changed {
+            store(host, level, pos, &state);
+        }
+        return true;
+    }
     let mut changed = false;
     match router {
         Router::Iron => {

@@ -18,6 +18,19 @@ fn side(word: &str) -> Result<u8, String> {
     util::direction(word).map(|side| side as u8).ok_or_else(|| format!("side must be one of {}", util::SIDES.join(", ")))
 }
 
+/// A fluid for the test command: a bare word is BuildCraft's own (`oil`) when it has one, else
+/// vanilla's (`water`, `lava`). The command's `word` argument cannot carry a colon.
+fn fluid_word(word: &str) -> Result<String, String> {
+    if word.contains(':') {
+        return Ok(crate::transport::fluid::normalise(word));
+    }
+    let ours = format!("buildcraftenergy:{word}");
+    if crate::fluid::table::by_id(&ours).is_some() {
+        return Ok(ours);
+    }
+    Ok(format!("minecraft:{word}"))
+}
+
 fn block_pos(value: Option<&CommandArgumentValue>) -> Result<Pos, String> {
     match value {
         Some(CommandArgumentValue::BlockPos(pos)) => Ok(*pos),
@@ -430,6 +443,41 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 ))
             }),
         },
+        "fpipe" => match event.command.literals.get(2).map(String::as_str) {
+            None => block_pos(argument("pos")).and_then(|pos| {
+                let name = host.dimension();
+                transport::fluid::probe(&name, pos).ok_or_else(|| "no fluid pipe there".to_owned())
+            }),
+            Some("set") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                transport::fluid::force_insert(host, level, pos, &fluid, amount).map(|took| format!("set {took} mB {fluid}"))
+            })(),
+            Some("push") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                transport::fluid::force_fill_face(host, level, pos, side, &fluid, amount)
+                    .map(|took| format!("pushed {took} mB {fluid} into {}", util::SIDES[side as usize]))
+            })(),
+            Some("drain") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = match word(argument("side"))? {
+                    "center" => None,
+                    name => Some(side(name)?),
+                };
+                let amount = u32::try_from(integer(argument("amount"))?.max(0)).unwrap_or(0);
+                let level = level(host)?;
+                transport::fluid::force_drain(host, level, pos, side, amount)
+                    .map(|took| format!("drained {took} mB from {}", side.map_or("center", |side| util::SIDES[side as usize])))
+            })(),
+            Some("stats") => Ok(transport::fluid::stats()),
+            Some(other) => Err(format!("unknown fpipe command {other}")),
+        },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
@@ -604,6 +652,11 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe presetcolour <pos:block_pos> <slot:integer> <colour:word>",
         "bc pipe power <pos:block_pos> <micro:integer>",
         "bc pipe dir <pos:block_pos> <side:word>",
+        "bc fpipe <pos:block_pos>",
+        "bc fpipe set <pos:block_pos> <fluid:word> <amount:integer>",
+        "bc fpipe push <pos:block_pos> <side:word> <fluid:word> <amount:integer>",
+        "bc fpipe drain <pos:block_pos> <side:word> <amount:integer>",
+        "bc fpipe stats",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc mj <pos:block_pos>",

@@ -351,8 +351,15 @@ def pipe_block():
         # allows a block 65536, and six per-face bits would be 163840).
         "state_properties": {**{name: {"type": "boolean"} for name in DIRS},
                              "kind": {"type": "enum", "values": list(PIPE_KINDS)},
-                             "plug": {"type": "boolean"}, "wire": {"type": "boolean"}},
-        "default_state": {"kind": PIPE_KINDS[1], "plug": "false", "wire": "false"},
+                             "plug": {"type": "boolean"}, "wire": {"type": "boolean"},
+                             # A glowing fluid (lava) lights the pipe. BCCE's `getLightEmission`
+                             # is up to 15; a 0..15 property would make 40*64*2*2*16 = 163840
+                             # states, past the engine's 65536. Two values keep it at 20480 and
+                             # make lava exact; a dimmer modded fluid is drawn as 15 (recorded in
+                             # docs/wp10.md).
+                             "light": {"type": "enum", "values": ["0", "15"]}},
+        "state_light": {"properties": ["light"], "values": {"0": 0, "15": 15}},
+        "default_state": {"kind": PIPE_KINDS[1], "plug": "false", "wire": "false", "light": "0"},
         "shapes": shapes, "collision_shapes": shapes,
     }
 
@@ -431,6 +438,8 @@ def generate(source, baked):
     files[Path("data/buildcrafttransport/loot_table/blocks/pipe_holder.json")] = json_bytes(pipe_loot(with_body))
     files[Path("data/buildcrafttransport/tags/block/pipe_connects/items.json")] = json_bytes(
         {"values": [*PIPE_INVENTORIES, "#minecraft:shulker_boxes"]})
+    files[Path("data/buildcrafttransport/tags/block/pipe_connects/fluids.json")] = json_bytes(
+        {"values": ["buildcraftfactory:tank"]})
     files[Path("data/buildcraftcore/horizon/creative_tab/pipes.json")] = json_bytes({
         "title": "itemGroup.buildcraft.pipes", "icon": "buildcrafttransport:wood_item",
         "items": [f"buildcrafttransport:{kind}" for kind in with_body]})

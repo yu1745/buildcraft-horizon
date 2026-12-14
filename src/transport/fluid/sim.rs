@@ -1341,4 +1341,27 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn a_wooden_pull_to_a_tank_conserves_every_millibucket() {
+        // A wooden pipe pulls 2000 mB at once (both its face and its centre); a gold pipe carries
+        // it on to a barrel. Every tick the parts and the barrel add up to 2000.
+        let mut wood = pipe("wood_fluid");
+        let mut gold = pipe("gold_fluid");
+        wood.connected = 1 << 5;
+        gold.connected = (1 << 4) | (1 << 5);
+        assert_eq!(wood.fill_from_source(4, &WATER, 2000, true), 2000);
+        let mut barrel = Barrel::new(1 << 5);
+        for tick in 0..400 {
+            {
+                let mut push = Joined { other: &mut gold, side: 5, other_side: 4 };
+                wood.tick(&mut push);
+            }
+            gold.tick(&mut barrel);
+            let total = wood.total() + gold.total() + barrel.taken.iter().sum::<u32>();
+            assert_eq!(total, 2000, "tick {tick}");
+        }
+        assert_eq!(barrel.taken[5], 2000);
+        assert_eq!(wood.total() + gold.total(), 0);
+    }
 }
