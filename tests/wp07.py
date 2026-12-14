@@ -425,7 +425,7 @@ def reset_engine(game, pos, **values):
 
 
 def set_tank(game, pos, index, fluid, amount):
-    return game.command(f"bc tank {pos[0]} {pos[1]} {pos[2]} {index} {fluid} {amount}")[0]
+    return game.command(f"bc engine_tank {pos[0]} {pos[1]} {pos[2]} {index} {fluid} {amount}")[0]
 
 
 def push_fe(game, pos, amount, side="north"):

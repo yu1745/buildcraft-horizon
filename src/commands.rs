@@ -456,7 +456,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let pos = block_pos(argument("pos"))?;
             engine_line(host, level, &name, pos)
         })(),
-        "tank" => (|| -> Answer {
+        "engine_tank" => (|| -> Answer {
             let pos = block_pos(argument("pos"))?;
             let index = integer(argument("index"))?.max(0) as usize;
             let fluid = word(argument("fluid"))?.to_owned();
@@ -679,7 +679,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc pipe dir <pos:block_pos> <side:word>",
         "bc trace",
         "bc engine <pos:block_pos>",
-        "bc tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",

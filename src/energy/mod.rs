@@ -509,7 +509,7 @@ pub fn tank_levels(host: &mut dyn ServerHost, pos: Pos) -> [(String, i32); 3] {
     ]
 }
 
-/// A test command's tank write (`bc tank`): one tank to `fluid` and `amount`, or empty for
+/// A test command's tank write (`bc engine_tank`): one tank to `fluid` and `amount`, or empty for
 /// `minecraft:empty` and zero. The engine's own tick still reads and writes the same attachment.
 pub fn set_tank(host: &mut dyn ServerHost, pos: Pos, index: usize, fluid: &str, amount: i32) -> bool {
     if index > 2 {
