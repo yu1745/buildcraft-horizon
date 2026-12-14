@@ -857,9 +857,38 @@ fn station_is_bound(host: &mut dyn ServerHost, dimension: &str, key: StationKey,
 // ---------------------------------------------------------------------------------------
 
 pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotState, [f64; 3])> {
+    robots_snapshot_entries(host, None)
+        .into_iter()
+        .map(|(id, entity, state, pos)| (id, entity, state, pos.unwrap_or([0.0; 3])))
+        .collect()
+}
+
+/// Loaded robots in one dimension, for packages 27 and 28. `pos` is the box centre (`None` when
+/// the host's current level is not `dimension`, because `EntityRef::position` only reads the
+/// active level).
+pub fn robots_snapshot_in(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+) -> Vec<(EntityRef, RobotState, Option<[f64; 3]>)> {
+    robots_snapshot_entries(host, Some(dimension))
+        .into_iter()
+        .map(|(_, entity, state, pos)| (entity, state, pos))
+        .collect()
+}
+
+fn robots_snapshot_entries(
+    host: &mut dyn ServerHost,
+    dimension: Option<&str>,
+) -> Vec<(u32, EntityRef, RobotState, Option<[f64; 3]>)> {
     let entries: Vec<(u32, EntityRef, String)> = robots()
         .lock()
-        .map(|table| table.values().map(|hot| (hot.entity.id(), hot.entity, hot.dimension.clone())).collect())
+        .map(|table| {
+            table
+                .values()
+                .filter(|hot| dimension.is_none_or(|wanted| hot.dimension == wanted))
+                .map(|hot| (hot.entity.id(), hot.entity, hot.dimension.clone()))
+                .collect()
+        })
         .unwrap_or_default();
     let mut out = Vec::new();
     for (id, entity, dimension) in entries {
@@ -870,7 +899,10 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
                 hot.wearables = wearables_meta(&*host, &hot.state);
                 hot.dirty = false;
             }
-            let pos = hot.entity.position(&*host).unwrap_or([0.0; 3]);
+            let pos = hot
+                .entity
+                .position(&*host)
+                .map(|pos| [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]]);
             let _ = dimension;
             out.push((id, hot.entity, hot.state.clone(), pos));
             if hot.dirty {
@@ -883,6 +915,32 @@ pub fn robots_snapshot(host: &mut dyn ServerHost) -> Vec<(u32, EntityRef, RobotS
         }
     }
     out
+}
+
+/// Charges (or checks) a robot's battery with BCCE's `receivePower` arithmetic. The returned
+/// value is the accepted microMJ, matching `MjHandler::insert`. When `execute` is false nothing
+/// is written and the answer is what would be accepted.
+pub fn charge_robot(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    micro: i64,
+    execute: bool,
+) -> i64 {
+    if micro <= 0 || !is_robot(&*host, entity) {
+        return 0;
+    }
+    if !execute {
+        return state_of(host, entity)
+            .map(|mut state| state.battery.accept_micro(micro, false))
+            .unwrap_or(0);
+    }
+    with_state(host, entity, |state| {
+        let accepted = state.battery.accept_micro(micro, true);
+        if accepted > 0 && state.ticks_charging <= 25 {
+            state.ticks_charging += 5;
+        }
+        accepted
+    })
 }
 
 pub fn find_entity(host: &mut dyn ServerHost, id: i64) -> Option<EntityRef> {
@@ -1737,7 +1795,7 @@ fn drop_at(host: &mut dyn ServerHost, dimension: &str, center: [f64; 3], stack: 
     }
 }
 
-fn is_wearable(host: &dyn Host, stack: &ItemStack) -> bool {
+pub fn is_wearable(host: &dyn Host, stack: &ItemStack) -> bool {
     armor_defense(host, stack).is_some()
 }
 
