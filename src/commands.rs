@@ -131,6 +131,79 @@ fn snapshots(host: &mut dyn ServerHost) -> Answer {
     Ok(out.trim_end().to_owned())
 }
 
+/// A template's bit, a blueprint's palette entry and stored block entity, with its SNBT.
+fn snapshot_block(host: &mut dyn ServerHost, hash: &str, local: [i32; 3]) -> Answer {
+    use crate::builders::snapshot::snap::Kind;
+    let hash = crate::builders::snapshot::sha256::from_hex(hash).ok_or("a 64 digit hex hash is wanted")?;
+    let snapshot = crate::builders::storage::get(host, &crate::builders::snapshot::snap::Key { hash, header: None })
+        .ok_or("no snapshot with that key")?;
+    if snapshot.kind == Kind::Template {
+        if local.iter().enumerate().any(|(axis, value)| *value < 0 || *value >= snapshot.size[axis]) {
+            return Err("outside the box".into());
+        }
+        return Ok(format!(
+            "template filled={} size={}x{}x{}",
+            snapshot.filled(local),
+            snapshot.size[0],
+            snapshot.size[1],
+            snapshot.size[2]
+        ));
+    }
+    let index = snapshot.palette_index(local).ok_or("outside the box")?;
+    let block = snapshot.palette.get(index as usize).ok_or("palette index out of range")?;
+    let mut out = format!("index={index} state={}", block.state);
+    if let Some(nbt) = block.tile_nbt.as_deref().and_then(crate::builders::nbt_convert::decode) {
+        out.push_str(" tile=");
+        snbt(&nbt, &mut out);
+    }
+    Ok(out)
+}
+
+fn snbt(nbt: &crate::builders::snapshot::nbt::Nbt, out: &mut String) {
+    use crate::builders::snapshot::nbt::Nbt;
+    match nbt {
+        Nbt::Byte(value) => { let _ = write!(out, "{value}b"); }
+        Nbt::Short(value) => { let _ = write!(out, "{value}s"); }
+        Nbt::Int(value) => { let _ = write!(out, "{value}"); }
+        Nbt::Long(value) => { let _ = write!(out, "{value}L"); }
+        Nbt::Float(value) => { let _ = write!(out, "{value}f"); }
+        Nbt::Double(value) => { let _ = write!(out, "{value}d"); }
+        Nbt::String(value) => { let _ = write!(out, "{value:?}"); }
+        Nbt::ByteArray(values) => { let _ = write!(out, "[B;{}]", values.iter().map(|value| value.to_string()).collect::<Vec<_>>().join(",")); }
+        Nbt::IntArray(values) => { let _ = write!(out, "[I;{}]", values.iter().map(|value| value.to_string()).collect::<Vec<_>>().join(",")); }
+        Nbt::LongArray(values) => { let _ = write!(out, "[L;{}]", values.iter().map(|value| value.to_string()).collect::<Vec<_>>().join(",")); }
+        Nbt::List(values) => {
+            out.push('[');
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 { out.push(','); }
+                snbt(value, out);
+            }
+            out.push(']');
+        }
+        Nbt::Compound(map) => {
+            out.push('{');
+            for (index, (key, value)) in map.iter().enumerate() {
+                if index > 0 { out.push(','); }
+                let _ = write!(out, "{key}:");
+                snbt(value, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Turns a snapshot's content and stores the result under its new key.
+fn snapshot_turn(host: &mut dyn ServerHost, hash: &str, turns: i32) -> Answer {
+    let hash = crate::builders::snapshot::sha256::from_hex(hash).ok_or("a 64 digit hex hash is wanted")?;
+    let snapshot = crate::builders::storage::get(host, &crate::builders::snapshot::snap::Key { hash, header: None })
+        .ok_or("no snapshot with that key")?;
+    let turned = snapshot.rotated(turns.rem_euclid(4) as u8);
+    if !crate::builders::storage::save(host, &turned) {
+        return Err("the library refused the snapshot".into());
+    }
+    Ok(format!("{} {}x{}x{}", turned.key.hex(), turned.size[0], turned.size[1], turned.size[2]))
+}
+
 /// What the server holds for the engine at `pos`.
 fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     let name = host.dimension();
@@ -460,7 +533,19 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 ))
             }),
         },
-        "snapshot" => snapshots(host),
+        "snapshot" => match event.command.literals.get(2).map(String::as_str) {
+            Some("block") => (|| -> Answer {
+                let hash = word(argument("hash"))?;
+                let local = [integer(argument("x"))?, integer(argument("y"))?, integer(argument("z"))?];
+                snapshot_block(host, hash, local)
+            })(),
+            Some("turn") => (|| -> Answer {
+                let hash = word(argument("hash"))?;
+                let turns = integer(argument("turns"))?;
+                snapshot_turn(host, hash, turns)
+            })(),
+            _ => snapshots(host),
+        },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
@@ -668,6 +753,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc volume uses",
         "bc volume last",
         "bc snapshot",
+        "bc snapshot block <hash:text> <x:integer> <y:integer> <z:integer>",
+        "bc snapshot turn <hash:text> <turns:integer>",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

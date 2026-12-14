@@ -27,11 +27,8 @@ const LEGACY_SIZE: [f32; 2] = [244.0, 220.0];
 const SEARCH: Rect = Rect::new(7.0, 15.0, 155.0, 14.0);
 const FIELD: Rect = Rect::new(11.0, 18.0, 147.0, 12.0);
 const MODERN_LIST: Rect = Rect::new(8.0, 32.0, 154.0, 108.0);
-const LEGACY_LIST: Rect = Rect::new(8.0, 22.0, 154.0, 108.0);
 const MODERN_DELETE: Rect = Rect::new(174.0, 119.0, 50.0, 15.0);
-const LEGACY_DELETE: Rect = Rect::new(174.0, 109.0, 25.0, 15.0);
-const MODE_L: Rect = Rect::new(206.0, -16.0, 17.0, 17.0);
-const MODE_M: Rect = Rect::new(225.0, -16.0, 17.0, 17.0);
+const LEGACY_DELETE: Rect = Rect::new(174.0, 119.0, 25.0, 15.0);
 const ROW_HEIGHT: f32 = 20.0;
 const LEGACY_ROW_HEIGHT: f32 = 8.0;
 const MODERN_VISIBLE: i32 = 5;
@@ -66,7 +63,7 @@ impl LibraryMenu {
     }
 
     fn list(&self) -> Rect {
-        if self.legacy() { LEGACY_LIST } else { MODERN_LIST }
+        MODERN_LIST
     }
 
     fn row_height(&self) -> f32 {
@@ -90,24 +87,23 @@ impl Menu for LibraryMenu {
     }
 
     fn size(&self) -> [f32; 2] {
-        if self.legacy() { LEGACY_SIZE } else { MODERN_SIZE }
+        // The host lays a menu's slots out once, when it opens: the legacy atlas is its 220 high
+        // texture drawn 10 pixels down inside the 230 high panel, so its slot holes sit where
+        // the host always puts the slots and L/M can switch without reopening the menu.
+        MODERN_SIZE
     }
 
     fn inventory_y(&self) -> f32 {
-        if self.legacy() { 138.0 } else { 148.0 }
+        148.0
     }
 
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        if self.legacy() {
-            vec![Some([175.0, 57.0]), Some([219.0, 57.0]), Some([175.0, 79.0]), Some([219.0, 79.0])]
-        } else {
-            vec![Some([175.0, 67.0]), Some([219.0, 67.0]), Some([175.0, 89.0]), Some([219.0, 89.0])]
-        }
+        vec![Some([175.0, 67.0]), Some([219.0, 67.0]), Some([175.0, 89.0]), Some([219.0, 89.0])]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
         if self.legacy() {
-            ui.sprite(Rect::new(0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]), PANEL_LEGACY, [0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]]);
+            ui.sprite(Rect::new(0.0, 10.0, LEGACY_SIZE[0], LEGACY_SIZE[1]), PANEL_LEGACY, [0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]]);
         } else {
             ui.sprite(Rect::new(0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]), PANEL, [0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]]);
             // `drawForegroundLayer`: the machine's own name, centred over the panel.
@@ -126,9 +122,12 @@ impl Menu for LibraryMenu {
             // `drawSearchBackground`: a dark frame round a lighter plate, then the unbordered box.
             ui.fill(SEARCH, 0xff_40_40_40);
             ui.fill(Rect::new(SEARCH.x + 1.0, SEARCH.y + 1.0, SEARCH.w - 2.0, SEARCH.h - 2.0), 0xff_6c_6c_6c);
-            ui.field_plain(SEARCH_ID, FIELD, 256, SEARCH_INK, Some(&ui.tr("gui.buildcraftbuilders.library.search")))
-                .trim()
-                .to_lowercase()
+            let typed = ui.field_plain(SEARCH_ID, FIELD, 256, SEARCH_INK, None);
+            if typed.is_empty() {
+                // `drawSearchBackground`'s suggestion, in its light grey.
+                ui.text([SEARCH.x + 5.0, SEARCH.y + 4.0], &ui.tr("gui.buildcraftbuilders.library.search"), 0xff_c8_c8_c8, false);
+            }
+            typed.trim().to_lowercase()
         };
         // Filtering only picks rows; the press carries the entry's place in the unfiltered list,
         // which is the order the server keeps, so a search never selects the wrong snapshot.
@@ -184,7 +183,7 @@ impl Menu for LibraryMenu {
         });
         let down = ui.data().first().copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
         let up = ui.data().get(1).copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
-        let (down_y, up_y) = if legacy { (58.0, 79.0) } else { (68.0, 89.0) };
+        let (down_y, up_y) = (68.0, 89.0);
         ui.gauge(Rect::new(194.0, down_y, 22.0, 16.0), PANEL, [234.0, 240.0, 22.0, 16.0], down, Fill::Right);
         ui.gauge(Rect::new(194.0, up_y, 22.0, 16.0), PANEL, [234.0, 224.0, 22.0, 16.0], up, Fill::Right);
         let (delete, label) = if legacy {
@@ -194,8 +193,9 @@ impl Menu for LibraryMenu {
         };
         ui.button(DELETE_ID, delete, Look::Vanilla, Button::new(label).active(selected >= 0));
         // `initModeButtons`: 17 by 17, above the panel's right edge, the current one pressed.
-        ui.button(LEGACY_ID, MODE_L, Look::Vanilla, Button::new("L").active(legacy));
-        ui.button(MODERN_ID, MODE_M, Look::Vanilla, Button::new("M").active(!legacy));
+        let mode_y = if legacy { -6.0 } else { -16.0 };
+        ui.button(LEGACY_ID, Rect::new(206.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("L").active(legacy));
+        ui.button(MODERN_ID, Rect::new(225.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("M").active(!legacy));
     }
 
     fn press_client(&self, id: Id) -> bool {
@@ -204,9 +204,7 @@ impl Menu for LibraryMenu {
             MODERN_ID => LEGACY.store(false, Ordering::Relaxed),
             _ => return false,
         }
-        // The press goes on to the server as well: it reopens the menu, and the freshly opened
-        // screen asks `size`/`slots` for the atlas just chosen.
-        false
+        true
     }
 
     fn press(
@@ -216,13 +214,6 @@ impl Menu for LibraryMenu {
         id: Id,
         _: Click,
     ) -> bool {
-        if id == LEGACY_ID || id == MODERN_ID {
-            let Some(player) = host.player(event.context.player) else { return false };
-            let Some(level) = player.level(&*host) else { return false };
-            let Some(entity) = host.block_entity(level, event.context.pos) else { return false };
-            let _ = player.open_menu(host, entity);
-            return true;
-        }
         if i32::from(id.0) >= ROW_BASE {
             let index = i32::from(id.0) - ROW_BASE;
             let entries = super::storage::list(host);

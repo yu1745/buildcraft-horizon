@@ -32,7 +32,7 @@ zh = json.loads((pathlib.Path(sys.argv[2]) / "zh_cn.json").read_text(encoding="u
 prefixes = ("block.buildcraftbuilders.", "item.buildcraftbuilders.", "item.blueprint.",
             "gui.buildcraftbuilders.library.", "block.architect.", "buildcraft.help.architect.",
             "buildcraft.help.library.", "buildcraft.architect.",
-            "advancements.buildcraftbuilders.architect.")
+            "advancements.buildcraftbuilders.architect.", "gui.del")
 for key in sorted(en):
     if key in zh and key.startswith(prefixes):
         print(key)
