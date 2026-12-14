@@ -374,10 +374,10 @@ def set_heat_progress(game, pos, progress, state):
 
 def chain_positions(start, facing, length):
     step = {
-        "north": (0, -1),
-        "east": (-1, 0),
-        "south": (0, 1),
-        "west": (1, 0),
+        "north": (-1, 0),
+        "east": (0, -1),
+        "south": (1, 0),
+        "west": (0, 1),
     }[facing]
     return [(start[0] + step[0] * index, start[1], start[2] + step[1] * index) for index in range(length)]
 
@@ -977,7 +977,7 @@ def heat_structure(game, checks):
                 and states[0]["end"] == f"{chain[2][0]},{chain[2][1]},{chain[2][2]}"
                 and states[2]["section"] == "end",
                 states)
-    blocks = [game.block(*pos) for pos in chain]
+    blocks = [game.block(pos) for pos in chain]
     checks.that("heat structure: block states carry start/end and matching connection flags",
                 "part=start" in blocks[0] and "connected_left=false" in blocks[0]
                 and "connected_right=true" in blocks[0]
@@ -999,7 +999,7 @@ def heat_structure(game, checks):
     game.set(mismatch[2], f"{HEAT}[facing=north]")
     game.wait(6)
     broken = [heat_info(game, pos) for pos in mismatch]
-    blocks = [game.block(*pos) for pos in mismatch]
+    blocks = [game.block(pos) for pos in mismatch]
     source = destination_tank(game, (12, TOP, 5))
     game.bc("fluid", "set", *source, "oil", 1000)
     refused = move_fluid(game, source, "down", mismatch[1], "down", 1000)
@@ -1036,7 +1036,7 @@ def heat_structure(game, checks):
     severed = [heat_info(game, pos) for pos in (gap[0], gap[1], gap[3])]
     checks.that("heat structure: a missing middle keeps the two sides dissolved",
                 all(state["section"] == "none" for state in severed)
-                and "air" in game.block(*gap[2]),
+                and "air" in game.block(gap[2]),
                 severed)
     game.set(gap[2], f"{HEAT}[facing=north]")
     game.wait(6)
