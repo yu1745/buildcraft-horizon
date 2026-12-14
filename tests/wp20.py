@@ -1,0 +1,775 @@
+#!/usr/bin/env python3
+"""Snapshots, the architect table and the electronic library in a real client (wp20).
+
+  scan      a marked 3x3x3 area with stairs, a chest holding items, a sign, a pipe, an engine,
+            water, an item frame and a painting; the architect table is placed by its item, reads
+            the marker area, scans it and every cell is read back. The chest's items are stripped
+            by the blueprint security rules; the engine and pipe data are kept.
+  template  a 4x1x2 template: only the filled bits are set.
+  rotate    four quarter turns of an asymmetric blueprint: every cell and its state is checked.
+  copy      a used blueprint into the library, download and upload through the two 50-tick
+            arrows; the library list names it and the item keeps the same content key.
+  single    the single-block schematic records a block and places it elsewhere; sneak clears it.
+  save      library, items and the table's configured box survive a quit and a new process.
+  perf      a 16,384 cell blueprint: the scan finishes, the server's worst tick stays under
+            100 ms and its tick count keeps rising.
+  gui       architect and electronic library (modern and legacy) against ui-baseline/bcce at
+            1280x720, GUI scale 2, at least 97% of the panel's opaque texels.
+
+  tests/wp20.py [--task wp20] [--only scan,template,...] [--skip-reenter]
+
+Build first (./scripts/build.sh wp20). The client runs at the baseline's 1280x720, GUI scale 2.
+Screenshots, raw replies and every command with its answer go to evidence/wp20/. The exit code
+is 1 when a check fails. The client is started here and stopped by its own pid, never by name.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+from PIL import Image
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
+
+EVIDENCE = ROOT / "evidence" / "wp20"
+BASELINE = ROOT.parent / "ui-baseline" / "bcce"
+TOP = 146
+VOLUME = "buildcraftcore:marker_volume"
+CONNECTOR = "buildcraftcore:marker_connector"
+ARCHITECT = "buildcraftbuilders:architect"
+LIBRARY = "buildcraftbuilders:library"
+BLUEPRINT = "buildcraftbuilders:blueprint"
+TEMPLATE = "buildcraftbuilders:template"
+SCHEMATIC = "buildcraftbuilders:schematic_single"
+SOCKET_ERRORS = (ControlError, OSError, ValueError)
+PARTS = {
+    "scan": ("scan:", ("wp20-scan-",)),
+    "template": ("template:", ("wp20-template-",)),
+    "rotate": ("rotate:", ("wp20-rotate-",)),
+    "copy": ("copy:", ("wp20-copy-",)),
+    "single": ("single:", ("wp20-single-",)),
+    "save": ("save:", ()),
+    "perf": ("perf:", ("wp20-perf-",)),
+    "gui": ("gui:", ("wp20-gui-",)),
+}
+
+
+class Checks:
+    def __init__(self, game):
+        self.game, self.results = game, []
+
+    def that(self, name, ok, detail=""):
+        self.results.append({"check": name, "ok": bool(ok),
+                             "detail": detail if isinstance(detail, dict) else str(detail)[:500]})
+        self.game.say(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:300]}"))
+
+    def failed(self):
+        return [result for result in self.results if not result["ok"]]
+
+
+class Game:
+    def __init__(self, task, log):
+        self.task, self.log = task, log
+        self.dir = game_dir(task)
+        self.hdb = Hdb(control_socket(task), trace=self.trace)
+        self.process = None
+        self.worlds = []
+        self.output = None
+
+    def trace(self, command, reply):
+        self.log.write(f"{time.strftime('%H:%M:%S')} {command}\n    {json.dumps(reply, ensure_ascii=False)[:1200]}\n")
+        self.log.flush()
+
+    def say(self, text):
+        print(text, flush=True)
+        self.log.write(f"## {text}\n")
+        self.log.flush()
+
+    def raw(self, *words, timeout=90):
+        return self.hdb.request(" ".join(str(word) for word in words), timeout)
+
+    def command(self, text):
+        lines = self.raw("command", text, timeout=120)["chat"]
+        if not lines and text.startswith("bc "):
+            raise SystemExit(f"no answer to {text!r}: the mod's group may be stopped "
+                             f"(see {EVIDENCE / 'client.log'})")
+        return lines
+
+    def bc(self, *words):
+        lines = self.command("bc " + " ".join(str(word) for word in words))
+        return lines[0] if lines else ""
+
+    def start(self):
+        if self.running():
+            raise SystemExit("the client is running")
+        try:
+            self.hdb.ready(2)
+        except (TimeoutError, *SOCKET_ERRORS):
+            pass
+        else:
+            raise SystemExit(f"a client of task {self.task} is already running; stop it first")
+        options = self.dir / "options.txt"
+        lines = options.read_text().splitlines() if options.exists() else []
+        lines = [line for line in lines if not line.startswith("guiScale:")] + ["guiScale:2"]
+        options.write_text("\n".join(lines) + "\n")
+        self.output = open(EVIDENCE / "client.log", "a")
+        self.process = subprocess.Popen(
+            [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
+            env=dict(os.environ, BC_WIDTH="1280", BC_HEIGHT="720", BC_CLIENT_CPUS="13-15"),
+            start_new_session=True)
+        (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
+        self.hdb.ready(60)
+        for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
+                           ("maxFps", "120"), ("inactivityFpsLimit", "minimized")):
+            try:
+                self.raw("options-set", key, value, timeout=20)
+            except SOCKET_ERRORS:
+                pass
+
+    def running(self):
+        return self.process is not None and self.process.poll() is None
+
+    def quit(self):
+        if not self.running():
+            return
+        try:
+            self.raw("quit", timeout=30)
+        except SOCKET_ERRORS:
+            pass
+        self.wait_gone(40)
+
+    def stop(self):
+        if self.running():
+            os.kill(self.process.pid, signal.SIGTERM)
+            self.wait_gone(15)
+        if self.output:
+            self.output.close()
+
+    def wait_gone(self, seconds):
+        try:
+            self.process.wait(seconds)
+        except subprocess.TimeoutExpired:
+            os.kill(self.process.pid, signal.SIGKILL)
+            self.process.wait(10)
+
+    def status(self):
+        return self.raw("state", timeout=30)
+
+    def in_world(self):
+        return bool(self.status().get("player"))
+
+    def title(self):
+        try:
+            self.raw("close", timeout=20)
+            self.raw("pause", timeout=20)
+            self.raw("click-button", "Save and Quit to Title", timeout=120)
+        except SOCKET_ERRORS:
+            pass
+        for _ in range(60):
+            if self.status().get("screen") == "title":
+                return
+            time.sleep(0.5)
+
+    def new_world(self, tag):
+        if self.in_world():
+            self.title()
+        name = f"Wp20-{tag}-{os.getpid() % 100000}"
+        self.raw("open", name, 0, "creative", timeout=120)
+        self.hdb.loaded(300)
+        self.worlds.append(name)
+        for text in ("gamerule minecraft:spawn_mobs false", "gamerule minecraft:doMobSpawning false",
+                     f"fill -16 {TOP - 1} -16 24 {TOP - 1} 24 minecraft:stone",
+                     f"fill -16 {TOP} -16 24 {TOP + 12} 24 minecraft:air"):
+            self.command(text)
+        self.wait(10)
+        self.stand(8.5, TOP, 12.5)
+        return name
+
+    def open_world(self, name):
+        if self.in_world():
+            self.title()
+        self.raw("open", name, 0, "creative", timeout=120)
+        self.hdb.loaded(300)
+        self.wait(10)
+        self.stand(8.5, TOP, 12.5)
+
+    def wait(self, ticks):
+        self.raw("wait", ticks, timeout=ticks / 20 + 60)
+
+    def player(self):
+        return self.raw("state", timeout=30)["player"]
+
+    def stand(self, x, y, z):
+        position = None
+        for _ in range(6):
+            self.raw("tp", x, y, z, timeout=30)
+            self.wait(3)
+            position = self.player()["position"]
+            if all(abs(position[axis] - want) < 0.6 for axis, want in enumerate((x, y, z))):
+                return position
+        raise SystemExit(f"could not stand the player at {x} {y} {z}: {position}")
+
+    def look_at(self, point):
+        eye = self.player()["eye"]
+        dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
+        yaw = math.degrees(math.atan2(-dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+
+    def aim(self, pos, face="south"):
+        self.raw("look-at", "block", *pos, face, timeout=30)
+        self.wait(2)
+        return (self.status().get("looking_at") or {}).get("block") or {}
+
+    def click(self):
+        self.wait(2)
+        reply = self.raw("mouse", "right", "click", timeout=30)
+        self.wait(2)
+        return reply
+
+    def sneak_click(self):
+        self.wait(2)
+        self.raw("key", "shift", "down", timeout=30)
+        self.wait(3)
+        reply = self.raw("mouse", "right", "click", timeout=30)
+        self.wait(3)
+        self.raw("key", "shift", "up", timeout=30)
+        self.wait(2)
+        return reply
+
+    def block(self, *pos):
+        return self.raw("getblock", *pos, timeout=30)["block"]
+
+    def give(self, item, count=1, select=True):
+        self.raw("give", item, count, timeout=30)
+        self.wait(3)
+        if select:
+            self.raw("select", item, timeout=30)
+            self.wait(2)
+
+    def empty_hand(self):
+        self.command("clear")
+        self.wait(3)
+
+    def set(self, *words):
+        self.raw("setblock", *words, timeout=30)
+        self.wait(3)
+
+    def slots(self, pos):
+        return self.raw("container", *pos, timeout=30)["slots"]
+
+    def ui(self):
+        return {widget["id"]: widget for widget in self.raw("ui", timeout=30)["widgets"]}
+
+    def origin(self, first_slot):
+        bounds = self.ui()["slot-300"]["bounds"]
+        return [bounds[0] - first_slot[0], bounds[1] - first_slot[1]]
+
+    def at(self, offset):
+        x, y, w, h = offset if len(offset) == 4 else (*offset, 0, 0)
+        origin = self.origin((135.0, 35.0))
+        return [round(origin[0] + x + w / 2), round(origin[1] + y + h / 2)]
+
+    def shot(self, name):
+        path = EVIDENCE / name
+        path.unlink(missing_ok=True)
+        self.raw("screenshot", path, timeout=30)
+        deadline = time.monotonic() + 20
+        while not path.exists():
+            if time.monotonic() > deadline:
+                raise SystemExit(f"no screenshot came for {name}")
+            time.sleep(0.05)
+        time.sleep(0.4)
+        return path
+
+    def delete_worlds(self):
+        self.title()
+        for world in self.raw("worlds", timeout=30)["worlds"]:
+            if world["folder"] in self.worlds or world["folder"].startswith("Wp20-"):
+                try:
+                    self.raw("world-delete", world["folder"], "--confirm", timeout=120)
+                except SOCKET_ERRORS:
+                    pass
+
+
+def area(line):
+    match = re.search(r"min=\[(-?\d+),(-?\d+),(-?\d+)\] max=\[(-?\d+),(-?\d+),(-?\d+)\]", line)
+    return [[int(match[index]) for index in range(1, 4)], [int(match[index]) for index in range(4, 7)]] if match else None
+
+
+def connect_volume(game, marks, stands, faces=None):
+    """Place volume markers and join them with the connector, one click each."""
+    for pos in marks:
+        game.set(*pos, VOLUME)
+    game.give(CONNECTOR)
+    for index, (pos, (x, y, z)) in enumerate(zip(marks, stands)):
+        game.stand(x, y, z)
+        try:
+            game.aim(pos, faces[index] if faces else "south")
+        except SOCKET_ERRORS:
+            continue
+        game.click()
+        game.wait(4)
+
+
+def make_architect(game, pos):
+    """Place the architect table with its item (BCCE's `onBlockPlacedBy`)."""
+    game.give(ARCHITECT)
+    game.stand(pos[0] + 0.5, pos[1], pos[2] + 2.5)
+    game.raw("place", *pos, "--item", ARCHITECT, timeout=30)
+    game.wait(4)
+    return game.block(*pos)
+
+
+def architect_data(game, pos):
+    lines = game.command(f"data get block {pos[0]} {pos[1]} {pos[2]}")
+    text = " ".join(lines)
+    return text
+
+
+def scan_one(game, table, blank=BLUEPRINT, timeout=30):
+    """Put a blank snapshot in the table and wait for the used one; returns it."""
+    game.give(blank)
+    game.stand(table[0] + 0.5, table[1], table[2] + 2.5)
+    game.raw("look-at", "block", *table, "south", timeout=30)
+    game.raw("interact", *table, "south", "--hold", 0.3, timeout=30)
+    game.wait(4)
+    ui = game.ui()
+    game.raw("click-at", *[round(ui["slot-0"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    game.wait(2)
+    game.raw("click-at", *[round(ui["slot-300"]["bounds"][i] + 8) for i in (0, 1)], timeout=30)
+    for _ in range(timeout * 4):
+        game.wait(2)
+        if game.slots(table)[1]:
+            return game.slots(table)[1]
+    return None
+
+
+def snapshot_hash(game):
+    lines = game.command("bc snapshot")
+    for line in lines:
+        match = re.match(r"([0-9a-f]{64}) ", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def snapshot_blocks(game, hsh, size):
+    out = {}
+    for y in range(size[1]):
+        for z in range(size[2]):
+            for x in range(size[0]):
+                lines = game.command(f"bc snapshot block {hsh} {x} {y} {z}")
+                out[(x, y, z)] = lines[0] if lines else ""
+    return out
+
+
+def scan(game, checks):
+    game.new_world("scan")
+    marks = [(0, TOP, 2), (2, TOP, 2), (2, TOP + 2, 2), (2, TOP + 2, 0)]
+    for pos in ((2, TOP + 1, 2), (2, TOP + 1, 0)):
+        game.set(*pos, "minecraft:stone")
+    stands = [(0.5, TOP, 4.5), (2.5, TOP, 4.5), (2.5, TOP, 4.5), (2.5, TOP, 1.5)]
+    connect_volume(game, marks, stands)
+    line = game.bc("marker", 0, TOP, 2)
+    checks.that("scan: four volume markers join into [0,146,0]..[2,148,2]",
+                area(line) == [[0, TOP, 0], [2, TOP + 2, 2]], line)
+
+    content = [
+        (1, TOP, 0, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"),
+        (2, TOP, 0, "minecraft:chest[facing=north,type=single,waterlogged=false]"),
+        (0, TOP, 0, "minecraft:oak_sign[rotation=8,waterlogged=false]"),
+        (1, TOP, 1, "buildcraftcore:engine[type=stone,facing=north]"),
+        (2, TOP, 1, "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]"),
+        (2, TOP + 1, 1, "minecraft:water[level=0]"),
+        (1, TOP + 2, 0, "minecraft:stone"),
+        (0, TOP + 2, 0, "minecraft:stone"),
+    ]
+    for x, y, z, state in content:
+        game.set(x, y, z, state)
+    game.command('data merge block 2 %d 0 {Items:[{Slot:0b,id:"minecraft:stone",count:5},{Slot:1b,id:"minecraft:diamond",count:2}]}' % TOP)
+    game.command('data merge block 0 %d 0 {front_text:{messages:["hello","","",""],color:"black"}}' % TOP)
+
+    # An item frame and a painting, mounted on the two top stones' south faces.
+    game.stand(1.5, TOP, 2.5)
+    game.give("minecraft:item_frame")
+    game.aim((1, TOP + 2, 0))
+    game.raw("interact", 1, TOP + 2, 0, "south", timeout=30)
+    game.wait(6)
+    game.stand(0.5, TOP, 2.5)
+    game.give("minecraft:painting")
+    game.aim((0, TOP + 2, 0))
+    game.raw("interact", 0, TOP + 2, 0, "south", timeout=30)
+    game.wait(6)
+    game.stand(1.5, TOP, 2.5)
+    game.give("minecraft:stone")
+    game.aim((1, TOP + 2, 0))
+    game.click()
+    game.wait(6)
+
+    state = make_architect(game, (0, TOP, 3))
+    data = architect_data(game, (0, TOP, 3))
+    checks.that("scan: the item-placed table reads its marker area and is valid",
+                state.startswith(ARCHITECT) and "valid=true" in state
+                and f"Min: [I; 0, {TOP}, 0]" in data and f"Max: [I; 2, {TOP + 2}, 2]" in data, data)
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 3))
+    checks.that("scan: the table consumes the blank and outputs a used blueprint", used is not None, used)
+    hsh = snapshot_hash(game)
+    line = game.bc("snapshot")
+    checks.that("scan: the library holds the 3x3x3 blueprint", hsh is not None and " 3x3x3 " in line and " blueprint " in line, line)
+    blocks = snapshot_blocks(game, hsh, (3, 3, 3))
+    checks.that("scan: the stairs keep their state",
+                "minecraft:oak_stairs[facing=east" in blocks[(1, 0, 0)], blocks[(1, 0, 0)])
+    checks.that("scan: the sign keeps its text block entity", "front_text" in blocks[(0, 0, 0)], blocks[(0, 0, 0)])
+    checks.that("scan: the pipe and engine keep their block entity data",
+                "state=buildcrafttransport:pipe_holder" in blocks[(2, 0, 1)]
+                and "state=buildcraftcore:engine" in blocks[(1, 0, 1)], (blocks[(2, 0, 1)], blocks[(1, 0, 1)]))
+    checks.that("scan: the water is a fluid cell", "minecraft:water[level=" in blocks[(2, 1, 1)], blocks[(2, 1, 1)])
+    checks.that("scan: the chest's items are stripped from the blueprint",
+                "tile=" in blocks[(2, 0, 0)] and "minecraft:stone" not in blocks[(2, 0, 0)]
+                and "minecraft:diamond" not in blocks[(2, 0, 0)], blocks[(2, 0, 0)])
+    entities = game.command(f"bc snapshot entities {hsh}")
+    checks.that("scan: the item frame and the painting are kept",
+                any("minecraft:item_frame" in line for line in entities) and any("minecraft:painting" in line for line in entities),
+                " | ".join(entities)[:600])
+    checks.that("scan: the item frame keeps the item shown", any("minecraft:stone" in line for line in entities),
+                " | ".join(entities)[:600])
+    return hsh
+
+
+def template(game, checks):
+    game.new_world("template")
+    marks = [(0, TOP, 1), (3, TOP, 1), (3, TOP, 0)]
+    stands = [(0.5, TOP, 3.5), (3.5, TOP, 3.5), (3.5, TOP, 2.5)]
+    connect_volume(game, marks, stands)
+    line = game.bc("marker", 0, TOP, 1)
+    checks.that("template: three markers give [0,146,0]..[3,146,1]", area(line) == [[0, TOP, 0], [3, TOP, 1]], line)
+    game.set(1, TOP, 0, "minecraft:stone")
+    game.set(2, TOP, 1, "minecraft:oak_planks")
+    state = make_architect(game, (0, TOP, 2))
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 2), TEMPLATE)
+    checks.that("template: the table consumes the blank template and outputs its used form", used is not None, used)
+    line = game.bc("snapshot")
+    hsh = line.split()[0] if line else ""
+    checks.that("template: the entry is a 4x1x2 template", " 4x1x2 " in line and " template " in line, line)
+    blocks = snapshot_blocks(game, hsh, (4, 1, 2))
+    filled = {local for local, text in blocks.items() if "filled=true" in text}
+    checks.that("template: exactly the two filled cells are set",
+                filled == {(1, 0, 0), (2, 0, 1)}, sorted(filled))
+
+
+def rotate(game, checks):
+    game.new_world("rotate")
+    marks = [(0, TOP, 2), (1, TOP, 2), (1, TOP + 2, 2), (1, TOP + 2, 0)]
+    for pos in ((1, TOP + 1, 2), (1, TOP + 1, 0)):
+        game.set(*pos, "minecraft:stone")
+    stands = [(0.5, TOP, 4.5), (1.5, TOP, 4.5), (1.5, TOP, 4.5), (1.5, TOP, 1.5)]
+    connect_volume(game, marks, stands)
+    line = game.bc("marker", 0, TOP, 2)
+    checks.that("rotate: the markers give a 2x3x3 box", area(line) == [[0, TOP, 0], [1, TOP + 2, 2]], line)
+    game.set(1, TOP, 0, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
+    game.set(0, TOP, 1, "minecraft:chest[facing=north,type=single,waterlogged=false]")
+    game.set(0, TOP + 1, 1, "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
+    make_architect(game, (0, TOP, 3))
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 3))
+    checks.that("rotate: the blueprint is scanned", used is not None, used)
+    base = snapshot_hash(game)
+    size = (2, 3, 3)
+    original = snapshot_blocks(game, base, size)
+    for turns in (1, 2, 3):
+        line = game.bc("snapshot", "turn", base, turns)
+        check = line.split()
+        hsh, turned_size = check[0], check[1]
+        checks.that(f"rotate: {turns} quarter turn swaps X/Z on an odd turn",
+                    turned_size == ("3x3x2" if turns % 2 else "2x3x3"), line)
+        turned = snapshot_blocks(game, hsh, tuple(int(v) for v in turned_size.split("x")))
+        wrong = 0
+        for (x, y, z), text in original.items():
+            if turns == 1:
+                tx, tz = size[2] - 1 - z, x
+            elif turns == 2:
+                tx, tz = size[0] - 1 - x, size[2] - 1 - z
+            elif turns == 3:
+                tx, tz = z, size[0] - 1 - x
+            else:
+                tx, tz = x, z
+            expect_state = None
+            if "oak_stairs" in text:
+                expect_state = ["east", "south", "west", "north"][(0 + turns) % 4]
+            elif "chest" in text:
+                expect_state = ["north", "east", "south", "west"][(0 + turns) % 4]
+            got = turned.get((tx, y, tz), "")
+            if ("air" in text) != ("air" in got):
+                wrong += 1
+            elif expect_state and f"facing={expect_state}" not in got:
+                wrong += 1
+        checks.that(f"rotate: {turns} quarter turn maps every cell and turns the states", wrong == 0, f"wrong={wrong}")
+    four = game.bc("snapshot", "turn", base, 4).split()[0]
+    checks.that("rotate: four quarter turns return the original content key", four == base, (four, base))
+
+
+def copy(game, checks):
+    game.new_world("copy")
+    # A tiny 1x1x1 blueprint to move through the library.
+    marks = [(0, TOP, 1)]
+    connect_volume(game, marks, [(0.5, TOP, 3.5)])
+    game.set(0, TOP, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 2))
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 2))
+    checks.that("copy: the small blueprint is scanned", used is not None, used)
+    hsh = snapshot_hash(game)
+    # Take the used blueprint out of the table (its screen is still open from the scan).
+    ui = game.ui()
+    game.raw("click-at", round(ui["slot-301"]["bounds"][0] + 8), round(ui["slot-301"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    game.raw("click-at", round(ui["slot-0"]["bounds"][0] + 8), round(ui["slot-0"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    game.raw("close", timeout=30)
+    game.wait(3)
+    # A library next to the table.
+    game.set(3, TOP, 2, LIBRARY)
+    game.stand(3.5, TOP, 4.5)
+    game.raw("look-at", "block", 3, TOP, 2, "south", timeout=30)
+    game.raw("interact", 3, TOP, 2, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    ui = game.ui()
+    # Select the first row (the list is one entry), then download into slot 1.
+    origin = (ui["slot-300"]["bounds"][0] - 175, ui["slot-300"]["bounds"][1] - 67)
+    game.raw("click-at", round(origin[0] + 80), round(origin[1] + 42), timeout=30)
+    game.wait(3)
+    # Move the used blueprint into slot 1 (download input).
+    game.raw("click-at", round(ui["slot-0"]["bounds"][0] + 8), round(ui["slot-0"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    game.raw("click-at", round(ui["slot-301"]["bounds"][0] + 8), round(ui["slot-301"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    for _ in range(40):
+        game.wait(3)
+        if game.slots((3, TOP, 2))[0]:
+            break
+    slots = game.slots((3, TOP, 2))
+    checks.that("copy: the download arrow makes a used blueprint in slot 0 after 50 ticks", slots[0] is not None, slots)
+    game.raw("click-at", round(ui["slot-300"]["bounds"][0] + 8), round(ui["slot-300"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    # Upload: a blank blueprint into slot 2, selected entry, used in slot 3.
+    game.give(BLUEPRINT)
+    game.raw("click-at", round(ui["slot-0"]["bounds"][0] + 8), round(ui["slot-0"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    game.raw("click-at", round(ui["slot-302"]["bounds"][0] + 8), round(ui["slot-302"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    for _ in range(40):
+        game.wait(3)
+        if game.slots((3, TOP, 2))[3]:
+            break
+    slots = game.slots((3, TOP, 2))
+    checks.that("copy: the upload arrow makes a used blueprint in slot 3 after 50 ticks", slots[3] is not None, slots)
+    checks.that("copy: the library still holds exactly the same key", game.bc("snapshot").startswith(hsh), game.bc("snapshot"))
+
+
+def single(game, checks):
+    game.new_world("single")
+    game.empty_hand()
+    game.set(2, TOP, 2, "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]")
+    game.give(SCHEMATIC)
+    game.stand(2.5, TOP, 4.5)
+    game.aim((2, TOP, 2))
+    game.click()
+    game.wait(6)
+    game.stand(5.5, TOP, 4.5)
+    game.aim((5, TOP - 1, 3), "up")
+    game.click()
+    game.wait(8)
+    placed = game.block(5, TOP, 3)
+    checks.that("single: the recorded block is placed on the next right click", placed.startswith("minecraft:oak_stairs"), placed)
+    game.sneak_click()
+    game.wait(6)
+    game.stand(5.5, TOP, 6.5)
+    game.aim((5, TOP - 1, 5), "up")
+    game.click()
+    game.wait(6)
+    checks.that("single: a sneak click clears the recording (the next click places nothing)",
+                game.block(5, TOP, 5) == "minecraft:air", game.block(5, TOP, 5))
+
+
+def save(game, checks, reenter):
+    if reenter:
+        return
+    game.new_world("save")
+    marks = [(0, TOP, 1), (2, TOP, 1), (2, TOP + 2, 1), (2, TOP + 2, 0)]
+    for pos in ((2, TOP + 1, 1), (2, TOP + 1, 0)):
+        game.set(*pos, "minecraft:stone")
+    connect_volume(game, marks, [(0.5, TOP, 3.5), (2.5, TOP, 3.5), (2.5, TOP, 3.5), (2.5, TOP, -1.5)],
+                   ["south", "south", "south", "north"])
+    game.set(1, TOP, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 2))
+    game.empty_hand()
+    used = scan_one(game, (0, TOP, 2))
+    checks.that("save: before the quit the library holds one snapshot", used is not None and snapshot_hash(game) is not None, game.bc("snapshot"))
+    name = game.worlds[-1]
+    game.quit()
+    game.start()
+    game.open_world(name)
+    line = game.bc("snapshot")
+    checks.that("save: after a new process the library still holds the snapshot",
+                " blueprint " in line and snapshot_hash(game) is not None, line)
+    data = architect_data(game, (0, TOP, 2))
+    checks.that("save: the table keeps its configured box after the restart",
+                f"Min: [I; 0, {TOP}, 0]" in data and f"Max: [I; 2, {TOP + 2}, 1]" in data, data)
+
+
+def perf(game, checks):
+    game.new_world("perf")
+    # 16 x 16 x 64 = 16,384 cells; two corners and two more on the other axes.
+    # The volume box's own resize ray only reaches a few blocks, far short of a 64-high box: the
+    # marker path that acquires a box is asserted in `scan`; here the table's saved bounds are
+    # written directly so the measured path is the 16,384 cell scan itself.
+    game.command(f"fill 0 {TOP} 0 15 {TOP + 63} 15 minecraft:stone")
+    game.command(f"fill 1 {TOP + 1} 1 14 {TOP + 62} 14 minecraft:air")
+    make_architect(game, (0, TOP, 16))
+    game.command(f"data merge block 0 {TOP} 16 {{Min:[I;0,{TOP},0],Max:[I;15,{TOP + 63},15],Valid:1b,MarkerBox:0b}}")
+    game.wait(4)
+    data = architect_data(game, (0, TOP, 16))
+    checks.that("perf: the table's box is 16x64x16",
+                f"Min: [I; 0, {TOP}, 0]" in data and f"Max: [I; 15, {TOP + 63}, 15]" in data, data)
+    game.empty_hand()
+    before = game.bc("stats")
+    started = time.monotonic()
+    used = scan_one(game, (0, TOP, 16), timeout=120)
+    elapsed = time.monotonic() - started
+    after = game.bc("stats")
+    checks.that("perf: the 16,384 cell blueprint is scanned", used is not None, used)
+    line = game.bc("snapshot")
+    checks.that("perf: the library holds a 16x64x16 blueprint", " 16x64x16 " in line, line)
+    match = re.search(r"tick_max_ms=([0-9.]+)", after)
+    worst = float(match.group(1)) if match else 999.0
+    checks.that("perf: the server's worst tick during the scan stays under 100 ms", worst < 100.0, after)
+    checks.that("perf: the scan finished in a bounded time", elapsed < 30.0, f"{elapsed:.2f}s before={before} after={after}")
+
+
+def ui_compare(tag, screen, baseline, horizon, body, mask, rects, extents=None):
+    metrics = EVIDENCE / f"{tag}.json"
+    command = [sys.executable, str(ROOT / "tools" / "ui-compare"), str(baseline), str(horizon),
+               str(EVIDENCE / f"{tag}-compare.png"), "--baseline-screen", str(BASELINE / screen),
+               "--current-body", *(str(value) for value in body),
+               "--metrics", str(metrics), "--diff", str(EVIDENCE / f"{tag}-diff.png"),
+               "--mask", str(mask)]
+    if extents is not None:
+        command += ["--extents", *(str(value) for value in extents)]
+    for rect in rects:
+        command += ["--rect", *(str(value) for value in rect)]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    return json.loads(metrics.read_text())["rects"]
+
+
+def gui(game, checks):
+    game.new_world("gui")
+    # Architect: empty panel, then one with a scanned blueprint.
+    game.set(0, TOP, 0, "minecraft:stone")
+    make_architect(game, (0, TOP, 2))
+    game.empty_hand()
+    game.stand(0.5, TOP, 4.5)
+    game.raw("look-at", "block", 0, TOP, 2, "south", timeout=30)
+    game.raw("interact", 0, TOP, 2, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    game.raw("scroll-at", 620, 200, 0, timeout=30)
+    game.wait(3)
+    empty = game.shot("wp20-gui-architect-empty.png")
+    rects = ui_compare("architect", "architect", BASELINE / "architect" / "empty-window.png", empty,
+                       (192, 97, 256, 166), ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "architect.png",
+                       [(0, 0, 256, 166)])
+    checks.that("gui: the architect panel matches the baseline's opaque texels (97%)",
+                rects[0]["pixel_match"] >= 0.97, rects[0])
+    # A blank blueprint in the input slot, as the baseline's active window shows (its box is
+    # invalid, so nothing is scanned and the item stays).
+    game.give(BLUEPRINT)
+    ui = game.ui()
+    game.raw("click-at", round(ui["slot-0"]["bounds"][0] + 8), round(ui["slot-0"]["bounds"][1] + 8), timeout=30)
+    game.wait(3)
+    game.raw("click-at", round(ui["slot-300"]["bounds"][0] + 8), round(ui["slot-300"]["bounds"][1] + 8), timeout=30)
+    game.wait(8)
+    game.raw("scroll-at", 620, 200, 0, timeout=30)
+    game.wait(3)
+    active = game.shot("wp20-gui-architect-active.png")
+    if (BASELINE / "architect" / "active-window.png").is_file():
+        rects = ui_compare("architect-active", "architect", BASELINE / "architect" / "active-window.png", active,
+                           (192, 97, 256, 166), ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "architect.png",
+                           [(0, 0, 256, 166)])
+        checks.that("gui: the architect panel with a blueprint also matches (97%)",
+                    rects[0]["pixel_match"] >= 0.97, rects[0])
+    game.raw("close", timeout=30)
+    game.wait(3)
+    # Library, modern and legacy, empty: a fresh world so the library has no entry.
+    game.new_world("gui2")
+    game.set(4, TOP, 2, LIBRARY)
+    game.stand(4.5, TOP, 4.5)
+    game.raw("look-at", "block", 4, TOP, 2, "south", timeout=30)
+    game.raw("interact", 4, TOP, 2, "south", "--hold", 0.3, timeout=30)
+    game.wait(5)
+    game.raw("scroll-at", 620, 200, 0, timeout=30)
+    game.wait(3)
+    modern = game.shot("wp20-gui-library-empty.png")
+    rects = ui_compare("electronic_library", "electronic_library", BASELINE / "electronic_library" / "empty-window.png", modern,
+                       (198, 65, 244, 230), ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "electronic_library.png",
+                       [(0, 0, 244, 230)])
+    checks.that("gui: the modern library matches the baseline's opaque texels (97%)",
+                rects[0]["pixel_match"] >= 0.97, rects[0])
+    # Switch to legacy with the L button.
+    button = next((widget for widget in game.ui().values() if widget.get("label") == "L"), None)
+    if button:
+        game.raw("click-at", round(button["bounds"][0] + 8), round(button["bounds"][1] + 8), timeout=30)
+        game.wait(5)
+        game.raw("scroll-at", 620, 200, 0, timeout=30)
+        game.wait(3)
+        legacy = game.shot("wp20-gui-library-legacy.png")
+        rects = ui_compare("electronic_library_legacy", "electronic_library_legacy", BASELINE / "electronic_library_legacy" / "empty-window.png", legacy,
+                           (198, 70, 244, 220), ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "electronic_library_legacy.png",
+                           [(0, 0, 244, 220)], extents=(0, 0, 0, 0))
+        checks.that("gui: the legacy library matches the baseline's opaque texels (97%)",
+                    rects[0]["pixel_match"] >= 0.97, rects[0])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--task", default="wp20")
+    parser.add_argument("--only", default="")
+    parser.add_argument("--skip-reenter", action="store_true")
+    args = parser.parse_args()
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    wanted = [name.strip() for name in args.only.split(",") if name.strip()] or list(PARTS)
+    game = Game(args.task, open(EVIDENCE / "commands.log", "a"))
+    checks = Checks(game)
+    try:
+        game.start()
+        for name in wanted:
+            prefix = PARTS[name][0][0]
+            print(f"== {name} ==", flush=True)
+            if name == "save":
+                save(game, checks, args.skip_reenter)
+            else:
+                globals()[name](game, checks)
+        if not args.skip_reenter:
+            game.delete_worlds()
+    finally:
+        game.quit()
+        game.stop()
+        for result in checks.results:
+            game.log.write(json.dumps(result, ensure_ascii=False) + "\n")
+        game.log.close()
+    failed = checks.failed()
+    print(f"\n{len(checks.results) - len(failed)}/{len(checks.results)} checks passed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

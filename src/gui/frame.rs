@@ -559,8 +559,10 @@ impl<'a> Ui<'a> {
                 }
             }
             Thumb::Colours { track: track_colour, thumb: thumb_colour } => {
-                self.fill(track, track_colour);
                 if scroll.scrollable() {
+                    // BCCE draws no scrollbar at all when every row fits (`drawScrollbar` returns
+                    // early): an empty list has no dark track down its right edge.
+                    self.fill(track, track_colour);
                     self.fill(scroll.thumb_rect(track, offset), thumb_colour);
                 }
             }

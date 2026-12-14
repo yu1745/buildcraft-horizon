@@ -28,7 +28,7 @@ const SEARCH: Rect = Rect::new(7.0, 15.0, 155.0, 14.0);
 const FIELD: Rect = Rect::new(11.0, 18.0, 147.0, 12.0);
 const MODERN_LIST: Rect = Rect::new(8.0, 32.0, 154.0, 108.0);
 const MODERN_DELETE: Rect = Rect::new(174.0, 119.0, 50.0, 15.0);
-const LEGACY_DELETE: Rect = Rect::new(174.0, 119.0, 25.0, 15.0);
+const LEGACY_DELETE: Rect = Rect::new(174.0, 114.0, 25.0, 15.0);
 const ROW_HEIGHT: f32 = 20.0;
 const LEGACY_ROW_HEIGHT: f32 = 8.0;
 const MODERN_VISIBLE: i32 = 5;
@@ -63,7 +63,7 @@ impl LibraryMenu {
     }
 
     fn list(&self) -> Rect {
-        MODERN_LIST
+        if self.legacy() { Rect::new(8.0, 27.0, 154.0, 108.0) } else { MODERN_LIST }
     }
 
     fn row_height(&self) -> f32 {
@@ -103,7 +103,9 @@ impl Menu for LibraryMenu {
 
     fn background(&self, ui: &mut Ui<'_>) {
         if self.legacy() {
-            ui.sprite(Rect::new(0.0, 10.0, LEGACY_SIZE[0], LEGACY_SIZE[1]), PANEL_LEGACY, [0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]]);
+            // The atlas is 220 high; drawn 5 down inside the 230 panel it sits exactly where the
+            // baseline's 220-high panel does (the host keeps the 230 panel's slots).
+            ui.sprite(Rect::new(0.0, 5.0, LEGACY_SIZE[0], LEGACY_SIZE[1]), PANEL_LEGACY, [0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]]);
         } else {
             ui.sprite(Rect::new(0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]), PANEL, [0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]]);
             // `drawForegroundLayer`: the machine's own name, centred over the panel.
@@ -183,7 +185,7 @@ impl Menu for LibraryMenu {
         });
         let down = ui.data().first().copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
         let up = ui.data().get(1).copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
-        let (down_y, up_y) = (68.0, 89.0);
+        let (down_y, up_y) = if legacy { (63.0, 84.0) } else { (68.0, 89.0) };
         ui.gauge(Rect::new(194.0, down_y, 22.0, 16.0), PANEL, [234.0, 240.0, 22.0, 16.0], down, Fill::Right);
         ui.gauge(Rect::new(194.0, up_y, 22.0, 16.0), PANEL, [234.0, 224.0, 22.0, 16.0], up, Fill::Right);
         let (delete, label) = if legacy {
@@ -193,7 +195,7 @@ impl Menu for LibraryMenu {
         };
         ui.button(DELETE_ID, delete, Look::Vanilla, Button::new(label).active(selected >= 0));
         // `initModeButtons`: 17 by 17, above the panel's right edge, the current one pressed.
-        let mode_y = if legacy { -6.0 } else { -16.0 };
+        let mode_y = if legacy { -11.0 } else { -16.0 };
         ui.button(LEGACY_ID, Rect::new(206.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("L").active(legacy));
         ui.button(MODERN_ID, Rect::new(225.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("M").active(!legacy));
     }

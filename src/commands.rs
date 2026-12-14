@@ -118,12 +118,13 @@ fn snapshots(host: &mut dyn ServerHost) -> Answer {
         };
         let _ = write!(
             out,
-            "{} {} {}x{}x{} owner={} name={:?}\n",
+            "{} {} {}x{}x{} entities={} owner={} name={:?}\n",
             key.hex(),
             kind,
             snapshot.size[0],
             snapshot.size[1],
             snapshot.size[2],
+            snapshot.entities.len(),
             header.map_or(0, |header| header.owner),
             header.map_or("", |header| header.name.as_str()),
         );
@@ -202,6 +203,26 @@ fn snapshot_turn(host: &mut dyn ServerHost, hash: &str, turns: i32) -> Answer {
         return Err("the library refused the snapshot".into());
     }
     Ok(format!("{} {}x{}x{}", turned.key.hex(), turned.size[0], turned.size[1], turned.size[2]))
+}
+
+/// Every entity a blueprint kept: kind, position and its stored NBT.
+fn snapshot_entities(host: &mut dyn ServerHost, hash: &str) -> Answer {
+    let hash = crate::builders::snapshot::sha256::from_hex(hash).ok_or("a 64 digit hex hash is wanted")?;
+    let snapshot = crate::builders::storage::get(host, &crate::builders::snapshot::snap::Key { hash, header: None })
+        .ok_or("no snapshot with that key")?;
+    if snapshot.entities.is_empty() {
+        return Ok("entities: none".into());
+    }
+    let mut out = String::new();
+    for (index, entity) in snapshot.entities.iter().enumerate() {
+        let _ = write!(out, "{index} {} at={:?} ", entity.kind, entity.pos);
+        if let Some(nbt) = crate::builders::nbt_convert::decode(&entity.nbt) {
+            out.push_str("nbt=");
+            snbt(&nbt, &mut out);
+        }
+        out.push('\n');
+    }
+    Ok(out.trim_end().to_owned())
 }
 
 /// What the server holds for the engine at `pos`.
@@ -544,6 +565,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let turns = integer(argument("turns"))?;
                 snapshot_turn(host, hash, turns)
             })(),
+            Some("entities") => (|| -> Answer {
+                let hash = word(argument("hash"))?;
+                snapshot_entities(host, hash)
+            })(),
             _ => snapshots(host),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
@@ -753,8 +778,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc volume uses",
         "bc volume last",
         "bc snapshot",
-        "bc snapshot block <hash:text> <x:integer> <y:integer> <z:integer>",
-        "bc snapshot turn <hash:text> <turns:integer>",
+        "bc snapshot block <hash:word> <x:integer> <y:integer> <z:integer>",
+        "bc snapshot turn <hash:word> <turns:integer>",
+        "bc snapshot entities <hash:word>",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

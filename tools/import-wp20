@@ -95,3 +95,18 @@ for path in src.rglob("*"):
 PY
 python3 -B "$root/tools/wp20_assets.py" --output "$output"
 python3 -B "$root/tools/wp20_rules.py" --source "$source" --output "$output/assets/buildcraftbuilders/horizon"
+# BCCE draws `Rotate: ON` / `Excavate: OFF` from the vanilla `gui.on`/`gui.off` keys, which the
+# BCCE language files do not carry (the game supplies them). Horizon's do not, so add them here.
+python3 -B - "$output" <<'PY'
+import json, pathlib, sys
+for lang, on, off in (("en_us", "ON", "OFF"), ("zh_cn", "开", "关")):
+    path = pathlib.Path(sys.argv[1]) / "assets" / "buildcraft" / "lang" / f"{lang}.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    changed = False
+    for key, value in (("gui.on", on), ("gui.off", off)):
+        if key not in doc:
+            doc[key] = value
+            changed = True
+    if changed:
+        path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
