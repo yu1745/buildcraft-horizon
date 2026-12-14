@@ -101,6 +101,36 @@ fn probe(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     Ok(format!("kind={kind} conn=[{sides}]items={} {listed}", items.len()))
 }
 
+/// The snapshot library: one line per entry, in the order the electronic library lists them.
+fn snapshots(host: &mut dyn ServerHost) -> Answer {
+    use crate::builders::snapshot::snap::Kind;
+    let keys = crate::builders::storage::list(host);
+    if keys.is_empty() {
+        return Ok("snapshots: none".into());
+    }
+    let mut out = String::new();
+    for key in keys {
+        let Some(snapshot) = crate::builders::storage::get(host, &key) else { continue };
+        let header = key.header.as_ref();
+        let kind = match snapshot.kind {
+            Kind::Template => "template",
+            Kind::Blueprint => "blueprint",
+        };
+        let _ = write!(
+            out,
+            "{} {} {}x{}x{} owner={} name={:?}\n",
+            key.hex(),
+            kind,
+            snapshot.size[0],
+            snapshot.size[1],
+            snapshot.size[2],
+            header.map_or(0, |header| header.owner),
+            header.map_or("", |header| header.name.as_str()),
+        );
+    }
+    Ok(out.trim_end().to_owned())
+}
+
 /// What the server holds for the engine at `pos`.
 fn engine_line(host: &mut dyn ServerHost, pos: Pos) -> Answer {
     let name = host.dimension();
@@ -430,6 +460,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 ))
             }),
         },
+        "snapshot" => snapshots(host),
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => block_pos(argument("pos")).and_then(|pos| engine_line(host, pos)),
         "freeze" => block_pos(argument("pos")).map(|pos| {
@@ -636,6 +667,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc volume probe",
         "bc volume uses",
         "bc volume last",
+        "bc snapshot",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

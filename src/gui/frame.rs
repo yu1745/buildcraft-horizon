@@ -376,6 +376,11 @@ impl<'a> Ui<'a> {
         Translations { keys: keys.to_vec(), texts: keys.iter().map(|key| self.tr(key)).collect() }
     }
 
+    /// The client, for a control that has to look an item up (the library's list icons).
+    pub fn host(&self) -> &'a dyn ClientHost {
+        self.host
+    }
+
     /// The pointer, from the panel's top left.
     pub fn mouse(&self) -> [f32; 2] {
         let [x, y] = self.host.cursor();
@@ -553,6 +558,12 @@ impl<'a> Ui<'a> {
                     self.fill(scroll.thumb_rect(track, offset), 0xff_c0_c0_c0);
                 }
             }
+            Thumb::Colours { track: track_colour, thumb: thumb_colour } => {
+                self.fill(track, track_colour);
+                if scroll.scrollable() {
+                    self.fill(scroll.thumb_rect(track, offset), thumb_colour);
+                }
+            }
             Thumb::Sprite { sheet, enabled, disabled, size } => {
                 // The thumb when there is something to scroll, the other sprite when there is not.
                 let src = if scroll.scrollable() { enabled } else { disabled };
@@ -580,6 +591,31 @@ impl<'a> Ui<'a> {
         self.client.state.fields.text_field_mut(widget).map_or_else(String::new, |field| {
             field.rect = on_screen;
             field.active = true;
+            field.value().to_owned()
+        })
+    }
+
+    /// A text field without the game's frame, in `colour`, with `suggestion` in grey while it is
+    /// empty: BCCE's search box (`EditBox.setBordered(false)`, `setTextColor(0xFFFFFFFF)`,
+    /// `setSuggestion("Search...")`) over a panel's own grey plate.
+    pub fn field_plain(&mut self, id: Id, rect: Rect, max_len: usize, colour: u32, suggestion: Option<&str>) -> String {
+        let on_screen = rect.on_screen(self.client.origin);
+        let widget = match self.client.state.field_ids.get(&id) {
+            Some(widget) => *widget,
+            None => {
+                let widget = self.client.state.fields.add_text_field(TextField::new(on_screen, max_len));
+                self.client.state.field_ids.insert(id, widget);
+                widget
+            }
+        };
+        self.client.state.seen.push(id);
+        self.client.elements.push(Element { id, rect, kind: Kind::Field });
+        self.client.state.fields.text_field_mut(widget).map_or_else(String::new, |field| {
+            field.rect = on_screen;
+            field.active = true;
+            field.bordered = false;
+            field.text_color = colour;
+            field.suggestion = suggestion.map(str::to_owned);
             field.value().to_owned()
         })
     }

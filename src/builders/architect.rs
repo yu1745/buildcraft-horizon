@@ -393,7 +393,7 @@ impl BlockEntityPart for ArchitectEntity {
         let mut nbt = event.entity.nbt.clone();
         let input = event.entity.items.first().cloned().flatten();
         let output = event.entity.items.get(1).cloned().flatten();
-        let valid = flag(&nbt, VALID, false);
+        let mut valid = flag(&nbt, VALID, false);
         let failed = flag(&nbt, SAVE_FAILED, false);
         let requested = input.as_ref().and_then(|stack| input_kind(&*host, stack));
         let mut changed = false;
@@ -420,6 +420,7 @@ impl BlockEntityPart for ArchitectEntity {
                 Err(reason) => {
                     put_flag(&mut nbt, VALID, false);
                     put_text(&mut nbt, "Error", &reason);
+                    valid = false;
                     changed = true;
                 }
             }
@@ -428,6 +429,13 @@ impl BlockEntityPart for ArchitectEntity {
             if let Ok(mut jobs) = JOBS.lock() {
                 jobs.remove(&key);
             }
+            put_flag(&mut nbt, SCANNING, false);
+            put_int(&mut nbt, PROGRESS, 0);
+            changed = true;
+        }
+        // `readData` clears a scan whose buffers did not survive the save; the flag is persisted
+        // each tick, so a reloaded table with no job must not claim to be scanning.
+        if !job_exists && !should_scan && flag(&nbt, SCANNING, false) {
             put_flag(&mut nbt, SCANNING, false);
             put_int(&mut nbt, PROGRESS, 0);
             changed = true;
@@ -542,7 +550,7 @@ impl BlockEntityPart for ArchitectEntity {
         }
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+    fn block_entity_update_tag(&self, _: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         Some(Compound::new())
     }
 
@@ -600,7 +608,7 @@ impl BlockPart for ArchitectBlock {
         let level = host.player(event.click.player)?.level(host)?;
         let pos: Pos = event.click.pos;
         if let Some(entity) = host.block_entity(level, pos) {
-            let mut data = entity.data(&*host).unwrap_or_default();
+            let data = entity.data(&*host).unwrap_or_default();
             // The data slots are built in the tick; give the host an empty list so the menu opens.
             let mut slots = Vec::with_capacity(DATA_SLOTS);
             slots.resize(DATA_SLOTS, 0);
@@ -709,10 +717,9 @@ pub fn place_one(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &Sc
         && let Some(compound) = nbt_convert::nbt_to_compound(&tag)
         && let Some(entity) = host.block_entity(level, at)
     {
-        let mut compound = compound;
+        let compound = compound;
         schematic::strip_block_entity(&id, &mut nbt_convert::tag_to_nbt(&Tag::Compound(compound.clone())));
         let _ = entity.replace_data(host, compound.clone());
-        let _ = compound;
     }
     Some(state)
 }

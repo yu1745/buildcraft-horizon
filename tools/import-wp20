@@ -45,12 +45,12 @@ selection=(
     --model buildcraftbuilders:block/library
     --model buildcraftbuilders:item/architect
     --model buildcraftbuilders:item/library
-    --model buildcraftbuilders:item/snapshot/blueprint_clean
-    --model buildcraftbuilders:item/snapshot/blueprint_used
-    --model buildcraftbuilders:item/snapshot/template_clean
-    --model buildcraftbuilders:item/snapshot/template_used
-    --model buildcraftbuilders:item/schematic_single/clean
-    --model buildcraftbuilders:item/schematic_single/used
+    --texture buildcraftbuilders:items/blueprint/clean
+    --texture buildcraftbuilders:items/blueprint/used
+    --texture buildcraftbuilders:items/template/clean
+    --texture buildcraftbuilders:items/template/used
+    --texture buildcraftbuilders:items/schematic_single/clean
+    --texture buildcraftbuilders:items/schematic_single/used
     --texture buildcraftbuilders:gui/architect
     --texture buildcraftbuilders:gui/electronic_library
     --texture buildcraftbuilders:gui/electronic_library_legacy

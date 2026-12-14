@@ -7,8 +7,7 @@
 //! library), and the upload row turns a blank blueprint into the selected entry's used one. The
 //! transfer still runs at BCCE's 50 ticks.
 
-use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 
 use mod_api::*;
 
@@ -159,13 +158,7 @@ fn put_text(nbt: &mut Compound, key: &str, value: &str) {
     nbt.insert(key.into(), Tag::String(value.into()));
 }
 
-/// The key a player selected in this library, by player and position.
-static SELECTED: LazyLock<Mutex<BTreeMap<(u128, [i32; 3]), Key>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-
 pub fn reset() {
-    if let Ok(mut selected) = SELECTED.lock() {
-        selected.clear();
-    }
     client_reset();
 }
 
@@ -186,7 +179,6 @@ impl BlockEntityPart for LibraryEntity {
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
-        let at = event.pos;
         let dim = host.dimension().to_owned();
         let Some(level) = host.level(&dim) else { return };
         let mut nbt = event.entity.nbt.clone();
@@ -196,70 +188,94 @@ impl BlockEntityPart for LibraryEntity {
         let up_out = event.entity.items.get(3).cloned().flatten();
         let mut changed = false;
 
-        // Download: a used snapshot in slot 1 becomes the same used snapshot in slot 0.
+        // Download: a used snapshot in slot 1 becomes the same used snapshot in slot 0. The key
+        // being copied is remembered, so swapping the input restarts the transfer
+        // (`onSlotChange` resets the progress) and a reload with the same input may continue.
         let download_key = down_in.as_ref().and_then(|stack| items::key_of(&*host, stack));
         let mut down = int(&nbt, "ProgressDown");
-        if let Some((_, key)) = &download_key
-            && down_out.is_none()
-            && storage::has(host, key)
-        {
-            if down < 0 {
-                down = 0;
-            }
-            down += 1;
-            if down >= TRANSFER_TIME {
-                event.entity.items.resize(4, None);
-                event.entity.items[0] = down_in.clone();
-                event.entity.items[1] = None;
+        let down_key_before = text_of(&nbt, "DownKey");
+        if download_key.is_some() || down != -1 {
+            let key = download_key.as_ref().map(|(_, key)| key);
+            let same = key.is_some_and(|key| text_of(&nbt, "DownKey") == key.hex());
+            let running = down_out.is_none() && key.is_some_and(|key| storage::has(host, key)) && (down < 0 || same);
+            if running {
+                let key = key.expect("a running download has a key");
+                if down < 0 {
+                    down = 0;
+                    put_text(&mut nbt, "DownKey", &key.hex());
+                }
+                down += 1;
+                if down >= TRANSFER_TIME {
+                    event.entity.items.resize(4, None);
+                    event.entity.items[0] = down_in.clone();
+                    event.entity.items[1] = None;
+                    down = -1;
+                    put_text(&mut nbt, "DownKey", "");
+                }
+            } else {
                 down = -1;
+                put_text(&mut nbt, "DownKey", "");
             }
-            changed = true;
-        } else if down != -1 {
-            down = -1;
-            changed = true;
+            changed |= down != int(&nbt, "ProgressDown") || text_of(&nbt, "DownKey") != down_key_before;
         }
 
         // Upload: a blank snapshot in slot 2 becomes the selected entry's used snapshot.
-        let up = int(&nbt, "ProgressUp");
-        let selection_key = text_of(&nbt, "Selected");
-        let selected_key = (!selection_key.is_empty())
-            .then(|| super::snapshot::sha256::from_hex(&selection_key))
-            .flatten()
-            .map(|hash| Key { hash, header: None });
-        let mut up_progress = up;
-        let blank = up_in.as_ref().is_some_and(|stack| items::kind_of(&*host, stack).is_some() && !items::key_of(&*host, stack).is_some());
-        if blank
-            && up_out.is_none()
-            && let Some(key) = &selected_key
-            && let Some(snapshot) = storage::get(host, key)
-        {
-            if up_progress < 0 {
-                up_progress = 0;
-            }
-            up_progress += 1;
-            if up_progress >= TRANSFER_TIME {
-                if let (Some(header), Some(stack)) = (snapshot.key.header.as_ref(), up_in.as_ref())
-                    && let Some(used) = items::used_stack(&*host, snapshot.kind, &snapshot.key, header)
-                {
-                    event.entity.items.resize(4, None);
-                    event.entity.items[3] = Some(used);
-                    event.entity.items[2] = stack.clone().shrink(1);
+        let selected_hex = text_of(&nbt, "Selected");
+        let selected_key = super::snapshot::sha256::from_hex(&selected_hex).map(|hash| Key { hash, header: None });
+        let mut up = int(&nbt, "ProgressUp");
+        let up_key_before = text_of(&nbt, "UpKey");
+        let blank = up_in.as_ref().is_some_and(|stack| items::kind_of(&*host, stack).is_some() && items::key_of(&*host, stack).is_none());
+        if blank || up != -1 {
+            let same = selected_key.as_ref().is_some_and(|key| text_of(&nbt, "UpKey") == key.hex());
+            let snapshot = blank
+                .then(|| selected_key.as_ref().and_then(|key| storage::get(host, key)))
+                .flatten()
+                .filter(|_| up_out.is_none() && (up < 0 || same));
+            if let Some(snapshot) = snapshot {
+                if up < 0 {
+                    up = 0;
+                    if let Some(key) = &selected_key {
+                        put_text(&mut nbt, "UpKey", &key.hex());
+                    }
                 }
-                up_progress = -1;
+                up += 1;
+                if up >= TRANSFER_TIME {
+                    if let (Some(header), Some(stack)) = (snapshot.key.header.as_ref(), up_in.as_ref())
+                        && let Some(used) = items::used_stack(&*host, snapshot.kind, &snapshot.key, header)
+                    {
+                        event.entity.items.resize(4, None);
+                        event.entity.items[3] = Some(used);
+                        event.entity.items[2] = stack.clone().shrink(1);
+                    }
+                    up = -1;
+                    put_text(&mut nbt, "UpKey", "");
+                }
+            } else {
+                up = -1;
+                put_text(&mut nbt, "UpKey", "");
             }
-            changed = true;
-        } else if up_progress != -1 {
-            up_progress = -1;
-            changed = true;
+            changed |= up != int(&nbt, "ProgressUp") || text_of(&nbt, "UpKey") != up_key_before;
         }
 
         if down != int(&nbt, "ProgressDown") {
             put_int(&mut nbt, "ProgressDown", down);
+            changed = true;
         }
-        if up_progress != int(&nbt, "ProgressUp") {
-            put_int(&mut nbt, "ProgressUp", up_progress);
+        if up != int(&nbt, "ProgressUp") {
+            put_int(&mut nbt, "ProgressUp", up);
+            changed = true;
         }
-        let data = vec![down.max(0), up_progress.max(0).min(TRANSFER_TIME), 0, 0];
+        // The selected row, so the client highlights it. It is its place in `storage::list`,
+        // whose order the list payload keeps.
+        let selected_row = if selected_hex.is_empty() {
+            -1
+        } else {
+            selected_key
+                .as_ref()
+                .and_then(|key| storage::list(host).iter().position(|known| known.hash == key.hash))
+                .map_or(-1, |index| index as i32)
+        };
+        let data = vec![down.max(0), up.max(0).min(TRANSFER_TIME), selected_row, 0];
         if event.entity.data != data {
             event.entity.data = data;
             changed = true;

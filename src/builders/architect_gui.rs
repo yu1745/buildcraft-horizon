@@ -8,11 +8,10 @@ use crate::gui::frame::{Button, Fill, Menu, Tip, Ui};
 use crate::gui::pos::Rect;
 use crate::gui::widget::{Id, Look};
 
-use super::architect::{DATA_SLOTS, MENU};
+use super::architect::MENU;
 
 const PANEL: &str = "buildcraftbuilders:gui/architect";
 const SIZE: [f32; 2] = [256.0, 166.0];
-const INK: u32 = 0xff_40_40_40;
 const FIELD: Id = Id(1);
 const MODE: Id = Id(2);
 const ROTATE: Id = Id(3);
@@ -70,7 +69,7 @@ impl Menu for ArchitectMenu {
             Button::new(format!(
                 "{}: {}",
                 ui.tr("block.architect.rotate"),
-                ui.tr(if settings & 0b10 != 0 { "gui.yes" } else { "gui.no" })
+                ui.tr(if settings & 0b10 != 0 { "gui.on" } else { "gui.off" })
             )),
         );
         ui.button(
@@ -80,7 +79,7 @@ impl Menu for ArchitectMenu {
             Button::new(format!(
                 "{}: {}",
                 ui.tr("block.architect.excavate"),
-                ui.tr(if settings & 0b100 != 0 { "gui.yes" } else { "gui.no" })
+                ui.tr(if settings & 0b100 != 0 { "gui.on" } else { "gui.off" })
             )),
         );
         let typed = ui.field(FIELD, Rect::new(90.0, 62.0, 156.0, 12.0), 128);

@@ -135,6 +135,21 @@ def generate(output: Path):
         files[Path(f"assets/buildcraftbuilders/items/{short}.json")] = json_bytes(
             recipe_model(short, clean, used)
         )
+    # `import_resources` drops a model's `item/generated` parent (the 26.3 item definition needs
+    # none), but Horizon's renderer still builds a generated item from it: write the six icons
+    # back with the parent BCCE has.
+    for name, texture in [
+        ("snapshot/blueprint_clean", "items/blueprint/clean"),
+        ("snapshot/blueprint_used", "items/blueprint/used"),
+        ("snapshot/template_clean", "items/template/clean"),
+        ("snapshot/template_used", "items/template/used"),
+        ("schematic_single/clean", "items/schematic_single/clean"),
+        ("schematic_single/used", "items/schematic_single/used"),
+    ]:
+        files[Path(f"assets/buildcraftbuilders/models/item/{name}.json")] = json_bytes({
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": f"buildcraftbuilders:{texture}"},
+        })
 
     tab = Path("data/buildcraftcore/horizon/creative_tab/main.json")
     table = load_json((output / tab).read_bytes()) if (output / tab).is_file() else {

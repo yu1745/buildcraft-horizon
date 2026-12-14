@@ -1,5 +1,12 @@
 //! `GuiElectronicLibrary` and its legacy atlas: the search field, the scrollable list, the four
 //! transfer slots and the two progress arrows.
+//!
+//! Both screens list the same snapshots and drive the same four slots. Their geometry is BCCE's:
+//! the modern panel is 244 by 230 with a search box and 20-pixel rows; the legacy one is 244 by
+//! 220, has no search box and lists names in 8-pixel rows. The L and M buttons switch between
+//! them: the client picks the atlas, then the press also reaches the server, which reopens the
+//! same menu so the host lays its slots out for the chosen panel (`GuiElectronicLibrary
+//! .switchMode` reopening the screen).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -10,22 +17,42 @@ use crate::gui::pos::Rect;
 use crate::gui::scroll::{Scroll, Thumb};
 use crate::gui::widget::{Click, Id, Look};
 
+use super::items;
 use super::library::{self, MENU};
 
 const PANEL: &str = "buildcraftbuilders:gui/electronic_library";
 const PANEL_LEGACY: &str = "buildcraftbuilders:gui/electronic_library_legacy";
-const SIZE: [f32; 2] = [244.0, 230.0];
-const LIST: Rect = Rect::new(8.0, 32.0, 154.0, 108.0);
+const MODERN_SIZE: [f32; 2] = [244.0, 230.0];
+const LEGACY_SIZE: [f32; 2] = [244.0, 220.0];
 const SEARCH: Rect = Rect::new(7.0, 15.0, 155.0, 14.0);
-const DELETE: Rect = Rect::new(174.0, 119.0, 50.0, 15.0);
+const FIELD: Rect = Rect::new(11.0, 18.0, 147.0, 12.0);
+const MODERN_LIST: Rect = Rect::new(8.0, 32.0, 154.0, 108.0);
+const LEGACY_LIST: Rect = Rect::new(8.0, 22.0, 154.0, 108.0);
+const MODERN_DELETE: Rect = Rect::new(174.0, 119.0, 50.0, 15.0);
+const LEGACY_DELETE: Rect = Rect::new(174.0, 109.0, 25.0, 15.0);
+const MODE_L: Rect = Rect::new(206.0, -16.0, 17.0, 17.0);
+const MODE_M: Rect = Rect::new(225.0, -16.0, 17.0, 17.0);
 const ROW_HEIGHT: f32 = 20.0;
-const VISIBLE: i32 = 5;
+const LEGACY_ROW_HEIGHT: f32 = 8.0;
+const MODERN_VISIBLE: i32 = 5;
+const LEGACY_VISIBLE: i32 = 13;
 const SEARCH_ID: Id = Id(1);
 const LIST_ID: Id = Id(2);
 const DELETE_ID: Id = Id(3);
 const LEGACY_ID: Id = Id(4);
+const MODERN_ID: Id = Id(5);
 const ROW_BASE: i32 = 100;
 const INK: u32 = 0xff_40_40_40;
+const SEARCH_INK: u32 = 0xff_ff_ff_ff;
+const TRACK: u32 = 0xff_33_33_33;
+const THUMB: u32 = 0xff_b8_b8_b8;
+const SELECTED_BG: u32 = 0xff_55_55_55;
+const SELECTED_TITLE: u32 = 0xff_ff_ff_a0;
+const TITLE: u32 = 0xff_f4_f4_f4;
+const SELECTED_SUBTITLE: u32 = 0xff_e0_d3_a5;
+const SUBTITLE: u32 = 0xff_bb_bb_bb;
+const LEGACY_SELECTED: u32 = 0xff_ff_ff_a0;
+const LEGACY_TEXT: u32 = 0xff_e0_e0_e0;
 
 static LEGACY: AtomicBool = AtomicBool::new(false);
 
@@ -33,89 +60,153 @@ pub static SCREEN: LibraryMenu = LibraryMenu;
 
 pub struct LibraryMenu;
 
+impl LibraryMenu {
+    fn legacy(&self) -> bool {
+        LEGACY.load(Ordering::Relaxed)
+    }
+
+    fn list(&self) -> Rect {
+        if self.legacy() { LEGACY_LIST } else { MODERN_LIST }
+    }
+
+    fn row_height(&self) -> f32 {
+        if self.legacy() { LEGACY_ROW_HEIGHT } else { ROW_HEIGHT }
+    }
+
+    fn visible(&self) -> i32 {
+        if self.legacy() { LEGACY_VISIBLE } else { MODERN_VISIBLE }
+    }
+
+    /// The clean item a snapshot of this kind looks like in the list, as BCCE draws its icon.
+    fn icon(&self, ui: &Ui<'_>, kind: u8) -> Option<ItemStack> {
+        let kind = if kind == 0 { super::snapshot::snap::Kind::Template } else { super::snapshot::snap::Kind::Blueprint };
+        items::clean_stack(ui.host(), kind)
+    }
+}
+
 impl Menu for LibraryMenu {
     fn name(&self) -> &'static str {
         MENU
     }
 
     fn size(&self) -> [f32; 2] {
-        SIZE
+        if self.legacy() { LEGACY_SIZE } else { MODERN_SIZE }
     }
 
     fn inventory_y(&self) -> f32 {
-        if LEGACY.load(Ordering::Relaxed) { 138.0 } else { 148.0 }
+        if self.legacy() { 138.0 } else { 148.0 }
     }
 
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        let dy = if LEGACY.load(Ordering::Relaxed) { -10.0 } else { 0.0 };
-        vec![
-            Some([175.0, 67.0 + dy]),
-            Some([219.0, 67.0 + dy]),
-            Some([175.0, 89.0 + dy]),
-            Some([219.0, 89.0 + dy]),
-        ]
+        if self.legacy() {
+            vec![Some([175.0, 57.0]), Some([219.0, 57.0]), Some([175.0, 79.0]), Some([219.0, 79.0])]
+        } else {
+            vec![Some([175.0, 67.0]), Some([219.0, 67.0]), Some([175.0, 89.0]), Some([219.0, 89.0])]
+        }
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
-        let panel = if LEGACY.load(Ordering::Relaxed) { PANEL_LEGACY } else { PANEL };
-        ui.sprite(Rect::new(0.0, 0.0, SIZE[0], SIZE[1]), panel, [0.0, 0.0, SIZE[0], SIZE[1]]);
-        ui.text([8.0, 5.0], &ui.tr("gui.buildcraftbuilders.library.title"), INK, false);
+        if self.legacy() {
+            ui.sprite(Rect::new(0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]), PANEL_LEGACY, [0.0, 0.0, LEGACY_SIZE[0], LEGACY_SIZE[1]]);
+        } else {
+            ui.sprite(Rect::new(0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]), PANEL, [0.0, 0.0, MODERN_SIZE[0], MODERN_SIZE[1]]);
+            // `drawForegroundLayer`: the machine's own name, centred over the panel.
+            let title = ui.tr("block.buildcraftbuilders.library");
+            let width = ui.text_width(&title);
+            ui.text([(MODERN_SIZE[0] - width) / 2.0, 5.0], &title, INK, false);
+        }
     }
 
     fn controls(&self, ui: &mut Ui<'_>) {
+        let legacy = self.legacy();
         let entries = library::client_entries();
-        let typed = ui.field(SEARCH_ID, SEARCH, 256);
-        let query = typed.trim().to_lowercase();
-        let filtered: Vec<_> = entries
+        let query = if legacy {
+            String::new()
+        } else {
+            // `drawSearchBackground`: a dark frame round a lighter plate, then the unbordered box.
+            ui.fill(SEARCH, 0xff_40_40_40);
+            ui.fill(Rect::new(SEARCH.x + 1.0, SEARCH.y + 1.0, SEARCH.w - 2.0, SEARCH.h - 2.0), 0xff_6c_6c_6c);
+            ui.field_plain(SEARCH_ID, FIELD, 256, SEARCH_INK, Some(&ui.tr("gui.buildcraftbuilders.library.search")))
+                .trim()
+                .to_lowercase()
+        };
+        // Filtering only picks rows; the press carries the entry's place in the unfiltered list,
+        // which is the order the server keeps, so a search never selects the wrong snapshot.
+        let filtered: Vec<(i32, &library::Entry)> = entries
             .iter()
-            .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
+            .enumerate()
+            .filter(|(_, entry)| query.is_empty() || entry.name.to_lowercase().contains(&query))
+            .map(|(index, entry)| (index as i32, entry))
             .collect();
-        let scroll = Scroll::proportional(filtered.len() as i32, VISIBLE, LIST.h, 12.0);
-        let track = Rect::new(LIST.x + LIST.w - 7.0, LIST.y, 7.0, LIST.h);
-        let offset = ui.scroll(LIST_ID, track, LIST, scroll, Thumb::Plain);
-        for row in 0..VISIBLE {
-            let index = offset + row;
-            let Some(entry) = filtered.get(index as usize) else { break };
-            let rect = Rect::new(LIST.x, LIST.y + row as f32 * ROW_HEIGHT, LIST.w - 10.0, ROW_HEIGHT);
-            let selected = ui.data().get(2).copied().unwrap_or(-1) == index;
-            if selected {
-                ui.fill(rect, 0x60_66_aa_ff);
+        let selected = ui.data().get(2).copied().unwrap_or(-1);
+        let list = self.list();
+        let row = self.row_height();
+        let visible = self.visible();
+        let scroll = Scroll::proportional(filtered.len() as i32, visible, list.h, 12.0);
+        let track = Rect::new(list.x + list.w - 7.0, list.y, 7.0, list.h);
+        let offset = ui.scroll(LIST_ID, track, list, scroll, Thumb::Colours { track: TRACK, thumb: THUMB });
+        ui.clip(list, |ui| {
+            for line in 0..visible {
+                let Some((index, entry)) = filtered.get((offset + line) as usize) else { break };
+                let rect = Rect::new(list.x, list.y + line as f32 * row, list.w - 10.0, row);
+                let is_selected = *index == selected;
+                let name = if entry.name.is_empty() || entry.name == "<unnamed>" {
+                    ui.tr("item.blueprint.unnamed")
+                } else {
+                    entry.name.clone()
+                };
+                if is_selected {
+                    ui.fill(rect, SELECTED_BG);
+                }
+                if legacy {
+                    ui.text([rect.x, rect.y], &name, if is_selected { LEGACY_SELECTED } else { LEGACY_TEXT }, false);
+                } else {
+                    if let Some(icon) = self.icon(ui, entry.kind) {
+                        ui.preview(Rect::new(rect.x + 2.0, rect.y + 2.0, 16.0, 16.0), Some(icon));
+                    }
+                    ui.text([rect.x + 22.0, rect.y + 1.0], &name, if is_selected { SELECTED_TITLE } else { TITLE }, false);
+                    let kind = ui.tr(if entry.kind == 0 {
+                        "item.buildcraftbuilders.template"
+                    } else {
+                        "item.buildcraftbuilders.blueprint"
+                    });
+                    ui.text(
+                        [rect.x + 22.0, rect.y + 12.0],
+                        &kind,
+                        if is_selected { SELECTED_SUBTITLE } else { SUBTITLE },
+                        false,
+                    );
+                    ui.fill(Rect::new(list.x, rect.y + row - 1.0, list.w, 1.0), 0xff_77_77_77);
+                }
+                ui.ghost(Id((ROW_BASE + *index) as u16), rect, None);
+                ui.tip(rect, Tip::text(format!("{} — {}", name, entry.owner_name)));
             }
-            let name = if entry.name.is_empty() || entry.name == "<unnamed>" {
-                ui.tr("item.blueprint.unnamed")
-            } else {
-                entry.name.clone()
-            };
-            ui.text([rect.x + 2.0, rect.y + 3.0], &name, INK, false);
-            let kind = ui.tr(if entry.kind == 0 {
-                "item.buildcraftbuilders.template"
-            } else {
-                "item.buildcraftbuilders.blueprint"
-            });
-            ui.text([rect.x + 2.0, rect.y + 11.0], &kind, INK, false);
-            ui.ghost(Id((ROW_BASE + index) as u16), rect, None);
-            ui.tip(rect, Tip::text(format!("{} — {}", name, entry.owner_name)));
-        }
-        let dy = if LEGACY.load(Ordering::Relaxed) { -10.0 } else { 0.0 };
+        });
         let down = ui.data().first().copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
         let up = ui.data().get(1).copied().unwrap_or(0).clamp(0, library::TRANSFER_TIME) as f32 / library::TRANSFER_TIME as f32;
-        ui.gauge(Rect::new(194.0, 68.0 + dy, 22.0, 16.0), PANEL, [234.0, 240.0, 22.0, 16.0], down, Fill::Right);
-        ui.gauge(Rect::new(194.0, 89.0 + dy, 22.0, 16.0), PANEL, [234.0, 224.0, 22.0, 16.0], up, Fill::Right);
-        ui.button(DELETE_ID, DELETE, Look::Vanilla, Button::new(ui.tr("gui.buildcraftbuilders.library.delete")));
-        ui.button(
-            LEGACY_ID,
-            Rect::new(206.0, 5.0, 32.0, 12.0),
-            Look::Vanilla,
-            Button::new(if LEGACY.load(Ordering::Relaxed) { "old" } else { "new" }),
-        );
+        let (down_y, up_y) = if legacy { (58.0, 79.0) } else { (68.0, 89.0) };
+        ui.gauge(Rect::new(194.0, down_y, 22.0, 16.0), PANEL, [234.0, 240.0, 22.0, 16.0], down, Fill::Right);
+        ui.gauge(Rect::new(194.0, up_y, 22.0, 16.0), PANEL, [234.0, 224.0, 22.0, 16.0], up, Fill::Right);
+        let (delete, label) = if legacy {
+            (LEGACY_DELETE, ui.tr("gui.del"))
+        } else {
+            (MODERN_DELETE, ui.tr("gui.buildcraftbuilders.library.delete"))
+        };
+        ui.button(DELETE_ID, delete, Look::Vanilla, Button::new(label).active(selected >= 0));
+        // `initModeButtons`: 17 by 17, above the panel's right edge, the current one pressed.
+        ui.button(LEGACY_ID, MODE_L, Look::Vanilla, Button::new("L").active(legacy));
+        ui.button(MODERN_ID, MODE_M, Look::Vanilla, Button::new("M").active(!legacy));
     }
 
     fn press_client(&self, id: Id) -> bool {
-        if id != LEGACY_ID {
-            return false;
+        match id {
+            LEGACY_ID => LEGACY.store(true, Ordering::Relaxed),
+            MODERN_ID => LEGACY.store(false, Ordering::Relaxed),
+            _ => return false,
         }
-        LEGACY.fetch_xor(true, Ordering::Relaxed);
-        true
+        // The press goes on to the server as well: it reopens the menu, and the freshly opened
+        // screen asks `size`/`slots` for the atlas just chosen.
+        false
     }
 
     fn press(
@@ -125,6 +216,13 @@ impl Menu for LibraryMenu {
         id: Id,
         _: Click,
     ) -> bool {
+        if id == LEGACY_ID || id == MODERN_ID {
+            let Some(player) = host.player(event.context.player) else { return false };
+            let Some(level) = player.level(&*host) else { return false };
+            let Some(entity) = host.block_entity(level, event.context.pos) else { return false };
+            let _ = player.open_menu(host, entity);
+            return true;
+        }
         if i32::from(id.0) >= ROW_BASE {
             let index = i32::from(id.0) - ROW_BASE;
             let entries = super::storage::list(host);
@@ -147,6 +245,8 @@ impl Menu for LibraryMenu {
                     || player.is_creative(&*host) == Some(true))
             {
                 super::storage::remove(host, &snapshot.key);
+                event.entity.nbt.insert("Selected".into(), Tag::String("".into()));
+                super::library::send_list(host, player);
                 return true;
             }
         }
