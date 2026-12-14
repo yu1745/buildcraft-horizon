@@ -7,6 +7,7 @@ pub mod laser;
 pub mod json;
 pub mod recipe;
 pub mod table;
+pub mod table_base;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -23,6 +24,7 @@ use json::Json;
 use laser::{AverageLong, SafeTimeTracker};
 use recipe::{Ingredient, RecipeDef, ResultSpec, StackView, matches_ingredient};
 use table::{RecipeState, TableState};
+use table_base::LaserTableBase;
 
 pub const LASER_BLOCK: &str = "buildcraftsilicon:laser";
 pub const LASER_ENTITY: &str = "laser";
@@ -31,6 +33,13 @@ pub const TABLE_ENTITY: &str = "assembly_table";
 pub const RECIPE_TYPE: &str = "buildcraftsilicon:assembly";
 
 pub const INPUT_SLOTS: usize = 12;
+pub const TABLE_BLOCKS: [&str; 5] = [
+    TABLE_BLOCK,
+    table_base::RESERVED_TABLES[0],
+    table_base::RESERVED_TABLES[1],
+    table_base::RESERVED_TABLES[2],
+    table_base::RESERVED_TABLES[3],
+];
 
 const PARTS: [Part; 7] = [
     Part::Center,
@@ -117,19 +126,18 @@ impl LaserRuntime {
 /// entity's compound from its own tick (no `merge_data`, which would trim the 12-slot item list).
 #[derive(Clone)]
 struct TableRuntime {
-    power: i64,
-    target: i64,
+    base: LaserTableBase,
     state: TableState,
 }
 
 impl TableRuntime {
     fn new() -> Self {
-        Self { power: 0, target: 0, state: TableState::new() }
+        Self { base: LaserTableBase::new(), state: TableState::new() }
     }
 
     fn from_nbt(nbt: &Compound, recipes: &[RecipeDef]) -> Self {
         let mut runtime = Self::new();
-        runtime.power = util::long(nbt, "power").max(0);
+        runtime.base = LaserTableBase::from_power(util::long(nbt, "power"));
         if let Some(Tag::List(entries)) = nbt.get(&"recipes_states".into()) {
             for entry in entries {
                 let Tag::Compound(entry) = entry else { continue };
@@ -142,7 +150,7 @@ impl TableRuntime {
             }
         }
         runtime.state.entries.sort_by(|a, b| table::instruction_key(&a.recipe).cmp(&table::instruction_key(&b.recipe)));
-        runtime.target = runtime.state.target();
+        runtime.base.set_target(runtime.state.target());
         runtime
     }
 }
@@ -579,8 +587,8 @@ fn deliver_output(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut stac
 
 fn write_table_nbt(nbt: &mut Compound, runtime: &TableRuntime) -> bool {
     let mut changed = false;
-    if util::long(nbt, "power") != runtime.power {
-        util::put(nbt, "power", Tag::Long(runtime.power));
+    if util::long(nbt, "power") != runtime.base.power {
+        util::put(nbt, "power", Tag::Long(runtime.base.power));
         changed = true;
     }
     let mut list = Vec::new();
@@ -606,16 +614,18 @@ fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut 
     }
     let recipes = load_recipes(host);
     let mut runtime = TABLES.lock().unwrap().remove(&key).unwrap_or_else(|| TableRuntime::from_nbt(&event.entity.nbt, &recipes));
+    runtime.base.tick();
     let slots = slots_view(&*host, &event.entity.items);
     let mut changed = runtime.state.discover(&recipes, &slots);
     changed |= runtime.state.refresh(&slots, true);
     let target = runtime.state.target();
-    runtime.target = target;
+    runtime.base.set_target(target);
     if target <= 0 {
-        runtime.power = 0;
+        runtime.base.power = 0;
+        runtime.base.average.clear();
     }
     let mut items_changed = false;
-    if target > 0 && runtime.power >= target {
+    if target > 0 && runtime.base.power >= target {
         if let Some(active) = runtime.state.active().cloned() {
             if consume_items(&*host, &active.recipe, &mut event.entity.items, false, false) {
                 items_changed = true;
@@ -624,16 +634,17 @@ fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut 
                         deliver_output(host, level, pos, stack);
                     }
                 }
-                runtime.power -= target;
+                runtime.base.power -= target;
                 runtime.state.activate_next();
                 let after_slots = slots_view(&*host, &event.entity.items);
                 runtime.state.refresh(&after_slots, true);
+                runtime.base.set_target(runtime.state.target());
                 changed = true;
             }
         }
     }
     let nbt_changed = write_table_nbt(&mut event.entity.nbt, &runtime);
-    runtime.target = runtime.state.target();
+    runtime.base.set_target(runtime.state.target());
     TABLES.lock().unwrap().insert(key, runtime);
     if changed || items_changed || nbt_changed {
         *event.reply = BlockEntityTickReply::Changed;
@@ -680,30 +691,28 @@ pub struct TablePort {
 
 impl MjHandler for TablePort {
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
-        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.power)
+        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.power)
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
-        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.power.max(runtime.target))
+        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.capacity())
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
         let Some(name) = self.at.level.dimension().id(host) else { return 0 };
         let key = machine_key(&name, self.at.pos);
-        let known = TABLES.lock().unwrap().get(&key).map(|runtime| runtime.target);
+        let known = TABLES.lock().unwrap().get(&key).map(|runtime| runtime.base.target);
         let target = match known {
             Some(target) => target,
-            None => ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.target),
+            None => ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.target),
         };
         if target <= 0 {
             return 0;
         }
         let mut map = TABLES.lock().unwrap();
         let Some(runtime) = map.get_mut(&key) else { return 0 };
-        let room = (target - runtime.power).max(0);
-        let accepted = micro.max(0).min(room);
-        runtime.power += accepted;
-        accepted
+        runtime.base.set_target(target);
+        runtime.base.receive(micro)
     }
 
     fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: i64) -> i64 {
@@ -721,7 +730,7 @@ pub struct TableWorkAt {
 
 impl Work for TableWorkAt {
     fn has_work(&self, host: &mut dyn ServerHost) -> bool {
-        ensure_table(host, self.at.level, self.at.pos).is_some_and(|runtime| runtime.target > 0)
+        ensure_table(host, self.at.level, self.at.pos).is_some_and(|runtime| runtime.base.target > 0)
     }
 }
 
@@ -924,8 +933,8 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
                     .collect();
                 Ok(format!(
                     "table pos={pos:?} power={} target={} entries=[{}]",
-                    runtime.power,
-                    runtime.target,
+                    runtime.base.power,
+                    runtime.base.target,
                     entries.join(",")
                 ))
             }

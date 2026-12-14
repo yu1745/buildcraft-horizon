@@ -6,6 +6,8 @@ mod laser;
 mod recipe;
 #[path = "../src/silicon/table.rs"]
 mod table;
+#[path = "../src/silicon/table_base.rs"]
+mod table_base;
 
 use laser::{AverageLong, SafeTimeTracker};
 use recipe::{Ingredient, RecipeDef, ResultSpec, StackView, consume, possible_in_slots};
@@ -134,5 +136,30 @@ fn table_states_activate_and_rotate() {
     assert_eq!(state.target(), 0);
     assert!(state.entries.iter().all(|entry| entry.state == RecipeState::Saved));
     let _ = (Ingredient::Tag { tag: "c:stone".into(), count: 1 },);
+}
+
+#[test]
+fn laser_table_base_matches_the_port_and_ledger_rounding() {
+    let mut base = table_base::LaserTableBase::new();
+    base.set_target(10_000_000);
+    assert_eq!(base.requested(), 10_000_000);
+    assert_eq!(base.receive(4_000_000), 4_000_000);
+    assert_eq!(base.power, 4_000_000);
+    assert_eq!(base.capacity(), 10_000_000);
+    assert_eq!(base.requested(), 6_000_000);
+    assert_eq!(base.receive(9_000_000), 6_000_000);
+    assert_eq!(base.power, 10_000_000);
+    base.average.clear();
+    for _ in 0..table_base::AVERAGE_WINDOW {
+        base.average.push(160_000);
+        base.average.tick();
+    }
+    assert_eq!(base.average.get_average(), 160_000.0);
+    assert_eq!(base.ledger_average(), 2);
+    assert_eq!(base.ledger_average_micro(), 200_000);
+    base.set_target(0);
+    base.tick();
+    assert_eq!(base.power, 0);
+    assert_eq!(base.average.get_average_long(), 0);
 }
 
