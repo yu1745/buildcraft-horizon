@@ -66,6 +66,9 @@ impl Scene<'_> {
     }
 }
 impl World for Scene<'_> {
+    fn repeated_action(&self) -> bool {
+        matches!(self.board, "knight" | "butcher")
+    }
     fn path_budget(&self) -> usize {
         self.nav.map_or(0, |cache| cache.borrow_mut().grant())
     }
@@ -211,6 +214,7 @@ impl World for Scene<'_> {
 fn tool(board: &str, item: &str) -> bool {
     match board {
         "beekeeper" => matches!(item, "minecraft:shears" | "minecraft:glass_bottle"),
+        "knight" | "butcher" => item.ends_with("_sword"),
         "shepherd" | "leave_cutter" => item == "minecraft:shears",
         "lumberjack" => item.ends_with("_axe"),
         "shovelman" => item.ends_with("_shovel"),
@@ -293,16 +297,25 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 return;
             };
             let held = state.item_in_use.as_ref();
-            if board == "shepherd" {
+            if matches!(board, "shepherd" | "butcher" | "knight") {
                 if let Some(mut shears) = state.item_in_use
                     && tool(board, &shears.item().id(&*h))
-                    && super::shepherd::shear(h, l, e, p)
+                    && super::living::perform(board, &shears, h, l, e, p)
                 {
                     let damage = shears.damage().saturating_add(1);
                     shears.set_damage(damage);
                     let next =
                         (damage < h.max_damage(shears.item()).unwrap_or(238)).then_some(shears);
-                    super::entity::with_state_in(h, dim, e, |s| s.item_in_use = next);
+                    if next.is_none() {
+                        forget(dim, e.id());
+                    }
+                    super::entity::with_state_in(h, dim, e, |s| {
+                        if next.is_none() {
+                            s.job.abort();
+                            s.item_active = false;
+                        }
+                        s.item_in_use = next;
+                    });
                 }
                 return;
             }
@@ -503,6 +516,8 @@ pub fn tick(
         board,
         "lumberjack"
             | "shepherd"
+            | "butcher"
+            | "knight"
             | "leave_cutter"
             | "shovelman"
             | "farmer"
@@ -691,10 +706,10 @@ pub fn tick(
             z.floor() as i32,
         ]
     };
-    if board == "shepherd" && !s.job.returning {
+    if matches!(board, "shepherd" | "butcher" | "knight") && !s.job.returning {
         if let Some(p) = s.job.work {
             if distance(at, p) <= 1 {
-                sources = Some(super::shepherd::candidates(h, l, p, p));
+                sources = Some(super::living::candidates(board, h, l, p, p));
             }
         } else if FLEETS
             .lock()
@@ -706,7 +721,7 @@ pub fn tick(
                 .job
                 .area
                 .unwrap_or([home.map(|x| x - 8), home.map(|x| x + 8)]);
-            sources = Some(super::shepherd::candidates(h, l, lo, hi));
+            sources = Some(super::living::candidates(board, h, l, lo, hi));
         }
     }
     // 宿主读取可能重入钩子，不能持有全局锁。移出维度，无需复制路径、队列或租约。
@@ -737,7 +752,7 @@ pub fn tick(
     };
     if !s.job.returning
         && s.job.work.is_none()
-        && !matches!(board, "picker" | "shepherd")
+        && !matches!(board, "picker" | "shepherd" | "butcher" | "knight")
         && fleet
             .workers
             .get(&id)
@@ -767,6 +782,8 @@ pub fn tick(
         s.battery.stored = (s.battery.stored
             - if board == "pump" {
                 5
+            } else if matches!(board, "knight" | "butcher") {
+                16
             } else if board == "shepherd" {
                 12
             } else if board == "picker" {

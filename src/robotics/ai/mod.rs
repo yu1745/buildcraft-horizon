@@ -10,6 +10,9 @@ pub trait World {
     fn candidates(&self, _lo: Pos, _hi: Pos) -> Option<Vec<Pos>> {
         None
     }
+    fn repeated_action(&self) -> bool {
+        false
+    }
     fn path_budget(&self) -> usize {
         8
     }
@@ -273,6 +276,14 @@ impl Worker {
             }
             if let Some(duration) = w.candidate(goal) {
                 j.progress = j.progress.saturating_add(1);
+                if w.repeated_action() {
+                    // AIRobotAttack 首次延迟从 10 开始，此后每 13 刻一次。
+                    return if j.progress >= 3 && (j.progress - 3) % 13 == 0 {
+                        Action::Harvest(goal)
+                    } else {
+                        Action::Wait
+                    };
+                }
                 if j.progress < duration {
                     return Action::Wait;
                 }

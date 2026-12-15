@@ -141,6 +141,39 @@ def pump(g,c):
     c.that('泵板回站补电',base.robot_by_id(g,rid)['energy']==100000)
 
 
+def animals(g,c):
+    g.new_world('animals')
+    g.command('difficulty normal')
+    g.raw('time',18000)
+    for x,board,mob in [(0,'butcher','pig'),(14,'knight','zombie')]:
+        home=(x,200,4)
+        g.raw('fill',x+4,200,6,x+6,200,8,'minecraft:stone')
+        g.raw('fill',x+4,204,6,x+6,204,8,'minecraft:stone')
+        target=f'@e[type=minecraft:{mob},x={x+5},y=201,z=7,distance=..3,limit=1]'
+        g.command(f'summon minecraft:{mob} {x+5.5} 201 7.5 {{NoAI:1b,Health:2.0f}}')
+        def alive():
+            return any('2.0f' in line for line in g.command('data get entity '+target+' Health'))
+        c.that(board+' 目标在范围内且存活',alive())
+        rid,chest=launch(g,home,board,'iron_sword')
+        flight=near=None
+        for _ in range(90):
+            g.wait(2)
+            r=base.robot_by_id(g,rid)
+            if r['dock']=='none' and r['pos'][0]>x+1:
+                flight=r
+            if math.dist(r['pos'],[x+5.5,201,7.5])<=2:
+                near=r
+            if flight and r['dock']!='none':
+                break
+        c.that(board+' 取工具、飞行扣电并进入目标范围',flight and near and flight['energy']<100000
+               and count(g,chest,'minecraft:iron_sword')==0,(flight,near))
+        remaining=g.command('data get entity '+target+' Health')
+        c.that(board+' 目标死亡，机器人回到主站',not any('Health' in line or '2.0f' in line for line in remaining)
+               and r['dock']==f'{x}:200:4:1' and near and r['energy']<near['energy'],(r,remaining))
+        g.bc('mj','push',*home,'up',20_000_000)
+        c.that(board+' 回站后补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
 def shepherd(g,c):
     g.new_world('shepherd')
     home=(3,200,4)
@@ -666,7 +699,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():
