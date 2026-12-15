@@ -23,6 +23,9 @@ const BLOCK: &str = "buildcraftbuilders:quarry";
 const RAIL: &str = "buildcraftbuilders:frame";
 const COLLISION: &str = "buildcraftbuilders:quarry_drill_collision";
 struct Quarry;
+struct QuarryEntity;
+#[mod_api::horizon_part]
+impl BlockPart for QuarryEntity {}
 struct Port(BlockSide);
 impl Port {
     fn data(&self, h: &dyn ServerHost) -> Compound {
@@ -93,7 +96,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         Some(Box::new(items::Outlet) as Box<dyn ResourceHandler<ItemResource>>)
     });
     r.block_part(b, Quarry);
-    r.block_entity_part(&k, Quarry)
+    r.block_entity_part(&k, QuarryEntity)
         .map_err(|e| format!("{e:?}"))?;
     r.block_capability(&crate::energy::MJ, &b, |_, at, _, _| {
         Some(Box::new(Port(at)) as Box<dyn MjHandler>)
@@ -449,7 +452,7 @@ fn run(
     }
 }
 #[mod_api::horizon_part]
-impl BlockEntityPart for Quarry {
+impl BlockEntityPart for QuarryEntity {
     fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
         if let HostSide::Server(h) = side
             && let Some(l) = e.entity.level(&*h)
