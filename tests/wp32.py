@@ -762,7 +762,8 @@ def board_job(g, fixture=False):
     place(g, station, POWER, 'kind=wood_power')
     motor = (1, Y, 17)
     place(g, motor, STIRLING, 'facing=south', -1)
-    coal(g, motor, 1)
+    # 北侧引擎比西侧箱子先收到卸货请求。留一块煤占住槽，避免把原木当燃料。
+    coal(g, motor, 2)
     chest = (0, Y, 18)
     g.set(*chest, 'minecraft:chest')
     g.raw('container', *chest, 'minecraft:iron_axe', 1)
@@ -801,6 +802,8 @@ def board_job(g, fixture=False):
     diagnostics = [contents, z.ai(g, rid), r.cargo_of(g, rid), r.robot_by_id(g, rid),
                    g.bc('inv', 'dump', *motor), g.slots(motor)]
     g.say('卸货后箱子、任务、货舱、机器人、北侧燃料槽 ' + str(diagnostics))
+    check('北侧燃料槽保留一块煤，货舱无原木', wp22.counts(g, motor) == {'minecraft:coal': 1}
+          and 'oak_log' not in diagnostics[2], diagnostics)
     check('区外原木保留，区内砍伐并交货一件', g.block(*outside).startswith(log) and
           g.block(*inside) == 'minecraft:air' and contents.get(log) == 1, diagnostics)
     g.shot('job.png')
