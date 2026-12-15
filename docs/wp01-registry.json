@@ -22,13 +22,13 @@
    "id": "buildcraftbuilders:filler_planner",
    "owner": "23",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:filler",
    "owner": "23",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:builder",
@@ -52,7 +52,7 @@
    "id": "buildcraftbuilders:replacer",
    "owner": "23",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:marker_construction",
@@ -1122,7 +1122,7 @@
    "id": "buildcraftbuilders:filler",
    "owner": "23",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:builder",
@@ -1146,7 +1146,7 @@
    "id": "buildcraftbuilders:replacer",
    "owner": "23",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:marker_construction",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 56）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 59）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2372,9 +2372,11 @@
     "buildcraftbuilders:blueprint",
     "buildcraftbuilders:template",
     "buildcraftbuilders:schematic_single",
+    "buildcraftbuilders:filler",
     "buildcraftbuilders:builder",
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
+    "buildcraftbuilders:replacer",
     "buildcraftfactory:tank",
     "buildcrafttransport:filtered_buffer",
     "buildcraftsilicon:laser",
@@ -2390,6 +2392,7 @@
     "buildcraftsilicon:redstone_chipset/diamond",
     "buildcraftsilicon:redstone_crystal",
     "buildcraftcore:redstone_control_module",
+    "buildcraftbuilders:filler_planner",
     "buildcraftcore:volume_box"
    ]
   },
@@ -2712,7 +2715,7 @@
    "missing": [
     "buildcraftcore:marker_volume"
    ],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2728,7 +2731,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2793,7 +2796,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7237,7 +7240,7 @@
   {
    "id": "buildcraftbuilders:blocks/filler",
    "owner": "23",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:blocks/frame",
@@ -7267,7 +7270,7 @@
   {
    "id": "buildcraftbuilders:blocks/replacer",
    "owner": "23",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftcore:blocks/engine",
@@ -7676,7 +7679,10 @@
    "buildcraftbuilders:architect",
    "buildcraftbuilders:blueprint",
    "buildcraftbuilders:builder",
+   "buildcraftbuilders:filler",
+   "buildcraftbuilders:filler_planner",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:replacer",
    "buildcraftbuilders:schematic_single",
    "buildcraftbuilders:template",
    "buildcraftcompat:mj_converter",
@@ -7815,7 +7821,9 @@
   "blocks": [
    "buildcraftbuilders:architect",
    "buildcraftbuilders:builder",
+   "buildcraftbuilders:filler",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:replacer",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:chunk_probe",
    "buildcraftcore:engine",
@@ -7901,7 +7909,10 @@
      "buildcraftsilicon:redstone_chipset/quartz",
      "buildcraftsilicon:redstone_chipset/diamond",
      "buildcraftsilicon:redstone_crystal",
-     "buildcraftsilicon:gate_copier"
+     "buildcraftsilicon:gate_copier",
+     "buildcraftbuilders:filler",
+     "buildcraftbuilders:filler_planner",
+     "buildcraftbuilders:replacer"
     ]
    },
    "buildcraftcore:pipes": {
@@ -7993,6 +8004,9 @@
    }
   },
   "recipes": [
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
    "buildcraftbuilders:",
    "buildcraftbuilders:",
    "buildcraftbuilders:",
@@ -8193,7 +8207,9 @@
   "loot": [
    "buildcraftbuilders:architect",
    "buildcraftbuilders:builder",
+   "buildcraftbuilders:filler",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:replacer",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:engine",
    "buildcraftcore:marker_path",

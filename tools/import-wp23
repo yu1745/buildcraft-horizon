@@ -69,3 +69,29 @@ for f in (src/f'assets/{ns}/textures/blocks/replacer').glob('*.png'):
     copy(f.relative_to(src))
 write(f'assets/{ns}/blockstates/replacer.json',dict(variants={f'facing={face}':dict(model=f'{ns}:block/replacer',y=i*90) for i,face in enumerate(['north','east','south','west'])}))
 write(f'data/{ns}/horizon/menu/replacer.json',dict(slots=3,data_slots=118))
+from import_resources import recipe
+names=['filler','filler_planner','replacer']
+for name in names:
+    f=Path(f'data/{ns}/recipe/{name}.json')
+    write(f,recipe(json.loads((src/f).read_text())))
+for path,key,items in [
+    ('data/buildcraftcore/horizon/creative_tab/main.json','items',names),
+    ('data/minecraft/tags/block/mineable/pickaxe.json','values',['filler','replacer']),
+    ('data/buildcrafttransport/tags/block/pipe_connects/items.json','values',['filler'])]:
+    doc=json.loads((root/path).read_text())
+    for name in items:
+        if ns+':'+name not in doc[key]:doc[key].append(ns+':'+name)
+    write(path,doc)
+f=Path(f'data/{ns}/advancement/building_for_the_future.json')
+doc=json.loads((src/f).read_text())
+# 原父节点由采石场提供。本分支尚未合入 WP22。
+if not (root/'data/buildcraftbuilders/advancement/shaping_the_world.json').exists():
+    doc['parent']='buildcraftcore:markers'
+write(f,doc)
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for suffix,value in [('title','建设未来'),('description','获得填充器')]:
+        k='advancements.buildcraftbuilders.building_for_the_future.'+suffix
+        obj.setdefault(k,value if lang=='zh_cn' else en[k])
+    write(path,obj)
