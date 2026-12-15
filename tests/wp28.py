@@ -161,6 +161,19 @@ def tap(g,x,y):
     g.wait(3)
 
 
+def open_list(g,c):
+    from hdb import wait_until
+    g.raw('look',0,-65)
+    c.that('打开列表前手持列表',g.raw('state')['held']['item']==LIST)
+    g.click()
+    # 空中右击发起异步开窗。只点一次，等服务器创建单槽菜单后才能读控件。
+    def opened():
+        ui=g.raw('ui')
+        return ui['screen']=='container' and any(v['id']=='slot-300' for v in ui['widgets'])
+    wait_until(opened,3,'列表菜单槽位就绪')
+    c.that('列表窗口已收到',[k for k in widgets(g) if k.startswith('slot-3') and len(k)>7]==['slot-300'])
+
+
 def interface(g,c):
     g.new_world('wp28-ui')
     g.command('clear')
@@ -191,9 +204,7 @@ def interface(g,c):
     compare(g,c,'requester')
     g.raw('close')
     g.give(LIST,select=True)
-    g.raw('look',0,-65)
-    g.click()
-    g.raw('ui')
+    open_list(g,c)
     compare(g,c,'list')
     g.raw('close')
 
@@ -320,8 +331,7 @@ def lists(g,c):
     for i,(mode,good,bad,buttons) in enumerate([
         ('普通',iron,gold,[]),('类型',gold,nugget,[1]),('材料',nugget,gold,[1,2]),('同标签',iron,nugget,[1])]):
         g.select(LIST)
-        g.raw('look',0,-65)
-        g.click()
+        open_list(g,c)
         if i==0:
             tap(g,283,100)
             g.raw('type','ferrous')
