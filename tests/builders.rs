@@ -1177,3 +1177,23 @@ fn configured_builder_accounts_for_real_energy_and_progress() {
     assert_eq!(task::progress_from_extracted(10, 3), 9);
     assert_eq!(task::max_work_power(100_000_000, 100_000_000), 20_000_000);
 }
+
+#[test]
+fn robot_work_settings_preserve_delay_order_and_cap_dig_cost() {
+    let default = config::robot_work();
+    assert_eq!((default.shear, default.hive, default.harvest, default.cast), (12, 13, 14, 12));
+    config::apply("buildcraft:balance/robot/use_config=true\n\
+        buildcraft:balance/robot/actions/beehive_delay_ticks=6\n\
+        buildcraft:balance/robot/actions/plant_delay_ticks=5\n\
+        buildcraft:balance/robot/actions/cast_windup_ticks=1\n\
+        buildcraft:balance/robot/builder/placement_min_mj=0.15\n\
+        buildcraft:balance/robot/builder/placement_mj_per_block=0.125\n\
+        buildcraft:balance/robot/builder/breaking_energy_multiplier=2.0\n\
+        buildcraft:balance/robot/builder/breaking_max_extra_mj=0.8");
+    let c = config::robot_work();
+    assert_eq!((c.hive, c.plant, c.cast), (7, 7, 1));
+    assert_eq!(robot::placement_cost_100([0; 3], [1, 0, 0]), 15);
+    assert_eq!(robot::placement_cost_100([0; 3], [3, 0, 0]), 38);
+    assert_eq!(robot::breaking_cost_100([0; 3], [3, 0, 0], 0., 1.), 102);
+    assert_eq!(robot::breaking_cost_100([0; 3], [3, 0, 0], 1., 1.), 118);
+}

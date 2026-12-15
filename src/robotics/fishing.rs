@@ -10,7 +10,7 @@ pub fn cast(h: &mut dyn ServerHost, l: LevelRef, e: EntityRef, p: Pos) -> Option
         100 + rng.next_int_bound(501).unwrap_or(0) + 20 + rng.next_int_bound(61).unwrap_or(0)
     })?;
     e.launch_fishing_hook(h, [delta[0] * 0.25, 0.08, delta[1] * 0.25])?;
-    Some(12 + wait as u16)
+    Some(crate::config::robot_work().cast + wait as u16)
 }
 
 pub fn reel(

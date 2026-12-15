@@ -133,7 +133,7 @@ impl World for Scene<'_> {
         if let Some(sources) = &self.sources {
             return sources
                 .contains(&p)
-                .then_some(if self.board == "shepherd" { 12 } else { 11 });
+                .then_some(if self.board == "shepherd" { crate::config::robot_work().shear } else { 11 });
         }
         if self.board == "picker" {
             return self.candidates(p, p)?.contains(&p).then_some(6);
@@ -144,7 +144,7 @@ impl World for Scene<'_> {
         let state = self.l.block_state(self.h, p)?;
         let key = state.block();
         if self.board == "stripes" {
-            return (self.h.block_key("minecraft:air") == Some(key)).then_some(14);
+            return (self.h.block_key("minecraft:air") == Some(key)).then_some(crate::config::robot_work().stripes);
         }
         if self.h.block_key("minecraft:air") == Some(key) {
             return None;
@@ -177,7 +177,7 @@ impl World for Scene<'_> {
                         "minecraft:campfire" | "minecraft:soul_campfire" => {
                             return (self.l.block_property(self.h, below, "lit").as_deref()
                                 == Some("true"))
-                            .then_some(13);
+                            .then_some(crate::config::robot_work().hive);
                         }
                         _ => return None,
                     }
@@ -214,9 +214,9 @@ impl World for Scene<'_> {
                     "grass_block" | "dirt" | "coarse_dirt" | "rooted_dirt" | "podzol"
                 ) && self.open(offset(p, NORMAL[1])) =>
             {
-                return Some(14);
+                return Some(crate::config::robot_work().tool);
             }
-            "planter" if name == "farmland" && self.open(offset(p, NORMAL[1])) => return Some(14),
+            "planter" if name == "farmland" && self.open(offset(p, NORMAL[1])) => return Some(crate::config::robot_work().plant),
             "harvester" => {
                 let max = match name {
                     "wheat" | "carrots" | "potatoes" => "7",
@@ -224,7 +224,7 @@ impl World for Scene<'_> {
                     _ => return None,
                 };
                 return (state.property(&self.h.block_states(), "age").ok().flatten() == Some(max))
-                    .then_some(14);
+                    .then_some(crate::config::robot_work().harvest);
             }
             _ => return None,
         }
@@ -240,7 +240,7 @@ impl World for Scene<'_> {
         if speed <= 0. {
             return None;
         }
-        Some(((hardness * 30. / speed) as u16).saturating_add(1))
+        Some(((hardness * 30. / (speed * crate::config::robot_work().break_speed)) as u16).saturating_add(1))
     }
 }
 fn tool(board: &str, item: &str) -> bool {
@@ -910,7 +910,7 @@ pub fn tick(
         held: s.item_in_use.as_ref(),
     };
     // 鱼漂不随区块存盘。重载后从抛竿准备阶段开始。
-    if board == "fisher" && scene.bite.is_none() && s.job.progress >= 12 {
+    if board == "fisher" && scene.bite.is_none() && s.job.progress >= crate::config::robot_work().cast {
         s.job.progress = 0;
         *dirty = true;
     }
@@ -954,7 +954,7 @@ pub fn tick(
             .tick(&scene, &mut fleet.leases, &mut s.job, input);
     if board == "fisher" {
         if let Some(p) = s.job.work
-            && s.job.progress == 12
+            && s.job.progress == crate::config::robot_work().cast
         {
             if let Some(duration) = super::fishing::cast(h, l, e, p) {
                 fleet.casts.insert(id, duration);

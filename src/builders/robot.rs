@@ -12,10 +12,6 @@ use std::collections::BTreeSet;
 use super::snapshot::rules::{FluidAmount, Stack};
 use super::task;
 
-pub const PLACEMENT_MIN_100: i64 = 8;
-pub const PLACEMENT_PER_BLOCK_100: i64 = 10;
-pub const BREAKING_MIN_100: i64 = 16;
-pub const BREAKING_MAX_EXTRA_100: i64 = 10_000;
 pub const ROBOT_DEFAULT_SLOTS: usize = 4;
 pub const ROBOT_DEFAULT_STACK: i32 = 64;
 pub const ROBOT_MAX_CARRIED_ITEMS: usize = 128;
@@ -66,24 +62,21 @@ pub enum Outcome {
     Failed,
 }
 
-/// Robot energy in 1/100 MJ: placement is `max(8, ceil(distance * 10))`.
+/// BalanceConfig.robotPlacementCost，单位为百分之一 MJ。
 pub fn placement_cost_100(from: [i32; 3], to: [i32; 3]) -> i64 {
-    let dx = f64::from(to[0] - from[0]);
-    let dy = f64::from(to[1] - from[1]);
-    let dz = f64::from(to[2] - from[2]);
-    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-    ((distance * PLACEMENT_PER_BLOCK_100 as f64).ceil() as i64).max(PLACEMENT_MIN_100)
+    let c = crate::config::robot_work();
+    let distance = (0..3).map(|i| (f64::from(to[i]) - f64::from(from[i])).powi(2)).sum::<f64>().sqrt();
+    ((distance * c.place_per_block).ceil() as i64).clamp(c.place_min, i64::from(i32::MAX))
 }
 
-/// Robot energy for excavating a block of `hardness` from `from` at `to`:
-/// `max(16, placement_cost + min(round(breakMj * 100), 10000))` where `breakMj` is BCCE's
-/// `computeBlockBreakPower`: `floor(32 * (hardness + 1) * miningMultiplier)`, at least 1 MJ.
+/// BalanceConfig.robotExcavationCost，附加能耗先按倍率取整再封顶。
 pub fn breaking_cost_100(from: [i32; 3], to: [i32; 3], hardness: f32, mining_multiplier: f64) -> i64 {
     let hardness = if hardness.is_finite() { f64::from(hardness).max(0.0) } else { 0.0 };
     let mining = if mining_multiplier.is_finite() { mining_multiplier.max(0.0) } else { 1.0 };
     let break_mj = (32.0 * (hardness + 1.0) * mining).floor().max(1.0);
-    let extra = break_mj.round().clamp(0.0, BREAKING_MAX_EXTRA_100 as f64) as i64;
-    (placement_cost_100(from, to) + extra).max(BREAKING_MIN_100)
+    let c = crate::config::robot_work();
+    let extra = ((break_mj * c.break_multiplier).round() as i64).min(c.break_max_extra);
+    (placement_cost_100(from, to) + extra).clamp(c.break_min, i64::from(i32::MAX))
 }
 
 /// The same item and components. `data` is the serialized item NBT, if any.

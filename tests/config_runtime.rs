@@ -3,7 +3,7 @@
 pub mod model;
 #[path = "../src/config/runtime.rs"]
 pub mod runtime;
-pub use runtime::get;
+pub use runtime::{get, robot_work};
 pub fn apply(input: &str) {
     let mut values = model::defaults();
     values.extend(model::effective(&model::parse(input, false)));

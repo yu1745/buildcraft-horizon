@@ -267,7 +267,48 @@ impl RobotCosts {
     }
 }
 
+/// BCCE 中自增在比较前后的位置不同，缓存到实际触发的那一刻。
+#[derive(Clone, Copy)]
+pub struct RobotWork {
+    pub shear: u16,
+    pub hive: u16,
+    pub stripes: u16,
+    pub tool: u16,
+    pub plant: u16,
+    pub harvest: u16,
+    pub cast: u16,
+    pub break_speed: f32,
+    pub place_min: i64,
+    pub place_per_block: f64,
+    pub break_min: i64,
+    pub break_max_extra: i64,
+    pub break_multiplier: f64,
+}
+impl RobotWork {
+    fn from(v: &Values) -> Self {
+        let read = |key: &str| v[&*format!("buildcraft:balance/robot/{key}")].parse::<f64>().unwrap();
+        let ticks = |key: &str| read(&format!("actions/{key}_delay_ticks")) as u16;
+        let units = |key: &str| (100.0 * read(&format!("builder/{key}_mj"))).round() as i64;
+        Self {
+            shear: ticks("shear"),
+            hive: ticks("beehive") + 1,
+            stripes: ticks("stripes") + 2,
+            tool: ticks("tool") + 2,
+            plant: ticks("plant") + 2,
+            harvest: ticks("harvest") + 2,
+            cast: read("actions/cast_windup_ticks") as u16,
+            break_speed: read("actions/breaking_speed_multiplier") as f32,
+            place_min: units("placement_min"),
+            place_per_block: read("builder/placement_mj_per_block") * 100.0,
+            break_min: units("breaking_min"),
+            break_max_extra: units("breaking_max_extra"),
+            break_multiplier: read("builder/breaking_energy_multiplier"),
+        }
+    }
+}
+
 thread_local! {
+    static WORK: Cell<RobotWork> = Cell::new(RobotWork::from(&defaults()));
     static ACTIVE: Cell<Runtime> = Cell::new(Runtime::from(&defaults()));
     static OIL: Cell<Oil> = Cell::new(Oil::from(&defaults()));
     static COSTS: Cell<RobotCosts> = Cell::new(RobotCosts::from(&defaults()));
@@ -278,6 +319,9 @@ pub fn get() -> Runtime {
 pub fn oil() -> Oil {
     OIL.get()
 }
+pub fn robot_work() -> RobotWork {
+    WORK.get()
+}
 pub fn robot_costs() -> RobotCosts {
     COSTS.get()
 }
@@ -285,6 +329,7 @@ pub(super) fn publish(v: &Values) {
     ACTIVE.set(Runtime::from(v));
     OIL.set(Oil::from(v));
     COSTS.set(RobotCosts::from(v));
+    WORK.set(RobotWork::from(v));
 }
 
 impl Runtime {

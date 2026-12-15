@@ -4,7 +4,7 @@ mod runtime;
 mod screen;
 use mod_api::*;
 use model::*;
-pub use runtime::{Runtime, get, oil, robot_costs};
+pub use runtime::{Runtime, get, oil, robot_costs, robot_work};
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 const MOD: &str = "buildcraft";
