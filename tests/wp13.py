@@ -46,7 +46,7 @@ def pulse(g, c):
     aim = g.bc("aim", *P)
     c.that("门无信号时停机", "lit=0" in g.bc("gate", *P, "up")
            and count(g, source, item) == 6 and "Plug(3)" in aim, aim)
-    g.bc("pipe", *P)
+    c.that("插件重连后仍朝西侧箱子", "dir=4 " in g.bc("pipe", *P))
     g.bc("pulse_trace", *P)
     g.raw("setblock", *signal, "minecraft:redstone_block")
     g.wait(44)
@@ -95,12 +95,68 @@ def sensors(g, c):
     g.wait(5)
     c.that("方块光使暗触发器失效", g.parts(P)["signal"] == [0]*6)
     g.bc("gate", *P, "down", "0/buildcraft:timer_short=buildcraft:pulsar.single@south")
-    g.wait(222)
+    g.bc("pulse_trace", *P)
+    g.wait(121)
+    rows = ast.literal_eval(g.bc("pulse_trace", *P))
+    g.wait(20)
     remaining = count(g, (0, TOP, 4), "minecraft:stone")
-    c.that("计时器经门单发抽取，每百刻一次", remaining in [2,3], remaining)
+    c.that("计时器经门单发抽取，每百刻一次", len(rows) >= 121 and
+           all((single == 1) == (t % 100 < 19) for t, _, _, single in rows[20:]) and
+           remaining == 5 - ((rows[-1][0]+2)//100 - (rows[0][0]-2)//100), (remaining, rows))
 
 
-PARTS = {"pulse": pulse, "sensors": sensors}
+
+def stripes(g,c):
+    g.new_world("wp13-stripes")
+    q=(2,TOP,4)
+    chest=(0,TOP,4)
+    g.raw("setblock", *chest, "minecraft:chest")
+    g.raw("setblock", *P, pipes.PIPE+"[kind=stripes_item]")
+    g.wait(4)
+    c.that("条纹管自动朝东", "dir=5 " in g.bc("pipe", *P))
+    def feed(item):
+        g.bc("inject", *P, "west", 1, item, 500)
+        g.wait(4)
+        return g.block(*q)
+    def target(block):
+        g.raw("setblock", *q, "minecraft:"+block)
+    b=feed("minecraft:cobblestone")
+    c.that("管内方块物品在工作面放置", b=="minecraft:cobblestone",b)
+    g.shot("stripes.png")
+    target("stone")
+    paid=g.bc("pipe","power",*P,80000000)
+    g.wait(10)
+    c.that("石头消耗80 MJ后破除",paid=="power 80000000 left 0" and g.block(*q)=="minecraft:air",paid)
+    g.wait(28)
+    c.that("钻石镐掉落物返回箱子",count(g,chest,"minecraft:cobblestone")==1)
+    target("air")
+    b=feed("minecraft:water_bucket")
+    c.that("水桶放水",b.startswith("minecraft:water"),b)
+    b=feed("minecraft:bucket")
+    c.that("桶取源水",b=="minecraft:air",b)
+    g.wait(30)
+    c.that("返回空桶和装水的桶",all(count(g,chest,"minecraft:"+i)==1 for i in ("bucket","water_bucket")))
+    target("dirt")
+    b=feed("minecraft:iron_hoe")
+    c.that("锄土",b.startswith("minecraft:farmland"),b)
+    target("air")
+    g.raw("setblock",2,TOP-1,4,"minecraft:farmland")
+    b=feed("minecraft:wheat_seeds")
+    c.that("播种",b.startswith("minecraft:wheat["),b)
+    target("oak_leaves")
+    b=feed("minecraft:shears")
+    c.that("剪叶",b=="minecraft:air",b)
+    g.wait(34)
+    c.that("剪刀锄头和树叶回箱",all(count(g,chest,"minecraft:"+i)==1 for i in ("shears","iron_hoe","oak_leaves")))
+    target("air")
+    g.bc("plug", *P, "north", "buildcraftsilicon:timer")
+    b=feed("buildcrafttransport:stone_item")
+    c.that("延伸一格，插件随头移动", "kind=stripes_item" in b and "kind=stone_item" in g.block(*P)
+           and not g.parts(P)["plugs"] and g.parts(q)["plugs"]=={"north":"buildcraftsilicon:timer"},b)
+    g.shot("extension.png")
+
+
+PARTS = {"pulse": pulse, "sensors": sensors, "stripes": stripes}
 
 
 def main():

@@ -20,6 +20,7 @@ pub mod menu;
 pub mod plug;
 pub mod power;
 pub mod sim;
+mod stripes;
 mod wire;
 pub mod world;
 
@@ -259,7 +260,7 @@ pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> 
             let material = sim::material(kind);
             sim::MATERIALS[material as usize].extracts
                 || power::params_named(kind).is_some_and(|params| params.extracts)
-                || kind == "obsidian_item"
+                || matches!(kind, "obsidian_item" | "stripes_item")
         }
     })
 }
@@ -470,6 +471,8 @@ fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> O
 /// is held while the game is asked or written: a write calls `block_changed` back, which locks it.
 fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let Some(me) = level.block_state(host, pos) else { return };
+    // 插件会要求六个邻格重连，不能把箱子和空气写进管网。
+    if me.block() != block_key() { return; }
     let kind_name = kind_of_state(&*host, me);
     let kind = sim::material(kind_name);
     let states = host.block_states();
@@ -678,7 +681,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             host.block_entity_sync(pos);
         }
     }
-    let (messages, state_writes) = with_level(host, name, |host, server, state| {
+    let (messages, state_writes, actions, heads) = with_level(host, name, |host, server, state| {
         let (mine, rest): (Vec<(String, Pos)>, Vec<(String, Pos)>) =
             std::mem::take(&mut server.gone).into_iter().partition(|(found, _)| found == name);
         server.gone = rest.into_iter().collect();
@@ -714,7 +717,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 break;
             }
         }
-        state.dirty |= !starts.is_empty()
+        state.dirty |= !state.net.work.is_empty() || !starts.is_empty()
             || stats != (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         state.starts_last = starts.len();
         state.starts_max = state.starts_max.max(starts.len());
@@ -733,7 +736,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.dirty = false;
             state.idle = 0;
         }
-        (Message::pack(host, &starts, FRAME_STARTS, false), writes)
+        (Message::pack(host, &starts, FRAME_STARTS, false), writes, std::mem::take(&mut state.net.work), std::mem::take(&mut state.net.heads))
     })
     .unwrap_or_default();
     for (pos, pipe) in state_writes {
@@ -741,6 +744,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let _ = with_known(name, |_, state| state.state_pending.insert(pos));
         }
     }
+    stripes::tick(host, level, name, actions, heads);
     collisions(host, level, name, now);
     fluid::tick(host, level, name);
     power::tick(host, level, name);
@@ -885,6 +889,9 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
 
 /// The test's `bc pipe power`: the same MJ entry an engine's push uses. Answers the power left.
 pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64) -> i64 {
+    if level.block_state(host, pos).is_some_and(|s| kind_of_state(host,s) == "stripes_item") {
+        return micro - stripes::charge(host, level, pos, micro, true);
+    }
     let obsidian = level.block_state(host, pos).is_some_and(|state| kind_of_state(host, state) == "obsidian_item");
     let fluid = level
         .block_state(host, pos)
@@ -1036,6 +1043,7 @@ pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, st
             Some(pipe) => {
                 pipe.items.push(enter(level, pos, stack, side, speed, now, uid));
                 state.net.next_uid = uid + 1;
+                wake(host, level, state, pos);
                 state.dirty = true;
                 Ok(count)
             }
@@ -1164,6 +1172,7 @@ impl WoodPipe {
     fn push(&self, host: &mut dyn ServerHost, micro: i64, execute: bool, tx: Option<&Transaction>) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
         let Some(kind) = kind_at_level(&name, self.at.pos) else { return 0 };
+        if kind == sim::STRIPES_ITEM { return stripes::charge(host,self.at.level,self.at.pos,micro,execute); }
         if sim::flow(sim::MATERIALS[kind as usize].id) == sim::Flow::Fluid {
             return fluid::spend_mj(host, self.at.level, self.at.pos, micro, execute, tx);
         }
@@ -1327,11 +1336,12 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     plug::register(r);
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
         plug::mj_handler(at)
-            .or_else(|| {
+            .or_else(|| { if plug::blocks_mj(at) { None } else {
                 let kind = sim::material(kind_of_state(host, state));
-                (sim::MATERIALS[kind as usize].extracts || kind == sim::OBSIDIAN_ITEM)
+                (sim::MATERIALS[kind as usize].extracts || matches!(kind, sim::OBSIDIAN_ITEM | sim::STRIPES_ITEM))
                     .then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
-            })
+            } })
+
     });
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()

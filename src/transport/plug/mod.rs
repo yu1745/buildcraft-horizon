@@ -1142,3 +1142,10 @@ pub fn lens(level: LevelRef, pos: Pos, side: u8) -> Option<transport::sim::lens:
     let plug = table.pipes.get(&pos)?.plugs.get(side as usize)?.as_ref()?;
     (plug.def.id() == "buildcraftsilicon:lens").then(|| transport::sim::lens::Lens::from_damage(crate::util::int(&plug.data, "Damage")))
 }
+
+pub fn blocks_mj(at: BlockSide) -> bool {
+    let Some(side) = at.side else { return false };
+    let Ok(server) = SERVER.try_lock() else { return true };
+    server.levels.iter().find(|l| l.key == Some(at.level.dimension()))
+        .and_then(|l| l.pipes.get(&at.pos)).is_some_and(|f| f.blocking() & (1 << side as usize) != 0)
+}
