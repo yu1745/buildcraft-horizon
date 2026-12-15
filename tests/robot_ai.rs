@@ -181,3 +181,23 @@ fn panel_keeps_busy_and_rotates_idle() {
     assert_eq!(q.schedule(&ids, 42).len(), 8);
     assert!(q.schedule(&[], 5).is_empty());
 }
+
+#[test]
+fn released_target_interrupts_empty_scan_cooldown() {
+    let p = [6, 0, 2];
+    let world = Blocks(vec![p]);
+    let mut leases = Leases::default();
+    let mut waiting = Worker::default();
+    let mut job = Job {
+        area: Some([[5, 0, 1], [7, 1, 3]]),
+        ..Default::default()
+    };
+    assert!(leases.acquire(1, p));
+    waiting.tick(&world, &mut leases, &mut job, input(2, [0; 3]));
+    assert_eq!(job.work, None);
+    assert!(waiting.cooldown > 0);
+    leases.release(1);
+    waiting.tick(&world, &mut leases, &mut job, input(2, [0; 3]));
+    assert_eq!(job.work, Some(p));
+    assert!(!leases.acquire(3, p));
+}

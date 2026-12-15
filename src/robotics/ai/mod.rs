@@ -116,6 +116,8 @@ impl Path {
 #[derive(Default)]
 pub struct Worker {
     cursor: usize,
+    // 仅记录扫描时实际遇到过的占用格。租约撤销后按原配额重新验证。
+    blocked: Option<(Pos, usize)>,
     search: Option<Path>,
     path: VecDeque<Pos>,
     goal: Option<(Pos, bool)>,
@@ -171,6 +173,13 @@ impl Worker {
             flying,
             docked,
         } = input;
+        if let Some((p, index)) = self.blocked
+            && !leases.0.contains_key(&p)
+        {
+            self.blocked = None;
+            self.cursor = index;
+            self.cooldown = 0;
+        }
         if self.cooldown > 0 {
             self.cooldown -= 1;
             return Action::Wait;
@@ -222,12 +231,13 @@ impl Worker {
                         lo[2] + (k / size[0] % size[2]) as i32,
                     ];
                     self.cursor = k + 1;
-                    if !self.rejected.contains(&p)
-                        && w.candidate(p).is_some()
-                        && leases.acquire(id, p)
-                    {
-                        j.work = Some(p);
-                        break;
+                    if !self.rejected.contains(&p) && w.candidate(p).is_some() {
+                        if leases.acquire(id, p) {
+                            self.blocked = None;
+                            j.work = Some(p);
+                            break;
+                        }
+                        self.blocked = Some((p, k));
                     }
                     if self.cursor == count {
                         self.cursor = 0;
