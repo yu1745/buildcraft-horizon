@@ -172,13 +172,15 @@ class Game:
     def in_world(self):
         return bool((self.status().get("server") or {}).get("loaded", False))
 
-    def new_world(self, tag):
+    def new_world(self, tag, *, sync_hand=True):
         if self.in_world():
             self.title()
         name = f"Wp26-{tag}-{os.getpid() % 100000}"
         self.raw("open", name, 0, "creative", timeout=60)
         self.hdb.loaded(300)
         self.worlds.append(name)
+        if sync_hand:
+            self.sync_hand()
         self.command("gamerule minecraft:spawn_mobs false")
         self.raw("fill", -20, TOP - 1, -20, 40, TOP - 1, 40, "minecraft:stone", timeout=90)
         self.raw("fill", -20, TOP, -20, 40, TOP + 20, 40, "minecraft:air", timeout=90)
@@ -198,6 +200,12 @@ class Game:
             raise SystemExit(f"{name} did not open: " + (
                 "a Missing mods dialog is up; it was left alone" if "open-without-a-backup" in widgets else widgets[:400]))
         self.wait(20)
+        self.sync_hand()
+
+    def sync_hand(self):
+        # 登录会重置客户端选中格，服务端可能仍持有上一世界的物品。
+        self.select(9)
+        self.select(1)
 
     def wait(self, ticks):
         self.raw("wait", ticks, timeout=ticks / 20 + 60)
@@ -524,7 +532,12 @@ def make_robot_item(game, board, energy, count=1):
     return fields(line)
 
 
-def aim_and_click_station(game, pos, side, checks, name):
+def aim_and_click_station(game, pos, side, checks, name, *, verify_hand=True):
+    if verify_hand:
+        item = STATION_ITEM if name == "place-station" else ROBOT
+        server = game.command("data get entity @s SelectedItem")
+        checks.that(f"{name}: 服务端手持 {item}",
+                    any(f'id: "{item}"' in line for line in server), server)
     game.stand(pos[0] + 2.5, TOP, pos[2] + 0.5)
     game.look_at(station_click_point(pos, side))
     game.wait(2)

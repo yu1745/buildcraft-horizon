@@ -96,7 +96,7 @@ def dock(g):
             # 后续强制把前一世界留在非首格，首轮保留 place 最后的实际选中格。
             g.select(8)
         prior = g.command('data get entity @s SelectedItemSlot')
-        g.new_world('dock-probe-' + str(trial))
+        g.new_world('dock-probe-' + str(trial), sync_hand=False)
         r.setup_station(g, station, 'up')
         r.make_robot_item(g, 'miner', 60000)
         g.command('gamemode survival')
@@ -109,7 +109,7 @@ def dock(g):
                        held=r.held_item(g), station=r.station_info(g, station))
         check('首击前本地机器人和可用站', local['held']['item'] == r.ROBOT and
               attempt['station']['state'] == 'available', attempt)
-        r.aim_and_click_station(g, station, 'up', Strict(), 'dock-probe')
+        r.aim_and_click_station(g, station, 'up', Strict(), 'dock-probe', verify_hand=False)
         g.wait(8)
         attempt.update(robots=r.robot_list(g), left=g.inventory().get(r.ROBOT, 0),
                        after=r.station_info(g, station), entities=g.entities(12, r.ROBOT_KIND))
