@@ -142,7 +142,11 @@ pub const QUARTZ: u8 = 5;
 pub const STRUCTURE_FAMILY: u8 = 6;
 pub const NOT_ITEM: u8 = 7;
 
-pub const MATERIALS: [Material; 17] = [
+/// The item materials, then the fluid pipes' own (17 to 27). A fluid pipe is in this table so
+/// its block entity state (a facing, a filter list, a mode) is read and written by the same code
+/// the item pipes use; its `router` only feeds the filter menus and the wrench. No item ever
+/// enters one (`connects_kinds` keeps the flows apart).
+pub const MATERIALS: [Material; 28] = [
     Material { id: "wood_item", family: WOOD, speed: None, extracts: true, router: Router::Plain, to_inventory: true },
     Material { id: "stone_item", family: STONE, speed: Some((0.01, 0.008)), extracts: false, router: Router::Plain, to_inventory: true },
     Material { id: "cobblestone_item", family: COBBLE, speed: Some((0.01, 0.02)), extracts: false, router: Router::Plain, to_inventory: true },
@@ -160,6 +164,19 @@ pub const MATERIALS: [Material; 17] = [
     Material { id: "emzuli_item", family: WOOD, speed: None, extracts: true, router: Router::Emzuli, to_inventory: true },
     Material { id: "structure", family: STRUCTURE_FAMILY, speed: None, extracts: false, router: Router::Structure, to_inventory: false },
     Material { id: "other", family: NOT_ITEM, speed: None, extracts: false, router: Router::Plain, to_inventory: false },
+    // Fluid pipes, the numbers `transport::fluid::sim::PARAMS` gives them (wooden extractors,
+    // diamond filters and a clay preference are read from there).
+    Material { id: "wood_fluid", family: WOOD, speed: None, extracts: true, router: Router::Plain, to_inventory: true },
+    Material { id: "stone_fluid", family: STONE, speed: None, extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "cobblestone_fluid", family: COBBLE, speed: None, extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "quartz_fluid", family: QUARTZ, speed: None, extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "gold_fluid", family: OPEN, speed: None, extracts: false, router: Router::Plain, to_inventory: true },
+    Material { id: "sandstone_fluid", family: OPEN, speed: None, extracts: false, router: Router::Plain, to_inventory: false },
+    Material { id: "iron_fluid", family: OPEN, speed: None, extracts: false, router: Router::Iron, to_inventory: true },
+    Material { id: "diamond_fluid", family: OPEN, speed: None, extracts: false, router: Router::Diamond, to_inventory: true },
+    Material { id: "clay_fluid", family: OPEN, speed: None, extracts: false, router: Router::Clay, to_inventory: true },
+    Material { id: "void_fluid", family: OPEN, speed: None, extracts: false, router: Router::Void, to_inventory: true },
+    Material { id: "diamond_wood_fluid", family: WOOD, speed: None, extracts: true, router: Router::WoodDiamond, to_inventory: true },
 ];
 /// The material of an item pipe kind. A fluid, power or FE pipe has no item material; its
 /// behaviour is [`behaviour`]'s, and [`flow`] keeps it out of item connections.

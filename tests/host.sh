@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|robotics|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,6 +23,11 @@ advance() {
 transport() {
     rustc "$rustc" --edition 2024 --test "$root/tests/transport.rs" -o "$out/transport-tests"
     "$out/transport-tests"
+}
+# A fluid pipe's seven sections (wp10): the delay ring, the equal split, the behaviours.
+fluidpipe() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/fluidpipe.rs" -o "$out/fluidpipe-tests"
+    "$out/fluidpipe-tests"
 }
 gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
@@ -68,6 +73,12 @@ statement() {
     rustc "$rustc" --edition 2024 --test "$root/tests/statement.rs" -o "$out/statement-tests"
     "$out/statement-tests"
 }
+# The robot's battery/charging, board table, item data, station/identity book, movement and
+# render brightness (wp26). No Horizon type is involved.
+robotics() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/robotics.rs" -o "$out/robotics-tests"
+    "$out/robotics-tests"
+}
 # The snapshot data, rules, rotation and security (wp20); no Horizon type.
 builders() {
     rustc "$rustc" --edition 2024 --test "$root/tests/builders.rs" -o "$out/builders-tests"
@@ -87,7 +98,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|builders|bake) "$suite" ;;
+            engine|advance|transport|fluidpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|robotics|builders|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -95,6 +106,7 @@ else
     engine
     advance
     transport
+    fluidpipe
     plug
     models
     gui
@@ -105,6 +117,7 @@ else
     marker
     chunk
     statement
+    robotics
     builders
     bake
 fi

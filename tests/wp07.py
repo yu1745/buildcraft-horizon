@@ -14,10 +14,14 @@
   ui        the combustion and FE menus beside ui-baseline/bcce at 1280x720 and GUI scale 2,
             empty and active, with the power ledger open
   persist   heat, burn time, three tanks, FE, gears, output index and facing across a new client
+  pipes_items  the Stirling fuel slot is the only external engine item handler: pipes and
+            hoppers reach it and nothing else among the five engine types, the engine wakes
+            when fuel arrives, lava buckets leave an extractable empty bucket, and a burning
+            engine's saved state survives a real chunk unload within 20 ticks
   perf      100 redstone engines with converters: mspt, the tick hook's own profile and frame
             time, then the same scene switched off
 
-  taskset -c 0-3,8-9 python3 -B tests/wp07.py [--task wp07] [--only iron,fe,chain,click,creative,progress,ui,persist,perf]
+  taskset -c 0-3,8-9 python3 -B tests/wp07.py [--task wp07] [--only iron,fe,chain,click,creative,progress,ui,persist,pipes_items,perf]
 
 The package is built first (`./scripts/build.sh wp07`). Every part but `persist` gets a new
 world; the worlds are deleted at the end. Screenshots, comparisons, raw numbers and every
@@ -59,7 +63,7 @@ TOP = 200
 MICRO = 1_000_000
 MAX_FE = 10_000
 MAX_MJ = 1_000 * MICRO
-PARTS = ("iron", "fe", "chain", "click", "creative", "progress", "ui", "persist", "perf")
+PARTS = ("iron", "fe", "chain", "click", "creative", "progress", "ui", "persist", "pipes_items", "perf")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 # Where this run's part of evidence/wp07/client.log begins.
 LOG_FROM = 0
@@ -1375,6 +1379,309 @@ def persist(game, checks, world):
                 (before["creative"], after["creative"]))
 
 
+def pipes_items(game, checks):
+    """The Stirling fuel slot as the only engine item handler, through pipes and hoppers."""
+    def slots(pos):
+        return game.items(pos)
+
+    def count(pos, item=None):
+        return sum(slot["count"] for slot in slots(pos)
+                   if slot and (item is None or slot["item"] == item))
+
+    def count_in(items, item):
+        return sum(slot["count"] for slot in items if slot and slot["item"] == item)
+
+    def has_item(pos, item):
+        return any(slot and slot["item"] == item for slot in slots(pos))
+
+    def stats():
+        line = game.command("bc stats")[0]
+        return {key: int(re.search(rf"{key}=(\d+)", line).group(1))
+                for key in ("pipes", "items", "extracted", "delivered", "dropped")}
+
+    def wait_for(condition, ticks=400, step=5):
+        for _ in range(max(1, ticks // step)):
+            if condition():
+                return True
+            game.wait(step)
+        return condition()
+
+    def connected_sides(pos):
+        state = game.block(*pos)
+        return {side for side in ("down", "up", "north", "south", "west", "east")
+                if f"{side}=true" in state}
+
+    def gametime():
+        return int(re.search(r"(\d+)", " ".join(game.command("time query gametime"))).group(1))
+
+    def replace_slot(pos, slot, item, amount=1):
+        # The vanilla command writes the block entity's container slot directly, not through
+        # the external ITEMS capability, so it can seed a slot no hopper or pipe may reach.
+        game.command(f"item replace block {pos[0]} {pos[1]} {pos[2]} container.{slot} with {item} {amount}")
+
+    # 1. Source chest -> wooden pipe (driven by a redstone engine) -> stone pipes -> powered
+    # Stirling engine. Only the Stirling engine answers ITEMS, so coal goes in and lights it;
+    # cobblestone is refused and must remain accounted for in the chest, pipes or drops.
+    game.new_world("pipes_items", span=30)
+    src, wood_pipe, stone1, stone2, target, converter = (
+        (2, TOP, 2), (3, TOP, 2), (4, TOP, 2), (5, TOP, 2), (6, TOP, 2), (7, TOP, 2))
+    driver, driver_power = (3, TOP + 1, 2), (3, TOP + 2, 2)
+    game.set(src, "minecraft:chest")
+    game.set(driver, f"{ENGINE}[type=wood,facing=down]")
+    game.set(driver_power, "minecraft:redstone_block")
+    game.set(wood_pipe, "buildcrafttransport:pipe_holder[kind=wood_item]")
+    game.set(stone1, "buildcrafttransport:pipe_holder[kind=stone_item]")
+    game.set(stone2, "buildcrafttransport:pipe_holder[kind=stone_item]")
+    game.set(target, f"{ENGINE}[type=stone,facing=east]")
+    game.set((target[0], TOP - 1, target[2]), "minecraft:redstone_block")
+    game.set(converter, CONVERTER)
+    game.wait(5)
+    game.raw("container", *src, "minecraft:coal", 4, timeout=30)
+    wait_for(lambda: count(src, "minecraft:coal") == 0 and stats()["items"] == 0, ticks=700, step=10)
+    game.wait(5)
+    lit = engine(game, target)
+    coal_total = count(src, "minecraft:coal") + count(target, "minecraft:coal") + (1 if lit["burn"] > 0 else 0)
+    checks.that("pipes_items: coal goes through the wooden pipe into the powered Stirling engine and lights it",
+                lit["burn"] > 0 and lit["pumping"] and coal_total == 4 and stats()["dropped"] == 0,
+                (lit, coal_total, stats()))
+
+    game.raw("container", *src, "minecraft:cobblestone", 3, timeout=30)
+    before_cobble = stats()
+    wait_for(lambda: (count(src, "minecraft:cobblestone") == 3 and stats()["items"] == 0)
+             or stats()["dropped"] - before_cobble["dropped"] >= 3, ticks=500, step=10)
+    after_cobble = stats()
+    returned = count(src, "minecraft:cobblestone")
+    in_pipes = after_cobble["items"]
+    dropped = after_cobble["dropped"] - before_cobble["dropped"]
+    refused = not any(slot and slot["item"] == "minecraft:cobblestone" for slot in slots(target))
+    checks.that("pipes_items: cobblestone is refused by the Stirling engine and stays in the chest, pipes or drops",
+                refused and returned + in_pipes + dropped == 3,
+                (refused, returned, in_pipes, dropped, slots(target), before_cobble, after_cobble))
+
+    # 2. A wooden pipe next to the Stirling engine pulls its fuel slot: coal first, then the
+    # empty bucket a burnt lava bucket leaves there.
+    eng2, wp2, stone3, sink2 = (2, TOP, 8), (1, TOP, 8), (0, TOP, 8), (-1, TOP, 8)
+    drv2, drv2_power = (1, TOP, 9), (1, TOP - 1, 9)
+    game.set(eng2, f"{ENGINE}[type=stone,facing=south]")
+    game.wait(3)
+    game.raw("container", *eng2, "minecraft:coal", 2, timeout=30)
+    game.set(wp2, "buildcrafttransport:pipe_holder[kind=wood_item]")
+    game.set(stone3, "buildcrafttransport:pipe_holder[kind=stone_item]")
+    game.set(sink2, "minecraft:chest")
+    game.set(drv2, f"{ENGINE}[type=wood,facing=north]")
+    game.set(drv2_power, "minecraft:redstone_block")
+    wait_for(lambda: count(sink2, "minecraft:coal") == 2, ticks=600, step=10)
+    probe = game.raw("command", f"bc pipe {wp2[0]} {wp2[1]} {wp2[2]}")["chat"][0]
+    checks.that("pipes_items: a wooden pipe pulls fuel out of the Stirling engine",
+                count(sink2, "minecraft:coal") == 2 and count(eng2, "minecraft:coal") == 0
+                and "dir=5" in probe and engine(game, eng2)["burn"] == 0,
+                (count(sink2, "minecraft:coal"), slots(eng2), probe, engine(game, eng2)))
+
+    game.set(drv2_power, "minecraft:air")
+    wait_for(lambda: (lambda found: found["part"] == 0 and found["power"] == 0 and not found["pumping"])(engine(game, drv2)),
+             ticks=120, step=5)
+    game.raw("container", *eng2, "minecraft:lava_bucket", 1, timeout=30)
+    game.set((eng2[0] + 1, TOP, eng2[2]), "minecraft:redstone_block")
+    wait_for(lambda: engine(game, eng2)["burn"] > 0 and has_item(eng2, "minecraft:bucket"), ticks=120, step=5)
+    burning = engine(game, eng2)
+    game.set(drv2_power, "minecraft:redstone_block")
+    wait_for(lambda: count(sink2, "minecraft:bucket") == 1, ticks=600, step=10)
+    checks.that("pipes_items: the empty bucket left by a lava bucket is pulled out and the engine keeps burning",
+                burning["burn"] > 0 and count(sink2, "minecraft:bucket") == 1
+                and not has_item(eng2, "minecraft:bucket") and engine(game, eng2)["burn"] > 0,
+                (burning, slots(eng2), slots(sink2), engine(game, eng2)))
+
+    # 3. Hopper table for all five engine types. Above: coal goes only into the Stirling fuel
+    # slot, a gear goes nowhere (the FE upgrade slots are EnumAccess.NONE). Below: extraction
+    # works only from the Stirling fuel slot; FE gears stay, and directly seeded slots in the
+    # other three types are not visible to the hopper.
+    game.new_world("pipes_items_hoppers", span=20)
+    types = ["wood", "stone", "iron", "creative", "fe"]
+    table = {}
+    for index, kind in enumerate(types):
+        x = index * 4 + 1
+        coal_engine, coal_hopper = (x, TOP, 2), (x, TOP + 1, 2)
+        game.set(coal_engine, f"{ENGINE}[type={kind},facing=north]")
+        game.set(coal_hopper, "minecraft:hopper[facing=down]")
+        game.wait(3)
+        game.raw("container", *coal_hopper, "minecraft:coal", 1, timeout=30)
+        game.wait(25)
+        gear_engine, gear_hopper = (x, TOP, 6), (x, TOP + 1, 6)
+        game.set(gear_engine, f"{ENGINE}[type={kind},facing=north]")
+        game.set(gear_hopper, "minecraft:hopper[facing=down]")
+        game.wait(3)
+        game.raw("container", *gear_hopper, IRON_GEAR, 1, timeout=30)
+        game.wait(25)
+        pull_engine, pull_hopper = (x, TOP, 10), (x, TOP - 1, 10)
+        game.set(pull_engine, f"{ENGINE}[type={kind},facing=north]")
+        game.set(pull_hopper, "minecraft:hopper[facing=east]")
+        game.wait(3)
+        if kind == "stone":
+            game.raw("container", *pull_engine, "minecraft:coal", 2, timeout=30)
+        elif kind == "fe":
+            if not gears_into_fe(game, pull_engine, IRON_GEAR, 4):
+                raise SystemExit("the FE menu did not open in the hopper table")
+            game.wait(2)
+            replace_slot(pull_engine, 0, "minecraft:coal", 1)
+        else:
+            replace_slot(pull_engine, 0, "minecraft:coal", 1)
+        game.wait(30)
+        table[kind] = {
+            "insert_coal": {"engine": slots(coal_engine), "hopper": slots(coal_hopper)},
+            "insert_gear": {"engine": slots(gear_engine), "hopper": slots(gear_hopper)},
+            "extract": {"engine": slots(pull_engine), "hopper": slots(pull_hopper)},
+        }
+    checks.note("pipes_items: hopper table " + json.dumps(table, ensure_ascii=False))
+
+    insert_coal_ok = all(
+        (kind == "stone" and count_in(table[kind]["insert_coal"]["engine"], "minecraft:coal") == 1
+         and count_in(table[kind]["insert_coal"]["hopper"], "minecraft:coal") == 0)
+        or (kind != "stone" and count_in(table[kind]["insert_coal"]["engine"], "minecraft:coal") == 0
+            and count_in(table[kind]["insert_coal"]["hopper"], "minecraft:coal") == 1)
+        for kind in types)
+    checks.that("pipes_items: a hopper above puts coal only into the Stirling engine",
+                insert_coal_ok, {kind: table[kind]["insert_coal"] for kind in types})
+    insert_gear_ok = all(
+        count_in(table[kind]["insert_gear"]["hopper"], IRON_GEAR) == 1
+        and not any(slot and slot["item"] == IRON_GEAR for slot in table[kind]["insert_gear"]["engine"])
+        for kind in types)
+    checks.that("pipes_items: a hopper above puts a gear into no engine, the FE upgrades included",
+                insert_gear_ok, {kind: table[kind]["insert_gear"] for kind in types})
+    extract_ok = True
+    for kind in types:
+        engine_slots = table[kind]["extract"]["engine"]
+        hopper_slots = table[kind]["extract"]["hopper"]
+        if kind == "stone":
+            engine_coal, hopper_coal = count_in(engine_slots, "minecraft:coal"), count_in(hopper_slots, "minecraft:coal")
+            extract_ok &= hopper_coal >= 1 and engine_coal < 2 and engine_coal + hopper_coal == 2
+        elif kind == "fe":
+            extract_ok &= all(slot is None for slot in hopper_slots)
+            extract_ok &= count_in(engine_slots, "minecraft:coal") == 1
+            extract_ok &= count_in(engine_slots, IRON_GEAR) == 4
+        else:
+            extract_ok &= all(slot is None for slot in hopper_slots)
+            extract_ok &= count_in(engine_slots, "minecraft:coal") == 1
+    checks.that("pipes_items: a hopper below extracts only from the Stirling fuel slot",
+                extract_ok, {kind: table[kind]["extract"] for kind in types})
+
+    lava_engine, lava_above, lava_below = (1, TOP, 16), (1, TOP + 1, 16), (1, TOP - 1, 16)
+    game.set(lava_engine, f"{ENGINE}[type=stone,facing=north]")
+    game.set(lava_above, "minecraft:hopper[facing=down]")
+    game.set((2, TOP, 16), "minecraft:redstone_block")
+    game.wait(3)
+    game.raw("container", *lava_above, "minecraft:lava_bucket", 1, timeout=30)
+    wait_for(lambda: engine(game, lava_engine)["burn"] > 0 and has_item(lava_engine, "minecraft:bucket"),
+             ticks=120, step=5)
+    game.set(lava_below, "minecraft:hopper[facing=east]")
+    wait_for(lambda: count(lava_below, "minecraft:bucket") == 1, ticks=200, step=5)
+    checks.that("pipes_items: a hopper wakes a powered Stirling engine and its lava bucket leaves an extractable empty bucket",
+                engine(game, lava_engine)["burn"] > 0 and count(lava_below, "minecraft:bucket") == 1
+                and not has_item(lava_engine, "minecraft:bucket")
+                and all(slot is None for slot in slots(lava_above)),
+                (engine(game, lava_engine), slots(lava_engine), slots(lava_below), slots(lava_above)))
+
+    # 4. All five engine types next to an item pipe, in the three placement orders. A Stirling
+    # engine is the only one whose face joins; the screenshot shows the single arm and the
+    # connections survive leaving and re-opening the world.
+    conn_world = game.new_world("pipes_items_conn", span=20)
+    pipe_first = []
+    for index, kind in enumerate(types):
+        pipe_pos, engine_pos = (index * 2, TOP, 4), (index * 2, TOP, 5)
+        game.set(pipe_pos, "buildcrafttransport:pipe_holder[kind=stone_item]")
+        game.set(engine_pos, f"{ENGINE}[type={kind},facing=north]")
+        game.wait(4)
+        joined = "south" in connected_sides(pipe_pos)
+        checks.that(f"pipes_items: a pipe placed before a {kind} engine joins it only when it is the Stirling engine",
+                    joined == (kind == "stone"), (kind, joined, game.block(*pipe_pos)))
+        pipe_first.append(pipe_pos)
+    game.set((4, TOP + 2, 0), "minecraft:stone")
+    game.stand(4, TOP + 3, 0)
+    game.raw("look", 0, 46, timeout=30)
+    no_toasts(game)
+    game.wait(100)
+    shot = game.shot("pipes_items-engines.png")
+    checks.that("pipes_items: the five-engine pipe connection screenshot is saved",
+                shot.exists() and shot.stat().st_size > 10_000, shot.name)
+
+    engine_first = []
+    for index, kind in enumerate(types):
+        pipe_pos, engine_pos = (index * 2, TOP, 10), (index * 2, TOP, 11)
+        game.set(engine_pos, f"{ENGINE}[type={kind},facing=north]")
+        game.set(pipe_pos, "buildcrafttransport:pipe_holder[kind=stone_item]")
+        game.wait(4)
+        joined = "south" in connected_sides(pipe_pos)
+        checks.that(f"pipes_items: a pipe placed after a {kind} engine joins it only when it is the Stirling engine",
+                    joined == (kind == "stone"), (kind, joined, game.block(*pipe_pos)))
+        engine_first.append(pipe_pos)
+
+    changed = []
+    for index, kind in enumerate(types):
+        pipe_pos, engine_pos = (index * 2, TOP, 16), (index * 2, TOP, 17)
+        initial = "fe" if kind != "fe" else "wood"
+        game.set(pipe_pos, "buildcrafttransport:pipe_holder[kind=stone_item]")
+        game.set(engine_pos, f"{ENGINE}[type={initial},facing=north]")
+        game.wait(4)
+        before = "south" in connected_sides(pipe_pos)
+        game.set(engine_pos, f"{ENGINE}[type={kind},facing=north]")
+        game.wait(4)
+        joined = "south" in connected_sides(pipe_pos)
+        checks.that(f"pipes_items: changing an engine type to {kind} updates the pipe connection",
+                    not before and joined == (kind == "stone"),
+                    (kind, before, joined, game.block(*pipe_pos)))
+        changed.append(pipe_pos)
+
+    recorded = {pos: connected_sides(pos) for pos in pipe_first + engine_first + changed}
+    game.title()
+    game.open_world(conn_world)
+    game.wait(10)
+    after_masks = {pos: connected_sides(pos) for pos in pipe_first + engine_first + changed}
+    checks.that("pipes_items: pipe connections are the same after leaving and re-entering the world",
+                after_masks == recorded, (recorded, after_masks))
+
+    # 5. A burning Stirling engine in a chunk the player walks away from really unloads and
+    # comes back; the saved block entity may be at most the 20-tick writeback behind.
+    game.new_world("pipes_items_unload", span=20)
+    unload_engine = (4, TOP, 4)
+    game.set(unload_engine, f"{ENGINE}[type=stone,facing=east]")
+    game.set((4, TOP - 1, 4), "minecraft:redstone_block")
+    game.raw("container", *unload_engine, "minecraft:coal", 5, timeout=30)
+    game.wait(40)
+    before = engine(game, unload_engine)
+    coal_before = count(unload_engine, "minecraft:coal")
+    before_total = before["burn"] + before["burn_total"] * coal_before
+    t0 = gametime()
+    game.raw("tp", 500.5, 260, 500.5, timeout=30)
+    unloaded_at = None
+    for _ in range(60):
+        lines = game.raw("command", "data get block 4 200 4")["chat"]
+        if any("not loaded" in line.lower() for line in lines):
+            unloaded_at = gametime()
+            break
+        game.wait(1)
+    unloaded_engine = " ".join(game.raw("command", "bc engine 4 200 4")["chat"])
+    game.raw("tp", 4.5, TOP, 4.5, timeout=30)
+    after = None
+    for _ in range(60):
+        lines = game.raw("command", "bc engine 4 200 4")["chat"]
+        if lines and lines[0].startswith("type="):
+            after = engine(game, unload_engine)
+            break
+        game.wait(1)
+    checks.that("pipes_items: walking away really unloads the engine's chunk and walking back reloads it",
+                unloaded_at is not None and "no engine there" in unloaded_engine and after is not None,
+                (t0, unloaded_at, unloaded_engine, after))
+    if after is not None and unloaded_at is not None:
+        coal_after = count(unload_engine, "minecraft:coal")
+        after_total = after["burn"] + after["burn_total"] * coal_after
+        elapsed = unloaded_at - t0
+        burn_error = after["burn"] - (before["burn"] - elapsed)
+        total_error = after_total - (before_total - elapsed)
+        checks.that("pipes_items: a burning Stirling engine's saved burn time and fuel total are within 20 ticks after a chunk unload",
+                    before["burn"] > 0 and after["burn"] > 0
+                    and abs(burn_error) <= 20 and abs(total_error) <= 20,
+                    (before, after, t0, unloaded_at, elapsed, burn_error, total_error, before_total, after_total))
+
+
 def perf(game, checks):
     game.new_world("perf", span=20)
     game.stand(20, TOP + 1, 20)
@@ -1522,6 +1829,8 @@ def main():
             worlds["ui"] = ui(game, checks)
         if "persist" in parts and worlds.get("ui"):
             persist(game, checks, worlds["ui"])
+        if "pipes_items" in parts:
+            pipes_items(game, checks)
         if "perf" in parts:
             worlds["perf"] = perf(game, checks)
     finally:

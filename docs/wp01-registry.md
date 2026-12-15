@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 99 |
+| 物品 | 186 | 102 |
 | 方块 | 66 | 10 |
-| 创造栏 | 6 | 3 |
-| 配方 | 325 | 55 |
+| 创造栏 | 6 | 4 |
+| 配方 | 325 | 70 |
 | 战利品表 | 32 | 9 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -49,7 +49,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 06 | 1/1 | 1/1 |
 | 08 | 17/17 | — |
 | 09 | 18/18 | 1/1 |
-| 10 | 12/11 | — |
+| 10 | 12/12 | — |
 | 11 | 18/12 | — |
 | 12 | — | — |
 | 13 | — | — |
@@ -65,7 +65,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 23 | — | — |
 | 24 | — | — |
 | 25 | — | — |
-| 26 | — | — |
+| 26 | 2/2 | — |
 | 27 | — | — |
 | 28 | — | — |
 | 29 | — | — |
@@ -168,8 +168,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:water_gel` | 18 | 无 | `BlockWaterGel` 归 18 |
 | `buildcraftfactory:gel` | 18 | 无 | 水凝胶的产物 |
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
-| `buildcraftrobotics:robot` | 26 | 无 |  |
-| `buildcraftrobotics:robot_station` | 26 | 无 |  |
+| `buildcraftrobotics:robot` | 26 | 已有 |  |
+| `buildcraftrobotics:robot_station` | 26 | 已有 |  |
 | `buildcraftrobotics:redstone_board` | 27 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
@@ -196,7 +196,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:redstone_chipset/quartz` | 12/24 | 无 | 物品归 12，组装配方归 24 |
 | `buildcraftsilicon:redstone_chipset/diamond` | 12/24 | 无 | 物品归 12，组装配方归 24 |
 | `buildcrafttransport:filtered_buffer` | 09 | 已有（模型断链） |  |
-| `buildcrafttransport:waterproof` | 10 | 无 | 流体管的防水剂 |
+| `buildcrafttransport:waterproof` | 10 | 已有（模型断链） | 流体管的防水剂 |
 | `buildcrafttransport:plug_blocker` | 08 | 已有 |  |
 | `buildcrafttransport:plug_power_adaptor` | 13 | 无 |  |
 | `buildcrafttransport:wire/white` | 08 | 已有（模型断链） |  |
@@ -358,7 +358,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:pipes`（itemGroup.buildcraft.pipes）
 
-- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 41）（本移植的栏是 `buildcraftcore:pipes`）
+- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 42）（本移植的栏是 `buildcraftcore:pipes`）
 
 - 1. `buildcrafttransport:waterproof`，2. `buildcrafttransport:structure`，3. `buildcrafttransport:wood_item`，4. `buildcrafttransport:cobblestone_item`，5. `buildcrafttransport:stone_item`，6. `buildcrafttransport:quartz_item`
 - 7. `buildcrafttransport:iron_item`，8. `buildcrafttransport:gold_item`，9. `buildcrafttransport:clay_item`，10. `buildcrafttransport:sandstone_item`，11. `buildcrafttransport:void_item`，12. `buildcrafttransport:obsidian_item`
@@ -390,7 +390,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:boards`（itemGroup.buildcraft.boards）
 
-- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：无
+- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：一致（本移植的栏是 `buildcraftrobotics:boards`）
 
 - 1. `buildcraftrobotics:robot`（41 个变体），2. `buildcraftrobotics:redstone_board`（21 个变体），3. `buildcraftrobotics:robot_station`，4. `buildcraftrobotics:robot_processor`，5. `buildcraftrobotics:controller`，6. `buildcraftrobotics:hard_disk`
 
@@ -479,19 +479,19 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 已有 | — |
 | `buildcrafttransport:wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcraftenergy:residue_to_pipe_sealant` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 等 10 | `buildcraftenergy:oil_residue/cool_bucket` |
-| `buildcrafttransport:clay_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:cobblestone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:diamond_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:diamond_wood_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:gold_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:iron_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:quartz_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:residue_to_waterproof` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 等 10 | `buildcraftenergy:oil_residue/cool_bucket` |
-| `buildcrafttransport:sandstone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:stone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:void_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:void_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
-| `buildcrafttransport:waterproof` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 等 10 | — |
-| `buildcrafttransport:wood_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fluid` | 10 | 自定义（buildcrafttransport:pipe upgrade） | `buildcrafttransport:waterproof` |
+| `buildcrafttransport:clay_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:cobblestone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:diamond_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:diamond_wood_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:gold_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:iron_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:quartz_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:residue_to_waterproof` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 已有 | `buildcraftenergy:oil_residue/cool_bucket` |
+| `buildcrafttransport:sandstone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:stone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:void_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:void_fluid` | 10 | 已有 | — |
+| `buildcrafttransport:waterproof` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 已有 | — |
+| `buildcrafttransport:wood_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fluid` | 10 | 已有 | — |
 | `buildcrafttransport:cobblestone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
 | `buildcrafttransport:cobblestone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:cobblestone_fe` |
 | `buildcrafttransport:cobblestone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
@@ -722,8 +722,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
 | `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/iron` |
 | `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
-| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/gold` |
+| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/gold` |
 | `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
