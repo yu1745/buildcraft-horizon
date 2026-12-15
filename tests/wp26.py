@@ -414,6 +414,19 @@ def robot_list(game):
     return robots
 
 
+def single_robot(game, checks, label):
+    """单机布置失败时留下原始实体、两端物品和选中格，避免空列表掩盖原因。"""
+    robots = robot_list(game)
+    if len(robots) != 1:
+        game.shot(f"{label}-failure.png")
+        detail = dict(robots=robots, entities=game.entities(12, ROBOT_KIND),
+                      client=game.raw("inventory"), slot=game.command("data get entity @s SelectedItemSlot"),
+                      server=game.command("data get entity @s SelectedItem"))
+        checks.that(label + " 仅一台机器人", False, detail)
+        raise AssertionError(detail)
+    return robots[0]
+
+
 def robot_by_id(game, robot_id):
     for robot in robot_list(game):
         if int(robot["id"]) == int(robot_id):
@@ -673,7 +686,7 @@ def persist(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "persist-dock")
     game.wait(8)
-    docked = robot_list(game)[0]
+    docked = single_robot(game, checks, "persist")
     game.bc("robot", "give", docked["id"], "minecraft:cobblestone", 5)
     # Moving robot: slow enough to still be in flight after the restart.
     moving_id = spawn(game, (-10, TOP, 2), "carrier", 40_000)
@@ -866,7 +879,7 @@ def chunk(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "chunk-dock")
     game.wait(8)
-    docked = robot_list(game)[0]
+    docked = single_robot(game, checks, "chunk")
     game.bc("robot", "give", docked["id"], "minecraft:cobblestone", 9)
     moving_id = spawn(game, (20, TOP, 0), "carrier", 50_000)
     game.bc("robot", "give", moving_id, "minecraft:stone", 4)
@@ -978,7 +991,7 @@ def power(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "power")
     game.wait(8)
-    robot = robot_list(game)[0]
+    robot = single_robot(game, checks, "power")
     rid = int(robot["id"])
     before = int(robot["energy"])
     line1 = game.bc("mj", "push", *station, "up", 25_000_000)
@@ -1170,7 +1183,7 @@ def cleanup(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "cleanup")
     game.wait(8)
-    robot = robot_list(game)[0]
+    robot = single_robot(game, checks, "cleanup")
     game.bc("robot", "give", robot["id"], "minecraft:cobblestone", 6)
     game.wait(2)
     before_hold = game.holdings()
@@ -1191,7 +1204,7 @@ def cleanup(game, checks):
     registry = game.bc("robot", "registry")
     checks.that("cleanup: no station or resource reservation remains after the pipe broke",
                 "stations=0" in registry and "resources=0" in registry, registry)
-    robot = robot_list(game)[0]
+    robot = single_robot(game, checks, "unbound")
     before = game.holdings()
     game.command(f"kill @e[type={ROBOT_KIND}]")
     game.wait(20)
@@ -1206,7 +1219,7 @@ def cleanup(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "cleanup-remove")
     game.wait(8)
-    robot = robot_list(game)[0]
+    robot = single_robot(game, checks, "cleanup-remove")
     game.bc("plug", station[0], station[1], station[2], "up", "none")
     game.wait(6)
     registry = game.bc("robot", "registry")
@@ -1305,7 +1318,7 @@ def damage(game, checks):
     game.select(ROBOT)
     aim_and_click_station(game, station, "up", checks, "damage-dock")
     game.wait(8)
-    docked = robot_list(game)[0]
+    docked = single_robot(game, checks, "damage")
     hit(1, "minecraft:player_attack", "@p")
     game.wait(4)
     checks.that("damage: a docked robot refuses the hit and stays linked",
