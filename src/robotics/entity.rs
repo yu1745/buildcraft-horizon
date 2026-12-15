@@ -1093,7 +1093,18 @@ pub fn with_state_in<R>(
         hot.dirty = false;
     }
     let before_view = view_of(&hot.state);
+    let prior_home = hot.state.linked_station;
     let answer = edit(&mut hot.state);
+    if prior_home.is_some() && (prior_home != hot.state.linked_station
+        || before_view.board_index != view_of(&hot.state).board_index)
+    {
+        super::driver::forget(dimension, entity.id());
+        if hot.state.job.work.is_some() || hot.state.job.returning {
+            hot.state.target = None;
+            hot.state.item_active = false;
+        }
+        hot.state.job = super::ai::Job { area: hot.state.job.area, ..Default::default() };
+    }
     hot.wearables = wearables_meta(&*host, &hot.state);
     if view_of(&hot.state) != before_view {
         sync_view(host, &mut hot);

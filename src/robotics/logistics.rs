@@ -109,3 +109,32 @@ pub fn transfer(
         }
     }
 }
+
+pub fn accepting(dim: &str, pos: Pos, now: i64, fluid: bool) -> bool {
+    NET.lock()
+        .unwrap()
+        .get(dim)
+        .and_then(|n| n.published.get(&pos))
+        .is_some_and(|t| active(t[if fluid { 3 } else { 1 }], now))
+}
+pub fn has_supply(h: &mut dyn ServerHost, l: LevelRef, p: Pos, fluid: bool) -> bool {
+    for (side, d) in NORMAL.into_iter().enumerate() {
+        let other = std::array::from_fn(|i| p[i] + d[i]);
+        if !l.is_loaded(&*h, other) {
+            continue;
+        }
+        let face = Some(Direction::ALL[side ^ 1]);
+        if fluid {
+            if let Some(cap) = l.capability(h, &FLUIDS, other, face)
+                && (0..cap.size(h).min(54)).any(|i| cap.amount(h, i) > 0)
+            {
+                return true;
+            }
+        } else if let Some(cap) = l.capability(h, &ITEMS, other, face)
+            && (0..cap.size(h).min(54)).any(|i| cap.amount(h, i) > 0)
+        {
+            return true;
+        }
+    }
+    false
+}

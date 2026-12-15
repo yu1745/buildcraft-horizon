@@ -90,7 +90,7 @@ impl World for Scene<'_> {
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
         if let Some(sources) = &self.sources {
-            return sources.contains(&p).then_some(1);
+            return sources.contains(&p).then_some(11);
         }
         if self.board == "picker" {
             return self.candidates(p, p)?.contains(&p).then_some(6);
@@ -466,7 +466,7 @@ pub fn tick(
     {
         return None;
     }
-    let sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
+    let mut sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
     if board == "pump" && docked && s.fluid.is_some() {
         return ((now + i64::from(id)) % 20 == 0).then_some(Effect::Transfer(
             station.pos,
@@ -482,7 +482,9 @@ pub fn tick(
             s.cargo.iter().any(Option::is_some)
         })
     {
-        if sources.as_ref().is_some_and(|v| !v.is_empty()) && (now + i64::from(id)) % 20 == 0 {
+        if super::logistics::accepting(dim, station.pos, now, fluid)
+            && (now + i64::from(id)) % 20 == 0
+        {
             return Some(Effect::Transfer(station.pos, fluid, false));
         }
         return None;
@@ -494,7 +496,7 @@ pub fn tick(
         && docked
         && !s.job.returning
     {
-        if (l.game_time(&*h)? + i64::from(id)) % 40 != 0 {
+        if (now + i64::from(id)) % 40 != 0 {
             return None;
         }
         s.item_in_use = Some(equip(h, l, station.pos, board)?);
@@ -510,13 +512,25 @@ pub fn tick(
         return None;
     }
     if docked && s.job.work.is_none() && s.cargo.iter().any(Option::is_some) {
-        if (l.game_time(&*h)? + i64::from(id)) % 20 == 0 {
+        if (now + i64::from(id)) % 20 == 0 {
             return Some(Effect::Unload(station.pos));
         }
         return None;
     }
     if docked && s.battery.stored <= 20000 {
         return None;
+    }
+    if docked
+        && s.job.work.is_none()
+        && let Some(sources) = sources.as_mut()
+    {
+        if (now + i64::from(id)) % 20 != 0 {
+            return None;
+        }
+        sources.retain(|&p| super::logistics::has_supply(h, l, p, fluid));
+        if sources.is_empty() {
+            return None;
+        }
     }
     let home = offset(station.pos, NORMAL[station.side()? as usize]);
     let at = if docked {
@@ -549,7 +563,6 @@ pub fn tick(
     // Remove runtime state before host calls, which can re-enter hooks.
     let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
     if !s.job.returning && s.job.work.is_none() && board != "picker" {
-        let now = l.game_time(&*h).unwrap_or(0) as i64;
         fleet.budget.publish(
             now,
             id,
