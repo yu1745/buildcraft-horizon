@@ -94,8 +94,8 @@ def probe(g, c):
         n,
     )
     g.set(*BOX, "minecraft:chest")
-    power(g,5)
-    first=wait_state(g,lambda v:v.get("mined",0)>0)
+    power(g, 5)
+    first = wait_state(g, lambda v: v.get("mined", 0) > 0)
     view(g, "drill-first", (-3, Y + 6, -4))
     for _ in range(50):
         g.wait(10)
@@ -667,32 +667,34 @@ def missing(g, c):
         # 已加载的区块在视距外还有驻留环。先退出该环，再恢复主机所需的方块刻视距。
         # 方块刻按切比雪夫距离传播，驻留范围还受视距圆影响。沿同一条 X 线
         # 走到模拟正方形的角，机器距玩家仍为 5，矿石与主机坐标保持不变。
-        g.stand(-65.5,Y,-81.5)
-        g.raw("options-set","renderDistance",4)
-        g.say("回到方块刻视距 "+g.bc("chunk","list"))
+        g.stand(-65.5, Y, -81.5)
+        g.raw("options-set", "renderDistance", 4)
+        g.say("回到方块刻视距 " + g.bc("chunk", "list"))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
         initial = ticks()
         active = base.wait_for(g, lambda: ticks() > initial, limit=4)
         c.that("主机区块的探针确实在工作", active, initial)
-        if not active:
-            raise AssertionError("主机未运行")
-        g.say("实际强制 "+str(g.command("forceload query")))
-        if not gone or not base.chunk_unloaded(g, ore):
-            raise AssertionError("远端仍然加载")
-        paused = wait_state(
-            g, lambda v: v.get("battery") == 24000000000 and v["phase"] == 1 and v["kind"] == 0
-        )
-        g.wait(20)
-        c.that(
-            "有电仍在未加载棱位暂停",
-            ticks() > initial
-            and paused["cursor"] > 3
-            and paused == state(g)
-            and paused["kind"] == 0
-            and paused["mined"] == 0
-            and base.chunk_unloaded(g, ore),
-            paused,
-        )
+        g.say("实际强制 " + str(g.command("forceload query")))
+        independent = active and gone and base.chunk_unloaded(g, ore)
+        c.that("主机工作时远端仍然卸载", independent, state(g))
+        if not independent:
+            g.shot("fail-missing.png")
+            c.that("有电仍在未加载棱位暂停", False, "主机与远端未同时满足前置条件")
+        else:
+            paused = wait_state(
+                g, lambda v: v.get("battery") == 24000000000 and v["phase"] == 1 and v["kind"] == 0
+            )
+            g.wait(20)
+            c.that(
+                "有电仍在未加载棱位暂停",
+                ticks() > initial
+                and paused["cursor"] > 3
+                and paused == state(g)
+                and paused["kind"] == 0
+                and paused["mined"] == 0
+                and base.chunk_unloaded(g, ore),
+                paused,
+            )
         g.stand(0.5, Y, -3.5)
         for key, option in distances.items():
             g.raw("options-set", key, option["value"])

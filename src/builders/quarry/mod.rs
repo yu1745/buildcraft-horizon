@@ -308,27 +308,9 @@ fn select(
                     continue;
                 }
             },
-            FRAME => match frames.get(w.cursor as usize) {
-                Some(p) => *p,
-                None => {
-                    w.phase = MINE;
-                    w.cursor = 0;
-                    w.drill = s.initial(at);
-                    continue;
-                }
-            },
-            MINE => match s.cell(at, w.cursor) {
-                Some(p) => p,
-                None => {
-                    w.phase = DONE;
-                    return None;
-                }
-            },
+            FRAME | MINE => w.next_loaded(s, at, frames, |p| l.is_loaded(h, p))?,
             _ => return None,
         };
-        if !l.is_loaded(h, p) {
-            return None;
-        }
         if w.phase == MINE && barriers.blocked(s, p) {
             w.cursor += 1;
             continue;
@@ -388,10 +370,9 @@ fn run(
     let mut limit = 128;
     for i in 0..(4 * left / MAX).max(1) {
         if w.kind != 0 {
-            let p = w.dest;
-            if !l.is_loaded(h, p) {
+            let Some(p) = w.next_loaded(s, at, frames, |p| l.is_loaded(h, p)) else {
                 return;
-            }
+            };
             if w.kind == BREAK {
                 let Some((state, id)) = name(h, l, p) else {
                     return;

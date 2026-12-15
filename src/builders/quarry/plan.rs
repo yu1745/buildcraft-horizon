@@ -379,3 +379,71 @@ fn reverse_scan() {
         assert_eq!(site.index(at, site.lo), None);
     }
 }
+
+impl Work {
+    /// 当前任务、棱位或矿格只有加载后才能消费。未加载和遍历结束不能混为一谈。
+    pub fn next_loaded(
+        &mut self,
+        site: Site,
+        at: P,
+        frames: &[P],
+        loaded: impl FnOnce(P) -> bool,
+    ) -> Option<P> {
+        let p = if self.kind != 0 {
+            self.dest
+        } else {
+            if self.phase == FRAME && self.cursor as usize >= frames.len() {
+                self.phase = MINE;
+                self.cursor = 0;
+                self.drill = site.initial(at);
+            }
+            match self.phase {
+                FRAME => frames[self.cursor as usize],
+                MINE => match site.cell(at, self.cursor) {
+                    Some(p) => p,
+                    None => {
+                        self.phase = DONE;
+                        return None;
+                    }
+                },
+                _ => return None,
+            }
+        };
+        loaded(p).then_some(p)
+    }
+}
+#[test]
+fn unloaded_target_keeps_cursor_and_charge() {
+    let at = [0, 146, -1];
+    let site = Site {
+        lo: [0, 146, 0],
+        hi: [63, 150, 4],
+        floor: -64,
+    };
+    let frames = site.frames(at);
+    for phase in [FRAME, MINE] {
+        let cursor = if phase == FRAME {
+            frames.iter().position(|p| p[0] >= 48).unwrap() as i32
+        } else {
+            site.index(at, [61, 145, 2]).unwrap()
+        };
+        let mut w = Work {
+            phase,
+            cursor,
+            ..Default::default()
+        };
+        let before = w.clone();
+        assert_eq!(w.next_loaded(site, at, &frames, |p| p[0] < 48), None);
+        assert_eq!(w, before);
+        let target = w.next_loaded(site, at, &frames, |_| true).unwrap();
+        assert!(target[0] >= 48);
+        w.start(if phase == FRAME { ADD } else { BREAK }, target, 24 * MJ);
+        let mut b = 5 * MJ;
+        assert!(!w.charge(&mut b, &mut (10 * MJ), 0));
+        let partial = w.encode();
+        assert_eq!(w.next_loaded(site, at, &frames, |_| false), None);
+        assert_eq!(w.encode(), partial);
+        assert_eq!(w.next_loaded(site, at, &frames, |_| true), Some(target));
+        assert_eq!((w.cursor, w.reserved, w.power), (cursor, 5 * MJ, 5 * MJ));
+    }
+}
