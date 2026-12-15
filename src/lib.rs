@@ -173,6 +173,9 @@ impl Hooks for BuildCraft {
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if transport::power::claim_wrench(HostSide::Client(&mut *host), event) {
+                    return Flow::Cancel;
+                }
                 fluid::util::right_click_block(HostSide::Client(host), event)
             }
             HostSide::Server(host) => {
@@ -205,6 +208,9 @@ impl Hooks for BuildCraft {
             (kind, mask)
         });
         transport::block_changed(name, pos, pipe);
+        let power_kind = (event.new.block() == transport::block_key())
+            .then(|| transport::kind_named(level.state_property(event.new, "kind").unwrap_or_default()));
+        transport::power::block_changed(name, pos, power_kind);
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
@@ -301,6 +307,7 @@ impl Hooks for BuildCraft {
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
         transport::fluid::client::reset();
+        transport::power::client::reset();
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
@@ -322,6 +329,7 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         transport::fluid::client::reset();
+        transport::power::client::reset();
         transport::behaviour::reset_client();
         transport::menu::reset_cursor();
         transport::plug::render::reset();
@@ -390,6 +398,7 @@ impl Hooks for BuildCraft {
         core::marker::client::refresh(host);
         transport::client::tick();
         transport::fluid::client::tick();
+        transport::power::client::tick();
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
@@ -406,6 +415,7 @@ impl Hooks for BuildCraft {
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));
     }
@@ -414,11 +424,13 @@ impl Hooks for BuildCraft {
     fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         transport::plug::render::standalone_models(&mut event.forms);
         transport::body::standalone_models(&mut event.forms);
+        transport::power::render::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
         transport::body::baked(host);
+        transport::power::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
@@ -429,6 +441,7 @@ impl Hooks for BuildCraft {
     }
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        transport::power::render::draw_straight(event);
         transport::plug::render::outline(host, event);
     }
 

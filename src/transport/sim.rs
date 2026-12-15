@@ -216,12 +216,12 @@ pub fn flow(kind: &str) -> Flow {
 pub fn behaviour(kind: &str) -> u8 {
     match kind {
         "structure" => STRUCTURE_FAMILY,
-        "wood_item" | "wood_fluid" | "wood_power"
+        "wood_item" | "wood_fluid" | "wood_power" | "wood_fe"
         | "diamond_wood_item" | "diamond_wood_fluid" | "diamond_wood_power" | "diamond_wood_fe"
         | "emzuli_item" => WOOD,
-        "stone_item" | "stone_fluid" | "stone_power" => STONE,
-        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" => COBBLE,
-        "quartz_item" | "quartz_fluid" | "quartz_power" => QUARTZ,
+        "stone_item" | "stone_fluid" | "stone_power" | "stone_fe" => STONE,
+        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" | "cobblestone_fe" => COBBLE,
+        "quartz_item" | "quartz_fluid" | "quartz_power" | "quartz_fe" => QUARTZ,
         "obsidian_item" => OBSIDIAN_FAMILY,
         "gold_item" | "gold_fluid" | "gold_power"
         | "sandstone_item" | "sandstone_fluid" | "sandstone_power"
@@ -839,7 +839,10 @@ impl<S: Stack> Net<S> {
     /// An item that got to the end of its half: the centre of `pos`, or the pipe's side.
     /// Advances every pipe in the world to `now`, for one level tick instead of a ticker a pipe.
     pub fn tick(&mut self, now: i64, sink: &mut impl Sink<Stack = S>, started: &mut impl Observer<S>) {
-        let positions: Vec<Pos> = self.pipes.keys().copied().collect();
+        let positions: Vec<Pos> = self.pipes.iter()
+            .filter(|(_, pipe)| pipe.kind != OTHER || !pipe.items.is_empty())
+            .map(|(&pos, _)| pos)
+            .collect();
         for pos in positions {
             self.tick_pipe(pos, now, sink, started);
         }

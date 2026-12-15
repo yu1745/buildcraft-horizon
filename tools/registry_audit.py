@@ -616,9 +616,9 @@ MACHINE_SERIALIZERS = {
 
 def pipe_kind_audit(source):
     """BCCE 的管型定义（`preInit` 的顺序）对照本移植 `pipe_holder` 的 `kind` 值表。"""
-    import slice1_assets
+    holder = json.loads((ROOT / "data/buildcrafttransport/horizon/block/pipe_holder.json").read_text())
     bcce = [f"buildcrafttransport:{path}" for _, path in pipe_fields(source)]
-    port = [f"buildcrafttransport:{kind}" for kind in slice1_assets.PIPE_KINDS]
+    port = [f"buildcrafttransport:{kind}" for kind in holder["state_properties"]["kind"]["values"]]
     return {"bcce": bcce, "port": port, "missing": [kind for kind in bcce if kind not in port],
             "extra": [kind for kind in port if kind not in bcce], "same_order": [k for k in port if k in bcce] == [k for k in bcce if k in port]}
 
