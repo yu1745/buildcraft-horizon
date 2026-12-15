@@ -324,11 +324,17 @@ def persist(g,c):
     g.set((10,65,4),'minecraft:redstone_block')
     g.stand(11,64,7)
     for item in ('buildcraftcore:wrench','minecraft:water_bucket'):
-        g.give(item)
-        # interact 在发送真实鼠标按下/释放前再次对指定面做射线检查。
+        # 换世界后，客户端选中的快捷栏格和服务端主手可能不同。
+        # 直接装备服务端主手，再按物品选中同一格，不依赖 select 恰好产生切槽包。
+        g.command('item replace entity @s weapon.mainhand with '+item)
         hit=g.aim(gate)
+        g.raw('select',item)
+        held=api.held_item(g)
+        server=g.command('data get entity @s SelectedItem')[-1]
+        c.that('点击前两端主手一致 '+item,held==item and item in server,(held,server))
         c.that('存盘前瞄准闸门南面 '+item,hit.get('pos')==list(gate) and hit.get('face')=='south',hit)
-        g.raw('interact',*gate,'south')
+        g.raw('mouse','right','click')
+        g.wait(4)
         v=miner(g,gate)
         c.that(item+' 操作后南面已关闭',v['open']==53 and v['operations']==0,v)
         if item=='minecraft:water_bucket':
