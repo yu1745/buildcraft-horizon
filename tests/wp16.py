@@ -257,7 +257,15 @@ def breaks(g):
             g.raw('mouse','left','up')
         g.wait(4)
         assert g.block(P)=='minecraft:air'
-        assert sorted(base.item_drops(g))==sorted([(PLANK,5),(block,1)])
+        # 原版树叶更新也会在远处产生掉落。以被拆方块为中心精确核对范围内所有物品。
+        lines=g.command("execute positioned 2.5 64.5 2.5 as @e[type=minecraft:item,distance=..2.5] run data get entity @s Item")
+        drops=[]
+        for line in lines:
+            item=base.re.search(r'id:\s*"([^"]+)"',line)
+            count=base.re.search(r'count:\s*(\d+)',line)
+            assert item and count,line
+            drops.append((item[1],int(count[1])))
+        assert sorted(drops)==sorted([(PLANK,5),(block,1)]),drops
         g.command('gamemode creative')
 
 def info(g,p,mode='read',dim=None):

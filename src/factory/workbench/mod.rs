@@ -410,13 +410,7 @@ impl BlockPart for BenchBlock {
 }
 #[mod_api::horizon_part]
 impl BlockEntityPart for Bench {
-    fn pre_remove_side_effects(
-        &self,
-        _: &mut dyn LevelRandomHost,
-        e: &mut PreRemoveSideEffectsEvent<'_>,
-    ) {
-        e.drops.extend(e.entity.items.iter().flatten().cloned());
-    }
+    // 宿主会掉落已登记容器的全部实槽，不能再次把库存追加到掉落表。
     fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
         let HostSide::Server(h) = side else { return };
         if let (Some(p), Some(l)) = (e.entity.position(h), e.entity.level(h)) {
