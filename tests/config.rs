@@ -138,3 +138,21 @@ fn world_does_not_override_balance_or_client() {
     assert!(!next.contains_key(AUTO));
     assert_eq!(overlay(&installed, "")[key], "DEFAULT");
 }
+
+#[test]
+fn ticket_policy_checks_both_server_kind_and_owner_kind() {
+    let mut values = defaults();
+    for (mode, level, integrated, hard, soft) in [
+        ("AUTO", "SELF_TILES", true, true, true),
+        ("AUTO", "SELF_TILES", false, false, false),
+        ("OFF", "SELF_TILES", true, false, false),
+        ("ON", "STRICT_TILES", false, true, false),
+        ("ON", "NONE", true, false, false),
+    ] {
+        values.insert("buildcraftcore:general/chunkLoading", mode.into());
+        values.insert("buildcraftcore:general/chunkLoadLevel", level.into());
+        runtime::publish(&values);
+        assert_eq!(runtime::get().tickets(true, integrated), hard);
+        assert_eq!(runtime::get().tickets(false, integrated), soft);
+    }
+}

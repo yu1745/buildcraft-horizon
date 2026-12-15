@@ -526,3 +526,7 @@ fn fuel_profiles_match_bcce() {
     assert_eq!(engine::find_fuel("buildcraftenergy:fuel_gaseous_heat_2").unwrap().power_per_tick, 12 * MICRO);
     assert_eq!(engine::find_fuel("buildcraftenergy:oil_heavy_heat_1").unwrap().residue_per_bucket, 333);
 }
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;

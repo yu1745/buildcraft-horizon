@@ -10,7 +10,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::*;
 
 use super::core::{
-    board_by_id, RobotView, StationKey, StationState, MAX_CHARGE_MICRO_PER_TICK, NULL_ROBOT_ID,
+    board_by_id, RobotView, StationKey, StationState, NULL_ROBOT_ID,
 };
 use super::entity;
 use super::item;
@@ -208,14 +208,13 @@ impl MjHandler for RobotStationMj {
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else {
-            return super::core::robot_energy_to_micro_mj(super::core::DEFAULT_CAPACITY);
+            return super::core::robot_energy_to_micro_mj(crate::config::get().robot_capacity);
         };
         entity::station_battery_micro(host, &name, at_key(self.at)).1
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _tx: &Transaction, micro: i64) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
-        let _ = MAX_CHARGE_MICRO_PER_TICK;
         entity::charge_from_station(host, &name, at_key(self.at), micro).unwrap_or(0)
     }
 }

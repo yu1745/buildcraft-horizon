@@ -766,9 +766,6 @@ impl MjPipe {
             self.last_mark = now;
             return false;
         }
-        #[cfg(test)]
-        let factor = 10;
-        #[cfg(not(test))]
         let factor = crate::config::get().update_factor;
         let delay = i64::from(factor) + i64::from(self.send_delay);
         if self.last_mark == i64::MIN || self.last_mark.saturating_add(delay) <= now {
@@ -914,9 +911,6 @@ impl FePipe {
 
     pub fn reconfigure(&mut self) {
         let shift = self.limit_shift.min(MAX_SHIFT);
-        #[cfg(test)]
-        let rate = self.params.base_rate as i32;
-        #[cfg(not(test))]
         let rate = (self.params.base_rate / 40 * crate::config::get().fe_rate) as i32;
         if shift == MAX_SHIFT {
             self.max_power = rate;
@@ -1195,9 +1189,6 @@ impl FePipe {
             self.last_mark = now;
             return false;
         }
-        #[cfg(test)]
-        let factor = 10;
-        #[cfg(not(test))]
         let factor = crate::config::get().update_factor;
         let delay = i64::from(factor) + i64::from(self.send_delay);
         if self.last_mark == i64::MIN || self.last_mark.saturating_add(delay) <= now {

@@ -17,7 +17,6 @@ pub const MAX_SHARDS: usize = 64;
 /// than spawning potentially millions of entities (or silently discarding fluid)"). An empty
 /// fluid gives none.
 pub fn shard_amounts(amount: u64) -> Vec<u64> {
-    #[cfg(not(test))]
     if !crate::config::get().shards { return Vec::new() }
     let mut out = Vec::new();
     let mut left = amount;

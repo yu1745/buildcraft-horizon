@@ -14,8 +14,8 @@ use mod_api::*;
 
 use super::core::{
     board_by_id, board_by_key, damage_units, step_toward, Battery, RobotView, StationBook, StationKey,
-    StationState, CARGO_SLOTS, DEFAULT_CAPACITY, MAX_WEARABLES, MOVE_SPEED, NULL_ROBOT_ID,
-    MAX_CHARGE_MICRO_PER_TICK, RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE, Wearable,
+    StationState, CARGO_SLOTS, MAX_WEARABLES, NULL_ROBOT_ID,
+    RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE, Wearable,
 };
 
 pub const MOD: &str = "buildcraftrobotics";
@@ -123,7 +123,7 @@ impl Default for RobotState {
             last_main_station: None,
             current_station: None,
             target: None,
-            speed: MOVE_SPEED,
+            speed: crate::config::get().robot_speed,
             stalled_ticks: 0,
         }
     }
@@ -328,7 +328,7 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     };
     if let Some(Tag::Compound(battery)) = data.get(&"battery".into()) {
         let capacity = long(battery, "capacity").max(0);
-        let capacity = if capacity == 0 { DEFAULT_CAPACITY } else { capacity };
+        let capacity = if capacity == 0 { crate::config::get().robot_capacity } else { capacity };
         let stored = long(battery, "stored").clamp(0, capacity);
         state.battery = Battery::with_stored(capacity, stored);
     }
@@ -398,7 +398,7 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     state.speed = if data.get(&"bcSpeed".into()).is_some() {
         double(data, "bcSpeed")
     } else {
-        MOVE_SPEED
+        crate::config::get().robot_speed
     };
     state.stalled_ticks = int(data, "bcStalled").max(0) as u32;
     state
@@ -1287,7 +1287,7 @@ pub fn release_main_for_player(
 /// The power the station asks for (`RobotStationPluggable.getPowerRequested`), in microMJ.
 pub fn station_requested_micro(host: &mut dyn ServerHost, dimension: &str, key: StationKey) -> i64 {
     docked_robot(host, dimension, key)
-        .map(|(_, state)| state.battery.requested_micro().min(MAX_CHARGE_MICRO_PER_TICK))
+        .map(|(_, state)| state.battery.requested_micro().min(crate::config::get().robot_charge))
         .unwrap_or(0)
 }
 
@@ -1298,7 +1298,7 @@ pub fn station_battery_micro(host: &mut dyn ServerHost, dimension: &str, key: St
             super::core::robot_energy_to_micro_mj(state.battery.stored),
             super::core::robot_energy_to_micro_mj(state.battery.capacity),
         ),
-        None => (0, super::core::robot_energy_to_micro_mj(DEFAULT_CAPACITY)),
+        None => (0, super::core::robot_energy_to_micro_mj(crate::config::get().robot_capacity)),
     }
 }
 
@@ -1319,7 +1319,7 @@ pub fn charge_from_station(
     if state.current_station != Some(key) {
         return Some(0);
     }
-    let request = state.battery.requested_micro().min(MAX_CHARGE_MICRO_PER_TICK);
+    let request = state.battery.requested_micro().min(crate::config::get().robot_charge);
     if request <= 0 {
         return Some(0);
     }
@@ -1346,7 +1346,7 @@ pub fn spawn(host: &mut dyn ServerHost, pos: [i32; 3], board: &str, energy: i64,
         state.battery.set_stored(energy);
         state.asleep = !awake;
         state.target = None;
-        state.speed = MOVE_SPEED;
+        state.speed = crate::config::get().robot_speed;
     });
     Some(id)
 }
@@ -1548,7 +1548,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
             let center = [pos[0], pos[1] + ROBOT_HALF_SIZE, pos[2]];
             let delta: [f64; 3] = std::array::from_fn(|axis| target[axis] - center[axis]);
             let distance = delta.iter().map(|value| value * value).sum::<f64>().sqrt();
-            let speed = if hot.state.speed > 0.0 { hot.state.speed } else { MOVE_SPEED };
+            let speed = if hot.state.speed > 0.0 { hot.state.speed } else { crate::config::get().robot_speed };
             let arrived;
             let next_center;
             if distance <= 0.05 {

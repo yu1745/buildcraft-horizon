@@ -58,3 +58,7 @@ fn all_imported_recipes_match_their_fluid_and_energy_balances() {
         }
     }
 }
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;

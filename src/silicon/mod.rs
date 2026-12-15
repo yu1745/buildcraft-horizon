@@ -141,11 +141,11 @@ impl LaserRuntime {
     fn load(host: &mut dyn ServerHost, pos: Pos, nbt: &Compound) -> Self {
         let mut runtime = Self::new();
         runtime.received = util::long(nbt, "mj_received");
-        runtime.battery = battery_from_nbt(nbt).clamp(0, laser::BATTERY_CAPACITY);
+        runtime.battery = battery_from_nbt(nbt).clamp(0, crate::config::get().laser_capacity);
         runtime.target = read_pos(nbt.get(&"target_pos".into()));
         if let Ok(Some(snapshot)) = LASER_STORAGE.get_existing(host, Holder::BlockEntity(pos)) {
             if snapshot.received == runtime.received {
-                runtime.battery = snapshot.battery.clamp(0, laser::BATTERY_CAPACITY);
+                runtime.battery = snapshot.battery.clamp(0, crate::config::get().laser_capacity);
             }
             runtime.average.restore_laser(&snapshot.average);
         } else if let Some(Tag::IntArray(values)) = nbt.get(&"average_power".into()) {
@@ -305,7 +305,7 @@ impl LaserLevel {
     }
 
     fn changed(&mut self, pos: Pos) {
-        let range = laser::TARGET_RANGE;
+        let range = crate::config::get().laser_range;
         let start = [pos[0] - range, i32::MIN, i32::MIN];
         let end = [pos[0] + range, i32::MAX, i32::MAX];
         for (source, runtime) in self.lasers.range_mut(start..=end) {
@@ -839,7 +839,7 @@ fn settle_mj(host: &dyn ServerHost, level: LevelRef, name: &str) {
                 runtime.last_scan_time = i64::MIN;
                 runtime.level_has_updated = true;
             }
-            runtime.battery = battery_from_nbt(&nbt).clamp(0, laser::BATTERY_CAPACITY);
+            runtime.battery = battery_from_nbt(&nbt).clamp(0, crate::config::get().laser_capacity);
             runtime.received = util::long(&nbt, "mj_received");
             runtime.last_saved_battery = runtime.battery;
             lasers.active.insert(pos);
@@ -915,7 +915,7 @@ fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos
     let mut targets = {
         let all = TABLES.lock().unwrap();
         let Some(entry) = all.get(name) else { return Vec::new() };
-        laser::square_cone(pos, facing, laser::TARGET_RANGE).into_iter()
+        laser::square_cone(pos, facing, crate::config::get().laser_range).into_iter()
             .filter(|candidate| entry.tables.contains_key(candidate))
             .collect::<Vec<_>>()
     };
@@ -1046,10 +1046,10 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     let mut transferred = 0i64;
     if let Some(target) = runtime.target {
         let max = laser::ramped_power(
-            laser::MAX_OUTPUT_PER_TICK,
+            crate::config::get().laser_output,
             runtime.battery,
-            laser::BATTERY_CAPACITY,
-            laser::FULL_POWER_FRACTION,
+            crate::config::get().laser_capacity,
+            crate::config::get().laser_fraction,
         );
         let offered = runtime.battery.min(max);
         if offered > 0 {
@@ -1063,7 +1063,7 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     }
 
     runtime.render_power = laser::render_power(transferred, runtime.average.get_average_long());
-    let band = laser::power_index(runtime.render_power, laser::MAX_OUTPUT_PER_TICK);
+    let band = laser::power_index(runtime.render_power, crate::config::get().laser_output);
     let target_changed = runtime.target != previous_target;
     let beam_changed = band.is_some() != runtime.last_sent_band.is_some();
     let seed = (now as u64 ^ laser::block_pos_long(pos) as u64).wrapping_mul(0x9e3779b97f4a7c15);
@@ -1529,7 +1529,7 @@ impl MjHandler for LaserPort {
     }
 
     fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
-        laser::BATTERY_CAPACITY
+        crate::config::get().laser_capacity
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
@@ -1553,7 +1553,7 @@ impl MjHandler for LaserPort {
                 .load(self.at.pos, runtime);
         }
         let current = self.amount(host);
-        deposit(host, &self.at, current, micro.min(laser::BATTERY_CAPACITY - current), true)
+        deposit(host, &self.at, current, micro.min(crate::config::get().laser_capacity - current), true)
     }
 
     fn can_insert(&self) -> bool {

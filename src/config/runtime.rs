@@ -3,6 +3,30 @@ use super::model::*;
 use std::cell::Cell;
 #[derive(Clone, Copy)]
 pub struct Runtime {
+    pub builder_capacity: i64,
+    pub builder_work: i64,
+    pub builder_tank: u32,
+    pub builder_checks: usize,
+    pub builder_initial: usize,
+    pub builder_tasks: usize,
+    pub builder_progress: i64,
+    pub builder_place: i64,
+    pub builder_break: f64,
+    pub laser_range: i32,
+    pub laser_capacity: i64,
+    pub laser_output: i64,
+    pub laser_fraction: f64,
+    pub assembly_cost: f64,
+    pub robot_capacity: i64,
+    pub robot_charge: i64,
+    pub robot_speed: f64,
+    pub robot_damage: f64,
+    pub robot_multiplier: f64,
+    pub robot_tank: u32,
+    pub robot_stack: u32,
+    pub chunk_rule: u8,
+    pub hard_tickets: bool,
+    pub soft_tickets: bool,
     pub logging: u8,
     pub robot_trace: bool,
     pub stirling_explodes: bool,
@@ -53,6 +77,30 @@ impl Runtime {
             ))
         };
         Self {
+            builder_capacity: (n("buildcraft:balance/machine/buildcraftbuilders/builder/battery_capacity_mj") * 1000000.0).round() as i64,
+            builder_work: (n("buildcraft:balance/machine/buildcraftbuilders/builder/max_work_mj_per_tick") * 1000000.0).round() as i64,
+            builder_tank: n("buildcraft:balance/machine/buildcraftbuilders/builder/fluid_tank_capacity_mb") as u32,
+            builder_checks: n("buildcraft:balance/machine/buildcraftbuilders/builder/checks_per_tick") as usize,
+            builder_initial: n("buildcraft:balance/machine/buildcraftbuilders/builder/initial_checks_per_tick") as usize,
+            builder_tasks: n("buildcraft:balance/machine/buildcraftbuilders/builder/max_queued_tasks") as usize,
+            builder_progress: n("buildcraft:balance/machine/buildcraftbuilders/builder/progress_per_mj") as i64,
+            builder_place: (n("buildcraft:balance/machine/buildcraftbuilders/builder/placement_energy_mj_per_block") * 1000000.0).round() as i64,
+            builder_break: n("buildcraft:balance/machine/buildcraftbuilders/builder/breaking_energy_multiplier"),
+            laser_range: n("buildcraft:balance/machine/buildcraftsilicon/laser/target_range_blocks") as i32,
+            laser_capacity: (n("buildcraft:balance/machine/buildcraftsilicon/laser/battery_capacity_mj") * 1000000.0).round() as i64,
+            laser_output: (n("buildcraft:balance/machine/buildcraftsilicon/laser/max_output_mj_per_tick") * 1000000.0).round() as i64,
+            laser_fraction: n("buildcraft:balance/machine/buildcraftsilicon/laser/full_power_buffer_fraction"),
+            assembly_cost: n("buildcraft:balance/machine/buildcraftsilicon/assembly_table/energy_cost_multiplier"),
+            robot_capacity: (n("buildcraft:balance/robot/general/battery_capacity_mj") * 100.0).round() as i64,
+            robot_charge: (n("buildcraft:balance/robot/general/max_charge_mj_per_tick") * 1000000.0).round() as i64,
+            robot_speed: n("buildcraft:balance/robot/general/movement_blocks_per_tick"),
+            robot_damage: n("buildcraft:balance/robot/general/damage_mj_per_hit_point"),
+            robot_multiplier: n("buildcraft:balance/robot/general/unarmored_equipment_damage_multiplier"),
+            robot_tank: n("buildcraft:balance/robot/general/fluid_capacity_mb") as u32,
+            robot_stack: n("buildcraft:balance/robot/general/cargo_stack_limit") as u32,
+            chunk_rule: match s("buildcraftcore:general/chunkLoading") { "OFF"=>0, "ON"=>2, _=>1 },
+            hard_tickets: s("buildcraftcore:general/chunkLoadLevel") != "NONE",
+            soft_tickets: s("buildcraftcore:general/chunkLoadLevel") == "SELF_TILES",
             logging: match s("buildcraftcore:debug/loggingProfile") {
                 "DEBUG" => 1,
                 "HARD_DEBUGGING" => 2,
@@ -122,6 +170,14 @@ pub(super) fn publish(v: &Values) {
 }
 
 impl Runtime {
+    pub fn tickets(&self, hard: bool, integrated: bool) -> bool {
+        (self.chunk_rule == 2 || (self.chunk_rule == 1 && integrated))
+            && if hard {
+                self.hard_tickets
+            } else {
+                self.soft_tickets
+            }
+    }
     /// 仅供面板和提示使用，所有剂量用整数毫桶传入。
     pub fn fluid_number(&self, mb: u64) -> String {
         let mut scale: u128 = if self.buckets { 1000 } else { 1 };

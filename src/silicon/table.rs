@@ -153,7 +153,11 @@ impl TableState {
     }
 
     pub fn target(&self) -> i64 {
-        self.active().map_or(0, |entry| entry.recipe.energy)
+        self.active().map_or(0, |entry| {
+            let base = entry.recipe.energy;
+            let multiplier = crate::config::get().assembly_cost;
+            if base <= 0 || multiplier == 1.0 { base } else { ((base as f64 * multiplier).round() as i64).max(1) }
+        })
     }
 
     /// `activateNextRecipe`: after a craft, rotate from the active entry to the next available.

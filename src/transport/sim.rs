@@ -699,9 +699,6 @@ impl<S: Stack> Net<S> {
         if !MATERIALS[kind as usize].extracts || micro <= 0 {
             return micro;
         }
-        #[cfg(test)]
-        let cost = MJ_PER_ITEM;
-        #[cfg(not(test))]
         let cost = crate::config::get().extraction_item;
         let max = u32::try_from(micro / cost).unwrap_or(u32::MAX);
         if max == 0 {

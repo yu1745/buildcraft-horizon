@@ -131,7 +131,7 @@ pub struct Battery {
 
 impl Default for Battery {
     fn default() -> Self {
-        Self::new(DEFAULT_CAPACITY)
+        Self::new(crate::config::get().robot_capacity)
     }
 }
 
@@ -270,14 +270,14 @@ pub fn robot_energy_to_micro_mj(units: i64) -> i64 {
 
 /// `EntityRobot` damage: `mul` starts at `round(26 * 100)` and each wearable scales it.
 pub fn damage_units(amount: f32, wearables: impl IntoIterator<Item = Wearable>) -> i64 {
-    let mut mul = (DAMAGE_MJ_PER_HIT_POINT * 100.0).round() as i64;
+    let mut mul = (crate::config::get().robot_damage * 100.0).round() as i64;
     for wearable in wearables {
         match wearable {
             Wearable::Armor(defense) => {
                 mul = mul * 2 / (2 + i64::from(defense)).max(2);
             }
             Wearable::Other => {
-                mul = (mul as f32 * UNARMORED_DAMAGE_MULTIPLIER as f32).round() as i64;
+                mul = (mul as f32 * crate::config::get().robot_multiplier as f32).round() as i64;
             }
         }
     }
@@ -399,7 +399,7 @@ pub struct RobotItemData {
 
 impl RobotItemData {
     pub fn new(board: &Board, energy: i32) -> Self {
-        let capacity = DEFAULT_CAPACITY as i32;
+        let capacity = crate::config::get().robot_capacity as i32;
         Self {
             board_id: board.id.to_owned(),
             energy: energy.clamp(0, capacity),
@@ -441,7 +441,7 @@ impl RobotItemData {
         let energy_capacity = if raw_capacity > 0 && raw_capacity <= 100_000_000 {
             raw_capacity
         } else {
-            DEFAULT_CAPACITY as i32
+            crate::config::get().robot_capacity as i32
         };
         let energy = data.int("energy", 0).clamp(0, energy_capacity);
         let robot_key = data.string("robot_key", board.key);
@@ -1211,7 +1211,7 @@ impl Default for RobotView {
         Self {
             board_index: 0,
             energy: 0,
-            capacity: DEFAULT_CAPACITY,
+            capacity: crate::config::get().robot_capacity,
             asleep: false,
             docked: false,
             dock_pos: [0; 3],

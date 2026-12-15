@@ -326,3 +326,16 @@ fn configured_fe_uses_the_same_fraction_as_robot_charging() {
         assert_eq!(b, Battery::new(37));
     }
 }
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
+
+#[test]
+fn robot_balance_changes_new_batteries_and_damage() {
+    config::apply("buildcraft:balance/robot/use_config=true\n\
+        buildcraft:balance/robot/general/battery_capacity_mj=200\n\
+        buildcraft:balance/robot/general/damage_mj_per_hit_point=5");
+    assert_eq!(Battery::default().capacity, 20_000);
+    assert_eq!(damage_units(1.5, []), 750);
+}

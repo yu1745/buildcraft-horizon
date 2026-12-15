@@ -7,7 +7,7 @@
 
 use mod_api::*;
 
-use super::core::{robot_energy_to_micro_mj, CARGO_SLOTS, CARGO_STACK_LIMIT, FLUID_CAPACITY};
+use super::core::{robot_energy_to_micro_mj, CARGO_SLOTS};
 use super::entity::{self, RobotState};
 use crate::energy::MjHandler;
 
@@ -26,7 +26,7 @@ fn write(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
 }
 
 fn stack_limit(host: &dyn Host, stack: &ItemStack) -> u32 {
-    host.max_stack_size(stack.item()).unwrap_or(CARGO_STACK_LIMIT).min(CARGO_STACK_LIMIT)
+    host.max_stack_size(stack.item()).unwrap_or(crate::config::get().robot_stack).min(crate::config::get().robot_stack)
 }
 
 pub struct RobotItems {
@@ -163,10 +163,10 @@ impl ResourceHandler<FluidResource> for RobotFluids {
         }
         let state = read(host, self.entity);
         match &state.fluid {
-            None => FLUID_CAPACITY,
+            None => crate::config::get().robot_tank,
             Some(tank) => {
                 if fluid_id(host, resource).as_deref() == Some(tank.fluid.as_str()) {
-                    FLUID_CAPACITY
+                    crate::config::get().robot_tank
                 } else {
                     0
                 }
@@ -195,14 +195,14 @@ impl ResourceHandler<FluidResource> for RobotFluids {
         let mut state = read(host, self.entity);
         let put = match &mut state.fluid {
             Some(tank) if tank.fluid == id => {
-                let room = FLUID_CAPACITY.saturating_sub(tank.amount);
+                let room = crate::config::get().robot_tank.saturating_sub(tank.amount);
                 let put = room.min(amount);
                 tank.amount += put;
                 put
             }
             Some(_) => 0,
             None => {
-                let put = FLUID_CAPACITY.min(amount);
+                let put = crate::config::get().robot_tank.min(amount);
                 if put > 0 {
                     state.fluid = Some(entity::FluidStack { fluid: id, amount: put });
                 }

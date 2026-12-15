@@ -11,3 +11,7 @@ mod inventory {
 
 #[path = "../src/transport/sim.rs"]
 mod sim;
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;

@@ -308,8 +308,8 @@ impl Hooks for BuildCraft {
         robotics::level_unloaded(&event.dimension);
     }
 
-    fn register_configs(&self, _: HostSide<'_>, event: &mut RegisterConfigsEvent<'_>) {
-        config::register_world(event);
+    fn register_configs(&self, side: HostSide<'_>, event: &mut RegisterConfigsEvent<'_>) {
+        config::register_world(side, event);
     }
 
     fn config_loading(&self, _: HostSide<'_>, event: &mut ConfigLoadingEvent<'_>) {

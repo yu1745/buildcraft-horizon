@@ -22,10 +22,7 @@ pub type Pos = [i32; 3];
 /// `BCCoreConfig.markerMaxDistance`'s default, in blocks.
 pub const MAX_DISTANCE: i32 = 64;
 fn max_distance() -> i32 {
-    #[cfg(test)]
-    { MAX_DISTANCE }
-    #[cfg(not(test))]
-    { crate::config::get().marker_range }
+    crate::config::get().marker_range
 }
 
 /// Which kind of marker graph this is.

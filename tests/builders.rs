@@ -1161,3 +1161,19 @@ fn sliced_orders_match_full_sorts_and_emit_bounded_slices() {
         assert!(steps > 1, "large order should take several ticks");
     }
 }
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
+
+#[test]
+fn configured_builder_accounts_for_real_energy_and_progress() {
+    config::apply("buildcraft:balance/machine/use_config=true\n\
+        buildcraft:balance/machine/buildcraftbuilders/builder/placement_energy_mj_per_block=1.5\n\
+        buildcraft:balance/machine/buildcraftbuilders/builder/progress_per_mj=3\n\
+        buildcraft:balance/machine/buildcraftbuilders/builder/max_work_mj_per_tick=20");
+    assert_eq!(task::place_target([2, 1, 1], [6, 4, 1]), 7_500_000);
+    assert_eq!(task::power_wanted(10), 4);
+    assert_eq!(task::progress_from_extracted(10, 3), 9);
+    assert_eq!(task::max_work_power(100_000_000, 100_000_000), 20_000_000);
+}

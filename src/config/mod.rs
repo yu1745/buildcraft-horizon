@@ -11,6 +11,7 @@ const MOD: &str = "buildcraft";
 const FILE: &str = "buildcraft/server-defaults.properties";
 thread_local! {
  static RUNNING:RefCell<Arc<Values>>=RefCell::new(Arc::new(defaults()));
+ static INTEGRATED:Cell<bool>=const{Cell::new(false)};
  static WORLD:RefCell<Option<String>>=const{RefCell::new(None)};
  static INITIALIZED:Cell<bool>=const{Cell::new(false)};
 }
@@ -74,7 +75,13 @@ fn server_file(host: &dyn Host) -> Values {
     parse(&file(host, FILE).unwrap_or_default(), false)
 }
 const WORLD_FILE: &str = "buildcraft/world.properties";
-pub fn register_world(e: &mut RegisterConfigsEvent<'_>) {
+pub fn allow_ticket(hard: bool) -> bool {
+    get().tickets(hard, INTEGRATED.get())
+}
+pub fn register_world(side: HostSide<'_>, e: &mut RegisterConfigsEvent<'_>) {
+    if matches!(side, HostSide::Client(_)) {
+        INTEGRATED.set(true);
+    }
     e.configs.push(
         Config::new(MOD, ConfigKind::Server, "# BuildCraft world overrides\n").file(WORLD_FILE),
     );
@@ -98,7 +105,12 @@ pub fn start(host: &mut dyn ServerHost) {
     if matches!(raw.as_deref(), Ok("")) {
         let _ = write(host, FILE, &serialize(&saved, false));
     }
-    let saved = overlay(&saved, &WORLD.take().unwrap_or_default());
+    let world = WORLD.take().unwrap_or_default();
+    let saved = if INTEGRATED.get() {
+        saved
+    } else {
+        overlay(&saved, &world)
+    };
     next.extend(effective(&saved));
     crate::transport::power::set_loss(
         host,

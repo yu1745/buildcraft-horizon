@@ -89,7 +89,7 @@ pub fn place_target(builder_pos: [i32; 3], pos: [i32; 3]) -> i64 {
     let dy = f64::from(pos[1] - builder_pos[1]);
     let dz = f64::from(pos[2] - builder_pos[2]);
     (dx * dx + dy * dy + dz * dz).sqrt().mul_add(
-        (PLACEMENT_MJ_PER_BLOCK * MICRO) as f64,
+        crate::config::get().builder_place as f64,
         0.0,
     ).floor() as i64
 }
@@ -113,7 +113,7 @@ pub fn break_target(hardness: f32, mining_multiplier: f64, breaking_multiplier: 
 
 /// `SnapshotBuilder.getMaxPowerPerTick` after the stored-power ramp.
 pub fn max_work_power(stored: i64, capacity: i64) -> i64 {
-    let max = MAX_WORK_PER_TICK;
+    let max = crate::config::get().builder_work;
     let stored = stored.max(0);
     let denominator = ((capacity as f64) / 2.0).max(1.0);
     let ramped = (max as f64) * ((stored as f64) + (max as f64) / 10.0) / denominator;
@@ -126,7 +126,7 @@ pub fn progress_from_extracted(remaining: i64, available: i64) -> i64 {
     if remaining <= 0 || available <= 0 {
         return 0;
     }
-    remaining.min(available.saturating_mul(PROGRESS_PER_MJ))
+    remaining.min(available.saturating_mul(crate::config::get().builder_progress))
 }
 
 /// The amount one task wants to extract before the battery answers, as
@@ -135,7 +135,7 @@ pub fn power_wanted(remaining: i64) -> i64 {
     if remaining <= 0 {
         0
     } else {
-        1 + (remaining - 1) / PROGRESS_PER_MJ
+        1 + (remaining - 1) / crate::config::get().builder_progress
     }
 }
 

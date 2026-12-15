@@ -3,7 +3,7 @@ use mod_api::*;
 use crate::core::laser as beam;
 use crate::util;
 
-use super::laser::{beam_end, beam_start, power_index, MAX_OUTPUT_PER_TICK};
+use super::laser::{beam_end, beam_start, power_index};
 use super::read_pos;
 
 type Pos = [i32; 3];
@@ -26,7 +26,7 @@ pub fn submit(
     nbt: &Compound,
 ) {
     let (target, render_power) = snapshot(nbt);
-    let (Some(target), Some(index)) = (target, power_index(render_power, MAX_OUTPUT_PER_TICK)) else {
+    let (Some(target), Some(index)) = (target, power_index(render_power, crate::config::get().laser_output)) else {
         draw.keep();
         return;
     };

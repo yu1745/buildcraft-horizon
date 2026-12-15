@@ -188,7 +188,7 @@ impl AverageLong {
             return;
         }
         let [pos, pending, runs @ ..] = words else { return };
-        if *pos as usize >= self.precise || !(0..=MAX_OUTPUT_PER_TICK).contains(&i64::from(*pending)) {
+        if *pos as usize >= self.precise || !(0..=crate::config::get().laser_output).contains(&i64::from(*pending)) {
             return;
         }
         let mut restored = Self::new(self.precise);
@@ -196,7 +196,7 @@ impl AverageLong {
         for &word in runs {
             let count = (word as u32 >> 24) as usize;
             let power = i64::from(word & 0x00ff_ffff);
-            if count == 0 || offset + count > self.precise || power > MAX_OUTPUT_PER_TICK {
+            if count == 0 || offset + count > self.precise || power > crate::config::get().laser_output {
                 return;
             }
             restored.data[offset..offset + count].fill(power);

@@ -11,10 +11,7 @@ pub const MICRO_PER_FE: i64 = MICRO / 10;
 
 /// 世界打开时已归一化到万分之一 MJ。独立模拟沿用默认换算。
 pub fn micro_per_fe() -> i64 {
-    #[cfg(test)]
-    { MICRO_PER_FE }
-    #[cfg(not(test))]
-    { crate::config::get().micro_per_fe }
+    crate::config::get().micro_per_fe
 }
 
 /// A battery, as `MjBattery` holds one: a capacity in microMJ and what is in it. The capacity is

@@ -4,3 +4,7 @@
 
 #[path = "../src/transport/power/sim.rs"]
 mod sim;
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
