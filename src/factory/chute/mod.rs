@@ -144,7 +144,8 @@ fn distribute(
     m: &Chute,
     e: BlockEntityRef,
     seed: u64,
-) -> bool {
+    t: &Transaction,
+) -> Result<bool, ()> {
     // 同一刻先尝试所有方块，再按同样的顺序尝试实体。只读到首个可出货的槽。
     let order = logic::order(63 ^ (1 << m.face), seed);
     let mut slot = 0;
@@ -177,10 +178,10 @@ fn distribute(
             for index in 0..if entities { targets.len() } else { 1 } {
                 while held.is_none() {
                     if slot >= 4 {
-                        return work;
+                        return Ok(work);
                     }
                     let Ok(stack) = e.item_slot(h, slot) else {
-                        return work;
+                        return Ok(work);
                     };
                     if logic::next(std::slice::from_ref(&stack), m.filter.as_ref()).is_some() {
                         held = stack;
@@ -189,29 +190,28 @@ fn distribute(
                     }
                 }
                 let Some(stack) = held.as_ref() else {
-                    return work;
+                    return Ok(work);
                 };
-                let cap = if entities {
+                let resource = ItemResource::of(stack);
+                let inserted = if entities {
                     let entity = targets[index];
                     if visited.contains(&entity.id()) || h.living(entity).is_some() {
                         continue;
                     }
                     visited.push(entity.id());
-                    entity.capability(h, &ENTITY_AUTOMATION, a.side)
+                    let Some(cap) = entity.capability(h, &ENTITY_AUTOMATION, a.side) else {
+                        continue;
+                    };
+                    cap.insert_any(h, t, &resource, 1) == 1
                 } else {
-                    l.capability(h, &ITEMS, a.pos, a.side)
+                    let Some(cap) = l.capability(h, &STORAGE, a.pos, a.side) else {
+                        continue;
+                    };
+                    cap.insert(h, t, &resource, 1) == 1
                 };
-                let Some(cap) = cap else { continue };
-                let rest = stack.with_count(stack.count() - 1);
-                if h.transaction(|h, t| {
-                    if cap.insert_any(h, t, &ItemResource::of(stack), 1) != 1 {
-                        return Err(());
-                    }
+                if inserted {
+                    let rest = stack.with_count(stack.count() - 1);
                     e.set_item_slot(h, t, slot, rest.clone()).map_err(|_| ())?;
-                    Ok(())
-                })
-                .is_ok()
-                {
                     held = rest;
                     if held.is_none() {
                         slot += 1;
@@ -221,7 +221,7 @@ fn distribute(
             }
         }
     }
-    work
+    Ok(work)
 }
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
     let Some(mut w) = ALL.lock().unwrap().remove(d) else {
@@ -229,6 +229,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
     };
     let now = l.game_time(h);
     let mut stale = Vec::new();
+    let mut active = Vec::new();
     for (&p, m) in &mut w {
         if m.dirty {
             let Some(e) = h.block_entity(l, p) else {
@@ -279,16 +280,37 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
             if pickup {
                 collect(h, l, p, m, e);
             }
-            if distribute(
-                h,
-                l,
-                p,
-                m,
-                e,
-                now.unwrap_or_default() as u64 ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64,
-            ) {
-                workbench::award(h, &mut m.owner, "buildcraftfactory:retired_hopper");
+            active.push((p, e));
+        }
+    }
+    // 同一维度本刻的所有出货共享事务，避免逐件建立和提交事务。
+    // 源槽写回失败会回滚整批，再分开执行，避免一个失效容器拖住其他滑槽。
+    let send = |h: &mut dyn ServerHost, t: &Transaction, p: Pos, e: BlockEntityRef, m: &Chute| {
+        let seed = now.unwrap_or_default() as u64 ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64;
+        distribute(h, l, p, m, e, seed, t)
+    };
+    let mut done = Vec::new();
+    if !active.is_empty()
+        && h.transaction(|h, t| {
+            for &(p, e) in &active {
+                if send(h, t, p, e, &w[&p])? {
+                    done.push(p);
+                }
             }
+            Ok::<_, ()>(())
+        })
+        .is_err()
+    {
+        done.clear();
+        for (p, e) in active {
+            if h.transaction(|h, t| send(h, t, p, e, &w[&p])) == Ok(true) {
+                done.push(p);
+            }
+        }
+    }
+    for p in done {
+        if let Some(m) = w.get_mut(&p) {
+            workbench::award(h, &mut m.owner, "buildcraftfactory:retired_hopper");
         }
     }
     for p in stale {

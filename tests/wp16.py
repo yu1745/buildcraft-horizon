@@ -317,6 +317,12 @@ def measure(g,kind):
     import statistics
     import wp21,wp24
     wp21.EVIDENCE=E
+    # 固定环境，避免随机刻、世界生成时留下的生物和高帧率绘制挤满分析器。
+    g.raw("options-set","maxFps","60")
+    g.command('gamerule minecraft:random_tick_speed 0')
+    g.command('kill @e[type=!minecraft:player]')
+    g.wait(25)
+    g.command('kill @e[type=minecraft:item]')
     moving=kind=='flow'
     positions=[(x,66,z) for x in range(-3,12,2) for z in range(-3,12,2 if moving else 4)]
     ticks=80 if moving else 210
@@ -332,6 +338,7 @@ def measure(g,kind):
     for i in range(3):
         layer(67,'redstone_block' if moving else 'air')
         g.wait(20)
+        assert all(g.block(p)=='minecraft:air' for p in positions)
         empty=window()
         for p in positions:
             g.raw('setblock',*p,C+'[facing=up]' if moving else B)
@@ -345,17 +352,23 @@ def measure(g,kind):
         if kind=='busy':
             g.command('reload')
         g.wait(20)
+        assert all(g.block(p).split('[')[0]==(C if moving else B) for p in positions)
         if moving:
             assert all(stacks(g,p)==[('minecraft:stone',64)]*4 for p in positions)
             layer(67,'air')
         current=window()
+        g.say(f"{kind} 空场与负载分项 {empty} {current}")
+        # 每线程只能容纳 4096 次调用，连续小窗口覆盖至少一整个生产周期。
         if i==0:
-            previous=wp21.profile_start(g)
-            g.wait(50 if moving else 205)
-            peak=wp21.profile_stop(g,kind+'-peak.json',previous)
-            hook,row=wp21.slowest_hook(peak)
-            g.say(f'{kind} 最高 {hook} {row["peak_ms"]} ms')
-            assert peak['dropped']==0 and row['peak_ms']<50
+            samples=[]
+            for j in range(3 if moving else 11):
+                previous=wp21.profile_start(g)
+                g.wait(20)
+                peak=wp21.profile_stop(g,f'{kind}-peak-{j:02}.json',previous)
+                hook,row=wp21.slowest_hook(peak)
+                g.say(f'{kind} 第 {j+1} 段最高 {hook} {row["peak_ms"]} ms 丢样 {peak["dropped"]}')
+                samples.append(peak)
+            assert all(p['dropped']==0 and wp21.slowest_hook(p)[1]['peak_ms']<50 for p in samples)
         if moving:
             layer(67,'redstone_block')
         for x,y,z in positions:
