@@ -136,6 +136,10 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
         || block == h.block_key(super::super::requester::ID)
     {
         if let HostSide::Server(h) = side {
+            if block != h.block_key(MENU) {
+                let display = block == h.block_key(crate::core::list::display::BLOCK);
+                super::super::requester::opening(h, l, c.pos, display);
+            }
             let _ = menu::open(h, c, l);
         }
     } else if block == Some(crate::transport::block_key())
@@ -254,7 +258,7 @@ impl BlockEntityPart for Planner {
             be.nbt.insert("progress".into(), Tag::Int(progress));
             *e.reply = BlockEntityTickReply::Changed;
         }
-        menu::grown(h, e)
+        menu::grown_if_pending(h, e)
     }
     fn block_entity_update_tag(&self, _: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         Some(Compound::new())

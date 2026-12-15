@@ -419,6 +419,8 @@ def perf(g,c):
     from concurrent.futures import ThreadPoolExecutor
     wp21.EVIDENCE=OUT
     g.new_world('wp28-perf')
+    g.command('gamerule minecraft:random_tick_speed 0')
+    g.command('weather clear')
     g.raw('options-set','inactivityFpsLimit','minimized')
     g.stand(4.5,200,5.5)
     g.look_at((4.5,200.5,4))
@@ -433,7 +435,8 @@ def perf(g,c):
         client={'render_level_stage','submit_custom_geometry','client_tick_post','block_entity_submit'}
         costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
         assert 'level_tick_post' in costs,line
-        return dict(total=sum(costs.values()),hooks=costs,line=line)
+        # block_highlight 在词汇表明确是客户端钩子，同时保留原始混合口径。
+        return dict(total=sum(costs.values()),server=sum(v for k,v in costs.items() if k!='block_highlight'),hooks=costs,line=line)
     for i in range(3):
         empty=profile()
         g.set(P,PLAN)
@@ -464,9 +467,9 @@ def perf(g,c):
         g.set(P,'minecraft:air')
         g.set((6,201,2),'minecraft:air')
         g.set((6,200,2),'minecraft:air')
-        samples.append(dict(empty=empty,idle=idle,delta=idle['total']-empty['total'],p95=bench['p95_ms'],peak=peak,drags=n))
+        samples.append(dict(empty=empty,idle=idle,server_delta=idle['server']-empty['server'],delta=idle['total']-empty['total'],p95=bench['p95_ms'],peak=peak,drags=n))
         (OUT/'perf-data.json').write_text(json.dumps(samples,indent=2))
-    for key,limit in [('delta',.05),('p95',5)]:
+    for key,limit in [('delta',.05),('server_delta',.05),('p95',5)]:
         values=[sample[key] for sample in samples]
         c.that(key+' 三窗中位数达标',statistics.median(values)<=limit,values)
 

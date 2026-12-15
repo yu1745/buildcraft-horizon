@@ -290,6 +290,7 @@ impl Hooks for BuildCraft {
         if name=="minecraft:overworld" { robotics::profile::mark(host,"other"); }
         robotics::level_tick_post(host, level, &name);
         robotics::zone::tick(host,level,&name);
+        robotics::requester::tick(host,level,&name);
         robotics::profile::end(host,&name);
     }
 

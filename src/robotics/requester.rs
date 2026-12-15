@@ -137,6 +137,7 @@ impl ResourceHandler<ItemResource> for Storage {
             return 0;
         };
         if be.set_item_slot(h, tx, i as u32, Some(stack)).is_ok() {
+            watch(&h.dimension(), self.0.pos);
             take
         } else {
             0
@@ -162,6 +163,7 @@ impl ResourceHandler<ItemResource> for Storage {
             .set_item_slot(h, tx, i as u32, s.shrink(take).filter(|s| s.count() > 0))
             .is_ok()
         {
+            watch(&h.dimension(), self.0.pos);
             take
         } else {
             0
@@ -245,20 +247,12 @@ impl Menu for Requests {
 impl BlockPart for Requests {}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Requests {
-    fn block_entity_ticks(&self, _: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
-        e.ticks = true
-    }
     fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
-        menu::on_load(side, e)
-    }
-    fn block_entity_tick(&self, h: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
-        *e.reply = BlockEntityTickReply::Unchanged;
-        if e.entity.data.len() != 40 {
-            publish(h, &mut e.entity);
-            *e.reply = BlockEntityTickReply::Changed
+        if let HostSide::Server(h) = side
+            && let Some(pos) = e.entity.position(h)
+        {
+            watch(&h.dimension(), pos)
         }
-        update_signal(h, e);
-        menu::grown_if_pending(h, e);
     }
     fn block_entity_update_tag(&self, _: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         Some(Compound::new())
@@ -306,6 +300,9 @@ type SignalTable = std::collections::HashMap<(String, Pos), i32>;
 static SIGNAL: std::sync::LazyLock<std::sync::Mutex<SignalTable>> =
     std::sync::LazyLock::new(Default::default);
 pub fn forget(dim: Option<&str>, chunk: Option<[i32; 2]>) {
+    if dim.is_none() {
+        ACTIVE.lock().unwrap().clear();
+    }
     SIGNAL.lock().unwrap().retain(|(d, p), _| {
         dim.is_some_and(|id| id != d || chunk.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]))
     });
@@ -318,19 +315,16 @@ pub fn signal(dim: &str, pos: Pos) -> i32 {
         .copied()
         .unwrap_or_default()
 }
-fn update_signal(h: &dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
+fn update_signal(h: &mut dyn ServerHost, be: BlockEntityRef, dim: &str, pos: Pos, n: &Compound) {
     let mut total = 0.;
     let mut count = 0;
     for i in 0..N {
-        if e.entity.data.get(2 * i + 1).copied().unwrap_or_default() == 0 {
-            continue;
-        }
-        let Some(t) = ghost::load(h, &e.entity.nbt, REQUESTS, i) else {
+        let Some(t) = ghost::load(h, n, REQUESTS, i) else {
             continue;
         };
         count += 1;
-        if let Some(Some(s)) = e.entity.items.get(i)
-            && matching(h, &t, s)
+        if let Ok(Some(s)) = be.item_slot(h, i as u32)
+            && matching(h, &t, &s)
         {
             total += f64::from(s.count().min(t.count())) / f64::from(t.count().max(1));
         }
@@ -344,13 +338,78 @@ fn update_signal(h: &dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
     if next == 0 && table.is_empty() {
         return;
     }
-    let key = (h.dimension().to_owned(), e.pos);
+    let key = (dim.to_owned(), pos);
     if table.get(&key).copied().unwrap_or_default() != next {
         if next == 0 {
             table.remove(&key);
         } else {
             table.insert(key, next);
         }
-        *e.reply = BlockEntityTickReply::Changed;
+        drop(table);
+        let _ = be.set_changed(h);
+    }
+}
+// 显示器和请求器无常驻 BE tick。仅在首次加载、库存写入或菜单正在查看时刷新。
+type Active = std::collections::HashMap<String, std::collections::HashSet<Pos>>;
+static ACTIVE: std::sync::LazyLock<std::sync::Mutex<Active>> =
+    std::sync::LazyLock::new(Default::default);
+fn watch(dim: &str, pos: Pos) {
+    ACTIVE
+        .lock()
+        .unwrap()
+        .entry(dim.to_owned())
+        .or_default()
+        .insert(pos);
+}
+pub fn opening(h: &mut dyn ServerHost, l: LevelRef, pos: Pos, display: bool) {
+    let Some(be) = h.block_entity(l, pos) else {
+        return;
+    };
+    let last = if display { 0 } else { 19 };
+    // 与 tank::size_items 同理，在同一事务内扩展裁尾的库存，不改非空末槽。
+    if let Ok(None) = be.item_slot(h, last) {
+        let Some(key) = h.item_key(&Identifier::parse(crate::core::list::ID).unwrap()) else {
+            return;
+        };
+        let _ = h.transaction(|h, tx| -> Result<(), ()> {
+            if be.set_item_slot(h, tx, last, Some(ItemStack::of(key))) != Ok(true)
+                || be.set_item_slot(h, tx, last, None) != Ok(true)
+            {
+                return Err(());
+            }
+            Ok(())
+        });
+    }
+    if display {
+        crate::core::list::display::refresh(h, l, pos, be);
+    } else if let Some(n) = be.data(h) {
+        let mut data = Vec::with_capacity(40);
+        ghost::publish(h, &n, REQUESTS, N, &mut data);
+        let _ = be.set_data_slots(h, data);
+    }
+    watch(&h.dimension(), pos);
+}
+pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
+    let Some(work) = ACTIVE.lock().unwrap().remove(dim) else {
+        return;
+    };
+    for pos in work {
+        let Some(be) = h.block_entity(l, pos) else {
+            continue;
+        };
+        let block = l.block(h, pos);
+        let viewed = be.viewers(h).is_some_and(|v| !v.is_empty());
+        if block == h.block_key(ID) {
+            if let Some(n) = be.data(h) {
+                update_signal(h, be, dim, pos, &n)
+            }
+        } else if block == h.block_key(crate::core::list::display::BLOCK) && viewed {
+            crate::core::list::display::refresh(h, l, pos, be);
+        } else {
+            continue;
+        }
+        if viewed {
+            watch(dim, pos)
+        }
     }
 }

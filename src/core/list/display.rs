@@ -65,35 +65,8 @@ impl Menu for Display {
 impl BlockPart for Display {}
 #[mod_api::horizon_part]
 impl BlockEntityPart for Display {
-    fn block_entity_ticks(&self, _: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
-        e.ticks = true
-    }
-    fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
-        menu::on_load(side, e)
-    }
     fn can_place_item(&self, e: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
         Some(accepts(e.stack))
-    }
-    fn block_entity_tick(&self, h: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
-        *e.reply = BlockEntityTickReply::Unchanged;
-        menu::grown_if_pending(h, e);
-        let [x, y, z] = e.pos;
-        let Some(l) = h.level(&h.dimension()) else {
-            return;
-        };
-        let mut data = vec![i32::from(
-            l.block(h, [x, y - 1, z]) == h.block_key(crate::robotics::requester::ID),
-        )];
-        if let Some(Some(s)) = e.entity.items.first() {
-            for sample in &List::read(h, s).items {
-                items::publish(h, sample.as_ref(), &mut data);
-            }
-        }
-        data.resize(37, 0);
-        if e.entity.data != data {
-            e.entity.data = data;
-            *e.reply = BlockEntityTickReply::Changed
-        }
     }
     fn screen(&self, _: &dyn Host, _: &mut ScreenEvent<'_>) -> Option<Screen> {
         Some(crate::gui::screen(&Display))
@@ -115,4 +88,20 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     menu::declare(BLOCK, BLOCK, rules);
     r.block_container(&block, rules.container(1, BLOCK));
     Ok(())
+}
+
+pub fn refresh(h: &mut dyn ServerHost, l: LevelRef, [x, y, z]: Pos, be: BlockEntityRef) {
+    let mut data = vec![i32::from(
+        l.block(h, [x, y - 1, z]) == h.block_key(crate::robotics::requester::ID),
+    )];
+    if let Ok(Some(s)) = be.item_slot(h, 0) {
+        for sample in &List::read(h, &s).items {
+            items::publish(h, sample.as_ref(), &mut data);
+        }
+    }
+    data.resize(37, 0);
+
+    if be.data_slots(h).as_ref() != Some(&data) {
+        let _ = be.set_data_slots(h, data);
+    }
 }
