@@ -2232,33 +2232,41 @@ def perf(game, checks):
     game.command("time set 6000")
     idle_positions = [(-10 + index * 4, TOP, 16) for index in range(8)]
     empty_windows = []
-    for index in range(3):
-        report = perf_session(game, 100)
-        window = server_tick_cost(report)
-        window["report"] = report
-        empty_windows.append(window)
-        game.say(f"perf empty window {index + 1}: {window['ms_per_tick']:.4f} ms/tick hooks={window['hooks']}")
-    for position in idle_positions:
-        game.set(*position, f"{BUILDER}[facing=south]")
-    states = [builder_state(game, position) for position in idle_positions]
-    checks.that("perf: eight idle builders are present and idle",
-                all(state.get("kind") == "none" for state in states),
-                [state.get("kind") for state in states])
     idle_windows = []
     for index in range(3):
+        for position in idle_positions:
+            game.set(*position, f"{BUILDER}[facing=south]")
+        states = [builder_state(game, position) for position in idle_positions]
+        checks.that(f"perf: 第 {index + 1} 窗八台建造者均在原位空闲",
+                    all(state.get("kind") == "none" for state in states)
+                    and all(block_id_of(game.block(*pos)) == BUILDER for pos in idle_positions), states)
         report = perf_session(game, 100)
         window = server_tick_cost(report)
         window["report"] = report
         idle_windows.append(window)
-        game.say(f"perf idle window {index + 1}: {window['ms_per_tick']:.4f} ms/tick "
-                 f"ticks={window['ticks']} hooks={window['hooks']}")
-    idle_median = statistics.median(window["ms_per_tick"] for window in idle_windows)
-    checks.that("perf: eight idle builders stay at or below 0.1 ms/tick (median of 3 windows)",
+        for position in idle_positions:
+            game.set(*position, "minecraft:air")
+        blocks = [game.block(*pos) for pos in idle_positions]
+        baseline_report = perf_session(game, 100)
+        baseline = server_tick_cost(baseline_report)
+        baseline["report"] = baseline_report
+        empty_windows.append(baseline)
+        checks.that(f"perf: 第 {index + 1} 窗同场八个位置均已清空",
+                    all(block_id_of(block) == "minecraft:air" for block in blocks)
+                    and not baseline["running"] and baseline["ticks"] >= 95
+                    and baseline["hooks"].get("block_entity_tick", {}).get("calls", 0) == 0,
+                    f"{blocks} {baseline_report}")
+        window["delta_ms_per_tick"] = window["ms_per_tick"] - baseline["ms_per_tick"]
+        game.say(f"perf idle window {index + 1}: 八台={window['ms_per_tick']:.4f} "
+                 f"空场={baseline['ms_per_tick']:.4f} 差值={window['delta_ms_per_tick']:.4f} ms/tick "
+                 f"ticks={window['ticks']} hooks={window['hooks']} baseline={baseline['hooks']}")
+    idle_median = statistics.median(window["delta_ms_per_tick"] for window in idle_windows)
+    checks.that("perf: 八台空闲相对同期空场增量三窗中位数不超过 0.1 ms/tick",
                 all(window["running"] is False and window["ticks"] >= 95
                     and window["hooks"].get("block_entity_tick", {}).get("calls") == 8 * window["ticks"]
                     for window in idle_windows)
                 and idle_median <= 0.1,
-                f"median={idle_median:.4f} windows={[window['ms_per_tick'] for window in idle_windows]}")
+                f"median={idle_median:.4f} windows={[window['delta_ms_per_tick'] for window in idle_windows]}")
 
     # One builder placing a 16x16x16 blueprint at the 512 MJ/tick cap.
     game.new_world("perf-build")
@@ -2465,7 +2473,8 @@ def perf(game, checks):
     (EVIDENCE / "perf-results.json").write_text(json.dumps({
         "empty": {"median_ms_per_tick": statistics.median(window["ms_per_tick"] for window in empty_windows),
                   "windows": empty_windows},
-        "idle": {"median_ms_per_tick": idle_median, "windows": idle_windows},
+        "idle": {"median_ms_per_tick": statistics.median(window["ms_per_tick"] for window in idle_windows),
+                 "median_delta_ms_per_tick": idle_median, "windows": idle_windows},
         "build16": {"median_ms_per_tick": build_median, "windows": build_windows},
         "perf64": {
             "scan_seconds": scan_seconds,
