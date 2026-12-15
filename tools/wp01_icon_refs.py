@@ -59,10 +59,14 @@ def bcce_texture(item):
 
 def main():
     sources = {item: bcce_texture(item) for item in port_items()
-               if item not in VANILLA_MATERIALS and not item.startswith(GATE)}
+               if item not in VANILLA_MATERIALS and item != "buildcraftcompat:propolis" and not item.startswith(GATE)}
     for logic in ("and", "or"):
         sources["gate_" + logic] = bcce_png("buildcraftsilicon:gates/gate_" + logic)
-    refs = {}
+    # WP31 所用 Forestry 3.0.0-alpha9（tools/import-wp31 校验整包）的独立原图哈希。
+    refs = {"buildcraftcompat:propolis": {
+        "source": "forestry/textures/item/propolis.0.png",
+        "sha256": "a859f35dbc1ad07ca91dc02a7f84a3446901327efc0023b7c5ee22c931846443",
+    }}
     for key, path in sources.items():
         if not path:
             raise ValueError(f"No BCCE source texture for {key}")

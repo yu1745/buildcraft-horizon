@@ -19,6 +19,10 @@
   "sha256": "4c7e95876ef639339820d86bdbfa1085f839953c167f43a3af88d3a8bd8c5564",
   "source": "buildcraftbuilders/textures/addons/filler_planner.png"
  },
+ "buildcraftbuilders:frame": {
+  "sha256": "5a79c5cbd98ca15ec6c057ef3079b3f80df6f4a6a507fe311cb487c512814b1f",
+  "source": "buildcraftbuilders/textures/blocks/frame/default.png"
+ },
  "buildcraftbuilders:library": {
   "sha256": "2cdadba9c2163aba42784bc6e2bfb94327b93bbc924dc204eb295777ed28bdd2",
   "source": "buildcraftbuilders/textures/blocks/library/back.png"
@@ -42,6 +46,14 @@
  "buildcraftbuilders:template": {
   "sha256": "673f55a40a760995f9d70195d03e105754ad63ef5a95aef9cf47434adcfea6b3",
   "source": "buildcraftbuilders/textures/items/template/clean.png"
+ },
+ "buildcraftcompat:pipe_item_propolis": {
+  "sha256": "c91567d031c7e7dc3c608224d075e3ac52f4a61aff5e6f2748684ce1195eda3b",
+  "source": "buildcraftcompat/textures/pipes/propolis_itemstack.png"
+ },
+ "buildcraftcompat:propolis": {
+  "sha256": "a859f35dbc1ad07ca91dc02a7f84a3446901327efc0023b7c5ee22c931846443",
+  "source": "forestry/textures/item/propolis.0.png"
  },
  "buildcraftcore:engine_creative": {
   "sha256": "4e66a82a43cf78d3fea7ccae45e6e7dc572db64616e5d98d19e8d7b4101a13a2",
@@ -74,6 +86,14 @@
  "buildcraftcore:gears/gear_wood": {
   "sha256": "cc3ec631c86fc662a3ee6a2184900a80a45df5afeb65f9bdf21a71f06bcc057f",
   "source": "buildcraftcore/textures/items/gear/gear_wood.png"
+ },
+ "buildcraftcore:list": {
+  "sha256": "c7e9d812b7f3bf68f72c4ccc64328c81d99848aef7f19f41b5fe9d42b0fd48f1",
+  "source": "buildcraftcore/textures/items/list/clean.png"
+ },
+ "buildcraftcore:list_display": {
+  "sha256": "85488dba74919cbf2da239e7214bd950ef7cb9af318101b820adc43318fab703",
+  "source": "buildcraftrobotics/textures/blocks/requester/side.png"
  },
  "buildcraftcore:map_location": {
   "sha256": "315c0365ec4d09fb84096f7f9dbd06804125c0f7c202dde781d50790fd2858b2",
@@ -179,6 +199,14 @@
   "sha256": "ce23aec89499dcb7b5c2f19b334c555bb659d7c883e7a73a0b52cb94aded6343",
   "source": "buildcraftenergy/textures/blocks/mj_dynamo/back.png"
  },
+ "buildcraftfactory:autoworkbench_item": {
+  "sha256": "fd4225e80f53e35e0f6db487529e23ad607659355a091cdfd5703229cf1207f8",
+  "source": "buildcraftfactory/textures/blocks/auto_workbench_item/side.png"
+ },
+ "buildcraftfactory:chute": {
+  "sha256": "a1bfb2bfa3eae0c54911566238a3ed406c5385e5e7abd63ffd9407c8f1ac3c3f",
+  "source": "buildcraftfactory/textures/blocks/chute/top.png"
+ },
  "buildcraftfactory:distiller": {
   "sha256": "243f5ea3023a260a67bfcbe6fdf89e7149eb8732c6891705d9025a8995ad63b4",
   "source": "buildcraftfactory/textures/blocks/distiller/tank_sprite_a.png"
@@ -211,6 +239,14 @@
   "sha256": "3de638db6860387e1f0ece913b6bd1c3ba439963bce6064ff6202e507d22ddde",
   "source": "buildcraftfactory/textures/items/water_gel.png"
  },
+ "buildcraftlib:guide": {
+  "sha256": "7beb55630f949b6064e32fd53ba64899843251fbc53e0c53246deba964e6640d",
+  "source": "buildcraftlib/textures/items/guide_book.png"
+ },
+ "buildcraftrobotics:controller": {
+  "sha256": "a165694b668972ad30b25bf1e40f89056229f60292104f323a8679f5817e2ed3",
+  "source": "buildcraftrobotics/textures/items/controller.png"
+ },
  "buildcraftrobotics:hard_disk": {
   "sha256": "ae0f3e5c0df8167aade12857a3d9a5fb10deb8b131ca22923878ccf71b2d1295",
   "source": "buildcraftrobotics/textures/items/hard_disk.png"
@@ -219,13 +255,25 @@
   "sha256": "f2adb3fa4c181fda052cd0849cb9fe5995ebdd91ee46bc9aca977622473397c6",
   "source": "buildcraftrobotics/textures/items/board/clean.png"
  },
+ "buildcraftrobotics:requester": {
+  "sha256": "85488dba74919cbf2da239e7214bd950ef7cb9af318101b820adc43318fab703",
+  "source": "buildcraftrobotics/textures/blocks/requester/side.png"
+ },
  "buildcraftrobotics:robot": {
   "sha256": "ede06eca1267422f9c5977b0c6d79863ca625ea889681f9afcad2321c6aa96d5",
   "source": "buildcraftrobotics/textures/entities/robot_base.png"
  },
+ "buildcraftrobotics:robot_processor": {
+  "sha256": "5fc44f1b55e86fdac0f16c8bd2a865dd297e25a843603d9b6945b72d9f564986",
+  "source": "buildcraftrobotics/textures/blocks/robot_processor/front_off.png"
+ },
  "buildcraftrobotics:robot_station": {
   "sha256": "016295673f2f436985bebdfda11d285fe627ded7268e79d7738f7ff138a80398",
   "source": "buildcraftrobotics/textures/station/robot_station.png"
+ },
+ "buildcraftrobotics:zone_planner": {
+  "sha256": "114207e11be9757198ac9aa2ec812112a0b183af08c5700088dde7ff90acc540",
+  "source": "buildcraftrobotics/textures/blocks/zone_planner/default.png"
  },
  "buildcraftsilicon:advanced_crafting_table": {
   "sha256": "7340ea4aaa4502f545b8d6a234105fff9e1e78d3ca8748b87cb67681ef1de07e",

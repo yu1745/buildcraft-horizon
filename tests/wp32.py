@@ -97,7 +97,8 @@ def icon(g):
 def multi(g):
     g.new_world('multi')
     port = 25584
-    g.say(str(g.command(f'publish true creative {port}')))
+    reply = g.command(f'publish true {port}')
+    check('局域网端口', str(port) in str(reply), reply)
     other = base.Game(g.task + '-peer', (base.EVIDENCE / 'peer.log').open('w'))
     other.dir.mkdir(exist_ok=True)
     for name in ['horizon-mods/buildcraft.hmod', 'horizon-mods.txt', 'runtime/horizon-wasm-std.wasm', 'options.txt']:
