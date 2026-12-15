@@ -582,17 +582,11 @@ pub fn drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
 
 pub fn register_model_properties(event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>) {
     item::register_model_properties(event);
-    event.properties.push("buildcraftrobotics:board".into());
+    // 板物品与集成台共用的 board 已在入口登记，兼容顶层和嵌套 id。
 }
 
 pub fn model_property(event: &mut ItemModelRangePropertyEvent<'_>) {
     item::model_property(event);
-    if event.property == "buildcraftrobotics:board" {
-        let custom = crate::core::data::custom_data(event.stack);
-        if let Some(Tag::String(id)) = custom.get(&"id".into()) {
-            event.value = core::board_by_id(&id.to_string_lossy()).color_value();
-        }
-    }
 }
 
 pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativeModeTabContentsEvent<'_>) {

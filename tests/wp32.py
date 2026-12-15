@@ -492,7 +492,7 @@ def refinery(g):
     g.click()
     g.wait(4)
     rule = g.bc('gate', *p, 'south')
-    check('安装一扇砖门', count(g, GATE) == 0 and 'plug=true' in g.block(*p) and 'logic=' in rule, rule)
+    check('安装一扇砖门', count(g, GATE) == 0 and 'plug=true' in g.block(*p) and rule.startswith('clay_brick_and_no_modifier '), rule)
     g.shot('gate.png')
 
 
