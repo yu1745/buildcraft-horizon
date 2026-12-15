@@ -155,3 +155,23 @@ fn a_saved_registry_round_trips() {
     assert!(Registry::decode(b"BCL1").chunks().is_empty(), "a truncated file is refused");
     assert!(Registry::decode(b"nope1234").chunks().is_empty(), "another file is refused");
 }
+
+#[test]
+fn cancel_during_generation_does_not_force_a_stale_request() {
+    let mut registry = Registry::new();
+    let chunk = [7, -3];
+    let wanted = set(&[chunk]);
+    registry.claim(1, &wanted, &set(&[]));
+    registry.claim(2, &wanted, &set(&[]));
+    registry.release(1);
+    assert!(registry.needs_force(chunk));
+    registry.release(2);
+    assert!(!registry.needs_force(chunk));
+    assert_eq!(registry.take_releases(2), [chunk]);
+    registry.released(chunk, true);
+    assert!(!registry.needs_force(chunk));
+    registry.add_orphan(chunk);
+    assert!(registry.needs_force(chunk));
+    registry.reconcile();
+    assert!(!registry.needs_force(chunk));
+}

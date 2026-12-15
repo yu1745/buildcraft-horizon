@@ -24,10 +24,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 
 use core::{Chunk, Owner, Pos, Registry};
 
-/// `ChunkRef::set_forced` is synchronous: on a chunk the save does not hold it generates or reads
-/// it, and the review's `client.log` traces show a batch of them overrunning a hook's 100 ms
-/// budget (`LevelsBackendMut::chunk_set_forced` under `chunkload::tick`). Two a tick keeps the
-/// worst case small; a machine's radius takes a few seconds to settle instead of one tick.
+/// 每刻只处理有限个申请。未加载的区块先异步预取，不能在持有 WASM 组锁时等待生成。
 pub const RELEASES_A_TICK: usize = 2;
 pub const FORCES_A_TICK: usize = 2;
 /// The load-time reconciliation waits for chunks and block entities to come back.
@@ -65,6 +62,7 @@ pub static REGISTRY: AttachmentType<Vec<u8>> = AttachmentType {
 struct Level {
     registry: Registry,
     force: VecDeque<Chunk>,
+    preload: Vec<ChunkArea>,
     reconcile_at: Option<i64>,
 }
 
@@ -94,15 +92,17 @@ pub fn loaded(host: &mut dyn ServerHost, dimension: &str) {
             Level {
                 registry,
                 force: VecDeque::new(),
+                preload: Vec::new(),
                 reconcile_at: Some(now + RECONCILE_AFTER_TICKS),
             },
         );
     }
 }
 
-pub fn unloaded(dimension: &str) {
-    if let Ok(mut levels) = SERVICE.lock() {
-        levels.remove(dimension);
+pub fn unloaded(host: &mut dyn ServerHost, dimension: &str) {
+    let removed = SERVICE.lock().ok().and_then(|mut levels| levels.remove(dimension));
+    if removed.is_some_and(|entry| !entry.preload.is_empty()) {
+        publish_preload(host);
     }
 }
 
@@ -139,6 +139,7 @@ pub fn request(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, owne
         let entry = levels.entry(dimension.to_owned()).or_insert_with(|| Level {
             registry: Registry::decode(&saved),
             force: VecDeque::new(),
+            preload: Vec::new(),
             reconcile_at: now.map(|now| now + RECONCILE_AFTER_TICKS),
         });
         let (force, changed) = entry.registry.claim(owner, &wanted, &forced);
@@ -230,8 +231,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
             changed = true;
         }
         let mut force = Vec::new();
-        while force.len() < FORCES_A_TICK {
+        for _ in 0..FORCES_A_TICK {
             let Some(chunk) = entry.force.pop_front() else { break };
+            if !entry.registry.needs_force(chunk) {
+                continue;
+            }
             if !forced.contains(&chunk) {
                 force.push(chunk);
             } else {
@@ -241,9 +245,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
         let unforce = entry.registry.take_releases(RELEASES_A_TICK);
         (force, unforce, changed)
     };
-    if !force.is_empty() || !unforce.is_empty() || changed {
+    let (ready, waiting): (Vec<_>, Vec<_>) = force.into_iter()
+        .partition(|&chunk| ChunkRef::new(level, chunk).loaded(host));
+    update_preload(host, level, dimension, &waiting);
+    if !ready.is_empty() || !unforce.is_empty() || changed {
         let mut forced_ok = Vec::new();
-        for chunk in force {
+        for chunk in ready {
             let ok = ChunkRef::new(level, chunk).set_forced(host, true);
             if ok {
                 forced_ok.push(chunk);
@@ -255,7 +262,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
         }
         let mut released = Vec::new();
         for chunk in unforce {
-            let ok = ChunkRef::new(level, chunk).set_forced(host, false);
+            // 预取时拆机可能还没建立强制。宿主对重复解除返回 false，已清空也算完成。
+            let target = ChunkRef::new(level, chunk);
+            let ok = target.set_forced(host, false) || target.forced(host) == Some(false);
             released.push((chunk, ok));
         }
         // The snapshot is written after the host has taken the change: encoding it before the
@@ -273,6 +282,35 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
         };
         store(host, &snapshot);
     }
+}
+
+// set_forced(true) 在宿主里同步等到 FULL。新区块的油田结构回调需要同一把
+// WASM 组锁，因此先用 Loaded 区域启动生成，返回宿主后等下一刻再查。
+// set_chunk_areas 会替换该玩家在本模组的全部区域，各维度必须合并提交。
+fn update_preload(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, waiting: &[Chunk]) {
+    {
+        let Ok(mut levels) = SERVICE.lock() else { return };
+        let Some(entry) = levels.get_mut(dimension) else { return };
+        if waiting.is_empty() && entry.preload.is_empty() {
+            return;
+        }
+        // 仅本轮取出的申请能重新入队。没有在线玩家或宿主拒绝预取时也不丢申请。
+        entry.force.extend(waiting);
+        entry.preload = waiting.iter().map(|&[x, z]| {
+            ChunkArea::new(level, ChunkPos::new(x, z), 0, ChunkAreaMode::Loaded)
+        }).collect();
+    }
+    publish_preload(host);
+}
+
+fn publish_preload(host: &mut dyn ServerHost) {
+    // 宿主按加入顺序列出玩家，离线自动撤销该玩家的区域。区域只用于生成，不负责持久强制。
+    let Some(player) = host.players().server_players().first().copied() else { return };
+    let areas = {
+        let Ok(levels) = SERVICE.lock() else { return };
+        levels.values().flat_map(|l| l.preload.iter().copied()).collect::<Vec<_>>()
+    };
+    let _ = player.set_chunk_areas(host, &areas);
 }
 
 fn forced_now(host: &mut dyn ServerHost, level: LevelRef) -> BTreeSet<Chunk> {
@@ -321,6 +359,7 @@ pub fn debug_orphan(host: &mut dyn ServerHost, level: LevelRef, dimension: &str,
         let entry = levels.entry(dimension.to_owned()).or_insert_with(|| Level {
             registry: Registry::decode(&saved),
             force: VecDeque::new(),
+            preload: Vec::new(),
             reconcile_at: None,
         });
         entry.registry.add_orphan(chunk);

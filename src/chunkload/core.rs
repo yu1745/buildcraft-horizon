@@ -107,6 +107,11 @@ impl Registry {
         }
     }
 
+    /// 预取完成之前可能已经拆机，释放中的记录不得再次申请。调试孤儿没有所有者。
+    pub fn needs_force(&self, chunk: Chunk) -> bool {
+        self.chunks.get(&chunk).is_some_and(|record| !record.releasing)
+    }
+
     /// The chunks a tick may unforce now, a bounded batch.
     pub fn take_releases(&mut self, limit: usize) -> Vec<Chunk> {
         let mut out = Vec::new();
