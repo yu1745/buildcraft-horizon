@@ -484,6 +484,17 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         entry.connected = mask_of_state(&*host, state);
     }
     entry.neighbours_valid = false;
+    // A limiter pipe always carries `limitShift`, so a client's update tag can say zero as well as
+    // any other shift (a missing key would leave the old texture in place).
+    if params.limiter {
+        let missing = host
+            .block_entity(level, pos)
+            .and_then(|entity| entity.data(&*host))
+            .is_none_or(|nbt| nbt.get(&"limitShift".into()).is_none());
+        if missing {
+            store_limit(host, level, pos, entry.pipe.limit_shift());
+        }
+    }
     let mut server = lock();
     let table = server.level(&name);
     table.last_hash.insert(pos, save_hash(&entry.pipe));
@@ -1555,7 +1566,8 @@ pub fn snapshot_of(name: &str, pos: Pos) -> Option<wire::Entry> {
 /// The block entity's update tag keys a client needs for a power pipe: its limit shift.
 pub fn update_tag(nbt: &Compound) -> Option<Compound> {
     let shift = match nbt.get(&"limitShift".into()) {
-        Some(Tag::Int(value)) if *value != 0 => (*value).clamp(0, i64::from(sim::MAX_SHIFT) as i32) as u8,
+        Some(Tag::Int(value)) => (*value).clamp(0, i64::from(sim::MAX_SHIFT) as i32) as u8,
+        Some(Tag::Byte(value)) => (*value).clamp(0, sim::MAX_SHIFT as i8) as u8,
         _ => return None,
     };
     let mut tag = Compound::new();
