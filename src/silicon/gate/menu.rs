@@ -74,6 +74,7 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef, v: Variant) -> bool {
     choices.extend(st::available_actions(&mut world, v.args().1));
     transport::choices(kind, &mut choices);
     signals::choices(&wires, &mut choices);
+    choices.sort_by(st::compare_wrappers);
     let token = {
         let mut o = OPEN.lock().unwrap();
         o.0 = o.0.wrapping_sub(1);
@@ -279,6 +280,54 @@ impl Menu for Panel {
             false,
         );
         let flags = |k: &str, i: usize| (util::byte(&data, k) as u8 >> i) & 1;
+        use crate::gui::help::Help;
+        for i in (0..v.slots()).step_by(v.rows()) {
+            let (x, y) = v.origin(i);
+            let (t, a) = v.args();
+            let area = |column: usize, width: usize| {
+                Rect::new(
+                    (x + 18 * column) as f32,
+                    y as f32,
+                    (18 * width) as f32,
+                    (18 * v.rows()) as f32,
+                )
+            };
+            ui.help(Help::many(
+                area(0, 1),
+                0xff8888,
+                "buildcraft.help.gate.trigger.title",
+                &[
+                    "buildcraft.help.gate.trigger.desc1",
+                    "buildcraft.help.gate.trigger.desc2",
+                ],
+            ));
+            ui.help(Help::new(
+                area(1 + t, 1),
+                0x88ffaa,
+                "buildcraft.help.gate.connection.title",
+                "buildcraft.help.gate.connection.desc",
+            ));
+            ui.help(Help::many(
+                area(2 + t, 1),
+                0x88ccff,
+                "buildcraft.help.gate.action.title",
+                &[
+                    "buildcraft.help.gate.action.desc1",
+                    "buildcraft.help.gate.action.desc2",
+                ],
+            ));
+            for (start, n) in [(1, t), (3 + t, a)] {
+                if n > 0 {
+                    ui.help(Help::new(
+                        area(start, n),
+                        0xddaaff,
+                        "buildcraft.help.gate.params.title",
+                        "buildcraft.help.gate.params.desc",
+                    ));
+                }
+            }
+        }
+        ui.help_ledger();
         for (index, rule) in program.rules.iter().enumerate() {
             let (x, y) = v.origin(index);
             let (x, y) = (x as f32, y as f32);

@@ -84,7 +84,7 @@ def basic(g, c):
     g.wait(4)
     g.shot("empty.png")
     g.raw("menu")
-    g.drag(205,155,302,137)
+    g.drag(187,155,302,137)
     g.drag(435,155,338,137)
     g.raw("scroll-at", 120,80,0)
     g.shot("active.png")

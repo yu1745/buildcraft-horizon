@@ -93,7 +93,7 @@ write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':1
       'components':{'minecraft:item_name':{'translate':'item.buildcraftsilicon.gate_copier'}}})
 for code,table in tables.items():
     for k in lang['en_us']:
-        if k.startswith('chat.gateCopier.') or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
+        if k.startswith(('chat.gateCopier.','buildcraft.help.gate.')) or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
             table.setdefault(k,lang[code].get(k,lang['en_us'][k]))
 for adv in ['plugging_the_gap','pipe_logic','extended_logic']:
     path=Path(f'data/buildcrafttransport/advancement/{adv}.json')
