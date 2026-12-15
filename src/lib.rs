@@ -95,6 +95,7 @@ impl Hooks for BuildCraft {
     /// The item component a fluid container keeps its fluid in (`fluid::items`).
     fn component_types(&self, _: &RegistrationContext, event: &mut ComponentTypesEvent<'_>) {
         fluid::component_types(event);
+        event.types.push(silicon::tables::CELL.to_owned());
     }
 
     /// The still and flowing sprites of BCCE's fluids, at every resource load.
