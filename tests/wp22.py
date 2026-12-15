@@ -308,7 +308,65 @@ def perf(g,c):
     c.that('单回调峰值 <50 ms',peak<50 and profile['dropped']==0,summary)
     g.raw('camera','off')
 
-PARTS={'probe':probe,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'perf':perf}
+def interact(g,c,p,point,label):
+    g.look_at(point)
+    g.wait(3)
+    hit=(g.status().get('looking_at') or {}).get('block') or {}
+    c.that(label+' 准星',hit.get('pos')==list(p),hit)
+    if hit.get('pos')==list(p):g.click()
+
+def marker(g,c):
+    world(g,'marker')
+    p=(0,Y,2)
+    g.give('buildcraftbuilders:marker_construction')
+    g.stand(.5,Y,-.5)
+    interact(g,c,(0,Y-1,2),(.5,Y,2.5),'放施工标记')
+    g.empty_hand()
+    name='buildcraftbuilders:marker_construction'
+    c.that('施工标记放在地面',g.block(*p).startswith(name),g.block(*p))
+    key=base.simple_stone_blueprint(g,size=(3,2,1))
+    c.that('真实建筑师台生成蓝图',bool(key),key)
+    g.raw('select',base.BLUEPRINT)
+    g.stand(.5,Y,-.5)
+    interact(g,c,p,(.5,Y+.3,2.5),'插入蓝图')
+    line=' '.join(g.command(f'data get block 0 {Y} 2'))
+    c.that('标记有蓝图及范围','Blueprint' in line and 'Box' in line and 'Rotation' in line,line)
+    view(g,'construction',(4,Y+3,-2),(0,Y,3))
+    g.empty_hand()
+    g.raw('key','shift','down')
+    g.wait(3)
+    try:interact(g,c,p,(.5,Y+.3,2.5),'潜行弹出蓝图')
+    finally:g.raw('key','shift','up')
+    line=' '.join(g.command(f'data get block 0 {Y} 2'))
+    c.that('标记清空蓝图','Blueprint' not in line and 'Box' in line,line)
+
+def control(g,c):
+    world(g,'control')
+    mark(g,c)
+    g.set(5,Y+2,1,'minecraft:obsidian')
+    machine(g,c)
+    g.give(base.MODULE)
+    interact(g,c,AT,(.5,Y+.5,-.5),'安装红石模块')
+    c.that('机壳切换到红石模块','redstone_module=true' in g.block(*AT),g.block(*AT))
+    power(g,6)
+    g.wait(20)
+    g.look_at((.5,Y+.5,-.5))
+    g.wait(3)
+    hit=(g.status().get('looking_at') or {}).get('block') or {}
+    v=state(g)
+    c.that('无信号只充电不工作',hit.get('pos')==list(AT) and v.get('battery',0)>0 and v['spent']==v['power']==0,(hit,v))
+    g.set(*BOX,'minecraft:redstone_block')
+    v=wait_state(g,lambda a:a.get('kind')==1 and a['power']>0)
+    c.that('清障时钻头未下放且按黑曜石硬度计费',v['phase']==0 and v['dest']==[5,Y+2,1] and v['target']==1632000000,v)
+    view(g,'laser')
+    wait_state(g,lambda a:a.get('phase')==2)
+    view(g,'frame')
+    g.set(*BOX,'minecraft:air')
+    g.give(base.WRENCH)
+    interact(g,c,AT,(.5,Y+.5,-.5),'拆下红石模块')
+    c.that('扳手拆下红石模块','redstone_module=false' in g.block(*AT),g.block(*AT))
+
+PARTS={'probe':probe,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'marker':marker,'control':control,'perf':perf}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp22')
