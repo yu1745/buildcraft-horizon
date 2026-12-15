@@ -86,6 +86,7 @@ struct Level {
     wakes: i32,
     /// Pipes still to tell the clients of (`WAKES_A_TICK` a tick).
     wake_pending: Vec<Pos>,
+    pulse_starts: Vec<Start>,
     /// Pipes placed or changed since the level's last tick, by a way that leaves their
     /// connections to them (`/setblock`, `/fill`, a structure): checked against what their
     /// neighbours hold at that tick, outside the block's own write.
@@ -114,6 +115,7 @@ impl Level {
             idle: 0,
             wakes: 0,
             wake_pending: Vec::new(),
+            pulse_starts: Vec::new(),
             reconnect: BTreeSet::new(),
             starts_last: 0,
             starts_max: 0,
@@ -698,6 +700,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         let before: BTreeSet<Pos> =
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
+        starts.append(&mut state.pulse_starts);
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
         state.quiescent = state.net.pipes.values().all(|pipe| pipe.items.is_empty()
             && !matches!(pipe.kind, sim::STRIPES_ITEM | sim::OBSIDIAN_ITEM | sim::EMZULI_ITEM));
@@ -1438,7 +1441,19 @@ pub fn pulse(pipe: &mut plug::Pipe<'_>, single: bool) -> bool {
     let (level, pos) = (pipe.level(), pipe.pos());
     let at = BlockSide { level, pos, side: None };
     let receiver = WoodPipe { at };
+    let kind=pipe.kind();
     let host = pipe.host();
+    if kind=="wood_item" {
+        // 单件费用正好是 1 MJ，木管只能全收或全拒。活动活塞保持 submit，
+        // 首段直接并入本刻的物品消息，无需额外写一次唤醒计数。
+        let Some(name)=level_name(host,level) else{return false};
+        let now=level.game_time(host).unwrap_or_default();
+        return with_known(&name,|_,state|{
+            let left=state.net.powered(pos,now,MICRO,true,&mut world::World{host,level},&mut state.pulse_starts);
+            if left==0 {state.dirty=true; state.quiescent=false;}
+            left==0
+        }).unwrap_or(false)
+    }
     if single && receiver.push(host, MICRO, false, None) != MICRO { return false; }
     power_any(host, level, pos, MICRO) == 0
 }

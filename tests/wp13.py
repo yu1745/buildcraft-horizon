@@ -154,6 +154,8 @@ def stripes(g,c):
     target("dirt")
     b=feed("minecraft:iron_hoe")
     c.that("锄土",b.startswith("minecraft:farmland"),b)
+    return_trip("锄头",1)
+    c.that("锄头回箱",count(g,chest,"minecraft:iron_hoe")==1)
     target("air")
     g.raw("setblock",2,TOP-1,4,"minecraft:farmland")
     b=feed("minecraft:wheat_seeds")
@@ -163,7 +165,7 @@ def stripes(g,c):
     target("oak_leaves")
     b=feed("minecraft:shears")
     c.that("剪叶",b=="minecraft:air",b)
-    return_trip("工具和树叶",3)
+    return_trip("剪刀和树叶",2)
     c.that("剪刀锄头和树叶回箱",all(count(g,chest,"minecraft:"+i)==1 for i in ("shears","iron_hoe","oak_leaves")))
     target("air")
     g.command(f"summon minecraft:minecart 2.5 {TOP} 4.5")
@@ -243,10 +245,13 @@ def lifecycle(g,c):
             continue
         broke=g.mine(lambda:not g.parts(p)["plugs"])
         c.that(label+" 只拆插件，精确掉落一件",broke and g.holdings().get(item)==1 and "kind=wood_item" in g.block(*p))
-        for entity in g.raw("entities",12)["entities"]:
-            if entity.get("kind")=="item" and entity["item"]["item"]==item:
-                g.raw("tp",*entity["pos"])
+        # 实体带有初速度。使用实体选择器把这一件掉落送到玩家脚下，保留真实拾取和物品组件。
+        if item not in g.inventory():
+            g.command('tp @e[type=minecraft:item,distance=..5,sort=nearest,limit=1] @s')
         g.wait(14)
+        if item not in g.inventory():
+            c.that(label+" 实物拾取",False,g.raw("entities",12))
+            continue
         g.raw("select",item)
         after=g.raw("inventory")["held"]
         c.that(label+" 取回相同物品组件",after==held,(held,after))

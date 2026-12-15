@@ -63,21 +63,14 @@ impl Sink for World<'_> {
         let handler = self.level.capability(self.host, &ITEMS, around, face)?;
         for index in 0..handler.size(self.host) {
             let Some(resource) = handler.resource(self.host, index) else { continue };
-            // Asked: the same take in a transaction that is abandoned again.
+            // 实际抽取时只做一次事务，模拟则在同一入口回滚。
             let mut taken = 0;
-            let _ = self.host.transaction(|host, tx| -> Result<(), ()> {
+            let result = self.host.transaction(|host, tx| -> Result<(), ()> {
                 taken = handler.extract(host, tx, index, &resource, max);
-                Err(())
+                if execute { Ok(()) } else { Err(()) }
             });
-            if taken == 0 {
-                continue;
-            }
-            if execute {
-                taken = self
-                    .host
-                    .transaction(|host, tx| Ok::<u32, ()>(handler.extract(host, tx, index, &resource, taken)))
-                    .unwrap_or(0);
-            }
+            if execute && result.is_err() {return None}
+            if taken == 0 {continue}
             return (taken > 0).then(|| resource.to_stack(taken)).flatten();
         }
         None

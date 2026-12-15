@@ -303,3 +303,11 @@ impl Statement for Device {
         }
     }
 }
+
+pub fn between_pulses(d: &Compound, now: i64) -> bool {
+    let epoch = util::long(d, "pulseEpoch");
+    epoch != 0
+        && util::byte(d, "manuallyEnabled") != 0
+        && util::int(d, "gateEnabledTicks") == 0
+        && logic::phase_at(util::int(d, "pulseStage"), epoch, now) != 0
+}

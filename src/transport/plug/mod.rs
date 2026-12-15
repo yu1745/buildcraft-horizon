@@ -956,9 +956,18 @@ pub fn mj_handler(at: BlockSide) -> Option<Box<dyn MjHandler>> {
 /// what changed is written to the block entities and told to the neighbours and the clients.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     // The pluggables that tick: their pipe's outputs begin from nothing, as BCCE's do.
+    let now = level.game_time(host).unwrap_or_default();
     let batch: Vec<(Pos, Fittings)> = with_known(name, |table| {
         table.key = Some(level.dimension());
-        table.tickers.iter().filter_map(|&pos| table.pipes.get(&pos).cloned().map(|fittings| (pos, fittings))).collect()
+        table.tickers.iter().filter_map(|&pos| {
+            let f = table.pipes.get(&pos)?;
+            // 只有手动脉冲器工作时，相位由时间锚推算。两个脉冲之间无需复制整根管或调用宿主。
+            if f.redstone == [0; 6] && f.outputs == 0 && f.plugs.iter().flatten().all(|p| {
+                p.def.id() == "buildcraftsilicon:pulsar"
+                    && crate::silicon::plug::devices::between_pulses(&p.data, now)
+            }) { return None; }
+            Some((pos, f.clone()))
+        }).collect()
     })
     .unwrap_or_default();
     let mut results: Vec<(Pos, Fittings, Fittings)> = Vec::with_capacity(batch.len());
