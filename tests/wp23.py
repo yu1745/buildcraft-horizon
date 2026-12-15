@@ -386,7 +386,12 @@ def dimensions(g,c):
     g.command(f'execute in minecraft:overworld run tp @p 7.5 {Y} 10.5')
     c.that('返回主世界',base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:overworld'))
     c.that('同坐标主世界仍是填满且仅七格',number(g,'Pattern')==1 and number(g,'Placed')==7 and stock(g)==0,read(g,''))
-    base.supply(g,AT,'minecraft:oak_planks',53)
+    c.that('切回后库存恢复完整 27 格',len(g.slots(AT))==27,len(g.slots(AT)))
+    g.empty_hand()
+    g.give('minecraft:oak_planks',53)
+    menu(g)
+    base.click_widget(g,'slot-0','slot-300')
+    base.close_menu(g)
     done(g,c)
     grid(g,c,size,mask(size,1))
 
@@ -418,7 +423,7 @@ def blueprint(g,c):
     base.close_menu(g)
     slots=g.slots(AT)
     c.that('替换保留两张单格图',all(s and s['item']==base.SCHEMATIC for s in slots[1:]),slots)
-    changes=[s[:64] for s in g.command('bc snapshot') if re.match(r'[0-9a-f]{64} ',s) and s[:64]!=old]
+    changes=[s[:64] for text in g.command('bc snapshot') for s in text.splitlines() if re.match(r'[0-9a-f]{64} ',s) and s[:64]!=old]
     c.that('替换生成独立蓝图且原图不变',len(changes)==1 and all(
         'minecraft:stone' in g.bc('snapshot','block',old,x,0,0) and
         'minecraft:oak_planks' in g.bc('snapshot','block',changes[0],x,0,0) for x in range(2)),changes)
@@ -442,12 +447,12 @@ def perf(g,c):
         g.look_at([12,Y+3,11])
     for i in range(3):
         view()
-        before=base.profile_start(g)
         row={'baseline':measure(100),'empty_frames':g.bench(4)}
         g.set(*AT,FILLER)
         c.that('实测机器接管 8³ 工作区',FILLER+'#' in g.bc('volume'),g.bc('volume'))
         row['idle']=measure(100)
         row['idle_delta']=row['idle']['ms']-row['baseline']['ms']
+        before=base.profile_start(g)
         select(g,1)
         view()
         off=g.shot(f'preview-off-{i}.png')
@@ -461,6 +466,7 @@ def perf(g,c):
         diff=ImageChops.difference(crop(on),crop(off)).convert('L')
         changed=sum(diff.histogram()[20:])
         c.that('启用预览后画面出现大范围变化',number(g,'Preview')==1 and changed>5000,changed)
+        row['render_profile']=base.profile_stop(g,f'render-profile-{i}.json',before)
         row['preview']=g.bench(5)
         base.supply(g,AT,'minecraft:oak_planks',512)
         # 仅预充电，放置和扣料经过正常的任务调度。
@@ -470,14 +476,16 @@ def perf(g,c):
         row['to']=number(g,'Placed')
         row['stored']=number(g,'battery.stored')
         c.that('满速窗口一直施工且未提前完工',row['from']<row['to']<512 and number(g,'Done')==0,row)
+        before=base.profile_start(g)
+        engine(g)
+        done(g,c)
         row['profile']=base.profile_stop(g,f'profile-{i}.json',before)
-        hook,peak=base.slowest_hook(row['profile'])
-        c.that('回调峰值 <50 ms 且无样本丢失',peak['peak_ms']<50 and row['profile']['dropped']==0,(hook,peak))
+        profiles=[row['render_profile'],row['profile']]
+        hook,peak=max(map(base.slowest_hook,profiles),key=lambda p:p[1]['peak_ms'])
+        c.that('回调峰值 <50 ms 且无样本丢失',peak['peak_ms']<50 and all(v['dropped']==0 for v in profiles),(hook,peak))
         windows.append(row)
         (OUT/'perf.json').write_text(json.dumps(windows,indent=2))
         g.say(f"窗口 {i+1} 空场 {row['baseline']['ms']} 空闲 {row['idle']['ms']} 满载 {row['full']['ms']} 帧 p95 {row['preview']['frame_p95_ms']} 峰值 {hook} {peak['peak_ms']}")
-        engine(g)
-        done(g,c)
         c.that('性能窗口施工完成且耗完 512 块',number(g,'Placed')==512 and stock(g)==0)
         g.set(*SIGNAL,'minecraft:air')
         g.set(*ENGINE,'minecraft:air')

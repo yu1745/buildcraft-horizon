@@ -28,7 +28,16 @@ pub fn icon(ui: &mut Ui<'_>, id: u16, x: f32, y: f32, u: f32, v: f32, tip: &str)
 }
 pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
     let r = Rect::new(12., 32., 32., 32.);
-    ui.hotspot(Id(1), r);
+    // 固定命中区。切换图案与下一次点击之间，客户端显示的可能仍是上次数据。
+    // 服务端用当前图案验证参数，未使用的按钮不会改变状态。
+    ui.ghost(Id(1), r, None);
+    for i in 0..2 {
+        ui.ghost(
+            Id(2 + i),
+            Rect::new(54. + 18. * i as f32, 40., 16., 16.),
+            None,
+        );
+    }
     let name = NAMES[p.kind as usize];
     if p.kind != 0 {
         ui.sprite(
@@ -64,7 +73,7 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
     }
     for (i, key) in params.into_iter().enumerate() {
         let r = Rect::new(54. + 18. * i as f32, 40., 16., 16.);
-        ui.hotspot(Id(2 + i as u16), r);
+
         ui.sprite(
             r,
             &format!("buildcraftbuilders:gui/wp23/{key}"),

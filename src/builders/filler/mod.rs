@@ -357,6 +357,7 @@ impl Menu for Panel {
         }
         h.block_entity_sync(e.context.pos);
         builder::cancel_filler(h.dimension(), e.context.pos, n);
+        e.entity.data = data(h, n);
         true
     }
 }
@@ -446,6 +447,11 @@ impl BlockEntityPart for Entity {
         *e.reply = BlockEntityTickReply::Unchanged;
         crate::gui::menu::grown_if_pending(&*h, e);
         let entity = &mut *e.entity;
+        // 维度切换和由引擎注入 MJ 都可能令宿主的空槽列表截短。
+        if entity.items.len() < 27 {
+            entity.items.resize(27, None);
+            *e.reply = BlockEntityTickReply::Changed;
+        }
         let n = &mut entity.nbt;
         BLOCK_ITEMS.get_or_init(|| {
             h.item_keys()
