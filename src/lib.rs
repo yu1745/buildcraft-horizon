@@ -36,6 +36,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
+        let ready = ready.and_then(|()| factory::pump::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
         silicon::gate::register(r);
@@ -162,6 +163,10 @@ impl Hooks for BuildCraft {
         energy::use_item_on_block(host, event)
     }
 
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        factory::pump::protect(host, event.pos)
+    }
+
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         // Package 01's brush, then package 05's buckets.
@@ -173,6 +178,7 @@ impl Hooks for BuildCraft {
                 if matches!(robotics::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(factory::pump::click(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -196,6 +202,7 @@ impl Hooks for BuildCraft {
                 if matches!(robotics::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(factory::pump::click(HostSide::Server(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -227,6 +234,7 @@ impl Hooks for BuildCraft {
         transport::power::block_changed(name, pos, power_kind);
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
+        factory::pump::changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
         silicon::block_changed(&name, pos, event.old, event.new);
@@ -246,6 +254,7 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
+        factory::pump::tick(host, level, &name);
         builders::tick(host);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
@@ -285,6 +294,7 @@ impl Hooks for BuildCraft {
 
     fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
         factory::hot::unwatch(host, event.chunk);
+        factory::hot::miner_unwatch(host, event.chunk);
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
@@ -293,6 +303,7 @@ impl Hooks for BuildCraft {
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
         silicon::chunk_unloaded(event.dimension, event.chunk);
         factory::chunk_unloaded(event.dimension, event.chunk);
+        factory::pump::forget(Some(event.dimension), Some(event.chunk));
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -300,6 +311,7 @@ impl Hooks for BuildCraft {
         energy::level_gone(event.dimension);
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
+        factory::pump::forget(Some(&event.dimension), None);
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
@@ -310,6 +322,7 @@ impl Hooks for BuildCraft {
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
+        factory::hot::miner_stop(host);
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);
@@ -323,6 +336,7 @@ impl Hooks for BuildCraft {
         gui::stopped();
         fluid::stopped();
         factory::unloaded(None);
+        factory::pump::forget(None, None);
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
@@ -347,6 +361,7 @@ impl Hooks for BuildCraft {
         robotics::client_reset();
         energy::client_reset();
         factory::client_level();
+        factory::pump::render::forget(None);
         builders::library::client_reset();
         builders::ghost::client_reset();
         builders::builder_gui::client_reset();
@@ -375,6 +390,7 @@ impl Hooks for BuildCraft {
         fluid::client_level();
         core::marker::client_reset();
         factory::client_level();
+        factory::pump::render::forget(None);
         robotics::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
@@ -465,6 +481,7 @@ impl Hooks for BuildCraft {
         gui::tick(host);
         fluid::client_tick_post(host);
         factory::client_tick(host);
+        factory::pump::render::tick();
         robotics::client_tick(host);
         builders::client_tick(host);
     }
@@ -490,6 +507,7 @@ impl Hooks for BuildCraft {
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         builders::ghost::forget_chunk(event.chunk);
         factory::client_chunk_unloaded(event.chunk);
+        factory::pump::render::forget(Some(event.chunk));
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));

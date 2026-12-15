@@ -916,6 +916,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             }
             Ok(format!("count={} minimum={}", columns * rows, minimum))
         })(),
+        "miner" => block_pos(argument("pos")).and_then(|p| crate::factory::pump::debug(host,p)),
         "distiller" => match event.command.literals.get(2).map(String::as_str) {
             Some("tank") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
@@ -1218,6 +1219,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc miner <pos:block_pos>",
         "bc distiller <pos:block_pos>",
         "bc refinery <pos:block_pos> <columns:integer> <rows:integer> <dx:integer> <dz:integer> <tank:word> <fluid:word> <amount:integer>",
         "bc distiller tank <pos:block_pos> <name:word> <fluid:word> <amount:integer>",

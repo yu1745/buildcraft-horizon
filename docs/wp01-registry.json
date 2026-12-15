@@ -496,7 +496,7 @@
    "id": "buildcraftfactory:pump",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:tank",
@@ -514,13 +514,13 @@
    "id": "buildcraftfactory:flood_gate",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:mining_well",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:distiller",
@@ -1392,7 +1392,7 @@
    "id": "buildcraftfactory:pump",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:tank",
@@ -1410,19 +1410,19 @@
    "id": "buildcraftfactory:flood_gate",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:tube",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:mining_well",
    "owner": "15",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:distiller",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 58）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 61）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2375,6 +2375,9 @@
     "buildcraftbuilders:builder",
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
+    "buildcraftfactory:mining_well",
+    "buildcraftfactory:pump",
+    "buildcraftfactory:flood_gate",
     "buildcraftfactory:tank",
     "buildcraftfactory:distiller",
     "buildcraftfactory:heat_exchange",
@@ -3615,7 +3618,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4108,7 +4111,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4125,7 +4128,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7315,7 +7318,7 @@
   {
    "id": "buildcraftfactory:blocks/flood_gate",
    "owner": "15",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/heat_exchange",
@@ -7325,12 +7328,12 @@
   {
    "id": "buildcraftfactory:blocks/mining_well",
    "owner": "15",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/pump",
    "owner": "15",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/tank",
@@ -7742,7 +7745,10 @@
    "buildcraftenergy:engine_stone",
    "buildcraftenergy:mj_dynamo",
    "buildcraftfactory:distiller",
+   "buildcraftfactory:flood_gate",
    "buildcraftfactory:heat_exchange",
+   "buildcraftfactory:mining_well",
+   "buildcraftfactory:pump",
    "buildcraftfactory:tank",
    "buildcraftlib:fluid_canister",
    "buildcraftlib:fluid_partial",
@@ -7878,8 +7884,12 @@
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
    "buildcraftfactory:distiller",
+   "buildcraftfactory:flood_gate",
    "buildcraftfactory:heat_exchange",
+   "buildcraftfactory:mining_well",
+   "buildcraftfactory:pump",
    "buildcraftfactory:tank",
+   "buildcraftfactory:tube",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
    "buildcraftlib:fluid_small",
@@ -7959,7 +7969,10 @@
      "buildcraftsilicon:redstone_chipset/quartz",
      "buildcraftsilicon:redstone_chipset/diamond",
      "buildcraftsilicon:redstone_crystal",
-     "buildcraftsilicon:gate_copier"
+     "buildcraftsilicon:gate_copier",
+     "buildcraftfactory:mining_well",
+     "buildcraftfactory:pump",
+     "buildcraftfactory:flood_gate"
     ]
    },
    "buildcraftcore:pipes": {
@@ -8123,6 +8136,9 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftenergy:",
+   "buildcraftfactory:",
+   "buildcraftfactory:",
+   "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftfactory:",
@@ -8324,7 +8340,10 @@
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
    "buildcraftfactory:distiller",
+   "buildcraftfactory:flood_gate",
    "buildcraftfactory:heat_exchange",
+   "buildcraftfactory:mining_well",
+   "buildcraftfactory:pump",
    "buildcraftfactory:tank",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
