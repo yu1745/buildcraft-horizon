@@ -109,7 +109,7 @@ pub fn evaluate(host: &mut dyn ServerHost, dim: &str, pos: Pos, op: &str) -> boo
     if op == "buildcraft:robot.reserved" {
         return true;
     }
-    let Some(e) = super::robot_by_id(host, id) else {
+    let Some(e) = super::entity::loaded_in(dim, id) else {
         return false;
     };
     let Some(s) = super::entity::state_of_in(host, dim, e) else {

@@ -71,6 +71,7 @@ def gate(g,c):
     g.bc('robot','sleep',rid,1)
     asleep=base.robot_by_id(g,rid)
     c.that('门装上前机器人确实在站休眠',asleep['dock']!='none' and asleep['asleep']=='1',asleep)
+    g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_no_modifier')
     status=g.bc('gate',*station,'south','1/buildcraft:robot.sleep=buildcraft:robot.wakeup;buildcraftcore:trigger.true=-')
     g.wait(5)
     after=base.robot_by_id(g,rid)
@@ -111,7 +112,7 @@ def processor(g,c):
     ref=base.ROOT.parent/'ui-baseline/bcce/robot_processor'
     metrics=OUT/'processor-metrics.json'
     subprocess.run([base.sys.executable,base.ROOT/'tools/ui-compare',ref/'empty-window.png',screenshot,
-                    OUT/'processor-compare.png','--baseline-screen',ref,'--current-body',str(x-229),str(y-22),
+                    OUT/'processor-compare.png','--baseline-screen',ref,'--current-body',str(round(x-229)),str(round(y-22)),
                     '331','272','--metrics',metrics,'--diff',OUT/'processor-diff.png'],check=True)
     pct=json.loads(metrics.read_text())['rects'][0]['pixel_match']
     c.that('处理器面板整窗像素一致率至少 97%',pct>=.97,pct)
@@ -143,7 +144,110 @@ def processor(g,c):
     g.raw('close')
 
 
-PARTS={'chain':chain,'gate':gate,'processor':processor}
+def ai(g,rid):
+    return base.fields(g.bc('robot','ai',rid))
+
+
+def route(g,c):
+    g.new_world('route')
+    station=(1,200,2)
+    trapped=(3,201,1)
+    good=(7,201,5)
+    outside=(2,201,-2)
+    log='minecraft:oak_log'
+    for pos in (trapped,good,outside):
+        g.set(pos,log)
+    for axis in range(3):
+        for d in (-1,1):
+            p=list(trapped)
+            p[axis]+=d
+            g.set(p,'minecraft:stone')
+    rid,chest=launch(g,station,'lumberjack','iron_axe')
+    reply=g.bc('robot','area',rid,1,200,0,8,203,5)
+    c.that('设置非对称区域',reply=='area=true',reply)
+    for _ in range(64):
+        g.wait(5)
+        if count(g,chest,log)==1:
+            break
+    state=ai(g,rid)
+    c.that('A* 封闭集达到 512 后放弃且只失败一次',
+           state.get('failures')=='1' and state.get('visited')=='512' and g.block(trapped).startswith(log),state)
+    c.that('换到区域内目标并卸货且忽略更近的区域外原木',
+           g.block(good)=='minecraft:air' and g.block(outside).startswith(log) and count(g,chest,log)==1,state)
+
+
+def unload(g,c):
+    g.new_world('unload')
+    station=(3,200,2)
+    target=(11,201,9)
+    g.set(target,'minecraft:oak_log')
+    rid,chest=launch(g,station,'lumberjack','iron_axe')
+    g.bc('robot','area',rid,2,200,1,11,205,10)
+    for _ in range(45):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['target']:
+            break
+    before=ai(g,rid)
+    c.that('卸载前正在飞往指定原木',r['dock']=='none' and before.get('work')=='11,201,9',(r,before))
+    g.raw('tp',4000.5,200,4000.5)
+    for _ in range(40):
+        g.wait(10)
+        state=g.bc('robot','loaded',*station)
+        if state=='loaded=false':
+            break
+    c.that('服务端确认站点区块已卸载',state=='loaded=false',state)
+    g.raw('tp',.5,200,8.5)
+    g.hdb.loaded(300)
+    for _ in range(40):
+        g.wait(2)
+        if base.robot_by_id(g,rid):
+            break
+    after=ai(g,rid)
+    c.that('重载恢复作业目标与区域',after.get('work')=='11,201,9' and after.get('area')=='Some([[2,',after)
+    for _ in range(60):
+        g.wait(4)
+        if count(g,chest,'minecraft:oak_log')==1:
+            break
+    r=base.robot_by_id(g,rid)
+    c.that('原机器人继续完成同一任务且只卸一份',r and r['dock']!='none' and
+           g.block(target)=='minecraft:air' and count(g,chest,'minecraft:oak_log')==1,r)
+
+
+def compete(g,c):
+    g.new_world('compete')
+    p=(8,201,7)
+    a,one=launch(g,(1,200,1),'lumberjack','iron_axe')
+    b,two=launch(g,(12,200,3),'lumberjack','iron_axe')
+    g.set(p,'minecraft:oak_log')
+    for rid in (a,b):
+        g.bc('robot','area',rid,7,200,6,9,202,9)
+    for _ in range(30):
+        g.wait(2)
+        jobs=[ai(g,rid)['work'] for rid in (a,b)]
+        if jobs.count('8,201,7'):
+            break
+    c.that('只有一台机器人取得目标',sorted(jobs)==['8,201,7','none'],jobs)
+    if jobs.count('8,201,7')!=1:
+        return
+    owner=jobs.index('8,201,7')
+    g.wait(6)
+    r=base.robot_by_id(g,(a,b)[owner])
+    c.that('占用者飞行时另一台仍未抢占',r['dock']=='none' and ai(g,(b,a)[owner])['work']=='none',r)
+    x,y,z=r['pos']
+    g.command(f'kill @e[type={base.ROBOT_KIND},x={x},y={y},z={z},distance=..2,limit=1]')
+    g.wait(3)
+    c.that('占用者确已拆除且原木还在',base.robot_by_id(g,(a,b)[owner]) is None and
+           g.block(p).startswith('minecraft:oak_log'),base.robot_list(g))
+    for _ in range(68):
+        g.wait(4)
+        if count(g,(two,one)[owner],'minecraft:oak_log')==1:
+            break
+    c.that('另一台取得释放的目标并卸货一次',count(g,(two,one)[owner],'minecraft:oak_log')==1 and
+           count(g,(one,two)[owner],'minecraft:oak_log')==0 and g.block(p)=='minecraft:air',base.robot_list(g))
+
+
+PARTS={'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

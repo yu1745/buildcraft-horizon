@@ -1949,3 +1949,9 @@ pub fn station_owner(dimension: &str, key: StationKey) -> Option<(i64, bool)> {
     let station = books.get(dimension)?.station(key)?;
     Some((station.robot_id, station.is_main))
 }
+
+pub fn loaded_in(dimension: &str, robot_id: i64) -> Option<EntityRef> {
+    robots().lock().ok()?.values()
+        .find(|r| r.dimension == dimension && r.state.robot_id == robot_id)
+        .map(|r| r.entity)
+}

@@ -19,6 +19,9 @@ type Answer = Result<String, String>;
 pub fn usages() -> Vec<&'static str> {
     vec![
         "bc robot list",
+        "bc robot area <id:integer> <low:block_pos> <high:block_pos>",
+        "bc robot ai <id:integer>",
+        "bc robot loaded <pos:block_pos>",
         "bc robot info <id:integer>",
         "bc robot item <board:word> <energy:integer>",
         "bc robot held",
@@ -364,6 +367,23 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let argument = |name: &str| event.command.argument(name);
     let answer: Answer = match what {
+        "area" => (|| {
+            let e = entity_for(host, integer(argument("id"))?)?;
+            let area = [block_pos(argument("low"))?,block_pos(argument("high"))?];
+            Ok(format!("area={}",super::set_work_area(host,e,Some(area))))
+        })(),
+        "loaded" => (|| {
+            let p = block_pos(argument("pos"))?;
+            let level = host.level(&host.dimension()).ok_or("no level")?;
+            Ok(format!("loaded={}",level.is_loaded(&*host,p)))
+        })(),
+        "ai" => (|| {
+            let e = entity_for(host, integer(argument("id"))?)?;
+            let s = entity::state_of(host,e).ok_or("no robot")?;
+            let (failures,visited)=super::driver::stats(&host.dimension(),e.id());
+            let work=s.job.work.map(|[x,y,z]|format!("{x},{y},{z}")).unwrap_or_else(||"none".into());
+            Ok(format!("work={work} failures={failures} visited={visited} returning={} progress={} area={:?}",s.job.returning,s.job.progress,s.job.area))
+        })(),
         "list" => {
             let all = entity::robots_snapshot(host);
             if all.is_empty() {

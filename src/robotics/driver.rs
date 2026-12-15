@@ -42,7 +42,7 @@ struct Scene<'a> {
     h: &'a dyn Host,
     l: LevelRef,
     board: &'static str,
-    speed: f32,
+    held: Option<&'a ItemStack>,
 }
 impl Scene<'_> {
     fn block(&self, p: Pos) -> Option<String> {
@@ -60,38 +60,78 @@ impl World for Scene<'_> {
         )
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
-        let id = self.block(p)?;
+        if !self.l.is_loaded(self.h, p) {
+            return None;
+        }
+        let state = self.l.block_state(self.h, p)?;
+        let key = state.block();
+        if self.h.block_key("minecraft:air") == Some(key) {
+            return None;
+        }
+        let tag = |name| self.h.block_in_tag(key, name) == Some(true);
+        let id = key.id(self.h);
         let name = id.strip_prefix("minecraft:")?;
-        let hardness = match self.board {
-            "lumberjack" if name.ends_with("_log") => 2.,
-            "leave_cutter" if name.ends_with("_leaves") => 0.2,
-            "shovelman" if matches!(name, "dirt" | "sand" | "red_sand") => 0.5,
-            "shovelman" if matches!(name, "gravel" | "clay") => 0.6,
+        match self.board {
+            "lumberjack" if tag("minecraft:logs") || name.ends_with("_log") => {}
+            "leave_cutter" if tag("minecraft:leaves") || name.ends_with("_leaves") => {}
+            "shovelman"
+                if tag("minecraft:mineable/shovel")
+                    || matches!(name, "dirt" | "sand" | "gravel" | "clay") => {}
+            "miner" if name.ends_with("_ore") => {}
+            "farmer"
+                if matches!(
+                    name,
+                    "grass_block" | "dirt" | "coarse_dirt" | "rooted_dirt" | "podzol"
+                ) && self.open(offset(p, NORMAL[1])) =>
+            {
+                return Some(14);
+            }
+            "planter" if name == "farmland" && self.open(offset(p, NORMAL[1])) => return Some(14),
+            "harvester" => {
+                let max = match name {
+                    "wheat" | "carrots" | "potatoes" => "7",
+                    "beetroots" => "3",
+                    _ => return None,
+                };
+                return (state.property(&self.h.block_states(), "age").ok().flatten() == Some(max))
+                    .then_some(14);
+            }
             _ => return None,
-        };
-        Some((hardness * 30. / self.speed) as u16 + 1)
+        }
+        let states = self.h.block_states();
+        let hardness = states.destroy_speed(state)?;
+        if hardness < 0.
+            || (states.requires_correct_tool(state) == Some(true)
+                && states.is_correct_tool_for_drops(state, self.held?) != Some(true))
+        {
+            return None;
+        }
+        let speed = self.l.block_break_speed(self.h, p, self.held)?;
+        if speed <= 0. {
+            return None;
+        }
+        Some(((hardness * 30. / speed) as u16).saturating_add(1))
     }
 }
-fn tool(board: &str, item: &str) -> Option<f32> {
-    if board == "leave_cutter" && item == "minecraft:shears" {
-        return Some(15.);
+fn tool(board: &str, item: &str) -> bool {
+    match board {
+        "leave_cutter" => item == "minecraft:shears",
+        "lumberjack" => item.ends_with("_axe"),
+        "shovelman" => item.ends_with("_shovel"),
+        "miner" => item.ends_with("_pickaxe"),
+        "farmer" => item.ends_with("_hoe"),
+        "planter" => crop(item).is_some(),
+        _ => false,
     }
-    let suffix = match board {
-        "lumberjack" => "_axe",
-        "shovelman" => "_shovel",
+}
+fn crop(item: &str) -> Option<&'static str> {
+    Some(match item {
+        "minecraft:wheat_seeds" => "minecraft:wheat",
+        "minecraft:beetroot_seeds" => "minecraft:beetroots",
+        "minecraft:carrot" => "minecraft:carrots",
+        "minecraft:potato" => "minecraft:potatoes",
         _ => return None,
-    };
-    Some(
-        match item.strip_prefix("minecraft:")?.strip_suffix(suffix)? {
-            "wooden" => 2.,
-            "stone" => 4.,
-            "iron" => 6.,
-            "diamond" => 8.,
-            "netherite" => 9.,
-            "golden" => 12.,
-            _ => return None,
-        },
-    )
+    })
 }
 fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<ItemStack> {
     for (i, d) in NORMAL.into_iter().enumerate() {
@@ -106,7 +146,7 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
             let Some(r) = cap.resource(h, slot) else {
                 continue;
             };
-            if tool(board, &r.as_stack().item().id(&*h)).is_some()
+            if tool(board, &r.as_stack().item().id(&*h))
                 && h.transaction(|h, tx| {
                     if cap.extract(h, tx, slot, &r, 1) == 1 {
                         Ok(())
@@ -124,7 +164,7 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
 }
 pub enum Effect {
     Unload(Pos),
-    Break(Pos, String),
+    Work(Pos, &'static str),
 }
 pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
     let Some(l) = h.level(dim) else { return };
@@ -132,29 +172,78 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
         return;
     };
     match effect {
-        Effect::Break(p, id) => {
-            let Some(key) = Identifier::parse(&id).ok().and_then(|id| h.item_key(&id)) else {
+        Effect::Work(p, board) => {
+            let Some(state) = super::entity::state_of_in(h, dim, e) else {
                 return;
             };
-            let Some(air) = h
-                .block_key("minecraft:air")
+            let held = state.item_in_use.as_ref();
+            let scene = Scene {
+                h: &*h,
+                l,
+                board,
+                held,
+            };
+            if scene.candidate(p).is_none() {
+                return;
+            }
+            let (at, replacement, harvest) = match board {
+                "farmer" => (
+                    p,
+                    match scene.block(p).as_deref() {
+                        Some("minecraft:coarse_dirt" | "minecraft:rooted_dirt") => "minecraft:dirt",
+                        _ => "minecraft:farmland",
+                    },
+                    false,
+                ),
+                "planter" => {
+                    let Some(seed) = held.and_then(|s| crop(&s.item().id(&*h))) else {
+                        return;
+                    };
+                    (offset(p, NORMAL[1]), seed, false)
+                }
+                _ => (p, "minecraft:air", true),
+            };
+            let Some(next) = h
+                .block_key(replacement)
                 .and_then(|k| h.block_state_default(k))
             else {
                 return;
             };
-            let r = ItemResource::of(&ItemStack::of(key));
-            let _ = h.transaction(|h, tx| {
-                if cargo.insert_any(h, tx, &r, 1) != 1 {
-                    return Err(());
+            let drops = if harvest {
+                let Ok(Some(drops)) = l.block_drops(h, p, held, Some(e)) else {
+                    return;
+                };
+                drops
+            } else {
+                Vec::new()
+            };
+            let done = h.transaction(|h, tx| {
+                for stack in &drops {
+                    let r = ItemResource::of(stack);
+                    if cargo.insert_any(h, tx, &r, stack.count()) != stack.count() {
+                        return Err(());
+                    }
                 }
                 let flags = BlockUpdateFlags::CLIENTS
                     | BlockUpdateFlags::NEIGHBORS
                     | BlockUpdateFlags::SUPPRESS_DROPS;
-                if l.set_block(h, p, air, flags).ok() != Some(true) {
+                if l.set_block(h, at, next, flags).ok() != Some(true) {
                     return Err(());
                 }
                 Ok(())
             });
+            if done.is_ok()
+                && let Some(mut tool) = state.item_in_use
+            {
+                let next = if board == "planter" {
+                    tool.shrink(1)
+                } else {
+                    let damage = tool.damage().saturating_add(1);
+                    tool.set_damage(damage);
+                    (damage < h.max_damage(tool.item()).unwrap_or(u32::MAX)).then_some(tool)
+                };
+                super::entity::with_state_in(h, dim, e, |s| s.item_in_use = next);
+            }
         }
         Effect::Unload(base) => {
             for slot in 0..4 {
@@ -197,20 +286,28 @@ pub fn tick(
 ) -> Option<Effect> {
     let station = s.linked_station?;
     let board = board_by_id(&s.board_id).key;
-    if !matches!(board, "lumberjack" | "leave_cutter" | "shovelman") {
+    if !matches!(
+        board,
+        "lumberjack" | "leave_cutter" | "shovelman" | "farmer" | "miner" | "harvester" | "planter"
+    ) {
         return None;
     }
     let l = h.level(dim)?;
     let id = e.id();
     let docked = s.current_station == Some(station);
-    if s.item_in_use.is_none() && docked {
+    if board != "harvester" && s.item_in_use.is_none() && docked && !s.job.returning {
         if (l.game_time(&*h)? + i64::from(id)) % 40 != 0 {
             return None;
         }
         s.item_in_use = Some(equip(h, l, station.pos, board)?);
         *dirty = true;
     }
-    let speed = tool(board, &s.item_in_use.as_ref()?.item().id(&*h))?;
+    if !s.job.returning
+        && board != "harvester"
+        && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
+    {
+        return None;
+    }
     if docked && s.job.work.is_none() && s.cargo.iter().any(Option::is_some) {
         if (l.game_time(&*h)? + i64::from(id)) % 20 == 0 {
             return Some(Effect::Unload(station.pos));
@@ -235,7 +332,7 @@ pub fn tick(
         h: &*h,
         l,
         board,
-        speed,
+        held: s.item_in_use.as_ref(),
     };
     let prior = s.job;
     let input = Input {
@@ -256,8 +353,14 @@ pub fn tick(
             .tick(&scene, &mut fleet.leases, &mut s.job, input);
     FLEETS.lock().unwrap().insert(dim.to_owned(), fleet);
     *dirty |= prior != s.job;
-    if prior.progress != s.job.progress {
-        s.battery.stored = (s.battery.stored - 8).max(0);
+    if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
+        s.battery.stored = (s.battery.stored
+            - if matches!(board, "harvester" | "planter") {
+                1
+            } else {
+                8
+            })
+        .max(0);
         s.item_active = s.job.progress > 0
     }
     match action {
@@ -279,7 +382,7 @@ pub fn tick(
             *dirty = true;
             return Some(Effect::Unload(station.pos));
         }
-        Action::Harvest(p) => return Some(Effect::Break(p, scene.block(p)?)),
+        Action::Harvest(p) => return Some(Effect::Work(p, board)),
     }
     if s.target.is_some() {
         s.battery.stored = (s.battery.stored - 3).max(0);

@@ -3,6 +3,7 @@
 //! type is in the sibling modules.
 
 pub mod processor;
+pub mod requests;
 pub mod statements;
 pub mod ai;
 pub mod driver;
@@ -612,4 +613,19 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
         *event.use_block = TriState::True;
     }
     Flow::Continue
+}
+
+/// 规划器提交闭区间。改区后作废上次搜索前沿和旧租约，飞行中的机器人先返航。
+pub fn set_work_area(host: &mut dyn ServerHost, entity: EntityRef, area: Option<[[i32;3];2]>) -> bool {
+    if area.is_some_and(|[lo,hi]| (0..3).any(|i| lo[i]>hi[i] || lo[i].abs_diff(hi[i])>=256)) {
+        return false;
+    }
+    let Some(state)=robot_state(host,entity) else{return false};
+    if state.job.area==area{return true}
+    driver::forget(&host.dimension(),entity.id());
+    with_robot(host,entity,|s|{
+        s.job=ai::Job{area,returning:s.current_station.is_none() && s.linked_station.is_some(),..Default::default()};
+        s.target=None;
+        s.item_active=false;
+    }).is_some()
 }

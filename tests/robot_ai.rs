@@ -102,3 +102,34 @@ fn area_and_low_energy_preemption() {
     assert_eq!(j.work, None);
     assert!(leases.acquire(2, [4, 0, 2]));
 }
+
+#[test]
+fn reservations_replay_partial_and_cancel() {
+    use ai::request::*;
+    struct Chest(u32);
+    impl Destination for Chest {
+        fn available(&self, p: Pos, _: i64) -> bool {
+            p == [1, 2, 7]
+        }
+        fn transfer(&mut self, _: Pos, _: i64, item: &str, max: u32) -> u32 {
+            assert_eq!(item, "wheat");
+            let accepted = max.min(3);
+            self.0 += accepted;
+            accepted
+        }
+    }
+    let mut l = Ledger::default();
+    let mut c = Chest(0);
+    let p = [1, 2, 7];
+    assert_eq!(l.reserve(&c, [1, 7, 2], 1, "wheat", 5, 7), None);
+    let token = l.reserve(&c, p, 1, "wheat", 5, 7).unwrap();
+    assert_eq!(l.reserve(&c, p, 2, "wheat", 5, 1), None);
+    assert_eq!(l.deliver(&mut c, p, 2, token, 1), None);
+    assert_eq!(l.deliver(&mut c, p, 1, token, 1), Some(3));
+    assert_eq!(l.deliver(&mut c, p, 1, token, 1), Some(3));
+    assert_eq!(l.deliver(&mut c, p, 1, token, 2), Some(2));
+    assert_eq!(c.0, 5);
+    assert!(!l.cancel(token, 2));
+    assert!(l.cancel(token, 1));
+    assert_eq!(l.deliver(&mut c, p, 1, token, 2), None);
+}

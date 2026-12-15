@@ -1,4 +1,5 @@
 //! 与宿主无关的板调度。只有 Job 进存档，搜索前沿在重新加载后重建。
+pub mod request;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque},
