@@ -4,24 +4,44 @@
   "source": "buildcraftbuilders/textures/blocks/architect/back.png"
  },
  "buildcraftbuilders:blueprint": {
-  "sha256": "545291462d5ee4b1acee6dac183be8db7e08b7fa248a74e6d53589e5e52ba995",
-  "source": "buildcraftbuilders/textures/items/blueprint/used.png"
+  "sha256": "e1d08f5563d6f26d8f219231a45cb8efadaf92318c66ea17e564d803d2725a92",
+  "source": "buildcraftbuilders/textures/items/blueprint/clean.png"
  },
  "buildcraftbuilders:builder": {
   "sha256": "be140f43218349917858b4096350fb0f793af90f5beb7e1972069413d69e9c5f",
   "source": "buildcraftbuilders/textures/blocks/builder/side.png"
  },
+ "buildcraftbuilders:filler": {
+  "sha256": "dff1f77c32af9112629012028527b1f4c22d8cdbd882ef74442a71730324b1e3",
+  "source": "buildcraftbuilders/textures/blocks/filler/side.png"
+ },
+ "buildcraftbuilders:filler_planner": {
+  "sha256": "4c7e95876ef639339820d86bdbfa1085f839953c167f43a3af88d3a8bd8c5564",
+  "source": "buildcraftbuilders/textures/addons/filler_planner.png"
+ },
  "buildcraftbuilders:library": {
   "sha256": "2cdadba9c2163aba42784bc6e2bfb94327b93bbc924dc204eb295777ed28bdd2",
   "source": "buildcraftbuilders/textures/blocks/library/back.png"
  },
+ "buildcraftbuilders:marker_construction": {
+  "sha256": "f4c910e743400b06ddc33cbf33e2a7202eafaebeb27642e260aa0d1d1f729c83",
+  "source": "buildcraftbuilders/textures/blocks/marker/construction_default.png"
+ },
+ "buildcraftbuilders:quarry": {
+  "sha256": "fe874ec22293ba687ac4004e8d5f6e737fc73934a47502835631a80e33b35d47",
+  "source": "buildcraftbuilders/textures/blocks/quarry/normal/side.png"
+ },
+ "buildcraftbuilders:replacer": {
+  "sha256": "b5e2b334fe998a1810f2cdee67568372524e8eca51c65e0b66d44d848092d278",
+  "source": "buildcraftbuilders/textures/blocks/replacer/side.png"
+ },
  "buildcraftbuilders:schematic_single": {
-  "sha256": "aea99cc3f4b84d4ddfc3d507b3060fcff251bbbe13f8a2dc643bf15121c849d1",
-  "source": "buildcraftbuilders/textures/items/schematic_single/used.png"
+  "sha256": "c12e97f7722e51014cc371727e113547b7e6c96921b18cec7e81489f43163b64",
+  "source": "buildcraftbuilders/textures/items/schematic_single/clean.png"
  },
  "buildcraftbuilders:template": {
-  "sha256": "64611b3f60e9bc181b8f95a281f8a05b753a6560c2de1ab7f638ec0c1990b1b9",
-  "source": "buildcraftbuilders/textures/items/template/used.png"
+  "sha256": "673f55a40a760995f9d70195d03e105754ad63ef5a95aef9cf47434adcfea6b3",
+  "source": "buildcraftbuilders/textures/items/template/clean.png"
  },
  "buildcraftcore:engine_creative": {
   "sha256": "4e66a82a43cf78d3fea7ccae45e6e7dc572db64616e5d98d19e8d7b4101a13a2",
@@ -56,8 +76,8 @@
   "source": "buildcraftcore/textures/items/gear/gear_wood.png"
  },
  "buildcraftcore:map_location": {
-  "sha256": "6151427bb804e0fefa990719a02d71f50a86ea3eb21f0a303eab4b4e4a9bb87e",
-  "source": "buildcraftcore/textures/items/map/path_repeating.png"
+  "sha256": "315c0365ec4d09fb84096f7f9dbd06804125c0f7c202dde781d50790fd2858b2",
+  "source": "buildcraftcore/textures/items/map/clean.png"
  },
  "buildcraftcore:marker_connector": {
   "sha256": "e6e1168e7d887e4d1da049aea1e170b4369e295c7a60856ca7073a198429bd82",
@@ -163,17 +183,41 @@
   "sha256": "243f5ea3023a260a67bfcbe6fdf89e7149eb8732c6891705d9025a8995ad63b4",
   "source": "buildcraftfactory/textures/blocks/distiller/tank_sprite_a.png"
  },
+ "buildcraftfactory:flood_gate": {
+  "sha256": "7dc3594e7adcc27249833ebe17e48083f67302a97ec6be50949ae65f8fefc1ae",
+  "source": "buildcraftfactory/textures/blocks/flood_gate/open.png"
+ },
+ "buildcraftfactory:gel": {
+  "sha256": "c58e0d8dfd0f4e856f531eaae1b68191db149047c670e7c48bd04c2a9726fc94",
+  "source": "buildcraftfactory/textures/items/gel.png"
+ },
  "buildcraftfactory:heat_exchange": {
   "sha256": "c5f5eb3c73a9312d27a57a7a416a65c66c6666104f2a94fe074fc8dca04885df",
   "source": "buildcraftfactory/textures/block/heat_exchange/cap.png"
+ },
+ "buildcraftfactory:mining_well": {
+  "sha256": "75096b5b8c315f004df80ab340b8bdefc4e956bfa4756404a882bc6a34806ccd",
+  "source": "buildcraftfactory/textures/blocks/mining_well/side.png"
+ },
+ "buildcraftfactory:pump": {
+  "sha256": "f45dbf343682b79d5a52053596f1883670dd4e5d9d69187839804fa6958b9e2b",
+  "source": "buildcraftfactory/textures/blocks/pump/side.png"
  },
  "buildcraftfactory:tank": {
   "sha256": "7edb5a33a0cf16c535586fb364151fdfe5fa43c2f3067bd0f8dc4cc29c0b6d97",
   "source": "buildcraftfactory/textures/blocks/tank/side.png"
  },
+ "buildcraftfactory:water_gel": {
+  "sha256": "3de638db6860387e1f0ece913b6bd1c3ba439963bce6064ff6202e507d22ddde",
+  "source": "buildcraftfactory/textures/items/water_gel.png"
+ },
  "buildcraftrobotics:hard_disk": {
   "sha256": "ae0f3e5c0df8167aade12857a3d9a5fb10deb8b131ca22923878ccf71b2d1295",
   "source": "buildcraftrobotics/textures/items/hard_disk.png"
+ },
+ "buildcraftrobotics:redstone_board": {
+  "sha256": "f2adb3fa4c181fda052cd0849cb9fe5995ebdd91ee46bc9aca977622473397c6",
+  "source": "buildcraftrobotics/textures/items/board/clean.png"
  },
  "buildcraftrobotics:robot": {
   "sha256": "ede06eca1267422f9c5977b0c6d79863ca625ea889681f9afcad2321c6aa96d5",
@@ -366,6 +410,10 @@
  "buildcrafttransport:plug_blocker": {
   "sha256": "95a563677eea1eb723065dfcf27647ab63617712c092da46b104acb62563b4ed",
   "source": "buildcrafttransport/textures/pipes/plug.png"
+ },
+ "buildcrafttransport:plug_power_adaptor": {
+  "sha256": "ae7b8bd769afbac2c601d9a1a10ac8928f301b2a89d719b486f3d42f0722f079",
+  "source": "buildcrafttransport/textures/pipes/power_adapter.png"
  },
  "buildcrafttransport:quartz_fe": {
   "sha256": "1ac2a318da5b9237e7806b2e8ba8f16a4ec176f93347cf8c2d6579213db65a98",

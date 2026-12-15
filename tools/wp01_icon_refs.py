@@ -41,6 +41,13 @@ def bcce_texture(item):
     direct = bcce_png(item)
     if direct is not None:
         return direct
+    # Follow the original item -> block model chain before trying port aliases.
+    # WP23 relocates addons/filler_planner to block/filler_planner on import.
+    namespace, path = item.split(":")
+    for texture in model_textures(f"{namespace}:item/{path}", BCCE_SOURCE / "assets"):
+        found = bcce_png(texture)
+        if found is not None:
+            return found
     # A gear's and a brush's texture name is not the item id: its model says which it is.
     for model in named_models(item_definition(item) or {})[0]:
         for texture in model_textures(model):
