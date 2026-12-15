@@ -333,6 +333,38 @@ def panels(g,c):
                and ("north=true" in g.block(*q))==(i==3),[g.block(*p),g.block(*q)])
 
 
+def sections(g):
+    """单独的诊断窗口。按客户端输出的到达时间估计各段，异步日志有排队误差。"""
+    import time
+    from collections import Counter
+    rows=[]
+    with (E/"client.log").open("rb",buffering=0) as stream:
+        stream.seek(0,2)
+        assert "pipe_trace 40" in g.bc("pipe_trace")
+        deadline=time.monotonic()+3
+        buf=b""
+        while time.monotonic()<deadline:
+            data=stream.read(8192)
+            if not data:
+                continue
+            stamp=time.perf_counter_ns()
+            *lines,buf=(buf+data).split(b"\n")
+            for line in lines:
+                if b"pipe_trace " in line:
+                    rows.append((stamp,line.split(b"pipe_trace ")[-1].decode().strip()))
+    elapsed=Counter()
+    for (a,prev),(b,label) in zip(rows,rows[1:]):
+        if label=="start":
+            continue
+        key={"pull":"pulses","pulled":"extract"}.get(label,label)
+        elapsed[key]+=b-a
+    ticks=sum(label=="end" for _,label in rows)
+    data=dict(ticks=ticks,ms_per_tick={k:v/1e6/max(ticks,1) for k,v in elapsed.items()},rows=rows)
+    (E/"sections.json").write_text(json.dumps(data,indent=2)+"\n")
+    g.say(str(data["ms_per_tick"]))
+    return ticks
+
+
 def census(g):
     from collections import Counter
     raw=g.raw("entities",96)
@@ -404,6 +436,7 @@ def perf(g,c,diagnose=False):
                for e in (entities["start"],entities["end"])),entities)
         if diagnose:
             g.say(str(entities))
+            c.that("四十刻分段边界完整",sections(g)==40)
             # 仅诊断绘制争用。保持同一位置与工作负载，向天空看，结果不用于验收。
             g.raw("camera","pose",25,TOP+41,19,180,-90)
             sky=sample()

@@ -19,6 +19,7 @@ pub mod filtered;
 pub mod menu;
 pub mod plug;
 pub mod power;
+pub mod profile;
 pub mod sim;
 pub mod stripes;
 mod wire;
@@ -633,7 +634,9 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
 /// One level's tick: the pipes gone without their side effects spill, every pipe advances, the
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    profile::begin(host, name);
     plug::tick(host, level, name);
+    profile::mark(host, "pulses");
     let sleeping = with_known(name, |server, state| {
         if !server.gone.is_empty() || !server.sync.is_empty() || state.dirty
             || !state.wake_pending.is_empty() || !state.state_pending.is_empty() || !state.reconnect.is_empty()
@@ -646,6 +649,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         true
     }).unwrap_or(false);
     if sleeping {
+        profile::end(host);
         fluid::tick(host, level, name);
         power::tick(host, level, name);
         return;
@@ -701,7 +705,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         starts.append(&mut state.pulse_starts);
+        profile::mark(host, "prepare");
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
+        profile::mark(host, "transport");
         state.quiescent = state.net.pipes.values().all(|pipe| pipe.items.is_empty()
             && !matches!(pipe.kind, sim::STRIPES_ITEM | sim::OBSIDIAN_ITEM | sim::EMZULI_ITEM));
         for pos in state.net.pipes.iter_mut().filter_map(|(pos, pipe)| {
@@ -741,13 +747,16 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         state.wake_pending = queue.split_off(WAKES_A_TICK.min(queue.len()));
         wake_these = queue;
         state.idle += 1;
+        profile::mark(host, "schedule");
         if state.dirty && state.idle >= FLUSH_EVERY && world::save(host, &state.net) {
             state.dirty = false;
             state.idle = 0;
         }
+        profile::mark(host, "save");
         (Message::pack(host, &starts, FRAME_STARTS, false), writes, std::mem::take(&mut state.net.work), std::mem::take(&mut state.net.heads))
     })
     .unwrap_or_default();
+    profile::mark(host, "pack");
     for (pos, pipe) in state_writes {
         if !behaviour::store(host, level, pos, &pipe) {
             let _ = with_known(name, |_, state| state.state_pending.insert(pos));
@@ -776,6 +785,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.bytes_total += bytes * players.len().max(1);
         });
     }
+    profile::end(host);
 }
 
 /// The power an engine pushed into the wooden pipe at `pos` of `level`, spent at once on items
@@ -1449,7 +1459,9 @@ pub fn pulse(pipe: &mut plug::Pipe<'_>, single: bool) -> bool {
         let Some(name)=level_name(host,level) else{return false};
         let now=level.game_time(host).unwrap_or_default();
         return with_known(&name,|_,state|{
+            profile::mark(host, "pull");
             let left=state.net.powered(pos,now,MICRO,true,&mut world::World{host,level},&mut state.pulse_starts);
+            profile::mark(host, "pulled");
             if left==0 {state.dirty=true; state.quiescent=false;}
             left==0
         }).unwrap_or(false)
