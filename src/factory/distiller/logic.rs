@@ -92,6 +92,34 @@ impl AverageLong {
         self.average_raw / self.data.len() as i64
     }
 
+    fn runs(&self) -> Option<Vec<i32>> {
+        let mut words = Vec::new();
+        for run in self.data.chunk_by(|left, right| left == right) {
+            if words.len() + 2 >= AVERAGE_LENGTH * 2 {
+                return None;
+            }
+            words.extend([run.len() as i32, i32::try_from(run[0]).ok()?]);
+        }
+        Some(words)
+    }
+
+    fn from_runs(words: &[i32]) -> Option<Self> {
+        let mut average = Self::default();
+        let mut offset = 0;
+        let mut pairs = words.chunks_exact(2);
+        for pair in &mut pairs {
+            let count = usize::try_from(pair[0]).ok()?;
+            if count == 0 || count > AVERAGE_LENGTH - offset {
+                return None;
+            }
+            let value = i64::from(pair[1]);
+            average.data[offset..offset + count].fill(value);
+            average.average_raw += value * count as i64;
+            offset += count;
+        }
+        (offset == AVERAGE_LENGTH && pairs.remainder().is_empty()).then_some(average)
+    }
+
     pub fn to_i32s(&self) -> Vec<i32> {
         let mut out = Vec::with_capacity(self.data.len() * 2);
         for value in &self.data {
@@ -297,8 +325,9 @@ pub fn tick(
 }
 
 pub fn load_state(fields: &dyn SavedFields) -> DistillerState {
-    let mut average = fields.i32_array(POWER_AVERAGE_KEY)
-        .map(|words| AverageLong::from_i32s(&words))
+    let mut average = fields.i32_array("powerAvgRuns")
+        .and_then(|words| AverageLong::from_runs(&words))
+        .or_else(|| fields.i32_array(POWER_AVERAGE_KEY).map(|words| AverageLong::from_i32s(&words)))
         .unwrap_or_default();
     average.pos = fields.i64("powerAvgPos").unwrap_or(0).rem_euclid(AVERAGE_LENGTH as i64) as usize;
     average.tick_value = fields.i64("powerAvgPending").unwrap_or(0).max(0);
@@ -320,7 +349,11 @@ pub fn save_state(state: &DistillerState, fields: &mut dyn SavedFieldsMut) {
     fields.set_i64(DISTILL_POWER_KEY, state.distill_power);
     fields.set_string(RECIPE_KEY, &state.recipe_key);
     fields.set_i64(PENDING_REFUND_KEY, state.pending_refund);
-    fields.set_i32_array(POWER_AVERAGE_KEY, &state.average.to_i32s());
+    if let Some(words) = state.average.runs() {
+        fields.set_i32_array("powerAvgRuns", &words);
+    } else {
+        fields.set_i32_array(POWER_AVERAGE_KEY, &state.average.to_i32s());
+    }
     fields.set_i64("powerAvgPos", state.average.pos as i64);
     fields.set_i64("powerAvgPending", state.average.tick_value);
 }
@@ -547,5 +580,17 @@ mod tests {
         assert_eq!(loaded.pending_refund, 789);
         assert_eq!(loaded.recipe_key, "", "dynamic identities are cleared on load");
         assert_eq!(loaded.average.to_i32s(), state.average.to_i32s());
+        assert!(map.arrays.contains_key(POWER_AVERAGE_KEY));
+        let mut steady = DistillerState::default();
+        for _ in 0..73 {
+            steady.average.tick();
+            steady.average.push(MAX_MJ_PER_TICK);
+        }
+        let mut compact = Map::default();
+        save_state(&steady, &mut compact);
+        assert_eq!(compact.arrays["powerAvgRuns"].len(), 6);
+        assert_eq!(load_state(&compact), steady);
+        assert!(AverageLong::from_runs(&[101, 2]).is_none());
+        assert!(AverageLong::from_runs(&[100, 2, 1]).is_none());
     }
 }
