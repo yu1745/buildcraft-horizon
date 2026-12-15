@@ -74,6 +74,18 @@ pub fn draw_models<P: plug::Pluggable + ?Sized>(definition: &P, draw: &mut dyn B
     }
 }
 
+/// Draws one named pluggable model turned to `side`, for a pluggable whose look depends on its
+/// data (the robot station chooses one of three models).
+pub fn draw_model(draw: &mut dyn BlockEntityDrawContext, host: &dyn ClientHost, model: &str, side: usize) {
+    let resolved = MODELS.try_lock().ok().and_then(|kept| {
+        kept.as_ref().and_then(|models| models.get(&form_id(model, side)).copied().flatten())
+    });
+    let _ = host;
+    if let Some(resolved) = resolved {
+        let _ = draw.terrain_model(resolved, TerrainModelOptions::default());
+    }
+}
+
 /// A new level came up: nothing of the old one is drawn.
 pub fn reset() {
     let _ = CLIENT.try_lock().map(|mut client| client.clear());

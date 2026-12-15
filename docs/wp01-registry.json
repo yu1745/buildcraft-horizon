@@ -562,13 +562,13 @@
    "id": "buildcraftrobotics:robot",
    "owner": "26",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:robot_station",
    "owner": "26",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:redstone_board",
@@ -2592,9 +2592,12 @@
     "buildcraftrobotics:robot": 41,
     "buildcraftrobotics:redstone_board": 21
    },
-   "port_id": null,
-   "now": "无",
-   "expected": []
+   "port_id": "buildcraftrobotics:boards",
+   "now": "一致",
+   "expected": [
+    "buildcraftrobotics:robot",
+    "buildcraftrobotics:robot_station"
+   ]
   },
   {
    "id": "buildcraft:facades",
@@ -4466,7 +4469,7 @@
     "buildcraftsilicon:redstone_chipset/diamond",
     "buildcraftsilicon:redstone_crystal"
    ],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4503,7 +4506,7 @@
    "missing": [
     "buildcraftsilicon:redstone_chipset/gold"
    ],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7747,6 +7750,8 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:robot",
+   "buildcraftrobotics:robot_station",
    "buildcrafttransport:clay_fluid",
    "buildcrafttransport:clay_item",
    "buildcrafttransport:cobblestone_fluid",
@@ -7926,6 +7931,11 @@
      "buildcrafttransport:waterproof"
     ]
    },
+   "buildcraftrobotics:boards": {
+    "title": "itemGroup.buildcraft.boards",
+    "icon": "buildcraftrobotics:robot",
+    "items": []
+   },
    "buildcrafttransport:plugs": {
     "title": "itemGroup.buildcraft.plugs",
     "icon": "buildcrafttransport:plug_blocker",
@@ -7991,6 +8001,8 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftfactory:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",

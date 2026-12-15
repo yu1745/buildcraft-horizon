@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 99 |
+| 物品 | 186 | 101 |
 | 方块 | 66 | 9 |
-| 创造栏 | 6 | 3 |
-| 配方 | 325 | 67 |
+| 创造栏 | 6 | 4 |
+| 配方 | 325 | 69 |
 | 战利品表 | 32 | 8 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -65,7 +65,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 23 | — | — |
 | 24 | — | — |
 | 25 | — | — |
-| 26 | — | — |
+| 26 | 2/2 | — |
 | 27 | — | — |
 | 28 | — | — |
 | 29 | — | — |
@@ -168,8 +168,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:water_gel` | 18 | 无 | `BlockWaterGel` 归 18 |
 | `buildcraftfactory:gel` | 18 | 无 | 水凝胶的产物 |
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
-| `buildcraftrobotics:robot` | 26 | 无 |  |
-| `buildcraftrobotics:robot_station` | 26 | 无 |  |
+| `buildcraftrobotics:robot` | 26 | 已有 |  |
+| `buildcraftrobotics:robot_station` | 26 | 已有 |  |
 | `buildcraftrobotics:redstone_board` | 27 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
@@ -390,7 +390,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:boards`（itemGroup.buildcraft.boards）
 
-- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：无
+- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：一致（本移植的栏是 `buildcraftrobotics:boards`）
 
 - 1. `buildcraftrobotics:robot`（41 个变体），2. `buildcraftrobotics:redstone_board`（21 个变体），3. `buildcraftrobotics:robot_station`，4. `buildcraftrobotics:robot_processor`，5. `buildcraftrobotics:controller`，6. `buildcraftrobotics:hard_disk`
 
@@ -722,8 +722,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
 | `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/iron` |
 | `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
-| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/gold` |
+| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/gold` |
 | `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
