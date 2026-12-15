@@ -165,7 +165,59 @@ def well(g,c):
     c.that('稠液及其下方不挖',st['operations']==0 and st['paid']==0 and g.block((8,65,6)).startswith('minecraft:lava') and g.block((8,64,6))=='minecraft:stone',st)
 
 
-RUN={'smoke':smoke,'well':well,'pump':pump}
+GATE='buildcraftfactory:flood_gate'
+
+
+def gate(g,c):
+    g.new_world('wp15-gate')
+    p=(4,65,4)
+    power_pos=(5,65,4)
+    g.raw('fill',2,64,1,6,65,5,'minecraft:stone')
+    # 下、北两出口，北面下方和向北第二格均可继续填充
+    cells=[(4,64,4),(4,65,3),(4,64,3),(4,65,2)]
+    for q in cells:
+        g.set(q,AIR)
+    g.set(p,GATE)
+    g.set(power_pos,'minecraft:redstone_block')
+    g.set((4,65,5),AIR)
+    g.stand(4,64,7)
+    g.give('buildcraftcore:wrench')
+    c.aimed('扳手瞄准南面',p)
+    g.raw('mouse','right','click')
+    g.wait(4)
+    closed=miner(g,p)
+    c.that('南面单独关闭',closed['open']==53,closed)
+    scene(g,'gate',(6,67,8),(4.5,65.5,4.5))
+    for i in range(2):
+        g.give('minecraft:water_bucket')
+        c.aimed('对准关闭面送入一桶水',p)
+        g.raw('mouse','right','click')
+        g.wait(4)
+        c.that(f'第{i+1}桶进入闸门',api.contents(g,p)[0]['tank']==(WATER,1000*(i+1),2000))
+    g.wait(40)
+    c.that('红石暂停世界填充',miner(g,p)['operations']==0 and all(g.block(q)==AIR for q in cells))
+    g.set(power_pos,'minecraft:stone')
+    g.wait(52)
+    trace=miner(g,p)['trace']
+    c.that('近端按下北顺序放置', [t[1:] for t in trace]==cells[:2],trace)
+    c.that('每十六有效刻一桶',len(trace)==2 and trace[1][0]-trace[0][0]==16,trace)
+    for i in range(2):
+        g.give('minecraft:water_bucket')
+        c.aimed('补给时瞄准闸门',p)
+        g.raw('mouse','right','click')
+        g.wait(4)
+    g.wait(38)
+    trace=miner(g,p)['trace']
+    c.that('经同类流体向外填充', [t[1:] for t in trace]==cells and all(g.block(q).startswith(WATER) for q in cells),trace)
+    c.that('闸门无余量',api.contents(g,p)[0]['tank'][1]==0)
+    g.give('buildcraftcore:wrench')
+    c.aimed('再次瞄准南面',p)
+    g.raw('mouse','right','click')
+    g.wait(4)
+    c.that('扳手重新打开南面',miner(g,p)['open']==61)
+
+
+RUN={'smoke':smoke,'gate':gate,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')

@@ -108,3 +108,38 @@ fn descent() {
         None
     );
 }
+#[path = "../src/factory/pump/fill.rs"]
+mod fill;
+#[test]
+fn flood() {
+    use fill::*;
+    let mut g = Fill::default();
+    let mut map = std::collections::BTreeMap::new();
+    let at = [0, 0, 0];
+    let cells = [
+        [0, -1, 0],
+        [0, 0, -1],
+        [1, 0, 0],
+        [0, -1, -1],
+        [0, 0, -2],
+        [1, 0, -1],
+    ];
+    for p in cells {
+        map.insert(p, Air);
+    }
+    assert_eq!(toggle(0, 1), 0);
+    assert_eq!(toggle(toggle(0, 2), 2), 0);
+    let mut trace = vec![];
+    for t in 1..=112 {
+        if let Some(q) = g.next(at, WATER, 0, false, &|p| {
+            map.get(&p).copied().unwrap_or(Solid)
+        }) {
+            trace.push(q);
+            assert_eq!(t, 16 * (trace.len() + 1));
+            map.insert(q, Source(WATER));
+            g.reset();
+        }
+    }
+    assert_eq!(trace, cells);
+    assert_eq!(g.next(at, WATER, OPEN, false, &|_| Air), None);
+}

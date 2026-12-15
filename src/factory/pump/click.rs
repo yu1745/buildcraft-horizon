@@ -21,6 +21,21 @@ pub fn click(side: HostSide<'_>, e: &mut RightClickBlockEvent<'_>) -> Flow {
         return Flow::Continue;
     };
     let k = KEYS.get().unwrap();
+    if st.block() == k[4] && crate::core::wrench::is_wrench(h, stack) {
+        if let HostSide::Server(h) = side
+            && let Some(i) = crate::util::NORMAL.iter().position(|v| *v == c.hit.face)
+            && i != 1
+        {
+            let mut s = (*MINERS.read(h, c.pos)).clone();
+            s.closed = fill::toggle(s.closed, i);
+            MINERS.put(h.dimension(), c.pos, s);
+            hot::miner_save(h, true);
+        }
+        *e.use_block = TriState::False;
+        *e.use_item = TriState::False;
+        *e.cancellation_result = InteractionResult::Success;
+        return Flow::Cancel;
+    }
     if ![k[0], k[3]].contains(&st.block()) {
         return Flow::Continue;
     }

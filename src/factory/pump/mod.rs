@@ -1,3 +1,6 @@
+mod fill;
+mod gate;
+use gate::GATE;
 mod shaft;
 mod well;
 use well::WELL;
@@ -21,7 +24,7 @@ const PUMP: &str = "buildcraftfactory:pump";
 const TUBE: &str = "buildcraftfactory:tube";
 const AIR: &str = "minecraft:air";
 
-static KEYS: OnceLock<[BlockKey; 4]> = OnceLock::new();
+static KEYS: OnceLock<[BlockKey; 5]> = OnceLock::new();
 pub(super) static STATE: AttachmentType<State> = AttachmentType {
     namespace: "buildcraftfactory",
     name: "miner_state",
@@ -62,6 +65,8 @@ impl MjHandler for Receiver {
 #[derive(Default)]
 struct Job {
     well: bool,
+    gate: bool,
+    fill: fill::Fill,
     graph: Graph,
     started: bool,
     retry: i64,
@@ -79,14 +84,12 @@ impl Job {
 type Jobs = BTreeMap<Pos, Job>;
 static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<Pos>>>> = LazyLock::new(Default::default);
 static JOBS: LazyLock<Mutex<BTreeMap<String, Jobs>>> = LazyLock::new(Default::default);
-fn add(name: &str, p: Pos, well: bool) {
-    JOBS.lock()
-        .unwrap()
-        .entry(name.into())
-        .or_default()
-        .entry(p)
-        .or_default()
-        .well = well;
+fn add(name: &str, p: Pos, b: BlockKey) {
+    let mut jobs = JOBS.lock().unwrap();
+    let job = jobs.entry(name.into()).or_default().entry(p).or_default();
+    let k = KEYS.get().unwrap();
+    job.well = b == k[3];
+    job.gate = b == k[4];
 }
 struct Entity;
 #[mod_api::horizon_part]
@@ -100,16 +103,22 @@ impl BlockEntityPart for Entity {
         {
             hot::miner_restore(h, e.entity, p);
             if let Some(l) = e.entity.level(h) {
-                add(&name, p, l.block(h, p) == Some(KEYS.get().unwrap()[3]));
+                if let Some(b) = l.block(h, p) {
+                    add(&name, p, b);
+                }
             }
         }
     }
     fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
-        render::submit(h, e);
+        if e.state.block() == KEYS.get().unwrap()[4] {
+            gate::draw(e)
+        } else {
+            render::submit(h, e)
+        }
     }
     fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut n = Compound::new();
-        for key in ["Len", "Power"] {
+        for key in ["Len", "Power", "Closed"] {
             if let Some(v) = e.entity.nbt.get(&key.into()) {
                 n.insert(key.into(), v.clone());
             }
@@ -126,7 +135,13 @@ impl BlockEntityPart for Entity {
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let b = r.block_key(PUMP);
-    let _ = KEYS.set([b, r.block_key(TUBE), r.block_key(AIR), r.block_key(WELL)]);
+    let _ = KEYS.set([
+        b,
+        r.block_key(TUBE),
+        r.block_key(AIR),
+        r.block_key(WELL),
+        r.block_key(GATE),
+    ]);
     let mut fluids = vec![
         (r.block_key(WATER), WATER),
         (r.block_key("minecraft:lava"), "minecraft:lava"),
@@ -136,6 +151,16 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         fluids.push((r.block_key(id), id));
     }
     let _ = FLUIDS_BY_BLOCK.set(fluids);
+    let g = r.block_key(GATE);
+    let kg = r.block_entity_type("flood_gate").blocks(&[GATE]).build();
+    r.block_entity_part(&kg, Entity)
+        .map_err(|e| format!("{e:?}"))?;
+    store::declare(
+        r,
+        kg,
+        g,
+        MachineSpec::new(vec![TankSpec::new("tank", 2000)]),
+    );
     let w = r.block_key(WELL);
     let kw = r.block_entity_type("mining_well").blocks(&[WELL]).build();
     r.block_entity_part(&kw, Entity)
@@ -159,13 +184,13 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     Ok(())
 }
 pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
-    let Some(&[b, _, _, w]) = KEYS.get() else {
+    let Some(&[b, _, _, w, g]) = KEYS.get() else {
         return;
     };
     if old.block() == new.block() {
         return;
     }
-    if [b, w].contains(&old.block()) {
+    if [b, w, g].contains(&old.block()) {
         hot::miner_removed(name, p);
         CLEANUP
             .lock()
@@ -177,8 +202,8 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
             m.remove(&p);
         }
     }
-    if [b, w].contains(&new.block()) {
-        add(name, p, new.block() == w)
+    if [b, w, g].contains(&new.block()) {
+        add(name, p, new.block())
     }
 }
 pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
@@ -381,9 +406,26 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
     for (&p, j) in &mut jobs {
         let before = MINERS.read(h, p);
         let mut s = (*before).clone();
-        if crate::util::property(h, l, p, "redstone_module").as_deref() == Some("true")
+        if !j.gate
+            && crate::util::property(h, l, p, "redstone_module").as_deref() == Some("true")
             && !l.has_neighbor_signal(h, p)
         {
+            continue;
+        }
+        if j.gate {
+            gate::step(h, l, p, j, &mut s, time);
+            if j.visual != Some((0, s.closed as i32))
+                && let Some(be) = h.block_entity(l, p)
+                && be.merge_data(
+                    h,
+                    Compound::from([("Closed".into(), Tag::Int(s.closed as i32))]),
+                ) == Ok(true)
+            {
+                j.visual = Some((0, s.closed as i32));
+            }
+            if s != *before {
+                MINERS.put(h.dimension(), p, s);
+            }
             continue;
         }
         if j.well {
@@ -423,10 +465,10 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
 }
 pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
     let l = h.level(h.dimension()).ok_or("维度")?;
-    if !l
-        .block(h, p)
-        .is_some_and(|b| KEYS.get().is_some_and(|k| b == k[0] || b == k[3]))
-    {
+    if !l.block(h, p).is_some_and(|b| {
+        KEYS.get()
+            .is_some_and(|k| b == k[0] || b == k[3] || b == k[4])
+    }) {
         return Err("未找到机器".into());
     }
     let s = MINERS.read(h, p);
@@ -445,13 +487,14 @@ pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
         })
         .unwrap_or_default();
     Ok(format!(
-        "energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} trace={trace}",
+        "energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} open={} trace={trace}",
         s.energy,
         s.progress,
         s.paid,
         s.received,
         s.operations,
         s.len,
-        l.game_time(h).unwrap_or(0)
+        l.game_time(h).unwrap_or(0),
+        fill::OPEN ^ s.closed
     ))
 }

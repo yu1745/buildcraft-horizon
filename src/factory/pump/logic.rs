@@ -194,6 +194,7 @@ impl Graph {
 }
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct State {
+    pub closed: u8,
     pub energy: i64,
     pub progress: i64,
     pub len: i32,
@@ -204,7 +205,7 @@ pub struct State {
 }
 impl State {
     pub fn receive(&mut self, capacity: i64, n: i64) -> i64 {
-        let got = n.clamp(0, capacity - self.energy);
+        let got = n.clamp(0, (capacity - self.energy).max(0));
         self.energy += got;
         self.received = self.received.saturating_add(got);
         got
@@ -228,6 +229,7 @@ impl State {
             self.paid,
             self.received,
             self.operations,
+            self.closed as i64,
         ];
         if let Some(p) = self.target {
             v.extend(p.map(i64::from))
@@ -235,10 +237,11 @@ impl State {
         v
     }
     pub fn unpack(v: &[i64]) -> Self {
-        let &[e, p, l, paid, received, operations, ref tail @ ..] = v else {
+        let &[e, p, l, paid, received, operations, closed, ref tail @ ..] = v else {
             return Self::default();
         };
         Self {
+            closed: closed as u8 & 61,
             energy: e.clamp(0, 500_000_000),
             progress: p.max(0),
             len: l.clamp(0, 4096) as i32,
