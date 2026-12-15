@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 pub const BLOCK: &str = "buildcraftrobotics:robot_processor";
 const DISK: &str = "buildcraftrobotics:hard_disk";
 const BOARD: &str = "buildcraftrobotics:redstone_board";
-const CONTROL: &str = "buildcraftrobotics:controller";
+pub const CONTROL: &str = "buildcraftrobotics:controller";
 static HDD: OnceLock<ItemKey> = OnceLock::new();
 fn disk(stack: &ItemStack) -> bool {
     HDD.get() == Some(&stack.item()) && stack.count() == 1
@@ -93,7 +93,7 @@ impl BlockEntityPart for Contents {
     }
     fn block_entity_tick(&self, h: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
-        let stored = match event.entity.nbt.get(&BATTERY.into()) {
+        let mut stored = match event.entity.nbt.get(&BATTERY.into()) {
             Some(Tag::Compound(b)) => crate::util::long(b, "stored").clamp(0, CAPACITY),
             _ => 0,
         };
@@ -110,12 +110,49 @@ impl BlockEntityPart for Contents {
                     if changed {
                         *event.reply = BlockEntityTickReply::Changed
                     }
-                    if stored >= 8_000_000 { 2 } else { 1 }
+                    let dim = h.dimension();
+                    let links = linked(stack, &dim);
+                    let count = links
+                        .iter()
+                        .filter(|&&id| super::entity::loaded_in(&dim, id).is_some())
+                        .count() as i64;
+                    let need = 8_000_000 + count * 2_000_000;
+                    if stored >= need {
+                        if count > 0 {
+                            stored -= need;
+                            if let Some(Tag::Compound(battery)) =
+                                event.entity.nbt.get_mut(&BATTERY.into())
+                            {
+                                battery.insert("stored".into(), Tag::Long(stored));
+                                *event.reply = BlockEntityTickReply::Changed;
+                            }
+                        }
+                        2
+                    } else {
+                        1
+                    }
                 }
             }
         } else {
             0
         };
+        let was_active = event.entity.data.first() == Some(&2);
+        if was_active != (status == 2)
+            && let Some(l) = h.level(&h.dimension())
+            && let Some(state) = l.block_state(&*h, event.pos)
+            && let Ok(next) = state.with(
+                &h.block_states(),
+                "active",
+                if status == 2 { "true" } else { "false" },
+            )
+        {
+            let _ = l.set_block(
+                h,
+                event.pos,
+                next,
+                BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE,
+            );
+        }
         let data = [status, (stored * 88 / CAPACITY) as i32];
         if event.entity.data.as_slice() != data {
             event.entity.data = data.to_vec();
@@ -273,7 +310,16 @@ impl ItemPart for Controller {
         }
         let level = player.level(&*h)?;
         if level.block_state(&*h, click.pos)?.block().id(&*h) != BLOCK {
-            return None;
+            let face = crate::transport::plug::face_of(click.hit.face)?;
+            let fittings = crate::transport::plug::fittings(&h.dimension(), click.pos)?;
+            if fittings.plugs[face].as_ref()?.def.id() != super::station::ID {
+                return None;
+            }
+            return Some(link(
+                h,
+                event.stack,
+                Link::Station(packed(click.pos), face as i32),
+            ));
         }
         let mut data = crate::core::data::custom_data(event.stack);
         data.insert("dimension".into(), Tag::String(h.dimension().into()));
@@ -367,4 +413,108 @@ impl ItemPart for Install {
         }
         Some(InteractionResult::Success)
     }
+}
+
+fn linked(stack: &ItemStack, dim: &str) -> Vec<i64> {
+    let tag = crate::core::data::custom_data(stack);
+    if let Some(Tag::Compound(media)) = tag.get(&DISK_DATA.into())
+        && matches!(media.get(&"dimension".into()),Some(Tag::String(s)) if s.to_string_lossy()==dim)
+        && let Some(Tag::LongArray(ids)) = media.get(&"linkedRobots".into())
+    {
+        return ids.iter().take(16).copied().collect();
+    }
+    Vec::new()
+}
+pub enum Link {
+    Robot(i64),
+    Station(i64, i32),
+}
+pub fn link(h: &mut dyn ServerHost, control: &ItemStack, link: Link) -> InteractionResult {
+    if try_link(h, control, link).is_some() {
+        InteractionResult::Success
+    } else {
+        InteractionResult::Fail
+    }
+}
+fn try_link(h: &mut dyn ServerHost, control: &ItemStack, link: Link) -> Option<()> {
+    let dim = h.dimension();
+    let data = crate::core::data::custom_data(control);
+    let Tag::String(d) = data.get(&"dimension".into())? else {
+        return None;
+    };
+    let Tag::Long(n) = data.get(&"block".into())? else {
+        return None;
+    };
+    let pos = unpack(*n);
+    let level = h.level(&dim)?;
+    if d.to_string_lossy() != dim
+        || !level.is_loaded(&*h, pos)
+        || level.block_state(&*h, pos)?.block().id(&*h) != BLOCK
+    {
+        return None;
+    }
+    let entity = h.block_entity(level, pos)?;
+    let saved = entity.data(&*h)?;
+    let Tag::Compound(battery) = saved.get(&BATTERY.into())? else {
+        return None;
+    };
+    let cap = level.capability(h, &ITEMS, pos, None)?;
+    let original = cap.resource(h, 0)?;
+    let stack = original.to_stack(1)?;
+    if !disk(&stack) || crate::util::long(battery, "stored") < 8_000_000 {
+        return None;
+    }
+    let mut tag = crate::core::data::custom_data(&stack);
+    let Tag::Compound(media) = tag.get_mut(&DISK_DATA.into())? else {
+        return None;
+    };
+    if crate::util::long(media, "format") != 1
+        || !matches!(media.get(&"dimension".into()),Some(Tag::String(s)) if s.to_string_lossy()==dim)
+    {
+        return None;
+    }
+    match link {
+        Link::Robot(id) => {
+            let mut ids = linked(&stack, &dim);
+            if id <= 0 || id == i64::MAX || ids.len() >= 16 || ids.contains(&id) {
+                return None;
+            }
+            ids.push(id);
+            media.insert("linkedRobots".into(), Tag::LongArray(ids));
+        }
+        Link::Station(pos, side) => {
+            let mut stations = match media.get(&"linkedStations".into()) {
+                Some(Tag::LongArray(v)) => v.clone(),
+                None => vec![],
+                _ => return None,
+            };
+            let mut sides = match media.get(&"linkedStationSides".into()) {
+                Some(Tag::IntArray(v)) => v.clone(),
+                None => vec![],
+                _ => return None,
+            };
+            if stations.len() != sides.len()
+                || stations.len() >= 64
+                || stations
+                    .iter()
+                    .zip(&sides)
+                    .any(|(&p, &s)| (p, s) == (pos, side))
+            {
+                return None;
+            }
+            stations.push(pos);
+            sides.push(side);
+            media.insert("linkedStations".into(), Tag::LongArray(stations));
+            media.insert("linkedStationSides".into(), Tag::IntArray(sides));
+        }
+    }
+    let next = crate::core::data::stack_with_data(&*h, &stack, tag, None)?;
+    let next = ItemResource::of(&next);
+    h.transaction(|h, tx| {
+        if cap.extract(h, tx, 0, &original, 1) != 1 || cap.insert(h, tx, 0, &next, 1) != 1 {
+            return Err(());
+        }
+        Ok(())
+    })
+    .ok()
 }

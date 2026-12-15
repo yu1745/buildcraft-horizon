@@ -1846,7 +1846,7 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
         HostSide::Client(client) => {
             let player = client.local_player()?;
             if player.entity().is_shift_key_down(&*client) == Some(true)
-                && crate::core::wrench::is_wrench(&*client, stack)
+                && (crate::core::wrench::is_wrench(&*client, stack) || stack.item().id(&*client)==super::processor::CONTROL)
             {
                 Some(InteractionResult::Success)
             } else if is_wearable(&*client, stack) {
@@ -1858,6 +1858,12 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
         HostSide::Server(server) => {
             let player = server.players().acting_player()?;
             let entity = u32::try_from(event.entity).ok().and_then(|id| server.entity(id))?;
+            if player.entity().is_shift_key_down(&*server) == Some(true)
+                && stack.item().id(&*server)==super::processor::CONTROL {
+                let state = state_of_in(server, event.dimension, entity)?;
+                if !can_manage(&state, &*server, player) { return Some(InteractionResult::Fail); }
+                return Some(super::processor::link(server, stack, super::processor::Link::Robot(state.robot_id)));
+            }
             if player.entity().is_shift_key_down(&*server) == Some(true)
                 && crate::core::wrench::is_wrench(&*server, stack)
             {
