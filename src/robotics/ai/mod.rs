@@ -153,6 +153,9 @@ pub struct Input {
     pub docked: bool,
 }
 impl Worker {
+    pub fn ready(&self, leases: &Leases) -> bool {
+        self.cooldown == 0 || self.blocked.is_some_and(|(p, _)| !leases.0.contains_key(&p))
+    }
     pub fn reset_path(&mut self) {
         self.path.clear();
         self.search = None;

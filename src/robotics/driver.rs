@@ -433,6 +433,7 @@ pub fn tick(
     e: EntityRef,
     s: &mut RobotState,
     dirty: &mut bool,
+    parked: &mut u8,
 ) -> Option<Effect> {
     let station = s.linked_station?;
     let board = board_by_id(&s.board_id).key;
@@ -496,10 +497,16 @@ pub fn tick(
         && docked
         && !s.job.returning
     {
-        if (now + i64::from(id)) % 40 != 0 {
+        let phase = (now + i64::from(id)).rem_euclid(40) as u8;
+        let item = (phase == 0).then(|| equip(h, l, station.pos, board)).flatten();
+        if item.is_none() {
+            if s.ticks_charging == 0 && s.battery.stored <= s.battery.capacity.saturating_mul(2)
+                && s.job.work.is_none() && s.target.is_none() {
+                *parked = 39 - phase;
+            }
             return None;
         }
-        s.item_in_use = Some(equip(h, l, station.pos, board)?);
+        s.item_in_use = item;
         *dirty = true;
     }
     if !s.job.returning
@@ -562,7 +569,8 @@ pub fn tick(
     };
     // Remove runtime state before host calls, which can re-enter hooks.
     let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
-    if !s.job.returning && s.job.work.is_none() && board != "picker" {
+    if !s.job.returning && s.job.work.is_none() && board != "picker"
+        && fleet.workers.get(&id).is_none_or(|w| w.ready(&fleet.leases)) {
         fleet.budget.publish(
             now,
             id,

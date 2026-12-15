@@ -608,6 +608,7 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
             apply_nbt_diff(&mut base, &seen, &now);
             let state = decode_state(&*host, &base);
             if encode_state(&*host, &state) != encode_state(&*host, &hot.state) {
+                hot.parked = 0;
                 hot.state = state;
                 hot.wearables = wearables_meta(&*host, &hot.state);
                 sync_view(host, &mut hot);
@@ -620,6 +621,9 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn mark_touched(entity: EntityRef) {
+    if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
+        hot.parked = 0;
+    }
     if let Ok(mut touched) = TOUCHED.lock() {
         touched.insert(entity.id());
     }
@@ -650,6 +654,8 @@ struct LiveRobot {
     /// The BCCE keys last seen in the entity's own NBT (`/data merge` writes there).
     nbt_seen: Option<Compound>,
     dirty: bool,
+    // 普通容器没有统一的变更通知，按原取工具的时点唤醒。
+    parked: u8,
 }
 
 /// The BCCE robot keys in an entity's save NBT. `/data merge entity` changes these; `/data get`
@@ -846,6 +852,7 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
         view: None,
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
+        parked: 0,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1092,6 +1099,7 @@ pub fn with_state_in<R>(
         hot.wearables = wearables_meta(&*host, &hot.state);
         hot.dirty = false;
     }
+    hot.parked = 0;
     let before_view = view_of(&hot.state);
     let prior_home = hot.state.linked_station;
     let answer = edit(&mut hot.state);
@@ -1467,6 +1475,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
         view: None,
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
+        parked: 0,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1522,6 +1531,17 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
     super::profile::mark(host,"begin");
     event.cancelled = true;
     let id = event.entity;
+    let parked = robots().lock().unwrap().get_mut(&id).is_some_and(|hot| {
+        if hot.parked == 0 || hot.dimension != event.dimension {
+            return false;
+        }
+        hot.parked -= 1;
+        true
+    });
+    if parked {
+        super::profile::mark(host,"end");
+        return Flow::Cancel;
+    }
     let Some(entity) = host.entity(id) else {
         return Flow::Cancel;
     };
@@ -1565,7 +1585,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
 
     super::profile::mark(host,"prepare");
     let effect = if hot.state.linked_station.is_some_and(|key| station_is_bound(host,&dimension,key,hot.state.robot_id)) {
-        super::driver::tick(host,&dimension,entity,&mut hot.state,&mut hot.dirty)
+        super::driver::tick(host,&dimension,entity,&mut hot.state,&mut hot.dirty,&mut hot.parked)
     } else { None };
     super::profile::mark(host,"ai");
     let docked_here = hot
