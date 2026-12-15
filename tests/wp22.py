@@ -279,8 +279,10 @@ def dimensions(g,c):
     base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:overworld')
     c.that('主世界未被同坐标覆盖',state(g)==original and original.get('lo')==[-5,Y,0],(original,state(g)))
 
-def window(g):
-    cost=base.server_tick_cost(base.perf_session(g,80))
+def window(g,name):
+    report=base.perf_session(g,80)
+    (E/(name+'.txt')).write_text(report+'\n')
+    cost=base.server_tick_cost(report)
     if cost['running'] or not cost['ticks'] or not cost['hooks']: raise AssertionError(cost)
     return cost['ms_per_tick']
 
@@ -297,15 +299,22 @@ def perf(g,c):
     eye=(-14,Y+35,-18);target=(30,Y,30)
     base.camera_pose(g,eye,target)
     g.steady()
-    empty=[window(g) for _ in range(3)]
-    g.raw('camera','off')
-    mark(g,c,64,64)
-    machine(g,c)
-    if state(g)['hi']!=[63,Y+4,63]:raise AssertionError(state(g))
-    c.that('围成 64×64',state(g)['hi']==[63,Y+4,63],state(g))
-    wait_state(g,lambda v:v.get('kind')==2)
-    base.camera_pose(g,eye,target)
-    idle=[window(g) for _ in range(3)]
+    empty=[];idle=[]
+    for i in range(3):
+        c.that(f'第 {i+1} 组空场',g.block(*AT)=='minecraft:air' and 'chunks=[]' in g.bc('chunk','list'))
+        empty.append(window(g,f'empty-{i+1}'))
+        g.raw('camera','off')
+        mark(g,c,64,64)
+        machine(g,c)
+        if state(g)['hi']!=[63,Y+4,63]:raise AssertionError(state(g))
+        c.that(f'第 {i+1} 组围成 64×64',state(g)['hi']==[63,Y+4,63],state(g))
+        start=wait_state(g,lambda v:v.get('kind')==2)
+        base.camera_pose(g,eye,target)
+        idle.append(window(g,f'idle-{i+1}'))
+        c.that(f'第 {i+1} 组断电未施工',start['battery']==0 and start['spent']==0 and start==state(g),start)
+        if i<2:
+            g.set(*AT,'minecraft:air')
+            base.wait_for(g,lambda:'chunks=[]' in g.bc('chunk','list'))
     g.set(*BOX,'minecraft:chest')
     power(g)
     g.set(0,Y,-2,'buildcraftcore:engine[type=creative,facing=south]')
@@ -318,7 +327,7 @@ def perf(g,c):
     full=[];frames=[]
     for i in range(3):
         start=state(g)
-        full.append(window(g))
+        full.append(window(g,f'full-{i+1}'))
         frames.append(g.bench(4)['frame_p95_ms'])
         end=state(g)
         c.that(f'满速窗口 {i+1} 实际挖掘',min(start['battery'],end['battery'])>=12000000000 and end['mined']>start['mined'] and end['phase']==2,(start,end))
