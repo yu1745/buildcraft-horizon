@@ -56,15 +56,17 @@ fn place(
 }
 
 /// 用宿主记录每个钩子的单次最大值。结构工作线程是否进入该记录由宿主决定。
-pub fn trace(host: &mut dyn ServerHost, start: bool) -> Result<String, String> {
-    if start {
+pub fn trace(host: &mut dyn ServerHost, action: Option<&str>) -> Result<String, String> {
+    if action == Some("start") {
         return host
             .event_trace_start(None, 4096)
             .map(|_| "started".to_owned())
             .map_err(|e| format!("{e:?}"));
     }
     let entries = host.event_trace_take();
-    host.event_trace_stop();
+    if action != Some("take") {
+        host.event_trace_stop();
+    }
     let mut peaks = std::collections::BTreeMap::new();
     for row in &entries {
         if row.mod_id == "buildcraft" {

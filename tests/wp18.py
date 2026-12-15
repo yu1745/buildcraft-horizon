@@ -300,11 +300,12 @@ def performance(g):
     assert statistics.median(data["stock"]) <= statistics.median(data["off"]) * 1.10, data
 
 
-def trace(g):
-    line = g.command("bc oiltrace stop")[-1]
+def trace(g, stop=True):
+    line = g.command("bc oiltrace stop" if stop else "bc oiltrace take")[-1]
     calls = int(re.search(r"calls=(\d+)", line)[1])
     peaks = json.loads(line.split("peaks_ns=")[1])
-    g.say(str(peaks))
+    if stop:
+        g.say(str(peaks))
     assert 0 < calls < 4096 and 0 < max(peaks.values()) < 50_000_000, line
     return peaks
 
@@ -425,9 +426,15 @@ def gel(g):
     g.shot("凝胶初态.png")
     assert g.command("bc oiltrace start")[-1] == "started"
     g.command("gamerule minecraft:random_tick_speed 512")
-    g.wait(4)
-    assert "random_tick" in trace(g)
-    g.wait(196)
+    # 首次随机刻没有固定相位。连续读取并清空缓冲区，逐窗检查上限，覆盖原有的 200 刻。
+    peaks = {}
+    for i in range(100):
+        g.wait(2)
+        for hook, value in trace(g, stop=i == 99).items():
+            peaks[hook] = max(peaks.get(hook, 0), value)
+    dump("凝胶峰值纳秒", peaks)
+    g.say(str(peaks))
+    assert "random_tick" in peaks
     g.command("gamerule minecraft:random_tick_speed 0")
     cells = g.scan(7, 180, 4, 9, 180, 6)
     g.say(str(cells))
