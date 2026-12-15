@@ -1105,6 +1105,26 @@ fn robot_cargo_and_requirement_merging_handle_split_stacks() {
 }
 
 #[test]
+fn asymmetric_boxes_shift_past_builder_and_skip_overlapping_path_steps() {
+    let low = [-7, 4, 9];
+    let size = [4, 2, 7];
+    let builder = [-6, 5, 13];
+    assert_eq!(task::shift_off_builder(low, size, builder, [1, 0, 0]), [-5, 4, 9]);
+    assert_eq!(task::shift_off_builder(low, size, builder, [0, 0, -1]), [-7, 4, 6]);
+    assert_eq!(task::shift_off_builder(low, size, [-6, 6, 13], [0, 0, -1]), low);
+    let boxes = [
+        (low, [-4, 5, 15]),
+        ([-4, 5, 15], [-1, 6, 21]),
+        ([-5, 4, 16], [-2, 5, 22]),
+        ([-4, 6, 18], [-1, 7, 24]),
+    ];
+    assert_eq!(task::next_disjoint_base(&boxes, 0), Some(2));
+    assert_eq!(task::next_disjoint_base(&boxes, 1), None);
+    assert_eq!(task::next_disjoint_base(&boxes, 2), Some(3));
+    assert_eq!(task::next_disjoint_base(&boxes, 3), None);
+}
+
+#[test]
 fn sliced_orders_match_full_sorts_and_emit_bounded_slices() {
     let mut positions = Vec::new();
     for y in 0..17 {
