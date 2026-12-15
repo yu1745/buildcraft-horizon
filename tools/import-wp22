@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 资源生成采石场及框架。"""
+
+from pathlib import Path
+import json, shutil, subprocess
+
+root = Path(__file__).resolve().parents[1]
+src = (
+    Path(subprocess.check_output(["python3", "-B", root / "tools/bcce_source.py"], text=True).strip())
+    / "src/main/resources"
+)
+a = Path("assets/buildcraftbuilders")
+d = Path("data/buildcraftbuilders")
+
+
+def write(path, obj):
+    out = root / path
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
+
+
+def copy(path):
+    (root / path).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src / path, root / path)
+
+
+for block in ["frame", "quarry"]:
+    copy(a / f"blockstates/{block}.json")
+    for f in (src / a / "textures/blocks" / block).rglob("*.png"):
+        copy(f.relative_to(src))
+for name in ["quarry", "quarry_redstone", "frame/base", "frame/connection"]:
+    copy(a / f"models/block/{name}.json")
+copy(a / "models/item/quarry.json")
+write(
+    a / "items/quarry.json", {"model": {"type": "minecraft:model", "model": "buildcraftbuilders:item/quarry"}}
+)
+for kind in ["block", "item"]:
+    obj = json.loads(
+        (root / d / f"horizon/{kind}/builder.json")
+        .read_text()
+        .replace("builders:builder", "builders:quarry")
+        .replace("builders.builder", "builders.quarry")
+    )
+    if kind == "block":
+        del obj["state_properties"]["snapshot_type"], obj["default_state"]["snapshot_type"]
+        obj["properties"].update(hardness=5, requires_tool=True)
+    else:
+        obj["components"]["minecraft:enchantable"] = {"value": 10}
+    write(d / f"horizon/{kind}/quarry.json", obj)
+dirs = ["down", "up", "north", "south", "west", "east"]
+props = ["connected_" + n for n in dirs] + ["waterlogged"]
+shapes = {}
+for mask in range(64):
+    boxes = [[0.25, 0.25, 0.25, 0.75, 0.75, 0.75]]
+    for i, axis in enumerate([1, 1, 2, 2, 0, 0]):
+        if mask >> i & 1:
+            box = boxes[0].copy()
+            box[axis] = 0.75 if i % 2 else 0
+            box[axis + 3] = 1 if i % 2 else 0.25
+            boxes.append(box)
+    shapes[",".join(str(bool(mask >> i & 1)).lower() for i, key in enumerate(props[:-1]))] = boxes
+shapes = {"properties": props[:-1], "values": shapes}
+write(
+    d / "horizon/block/frame.json",
+    dict(
+        template="minecraft:iron_block",
+        item=False,
+        properties=dict(hardness=0.25, explosion_resistance=3.0, occludes=False, requires_tool=False),
+        state_properties={p: {"type": "boolean"} for p in props},
+        default_state={p: "false" for p in props},
+        shapes=shapes,
+        collision_shapes=shapes,
+    ),
+)
+# 预先横向平铺，长梁每 64 格只交四个侧面。
+from PIL import Image
+
+for dest, source in [("gantry", "frame/default"), ("stripes", "")]:
+    srcfile = (
+        root / a / "textures/blocks" / f"{source}.png"
+        if source
+        else root / "assets/buildcraftcore/textures/block/lasers/stripes_write.png"
+    )
+    tile = Image.open(srcfile).convert("RGBA")
+    out = Image.new("RGBA", (tile.width * 64, tile.height))
+    for i in range(64):
+        out.paste(tile, (i * tile.width, 0))
+    path = root / a / f"textures/block/quarry/{dest}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out.save(path)
+import sys
+
+sys.dont_write_bytecode = True
+from import_resources import recipe, loot
+
+
+def read(p):
+    return p.read_text() and json.loads(p.read_text())
+
+
+def append(path, key, values):
+    doc = read(root / path) if (root / path).exists() else {key: []}
+    for v in values:
+        if v not in doc[key]:
+            doc[key].append(v)
+    write(path, doc)
+
+
+marker = "marker_construction"
+collision = "quarry_drill_collision"
+for block in [marker, collision]:
+    copy(a / f"blockstates/{block}.json")
+for model in ["marker_construction_up", collision]:
+    copy(a / f"models/block/{model}.json")
+for tex in ["construction_marker/default", "marker/construction_default", "marker/construction_recording"]:
+    copy(a / f"textures/blocks/{tex}.png")
+for block in ["quarry", marker]:
+    for k, fn in [("recipe", recipe), ("loot_table/blocks", loot)]:
+        path = d / f"{k}/{block}.json"
+        write(path, fn(read(src / path)))
+for model in [marker, marker + "_recording"]:
+    path = a / f"models/item/{model}.json"
+    obj = read(src / path)
+    obj.pop("overrides", None)
+    write(path, obj)
+write(
+    a / f"items/{marker}.json",
+    {"model": {"type": "minecraft:model", "model": f"buildcraftbuilders:item/{marker}"}},
+)
+write(
+    d / f"horizon/item/{marker}.json",
+    read(root / d / "horizon/item/quarry.json")
+    | {
+        "block": "buildcraftbuilders:" + marker,
+        "components": {"minecraft:item_name": {"translate": "block.buildcraftbuilders." + marker}},
+    },
+)
+m = read(root / "data/buildcraftcore/horizon/block/marker_volume.json")
+m["item"] = False
+m["state_properties"]["waterlogged"] = {"type": "boolean"}
+m["default_state"]["waterlogged"] = "false"
+m["properties"]["light"] = 8
+write(d / f"horizon/block/{marker}.json", m)
+parts = [[0, 0.25, 0.25, 1, 0.75, 0.75], [0.25, 0.25, 0, 0.75, 0.75, 1], [0.25, 0, 0.25, 0.75, 1, 0.75]]
+shape = {
+    "property": "mask",
+    "values": {str(i): [p for j, p in enumerate(parts) if i >> j & 1] for i in range(1, 8)},
+}
+write(
+    d / f"horizon/block/{collision}.json",
+    dict(
+        template="minecraft:iron_block",
+        item=False,
+        properties=dict(occludes=False, hardness=-1.0, explosion_resistance=3600000.0),
+        state_properties=dict(
+            mask=dict(type="enum", values=list(shape["values"])), waterlogged=dict(type="boolean")
+        ),
+        default_state=dict(mask="4", waterlogged="false"),
+        shapes=shape,
+        collision_shapes=shape,
+    ),
+)
+blocks = ["buildcraftbuilders:" + v for v in ["quarry", marker]]
+append(Path("data/buildcraftcore/horizon/creative_tab/main.json"), "items", blocks)
+append(
+    Path("data/minecraft/tags/block/mineable/pickaxe.json"), "values", blocks + ["buildcraftbuilders:frame"]
+)
+append(Path("data/buildcrafttransport/tags/block/pipe_connects/items.json"), "values", blocks[:1])
+for k in ["mining", "mining_loot", "durability", "vanishing"]:
+    append(Path("data/minecraft/tags/item/enchantable") / f"{k}.json", "values", blocks[:1])
+for adv in ["shaping_the_world", "diggy_diggy_hole", "destroying_the_world"]:
+    path = d / f"advancement/{adv}.json"
+    obj = read(src / path)
+    if adv == "destroying_the_world":
+        obj["display"]["icon"]["id"] = blocks[0]
+    write(path, obj)
+loc = root / ".build-localizations"
+if not (loc / "buildcraft/lang/zh_cn.json").exists():
+    commit = (root.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+    subprocess.run(["git", "init", "-q", loc], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            loc,
+            "fetch",
+            "-q",
+            "--depth=1",
+            "https://github.com/BCCE-team/Localizations.git",
+            commit,
+        ],
+        check=True,
+    )
+    subprocess.run(["git", "-C", loc, "checkout", "-q", "--detach", "FETCH_HEAD"], check=True)
+for lang, base in [("en_us", src / "assets"), ("zh_cn", loc)]:
+    path = Path(f"buildcraft/lang/{lang}.json")
+    doc = read(root / "assets" / path)
+    for k, v in read(base / path).items():
+        if k.startswith(
+            (
+                "block.buildcraftbuilders.quarry",
+                "block.buildcraftbuilders.marker_construction",
+                "block.buildcraftbuilders.frame",
+                "advancements.buildcraftbuilders.shaping_the_world.",
+                "advancements.buildcraftbuilders.diggy.",
+                "advancements.buildcraftbuilders.destroying_the_world.",
+            )
+        ):
+            doc.setdefault(k, v)
+    write(Path("assets") / path, doc)

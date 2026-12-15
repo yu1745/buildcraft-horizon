@@ -1059,3 +1059,8 @@ pub fn preview_view(shown: [i32; 3], rect: [f32; 4], yaw: f32, pitch: f32) -> Sc
     let scale = f64::from(rect[2].min(rect[3])) / (diagonal * 1.1);
     SceneView::new(center, yaw, pitch, scale as f32)
 }
+
+/// 采石场和建造标记共用建造者的十二棱端点算法。
+pub fn construction_edges(low: Pos, high: Pos) -> Vec<laser::Beam> {
+    box_beams(low, high, &laser::STRIPES_WRITE, true, 1.0 / 16.0)
+}

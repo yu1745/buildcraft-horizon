@@ -106,6 +106,10 @@ robotics() {
     "$out/robotics-tests"
 }
 # The snapshot data, rules, rotation and security (wp20); no Horizon type.
+quarry() {
+    rustc "$rustc" --edition 2024 --test "$root/src/builders/quarry/plan.rs" -o "$out/quarry-tests"
+    "$out/quarry-tests"
+}
 builders() {
     rustc "$rustc" --edition 2024 --test "$root/tests/builders.rs" -o "$out/builders-tests"
     "$out/builders-tests"
@@ -131,7 +135,7 @@ wp18() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp15|wp17|wp18) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|bake|wp15|wp17|wp18) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -155,6 +159,7 @@ else
     silicon
     robotics
     builders
+    quarry
     bake
     wp15
     wp17

@@ -42,6 +42,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| statement::register(r));
         silicon::gate::register(r);
         let ready = ready.and_then(|()| builders::register(r));
+        let ready = ready.and_then(|()| builders::quarry::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
@@ -191,6 +192,8 @@ impl Hooks for BuildCraft {
                 if matches!(silicon::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(builders::quarry::items::control(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
+                if matches!(builders::quarry::construction::click(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -215,6 +218,8 @@ impl Hooks for BuildCraft {
                 if matches!(silicon::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(builders::quarry::items::control(HostSide::Server(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
+                if matches!(builders::quarry::construction::click(HostSide::Server(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(builders::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -244,10 +249,12 @@ impl Hooks for BuildCraft {
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
         silicon::block_changed(&name, pos, event.old, event.new);
+        builders::quarry::world::changed(name,pos,event.old,event.new);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        builders::quarry::items::drops(level,event);
         transport::plug::edit::drops(level, event)
     }
 
@@ -262,6 +269,7 @@ impl Hooks for BuildCraft {
         factory::tick(host, level, &name);
         factory::pump::tick(host, level, &name);
         builders::tick(host);
+        builders::quarry::world::tick(host,level,&name);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
@@ -310,6 +318,7 @@ impl Hooks for BuildCraft {
         silicon::chunk_unloaded(event.dimension, event.chunk);
         factory::chunk_unloaded(event.dimension, event.chunk);
         factory::pump::forget(Some(event.dimension), Some(event.chunk));
+        builders::quarry::world::unload(event.dimension,Some(event.chunk));
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -319,6 +328,7 @@ impl Hooks for BuildCraft {
         factory::unloaded(Some(&event.dimension));
         factory::pump::forget(Some(&event.dimension), None);
         chunkload::unloaded(event.dimension);
+        builders::quarry::world::unload(event.dimension,None);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
         silicon::level_unloaded(event.dimension);
@@ -350,6 +360,7 @@ impl Hooks for BuildCraft {
         silicon::server_stopped();
         robotics::server_stopped();
         builders::reset();
+        builders::quarry::world::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -370,6 +381,7 @@ impl Hooks for BuildCraft {
         factory::pump::render::forget(None);
         builders::library::client_reset();
         builders::ghost::client_reset();
+        builders::quarry::render::reset();
         builders::builder_gui::client_reset();
     }
 
@@ -400,6 +412,7 @@ impl Hooks for BuildCraft {
         robotics::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
+        builders::quarry::render::reset();
         builders::builder_gui::client_reset();
     }
 
@@ -514,6 +527,7 @@ impl Hooks for BuildCraft {
         builders::ghost::forget_chunk(event.chunk);
         factory::client_chunk_unloaded(event.chunk);
         factory::pump::render::forget(Some(event.chunk));
+        builders::quarry::render::forget(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
