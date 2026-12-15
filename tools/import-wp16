@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""由 BCCE 最终资源生成自动工作台与滑槽。"""
+import json,shutil,subprocess
+from pathlib import Path
+from import_resources import json_bytes
+src=Path(subprocess.check_output(['python3','-B','tools/bcce_source.py'],text=True).strip())/'src/main/resources'
+a=Path('assets/buildcraftfactory')
+d=Path('data/buildcraftfactory')
+def save(p,obj):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_bytes(json_bytes(obj))
+def copy(p):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(src/p,p)
+for name,tex,gui,n in [('autoworkbench_item','auto_workbench_item','autobench_item',10)]:
+    key='buildcraftfactory:'+name
+    save(d/f'horizon/block/{name}.json',dict(template='minecraft:iron_block',item=False,properties=dict(hardness=5.0,explosion_resistance=10.0,requires_tool=True)))
+    save(d/f'horizon/item/{name}.json',dict(template='minecraft:iron_block',block=key,components={'minecraft:item_name':{'translate':'block.buildcraftfactory.'+name}}))
+    save(d/f'horizon/menu/{name}.json',dict(slots=n,data_slots=40))
+    save(a/f'items/{name}.json',{'model':{'type':'minecraft:model','model':'buildcraftfactory:item/'+name}})
+    save(a/f'blockstates/{name}.json',{'variants':{'':{'model':'buildcraftfactory:block/'+name}}})
+    model=json.loads((src/a/f'models/block/{name}.json').read_text())
+    model['parent']='minecraft:block/cube'
+    save(a/f'models/block/{name}.json',model)
+    copy(a/f'models/item/{name}.json')
+    copy(a/f'textures/gui/{gui}.png')
+    for p in (src/a/'textures/blocks'/tex).glob('*.png'):copy(p.relative_to(src))
