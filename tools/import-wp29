@@ -39,6 +39,19 @@ if not (local / "guide/text/zh_cn.json").exists():
     )
 
 
+warnings = set()
+
+
+def warn(ident, error):
+    if ident in warnings or len(warnings) > 32:
+        return
+    warnings.add(ident)
+    if len(warnings) <= 32:
+        print("指南数据异常", ident, error)
+    else:
+        print("后续指南数据异常不再重复报告")
+
+
 def read(path):
     return json.loads(path.read_text())
 
@@ -229,7 +242,8 @@ for lang in ["en_us", "zh_cn"]:
             continue
         try:
             body = content(e, pack, tr)
-        except (IndexError, KeyError, TypeError):
+        except (IndexError, KeyError, TypeError) as error:
+            warn(e["id"], error)
             body = "<invalid/>"
         if args.fault and e["id"] == "buildcraftcore:item/gear_stone":
             body = "<lore>\nBroken page"
@@ -246,6 +260,35 @@ for lang in ["en_us", "zh_cn"]:
                 body.rstrip(" "),
             )
         )
+    # 追加页独立存放，不需要修改上游或物化树。一个损坏文件只影响自己的条目。
+    seen = {row[0] for row in rows}
+    for path in sorted((root / "tools/guide-pages").glob("*.json")):
+        try:
+            page = read(path)
+            ident = page["id"]
+            if ident in seen or not re.fullmatch(r"[a-z0-9_.-]+:[a-z0-9_./-]+", ident):
+                raise ValueError("条目 id 重复或无效")
+            words = page.get(lang, page["en_us"])
+            title_text = words["title"]
+            body = words["body"]
+            if not isinstance(title_text, str) or not isinstance(body, str):
+                raise ValueError("标题和正文必须是字符串")
+            rows.append(
+                (
+                    ident,
+                    page["type"],
+                    page["subtype"],
+                    int(page.get("listed", True)),
+                    page.get("stack", ""),
+                    "",
+                    "",
+                    title_text,
+                    body.rstrip(" "),
+                )
+            )
+            seen.add(ident)
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            warn(str(path), error)
     table(lang + ".tsv", rows)
     table(
         lang + "-labels.tsv",
@@ -322,7 +365,7 @@ def recipes():
             ]
             yield [rid, kind, r.get("MJ", 0), stack(r["result"]), *cells]
         except (ValueError, KeyError, TypeError) as error:
-            print("跳过配方", rid, error)
+            warn(rid, error)
 
 
 table("recipes.tsv", sorted(recipes()))
