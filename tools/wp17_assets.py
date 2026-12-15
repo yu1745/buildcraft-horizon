@@ -122,6 +122,22 @@ def advancement(source, path):
 
 def generate(output: Path, source: Path):
     files = {}
+    model = load_json((Path(__file__).resolve().parents[1] / "src/models/fixtures/distiller.json").read_bytes())
+    for power in range(7):
+        sprite = model["textures"][f"#power_{power}" if power else "#off"]
+        left, top, right, bottom = sprite["uv"]
+        faces = {}
+        for side, face in model["elements"][0]["faces"].items():
+            u0, v0, u1, v1 = face["uv"]
+            faces[side] = {"texture": "#bar", "uv": [
+                left + u0 * (right - left) / 16, top + v0 * (bottom - top) / 16,
+                left + u1 * (right - left) / 16, top + v1 * (bottom - top) / 16,
+            ]}
+        files[Path(f"assets/buildcraftfactory/models/block/distiller_bar_{power}.json")] = json_bytes({
+            "render_type": "cutout",
+            "textures": {"bar": sprite["location"], "particle": "#bar"},
+            "elements": [{"from": [0, 0, 0], "to": [8, 4, 4], "faces": faces}],
+        })
     files[Path("assets/buildcraftfactory/blockstates/distiller.json")] = json_bytes({
         "variants": {
             "facing=north": {"model": "buildcraftfactory:block/distiller", "y": 90},
