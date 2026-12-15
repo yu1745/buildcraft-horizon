@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WP22 采石场实机验收。只通过 bc103 执行。"""
 import argparse,json,re,statistics,traceback
-from wp19 import area_of
+from wp19 import area_of, PROBE
 import wp21 as base
 E=base.EVIDENCE=base.ROOT/'evidence/wp22'
 Y=base.TOP
@@ -178,10 +178,14 @@ def order(g,c):
         actual=counts(g)
         c.that(f'第 {i+1} 格原方块和箱内产物',air(g,p) and actual==expected and v['mined']==i+1,(actual,v))
     end=wait_state(g,lambda v:v.get('phase')==3)
+    # 07 的运行表是实时值，存盘副本在停机或 WRITE_EVERY 刻时写回。
+    live=g.bc('engine',*ENGINE)
+    c.that('运行中的引擎输出等于机器收下',f"pushed={end['received']} " in live and end['received']>0,live)
+    g.set(1,Y,-2,'minecraft:air')
+    view(g,'complete')
     paid=base.engine_pushed(g,ENGINE)
     c.that('引擎输出等于机器收下，电池与实扣守恒',paid==end['received']==end['battery']+end['spent'] and end['reserved']==0 and end['refund']==0,(paid,end))
     c.that('完工释放区块','chunks=[]' in g.bc('chunk','list'))
-    view(g,'complete')
 
 def hold(g,c):
     name=world(g,'hold')
@@ -251,7 +255,7 @@ def drops(g,c):
         start=wait_state(g,lambda v:v.get('phase')==2 and v['kind']==1)
         c.that('效率 V 将钻石矿能耗降至 32 MJ',start['efficiency']==5 and start['target']==32000000,start)
         end=wait_state(g,lambda v:v.get('phase')==3)
-        c.that('基岩与岩浆挡住下方，水下矿石可采',g.block(3,Y-2,4)=='minecraft:gold_block' and g.block(5,Y-2,2)=='minecraft:iron_block' and g.block(5,Y-1,2).startswith('minecraft:lava') and g.block(2,Y-2,1).startswith('minecraft:water') and end['mined']==28,end)
+        c.that('基岩与岩浆挡住下方，水下矿石可采',g.block(3,Y-2,4)=='minecraft:gold_block' and g.block(5,Y-2,2)=='minecraft:iron_block' and g.block(5,Y-1,2).startswith('minecraft:lava') and g.block(2,Y-1,1)=='buildcraftbuilders:quarry_drill_collision[mask=4,waterlogged=true]' and g.block(2,Y-2,1)=='buildcraftbuilders:quarry_drill_collision[mask=4,waterlogged=false]' and end['mined']==28,end)
         g.wait(30)
         got=counts(g,(-2,Y,-1))
         if silk:
@@ -285,7 +289,7 @@ def perf(g,c):
     g.raw('options-set','inactivityFpsLimit','minimized')
     g.command('gamerule minecraft:advance_weather false')
     g.command('weather clear')
-    g.command(f'fill 0 {Y-1} 0 63 {Y-1} 63 minecraft:stone')
+    g.command(f'fill 0 {Y-1} 0 63 {Y-1} 66 minecraft:stone')
     g.command(f'fill 0 {Y-5} 0 63 {Y-2} 63 minecraft:stone')
     for y in [Y,Y+5]:
         g.command(f'fill 0 {y} 0 63 {y+4} 63 minecraft:air')
@@ -297,6 +301,7 @@ def perf(g,c):
     g.raw('camera','off')
     mark(g,c,64,64)
     machine(g,c)
+    if state(g)['hi']!=[63,Y+4,63]:raise AssertionError(state(g))
     c.that('围成 64×64',state(g)['hi']==[63,Y+4,63],state(g))
     wait_state(g,lambda v:v.get('kind')==2)
     base.camera_pose(g,eye,target)
@@ -436,6 +441,8 @@ def missing(g,c):
         wait_state(g,lambda v:v.get('kind')==2)
         held=g.bc('chunk','list')
         c.that('四个矿区区块各有一个所有者',held.count('owners=1')==4 and '[3,0]' in held,held)
+        probe=(5,Y,-4)
+        g.set(*probe,PROBE)
         g.command('forceload remove 0 0 63 0')
         g.raw('options-set','renderDistance',2)
         g.raw('options-set','simulationDistance',5)
@@ -443,9 +450,11 @@ def missing(g,c):
         g.stand(-65.5,Y,-1.5)
         gone=base.wait_for(g,lambda:base.chunk_unloaded(g,ore),limit=60)
         c.that('远端卸载，主机留在模拟距离内',gone and not base.chunk_unloaded(g,AT))
-        paused=wait_state(g,lambda v:v.get('battery')==24000000000 and v['phase']==1)
+        ticks=lambda:int(re.search(r'ticks=(\d+)',g.bc('chunk',*probe))[1])
+        initial=ticks()
+        paused=wait_state(g,lambda v:v.get('battery')==24000000000 and v['phase']==1 and v['kind']==0)
         g.wait(20)
-        c.that('有电仍在未加载棱位暂停',paused==state(g) and paused['kind']==0 and paused['mined']==0 and base.chunk_unloaded(g,ore),paused)
+        c.that('有电仍在未加载棱位暂停',ticks()>initial and paused['cursor']>3 and paused==state(g) and paused['kind']==0 and paused['mined']==0 and base.chunk_unloaded(g,ore),paused)
         g.stand(.5,Y,-3.5)
         for key,option in distances.items():g.raw('options-set',key,option['value'])
         end=wait_state(g,lambda v:v.get('phase')==3)
