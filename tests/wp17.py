@@ -1226,13 +1226,15 @@ def refund(game, checks):
     game.bc("fluid", "set", *change, "oil", 8)
     game.wait(1)
     paid = machine_state(game, change)
-    set_tank(game, change, "in", "oil_distilled", 2)
+    set_tank(game, change, "in", "oil_distilled", 1)
     game.wait(1)
     changed = machine_state(game, change)
     checks.that("refund: changing the input fluid refunds the in-flight power",
                 paid["distill_power"] > 0 and changed["distill_power"] == 0
+                and "oil_distilled|" in changed["recipe"] and not changed["has_work"]
                 and changed["pending"] == 0 and changed["battery"] == 100_000_000,
                 {"paid": paid, "changed": changed})
+    set_tank(game, change, "in", "oil_distilled", 2)
     for _ in range(30):
         game.wait(2)
         tanks, _ = contents(game, change)
@@ -2599,7 +2601,8 @@ def heat_slots_menu(game, checks):
     exchanger_slots = game.raw("container", *side_start, timeout=30)["slots"]
     hopper_slots = game.raw("container", *above, timeout=30)["slots"]
     checks.that("heat slots: a hopper above cannot insert its stone into the exchanger",
-                all(slot is None or slot.get("item") != "minecraft:stone" for slot in exchanger_slots)
+                len(exchanger_slots) == 4
+                and all(slot is None or slot.get("item") != "minecraft:stone" for slot in exchanger_slots)
                 and any(slot and slot.get("item") == "minecraft:stone" for slot in hopper_slots),
                 {"exchanger": exchanger_slots, "hopper": hopper_slots})
     game.raw("container", *side_start, "buildcraftenergy:oil_bucket", 1, timeout=30)

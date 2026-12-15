@@ -741,6 +741,9 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 new_states[index] = state;
             }
             let start_state = &new_states[start_dest];
+            if let Some(entity) = host.block_entity(level, start_pos) {
+                size_items(host, entity);
+            }
             for (index, pos) in chain.iter().enumerate() {
                 let part = if index == start_dest {
                     "start"
@@ -1689,8 +1692,8 @@ impl BlockEntityPart for Entity {
     }
 }
 
-fn is_start(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
-    block_state_part(host, level, pos) == Some("start")
+pub(super) fn is_start(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
+    level.block(host, pos) == Some(block()) && block_state_part(host, level, pos) == Some("start")
 }
 
 fn is_end(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {

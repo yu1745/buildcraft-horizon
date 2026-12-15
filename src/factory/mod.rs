@@ -73,9 +73,7 @@ pub(crate) fn bump_visual(host: &mut dyn ServerHost, level: LevelRef, pos: [i32;
     let mut data = Compound::new();
     crate::util::put(&mut data, "BcVisual", Tag::Long(VISUAL_TOKEN.fetch_add(1, Ordering::Relaxed) as i64));
     let _ = entity.merge_data(host, data);
-    if level.block(host, pos) == Some(heat_exchange::block())
-        && entity.viewers(host).is_some_and(|viewers| !viewers.is_empty())
-    {
+    if heat_exchange::is_start(host, level, pos) {
         heat_exchange::size_items(host, entity);
     }
 }
