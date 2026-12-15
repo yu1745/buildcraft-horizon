@@ -279,6 +279,10 @@ def panels(g,c):
         parts=g.parts(p)
         c.that(material+" 伪装面存在",parts["plugs"]=={"south":"buildcraftsilicon:facade"},parts)
         g.shot(material+".png")
+        g.raw("tp",p[0]+.5,TOP+2.5,p[2]+.5)
+        g.wait(40)
+        y=g.player()["position"][1]
+        c.that(material+" 伪装碰撞顶面",abs(y-TOP-1)<.001,y)
         g.stand(p[0]+2.5,TOP,5.5)
         q=(p[0],TOP,4)
         g.raw("setblock",*q,pipes.STONE_PIPE)
@@ -347,7 +351,70 @@ def perf(g,c):
         c.that(title,statistics.median(values)<=limit,values)
 
 
-PARTS = {"perf":perf, "lifecycle":lifecycle, "panels":panels, "adaptor":adaptor, "pulse": pulse, "sensors": sensors, "stripes": stripes}
+def lenses(g,c):
+    g.new_world("wp13-lens")
+    g.raw("setblock",*P,pipes.STONE_PIPE)
+    g.mode("survival")
+    # 南面染红，东面红滤镜，北面蓝滤镜。另设无滤镜的西侧出口以验证优先级。
+    for face,where,damage in [("south",(1.5,TOP,6.5),14),("east",(3.5,TOP,4.5),30),("north",(1.5,TOP,1.5),27)]:
+        g.stand(*where)
+        mount(g,P,"lens","{Damage:%d}"%damage,face)
+    dump=" ".join(g.command("data get block %d %d %d"%P)).replace(" ","")
+    c.that("三个透镜分别保留颜色和模式",all("plugdata_"+face+":{Damage:"+str(d)+"}" in dump for face,d in
+          [("south",14),("north",27),("east",30)]),dump)
+    g.stand(3.2,TOP,6.7)
+    g.look_at(face_point(P,"south"))
+    g.shot("route.png")
+    exits=[(2,TOP,4),(1,TOP,3),(0,TOP,4)]
+    for p in exits:
+        g.raw("setblock",*p,"minecraft:chest")
+    g.wait(5)
+    item="minecraft:iron_ingot"
+    for _ in range(8):
+        g.bc("inject",*P,"south",2,item,500)
+    g.wait(12)
+    got=[count(g,p,item) for p in exits]
+    c.that("红色物品优先送至同色滤镜",got==[16,0,0],got)
+    g.raw("setblock",*exits[0],"minecraft:air")
+    g.wait(5)
+    for _ in range(8):
+        g.bc("inject",*P,"south",2,item,500)
+    g.wait(12)
+    got=[count(g,p,item) for p in exits[1:]]
+    c.that("异色拒绝，余下的普通出口收齐",got==[0,16],got)
+
+
+def craft(g,c):
+    g.new_world("wp13-craft")
+    item="buildcraftsilicon:plug/facade"
+    g.raw("setblock",*P,"minecraft:crafting_table")
+    g.stand(1.5,TOP,6.5)
+    g.mode("survival")
+    g.command("give @s "+item+"[custom_data="+facade("oak_planks")+"]")
+    g.wait(4)
+    for hollow in [1,0]:
+        g.look_at((1.5,TOP+.5,4.5))
+        g.click()
+        g.wait(5)
+        inv=g.raw("inventory")
+        pos=next(i["slot"] for i in inv["hotbar"]+inv["main"] if i.get("item")==item)
+        g.raw("click-slot",pos)
+        g.raw("click-slot",104)
+        g.wait(4)
+        slots=g.raw("screen")["slots"]
+        result=next((v for v in slots if v["slot"]==200),{})
+        c.that("单格互换结果为一件伪装",result.get("item")==item and result.get("count",1)==1,result)
+        g.raw("click-slot",200,"shift")
+        g.wait(4)
+        g.raw("close")
+        g.wait(3)
+        g.raw("select",item)
+        held=g.raw("inventory")["held"]
+        nbt=str(held.get("components")).replace(" ","")
+        c.that("互换保留材料，只改变空心位",("isHollow:%db"%hollow) in nbt and "oak_planks" in nbt and held["count"]==1,held)
+
+
+PARTS = {"lenses":lenses,"craft":craft, "perf":perf, "lifecycle":lifecycle, "panels":panels, "adaptor":adaptor, "pulse": pulse, "sensors": sensors, "stripes": stripes}
 
 
 def main():
