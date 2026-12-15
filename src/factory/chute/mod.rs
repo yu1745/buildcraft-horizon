@@ -16,10 +16,7 @@ use crate::{
     util::{self, Pos},
 };
 use mod_api::*;
-use std::{
-    collections::BTreeMap,
-    sync::{LazyLock, Mutex, OnceLock},
-};
+use std::{cell::RefCell, collections::BTreeMap, sync::OnceLock};
 const BLOCK: &str = "buildcraftfactory:chute";
 static KEY: OnceLock<BlockKey> = OnceLock::new();
 #[derive(Default)]
@@ -28,54 +25,56 @@ struct Chute {
     last_tick: Option<i64>,
     face: usize,
     mask: u8,
+    entity: Option<BlockEntityRef>,
+    ports: [Option<Capability<dyn ItemStorage>>; 6],
     filter: Option<ItemStack>,
     owner: Option<String>,
 }
 type World = BTreeMap<Pos, Chute>;
-static ALL: LazyLock<Mutex<BTreeMap<String, World>>> = LazyLock::new(Default::default);
+// 宿主库存能力不是 Send。仅在服务端线程保存，离开维度或卸载区块时丢弃。
+thread_local! {
+    static ALL: RefCell<BTreeMap<String, World>> = const { RefCell::new(BTreeMap::new()) };
+}
 fn track(d: &str, p: Pos) {
-    ALL.lock()
-        .unwrap()
-        .entry(d.into())
-        .or_default()
-        .entry(p)
-        .or_default()
-        .dirty = true;
+    ALL.with_borrow_mut(|a| a.entry(d.into()).or_default().entry(p).or_default().dirty = true);
 }
 pub fn changed(d: &str, p: Pos, old: BlockState, new: BlockState) {
     if Some(&old.block()) == KEY.get() && old.block() != new.block() {
         super::hot::remove_craft(d, p);
-        if let Some(w) = ALL.lock().unwrap().get_mut(d) {
-            w.remove(&p);
-        }
+        ALL.with_borrow_mut(|a| {
+            if let Some(w) = a.get_mut(d) {
+                w.remove(&p);
+            }
+        });
     }
     if Some(&new.block()) == KEY.get() {
         track(d, p)
     }
-    if let Some(w) = ALL.lock().unwrap().get_mut(d)
-        && !w.is_empty()
-    {
-        for v in util::NORMAL {
-            let at = std::array::from_fn(|i| p[i] + v[i]);
-            if let Some(m) = w.get_mut(&at) {
-                m.dirty = true
+    ALL.with_borrow_mut(|a| {
+        if let Some(w) = a.get_mut(d)
+            && !w.is_empty()
+        {
+            for v in util::NORMAL {
+                let at = std::array::from_fn(|i| p[i] + v[i]);
+                if let Some(m) = w.get_mut(&at) {
+                    m.dirty = true
+                }
             }
         }
-    }
+    });
 }
 pub fn forget(d: Option<&str>, chunk: Option<[i32; 2]>) {
-    let mut a = ALL.lock().unwrap();
-    if let Some(d) = d {
-        if let Some(c) = chunk {
+    ALL.with_borrow_mut(|a| match (d, chunk) {
+        (Some(d), Some(c)) => {
             if let Some(w) = a.get_mut(d) {
                 w.retain(|p, _| [p[0] >> 4, p[2] >> 4] != c)
             }
-        } else {
+        }
+        (Some(d), None) => {
             a.remove(d);
         }
-    } else {
-        a.clear()
-    }
+        _ => a.clear(),
+    });
 }
 fn collect(h: &mut dyn ServerHost, l: LevelRef, p: Pos, m: &Chute, e: BlockEntityRef) {
     let mut low = p.map(f64::from);
@@ -145,6 +144,7 @@ fn distribute(
     e: BlockEntityRef,
     seed: u64,
     t: &Transaction,
+    nearby: &mut BTreeMap<Pos, bool>,
 ) -> Result<bool, ()> {
     // 同一刻先尝试所有方块，再按同样的顺序尝试实体。只读到首个可出货的槽。
     let order = logic::order(63 ^ (1 << m.face), seed);
@@ -153,15 +153,20 @@ fn distribute(
     let mut work = false;
     let mut visited = Vec::new();
     for entities in [false, true] {
-        if entities
-            && l.entities_in(
-                h,
-                p.map(|x| f64::from(x) - 1.),
-                p.map(|x| f64::from(x) + 2.),
-            )
-            .is_none_or(|v| v.is_empty())
-        {
-            break;
+        if entities {
+            // 一个区段共用本刻的粗筛结果，边界向外扩一格，仍按每个相邻方块精查。
+            let origin = p.map(|x| x & !15);
+            let possible = nearby.entry(origin).or_insert_with(|| {
+                l.entities_in(
+                    h,
+                    origin.map(|x| f64::from(x) - 1.),
+                    origin.map(|x| f64::from(x) + 17.),
+                )
+                .is_some_and(|list| list.into_iter().any(|e| h.living(e).is_none()))
+            });
+            if !*possible {
+                break;
+            }
         }
         for &i in &order {
             if !entities && m.mask & (1 << i) == 0 {
@@ -204,8 +209,15 @@ fn distribute(
                     };
                     cap.insert_any(h, t, &resource, 1) == 1
                 } else {
-                    let Some(cap) = l.capability(h, &STORAGE, a.pos, a.side) else {
-                        continue;
+                    let temporary;
+                    let cap = if let Some(c) = &m.ports[i] {
+                        c
+                    } else {
+                        temporary = l.capability(h, &STORAGE, a.pos, a.side);
+                        let Some(c) = temporary.as_ref() else {
+                            continue;
+                        };
+                        c
                     };
                     cap.insert(h, t, &resource, 1) == 1
                 };
@@ -224,7 +236,7 @@ fn distribute(
     Ok(work)
 }
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
-    let Some(mut w) = ALL.lock().unwrap().remove(d) else {
+    let Some(mut w) = ALL.with_borrow_mut(|a| a.remove(d)) else {
         return;
     };
     let now = l.game_time(h);
@@ -239,6 +251,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
                 continue;
             };
             let Some(n) = e.data(h) else { continue };
+            m.entity = Some(e);
             workbench::size_slots(h, e, 3);
             m.owner = util::text(&n, "Owner");
             m.filter = ghost::load(h, &n, "Filter", 0);
@@ -251,7 +264,12 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
             m.mask = 0;
             for i in 0..6 {
                 let a = side(l, p, i);
-                let connected = i != m.face && l.capability(h, &ITEMS, a.pos, a.side).is_some();
+                let port = (i != m.face)
+                    .then(|| l.capability(h, &STORAGE, a.pos, a.side))
+                    .flatten();
+                let connected = port.is_some();
+                // 原生 GameStorage 每次按坐标重新解析当前槽，邻居变化时更新连接。
+                m.ports[i] = port.filter(|cap| cap.owner() == "the game");
                 if connected {
                     m.mask |= 1 << i
                 }
@@ -277,7 +295,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         if s != *initial {
             CRAFT.put(h.dimension(), p, s);
         }
-        if let Some(e) = h.block_entity(l, p) {
+        if let Some(e) = m.entity {
             if pickup {
                 collect(h, l, p, m, e);
             }
@@ -286,10 +304,12 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
     }
     // 同一维度本刻的所有出货共享事务，避免逐件建立和提交事务。
     // 源槽写回失败会回滚整批，再分开执行，避免一个失效容器拖住其他滑槽。
-    let send = |h: &mut dyn ServerHost, t: &Transaction, p: Pos, e: BlockEntityRef, m: &Chute| {
-        let seed = now.unwrap_or_default() as u64 ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64;
-        distribute(h, l, p, m, e, seed, t)
-    };
+    let mut nearby = BTreeMap::new();
+    let mut send =
+        |h: &mut dyn ServerHost, t: &Transaction, p: Pos, e: BlockEntityRef, m: &Chute| {
+            let seed = now.unwrap_or_default() as u64 ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64;
+            distribute(h, l, p, m, e, seed, t, &mut nearby)
+        };
     let mut done = Vec::new();
     if !active.is_empty()
         && h.transaction(|h, t| {
@@ -318,7 +338,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         w.remove(&p);
     }
     if !w.is_empty() {
-        ALL.lock().unwrap().insert(d.into(), w);
+        ALL.with_borrow_mut(|a| a.insert(d.into(), w));
     }
 }
 pub fn claim(h: &dyn ClientHost, e: &mut RightClickBlockEvent<'_>) -> bool {
