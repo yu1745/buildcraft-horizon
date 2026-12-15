@@ -333,7 +333,16 @@ def panels(g,c):
                and ("north=true" in g.block(*q))==(i==3),[g.block(*p),g.block(*q)])
 
 
-def perf(g,c):
+def census(g):
+    from collections import Counter
+    raw=g.raw("entities",96)
+    entities=raw["entities"]
+    return {"stats":g.bc("stats"), "tracked":raw.get("tracked"),
+            "types":dict(Counter(e["type"] for e in entities)),
+            "drops":[e for e in entities if e.get("item")]}
+
+
+def perf(g,c,diagnose=False):
     import re
     import statistics
     g.new_world("wp13-perf")
@@ -354,9 +363,10 @@ def perf(g,c):
     runs=[]
     ids=["buildcraftsilicon:"+v for v in ("facade/stone","lens","daylight_sensor","timer","pulsar")]
     ids+=["buildcrafttransport:blocker","buildcrafttransport:power_adaptor"]
-    for i in range(3):
+    for i in range(1 if diagnose else 3):
         clear()
         base=sample()
+        entities={"baseline":census(g)}
         for row in range(20):
             g.raw("fill",0,TOP+2,row*2,49,TOP+2,row*2,WOOD)
         g.wait(80)
@@ -368,6 +378,7 @@ def perf(g,c):
             installed+=int("up="+key.split("/")[0]+":" in line)
         c.that("1000 根混合插件均已装入",installed==1000,installed)
         idle=sample()
+        entities["idle"]=census(g)
         g.shot(f"perf-{i}.png")
         clear()
         g.wait(50)
@@ -381,10 +392,26 @@ def perf(g,c):
         for pos in active:
             g.bc("plug",*pos,"up","buildcraftsilicon:pulsar/manual")
         start=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
+        entities["start"]=census(g)
         full=sample()
+        entities["end"]=census(g)
         end=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
         c.that("64 个脉冲器各自抽取物品",all(a-b>=8 and b>0 for a,b in zip(start,end)),[start,end])
-        runs.append({"baseline":base,"idle":idle,"full":full,"delta":idle["ms_per_tick"]-base["ms_per_tick"]})
+        sinks=[count(g,(x+1,y,z),"minecraft:stone") for x,y,z in active]
+        c.that("64 个收箱均实际收到石头", min(sinks)>0,sinks)
+        c.that("没有管道溢出或地面石头",all("dropped=0 " in e["stats"] and
+               not any(d["item"]["item"]=="minecraft:stone" for d in e["drops"])
+               for e in (entities["start"],entities["end"])),entities)
+        if diagnose:
+            g.say(str(entities))
+            # 仅诊断绘制争用。保持同一位置与工作负载，向天空看，结果不用于验收。
+            g.raw("camera","pose",25,TOP+41,19,180,-90)
+            sky=sample()
+            g.raw("camera","pose",25,TOP+41,19,180,90)
+            (E/"diagnose.json").write_text(json.dumps(dict(baseline=base,idle=idle,full=full,
+                sky=sky,entities=entities,start=start,end=end,sinks=sinks),indent=2)+"\n")
+            return
+        runs.append({"entities":entities,"sinks":sinks,"baseline":base,"idle":idle,"full":full,"delta":idle["ms_per_tick"]-base["ms_per_tick"]})
         (E/"perf.json").write_text(json.dumps(runs,indent=2)+"\n")
     for title,values,limit in [
         ("千根空闲每刻增量",[r["delta"] for r in runs],.1),
@@ -475,7 +502,10 @@ def main():
             g.start()
             for part in name.split(","):
                 try:
-                    PARTS[part](g, c)
+                    if part=="diagnose":
+                        perf(g,c,True)
+                    else:
+                        PARTS[part](g, c)
                 except (Exception, SystemExit):
                     c.that(part + " 执行", False, {"异常": traceback.format_exc()})
                     if "stopped its group" in log.read_text(errors="replace"):
