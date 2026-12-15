@@ -864,9 +864,18 @@ fn load_saved(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
 }
 
 fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
-    let view = view_of(&hot.state);
+    let mut view = view_of(&hot.state);
+    // 跨维度传送时保留站键，但不得在新维度相同坐标上绘制旧主站的机器人。
+    if let Some(key) = hot.state.current_station {
+        view.docked = station_is_bound(host, &hot.dimension, key, hot.state.robot_id);
+    }
     if hot.view == Some(view) {
         return false;
+    }
+    // 停靠时模型由客户端按站面分组绘制。关闭原生实体的重复提交，
+    // 离站时恢复实体插值渲染。这里只在停靠状态切换或加入世界时同步。
+    if hot.view.is_none_or(|old| old.docked != view.docked) {
+        let _ = hot.entity.set_invisible(host, view.docked);
     }
     hot.view = Some(view);
     let _ = VIEW.set(host.attachments(), Holder::Entity(hot.entity.id()), view.encode());

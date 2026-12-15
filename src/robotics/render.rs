@@ -119,9 +119,10 @@ pub fn renderer() -> Arc<dyn EntityRenderer> {
 }
 
 // 停站位置由站面确定。按模型保留实例，只有灯光、姿态或附件改变才重写。
-// 分配失败时退回实体渲染，避免机器因模型资源缺失而隐形。
+// 保留组分配或提交失败时，改用同一批实例即时绘制。
 struct Parked {
-    group: InstanceGroupRef,
+    group: Option<InstanceGroupRef>,
+    model: ModelRef,
     capacity: usize,
     instances: Vec<ModelInstance>,
 }
@@ -182,46 +183,48 @@ fn update_parked(host: &dyn ClientHost, rows: &[(u32, RobotView)]) {
         if batches.get(i).is_some_and(|b| b.len() <= g.capacity) {
             return true;
         }
-        let _ = g.group.destroy(host);
+        if let Some(group) = g.group {
+            let _ = group.destroy(host);
+        }
         false
     });
     let models = MODELS.lock().unwrap();
     for (index, batch) in batches {
-        let result = (|| {
-            if let std::collections::hash_map::Entry::Vacant(slot) = groups.entry(index) {
-                let model = models.get(index).copied().flatten()?;
-                let capacity = batch.len().next_power_of_two();
-                let group = host
+        let Some(model) = models.get(index).copied().flatten() else {
+            continue;
+        };
+        let g = groups.entry(index).or_insert_with(|| {
+            let capacity = batch.len().next_power_of_two();
+            Parked {
+                model,
+                group: host
                     .instance_groups()
                     .create_group(model, capacity as u32)
-                    .ok()?;
-                slot.insert(Parked {
-                    group,
-                    capacity,
-                    instances: Vec::new(),
-                });
+                    .ok(),
+                capacity,
+                instances: Vec::new(),
             }
-            let g = groups.get_mut(&index)?;
-            if g.instances != batch {
-                g.group.write(host, 0, &batch).ok()?;
-                if batch.len() < g.instances.len() {
-                    g.group.set_len(host, batch.len() as u32).ok()?;
-                }
-                g.instances = batch;
+        });
+        if g.instances != batch {
+            if let Some(group) = g.group
+                && (group.write(host, 0, &batch).is_err()
+                    || (batch.len() < g.instances.len()
+                        && group.set_len(host, batch.len() as u32).is_err()))
+            {
+                let _ = group.destroy(host);
+                g.group = None;
             }
-            Some(())
-        })();
-        if result.is_none() {
-            for (_, g) in groups.drain() {
-                let _ = g.group.destroy(host);
-            }
-            return;
+            g.instances = batch;
         }
     }
 }
 
 pub fn draw(event: &mut SubmitCustomGeometryEvent<'_>) {
-    for group in GROUPS.lock().unwrap().values() {
-        let _ = event.draw.draw_instance_group(group.group);
+    for g in GROUPS.lock().unwrap().values() {
+        if g.group
+            .is_none_or(|group| event.draw.draw_instance_group(group).is_err())
+        {
+            let _ = event.draw.draw_model_instances(g.model, &g.instances);
+        }
     }
 }
