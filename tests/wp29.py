@@ -244,7 +244,9 @@ def perf(g):
     g.wait(20)
 
     def profile():
-        window = wp17.profile(g, 100)
+        assert g.bc("perf", 200) == "profiling 200 ticks"
+        g.wait(210)
+        window = wp17.profile_report(g, 200)
         assert window["hooks"].get("level_tick_post"), window
         return {
             "raw": window["line"],
@@ -260,21 +262,45 @@ def perf(g):
         g.raw("give", BOOK, 1)
         g.wait(3)
         idle = profile()
-        g.bc("guidetrace")
-        g.open_book()
+        # 在 60 tick 自动结束的 profiler 会话里取分段追踪。
+        # 只有 tick_end（回调外）会真正释放最后一个计时租约。
+        assert g.bc("perf", 60) == "profiling 60 ticks"
+        assert g.bc("guidetrace") == "trace started"
+        trace = []
+        g.raw("look 0 -60")
+        g.wait(2)
+        trace.append(g.bc("guidedrain"))
+        g.raw("mouse right click")
+        g.wait(3)
+        trace.append(g.bc("guidedrain"))
         g.click(116, 109)
+        trace.append(g.bc("guidedrain"))
         g.click(204, 116)
+        trace.append(g.bc("guidedrain"))
         g.do("scroll-at 310 120 -1")
-        trace = g.bc("guidepeak")
+        trace.append(g.bc("guidepeak"))
         if i == 0:
             g.shot("perf.png")
-        peaks = [int(n) / 1e6 for n in re.findall(r'": (\d+)', trace)]
-        samples = re.search(r"samples=(\d+)", trace)
+        peaks = [int(n) / 1e6 for n in re.findall(r'": (\d+)', " ".join(trace))]
+        samples = [re.search(r"samples=(\d+)", row) for row in trace]
         check(
             "回调峰值与完整窗口",
-            samples and 0 < int(samples[1]) < 4096 and peaks and max(peaks) < 50,
+            all(m and 0 < int(m[1]) < 4096 for m in samples)
+            and all(
+                hook in " ".join(trace)
+                for hook in (
+                    "use_item",
+                    "screen_render_post",
+                    "screen_mouse_button_pressed_pre",
+                    "screen_mouse_scrolled_pre",
+                )
+            )
+            and peaks
+            and max(peaks) < 50,
             trace,
         )
+        g.wait(60)
+        wp17.profile_report(g, 60)
         frame = g.raw("bench 3 raw", timeout=60)
         g.page(WOOD, 1, "Uses")
         g.close_book()

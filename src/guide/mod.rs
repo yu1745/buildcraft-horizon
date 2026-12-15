@@ -183,9 +183,11 @@ pub fn draw(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
 }
 
 /// 取本次短窗口内每种回调的最大耗时。取满表示窗口不完整，验收必须拒绝。
-pub fn peak(host: &mut dyn ServerHost) -> Result<String, String> {
+pub fn peak(host: &mut dyn ServerHost, stop: bool) -> Result<String, String> {
     let entries = host.event_trace_take();
-    host.event_trace_stop();
+    if stop {
+        host.event_trace_stop();
+    }
     let mut peaks = std::collections::BTreeMap::<String, u64>::new();
     for e in &entries {
         if e.mod_id == "buildcraft" {

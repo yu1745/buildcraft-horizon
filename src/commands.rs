@@ -470,7 +470,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "guidetrace" => host.event_trace_start(None, 4096).map(|_| "trace started".into()).map_err(|e| format!("{e:?}")),
-        "guidepeak" => crate::guide::peak(host),
+        "guidedrain" | "guidepeak" => crate::guide::peak(host, what == "guidepeak"),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
             Some(ticks) => integer(Some(ticks)).and_then(|ticks| {
@@ -1171,6 +1171,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
         "bc stats",
         "bc guidetrace",
+        "bc guidedrain",
         "bc guidepeak",
         "bc perf <ticks:integer>",
         "bc perf",
