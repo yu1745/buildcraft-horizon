@@ -494,7 +494,8 @@ def rates(game, checks):
             before = tank(game, source)["amount"]
             t0 = game.wait(5)
             a = tank(game, source)["amount"]
-            t1 = game.wait(100)
+            # A 100-tick window let a few ticks of read lag swing this 2-7 mB/t; 400 keeps it under 1.
+            t1 = game.wait(400)
             b = tank(game, source)["amount"]
             got = (a - b) / max(t1 - t0, 1)
             measured.append({"kind": kind, "expected": expected, "rate": got, "by": "source loss"})

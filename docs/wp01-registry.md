@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 105 |
+| 物品 | 186 | 107 |
 | 方块 | 66 | 9 |
-| 创造栏 | 6 | 3 |
-| 配方 | 325 | 103 |
+| 创造栏 | 6 | 4 |
+| 配方 | 325 | 105 |
 | 战利品表 | 32 | 8 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -30,12 +30,12 @@
 
 ## 管型（`pipe_holder` 的 `kind`）
 
-BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植的 `kind` 值表有 40 种。
+BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植的 `kind` 值表有 46 种。
 值表已在 R0 定死；缺的只能追加在末尾（已有的值不改名、不重排）。
 
-- 缺：`buildcrafttransport:wood_fe`、`buildcrafttransport:stone_fe`、`buildcrafttransport:cobblestone_fe`、`buildcrafttransport:quartz_fe`、`buildcrafttransport:gold_fe`、`buildcrafttransport:sandstone_fe`。
+- 缺：无。
 - 多出（BCCE 没有）：无。
-- 共有的部分顺序与 BCCE 相同。
+- 共有的部分顺序**与 BCCE 不同**（BCCE 每种材质依次是物品、流体、动力、FE 管）。
 
 本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`。
 
@@ -65,7 +65,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 23 | — | — |
 | 24 | — | — |
 | 25 | — | — |
-| 26 | — | — |
+| 26 | 2/2 | — |
 | 27 | — | — |
 | 28 | — | — |
 | 29 | — | — |
@@ -168,8 +168,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:water_gel` | 18 | 无 | `BlockWaterGel` 归 18 |
 | `buildcraftfactory:gel` | 18 | 无 | 水凝胶的产物 |
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
-| `buildcraftrobotics:robot` | 26 | 无 |  |
-| `buildcraftrobotics:robot_station` | 26 | 无 |  |
+| `buildcraftrobotics:robot` | 26 | 已有 |  |
+| `buildcraftrobotics:robot_station` | 26 | 已有 |  |
 | `buildcraftrobotics:redstone_board` | 27 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
@@ -390,7 +390,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:boards`（itemGroup.buildcraft.boards）
 
-- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：无
+- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：一致（本移植的栏是 `buildcraftrobotics:boards`）
 
 - 1. `buildcraftrobotics:robot`（41 个变体），2. `buildcraftrobotics:redstone_board`（21 个变体），3. `buildcraftrobotics:robot_station`，4. `buildcraftrobotics:robot_processor`，5. `buildcraftrobotics:controller`，6. `buildcraftrobotics:hard_disk`
 
@@ -722,8 +722,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
 | `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/iron` |
 | `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
-| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 等 26 | `buildcraftsilicon:redstone_chipset/gold` |
+| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/gold` |
 | `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |

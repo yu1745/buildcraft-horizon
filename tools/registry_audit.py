@@ -437,20 +437,25 @@ def port_state():
         model = json.loads(model_entry.read_text()) if model_entry.is_file() else {}
         key = decl.get("components", {}).get("minecraft:item_name", {}).get("translate")
         textures = set()
-        model_id = model.get("model", {}).get("model") if isinstance(model.get("model"), dict) else None
-        # A range-dispatched item definition (the map locations, the blueprints) names its models
-        # inside entries/fallback rather than at the top.
-        model_ids = [model_id] if model_id else []
-        if not model_ids and isinstance(model.get("model"), dict):
-            dispatch = model["model"]
-            if dispatch.get("type") == "minecraft:range_dispatch":
-                for entry in dispatch.get("entries", []):
-                    inner = entry.get("model", {}).get("model")
-                    if inner:
-                        model_ids.append(inner)
-                fallback = dispatch.get("fallback", {}).get("model")
-                if fallback:
-                    model_ids.append(fallback)
+        # A range-dispatched item definition (the map locations, the blueprints, the robot item)
+        # names its models inside entries/fallback rather than at the top; robot models nest a
+        # second dispatch for charge.
+        model_ids = []
+
+        def collect_models(node):
+            if not isinstance(node, dict):
+                return
+            kind = node.get("type")
+            if kind == "minecraft:model":
+                inner = node.get("model")
+                if isinstance(inner, str):
+                    model_ids.append(inner)
+            elif kind == "minecraft:range_dispatch":
+                for entry in node.get("entries", []):
+                    collect_models(entry.get("model"))
+                collect_models(node.get("fallback"))
+
+        collect_models(model.get("model"))
         model_id = model_ids[0] if model_ids else None
         seen = set()
 
@@ -503,7 +508,10 @@ def ingredients(value):
 
 # BCCE 的创造栏在 `buildcraft` 命名空间；R0 与 08 的生成器把三个栏写在了别的命名空间（见 `docs/wp01.md`）。
 PORT_TAB = {"buildcraft:main": "buildcraftcore:main", "buildcraft:pipes": "buildcraftcore:pipes",
-            "buildcraft:plugs": "buildcrafttransport:plugs"}
+            "buildcraft:plugs": "buildcrafttransport:plugs", "buildcraft:boards": "buildcraftrobotics:boards"}
+# 26 的机器人栏条目带 board/energy 的 custom_data，数据文件只能列纯物品 id，由客户端
+# `build_creative_mode_tab_contents` 补入；对账时按这个列表把它们算进栏内。
+PORT_HOOK_TABS = {"buildcraft:boards": ["buildcraftrobotics:robot", "buildcraftrobotics:robot_station"]}
 
 
 def data_audit(source, port, vanilla_items, vanilla_tags):
@@ -608,9 +616,9 @@ MACHINE_SERIALIZERS = {
 
 def pipe_kind_audit(source):
     """BCCE 的管型定义（`preInit` 的顺序）对照本移植 `pipe_holder` 的 `kind` 值表。"""
-    import slice1_assets
+    holder = json.loads((ROOT / "data/buildcrafttransport/horizon/block/pipe_holder.json").read_text())
     bcce = [f"buildcrafttransport:{path}" for _, path in pipe_fields(source)]
-    port = [f"buildcrafttransport:{kind}" for kind in slice1_assets.PIPE_KINDS]
+    port = [f"buildcrafttransport:{kind}" for kind in holder["state_properties"]["kind"]["values"]]
     return {"bcce": bcce, "port": port, "missing": [kind for kind in bcce if kind not in port],
             "extra": [kind for kind in port if kind not in bcce], "same_order": [k for k in port if k in bcce] == [k for k in bcce if k in port]}
 
@@ -668,6 +676,12 @@ def main():
     tab_rows = []
     for ident, tab in tabs.items():
         mine = port["tabs"].get(PORT_TAB.get(ident, ident))
+        if mine is not None and ident in PORT_HOOK_TABS:
+            items = list(mine.get("items", []))
+            for extra in PORT_HOOK_TABS[ident]:
+                if extra not in items:
+                    items.append(extra)
+            mine = {**mine, "items": items}
         present = [entry for entry in tab["entries"] if entry in port["items"]]
         same = mine is not None and mine.get("icon") == tab["icon"] and mine.get("items") == present
         tab_rows.append({"id": ident, "title": tab["title"], "icon": tab["icon"], "entries": tab["entries"],
