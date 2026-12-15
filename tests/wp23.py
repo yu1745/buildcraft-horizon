@@ -206,7 +206,7 @@ def planner(g,c):
 
 
 def replacer(g,c):
-    from PIL import Image,ImageChops
+    from PIL import Image
     g.new_world('wp23-replacer')
     size=(5,3,4)
     box(g,c,size)
@@ -242,7 +242,147 @@ def replacer(g,c):
     c.that('保留过滤样本并恰好扣四块木板',slots[1] and slots[1]['count']==1 and slots[2] and slots[2]['count']==3,slots)
 
 
-PARTS={'probe':probe,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+def select(g,k,a=0,b=0):
+    menu(g)
+    for x,n in [(28,k),(62,a),(80,b)]:
+        for _ in range(n):
+            click(g,x,48)
+    base.close_menu(g)
+
+
+def stock(g,item='minecraft:oak_planks'):
+    return sum(s['count'] for s in g.slots(AT) if s and s['item']==item)
+
+
+def pause(g,c):
+    size=(8,8,8)
+    g.new_world('wp23-power')
+    box(g,c,size)
+    place(g,c)
+    select(g,1)
+    base.supply(g,AT,'minecraft:oak_planks',512)
+    engine(g,6)
+    c.that('断电前已有放置',base.wait_for(g,lambda:(number(g,'Placed') or 0)>0))
+    g.set(*SIGNAL,'minecraft:air')
+    c.that('撤销信号后内部余电耗尽',base.wait_for(g,lambda:(number(g,'battery.stored') or 0)<1000000))
+    def state():
+        return number(g,'Placed'),stock(g),number(g,'battery.stored'),number(g,'EnergySpent')
+    before=state()
+    g.wait(40)
+    c.that('断电期间进度、库存与电量不变',0<before[0]<512 and sum(before[:2])==512 and before==state(),before)
+    g.set(*SIGNAL,'minecraft:redstone_block')
+    done(g,c)
+    grid(g,c,size,mask(size,1))
+    c.that('恢复后恰放 512 格且库存清空',number(g,'Placed')==512 and stock(g)==0)
+    c.that('恢复后逐格能耗不重扣',number(g,'EnergySpent')==base.expected_place_spend(AT,base.box_cells(LOW,(15,Y+7,15))))
+
+
+def persist(g,c):
+    size=(5,3,4)
+    name=g.new_world('wp23-persist')
+    box(g,c,size)
+    place(g,c)
+    select(g,9,1,3)
+    def config():
+        return tuple(number(g,k) for k in ('Pattern','ParamA','ParamB'))
+    menu(g)
+    g.shot('pyramid.png')
+    base.close_menu(g)
+    c.that('重开菜单参数仍为下向东北金字塔',config()==(9,1,3),config())
+    base.supply(g,AT,'minecraft:oak_planks',7)
+    engine(g)
+    c.that('材料不足时在第七格停工',base.wait_for(g,lambda:number(g,'Placed')==7) and number(g,'Done')==0)
+    def progress():
+        return (config(),number(g,'Placed'),number(g,'EnergySpent'),stock(g),
+                [g.block(*(a+b for a,b in zip(LOW,p))) for p in itertools.product(*map(range,size))])
+    before=progress()
+    g.command('gamemode spectator')
+    g.raw('tp',4000,Y+30,4000,timeout=30)
+    unloaded=base.wait_for(g,lambda:base.chunk_unloaded(g,AT),limit=60,step=5)
+    c.that('远离后原区块真正卸载',unloaded,read(g,''))
+    g.command('gamemode creative')
+    g.stand(7.5,Y,10.5)
+    c.that('返回区块进度逐格原样',base.wait_for(g,lambda:not base.chunk_unloaded(g,AT)) and progress()==before)
+    base.supply(g,AT,'minecraft:oak_planks',5)
+    c.that('卸载回来继续施工',base.wait_for(g,lambda:number(g,'Placed')==12))
+    before=progress()
+    old=g.process.pid
+    g.quit()
+    g.stop()
+    g.start()
+    g.open_world(name)
+    g.stand(7.5,Y,10.5)
+    menu(g)
+    g.shot('pyramid-reopened.png')
+    base.close_menu(g)
+    c.that('新进程图案、参数、库存、逐格进度和耗能原样',g.process.pid!=old and progress()==before and config()==(9,1,3),before)
+    base.supply(g,AT,'minecraft:oak_planks',48)
+    done(g,c)
+    grid(g,c,size,mask(size,9,1,3))
+    c.that('续建材料守恒',number(g,'Placed')+stock(g)==60)
+
+
+def dismantle(g,c):
+    g.new_world('wp23-break')
+    box(g,c,(5,3,4))
+    place(g,c)
+    g.give('minecraft:oak_planks',13)
+    hit=g.aim(AT)
+    g.click()
+    c.that('持物右键由机器认领，未放下木板',hit.get('pos')==list(AT) and 'slot-300' in g.ui() and g.block(7,Y,9)=='minecraft:air',hit)
+    base.click_widget(g,'slot-0','slot-300')
+    base.close_menu(g)
+    c.that('真实放入库存',stock(g)==13)
+    menu(g)
+    base.click_widget(g,'slot-300','slot-0')
+    base.close_menu(g)
+    c.that('重开可取回全部材料',stock(g)==0 and g.raw('inventory')['counts'].get('minecraft:oak_planks')==13)
+    menu(g)
+    base.click_widget(g,'slot-0','slot-300')
+    base.close_menu(g)
+    g.command('gamemode survival')
+    g.empty_hand()
+    g.give('minecraft:iron_pickaxe')
+    hit=g.aim(AT)
+    broken=g.raw('break',*AT,timeout=120)
+    g.wait(30)
+    expected={FILLER:1,'minecraft:oak_planks':13}
+    c.that('生存拆机和库存掉落',hit.get('pos')==list(AT) and broken.get('ok') and broken.get('drops')==expected and g.block(*AT)=='minecraft:air',broken)
+    inv=g.raw('inventory')['counts']
+    drops=base.drop_counts(g,radius=32)
+    c.that('实际拾取加地面物品守恒',all(inv.get(k,0)+drops.get(k,0)==v for k,v in expected.items()),[inv,drops])
+    c.that('拆机释放区域锁',FILLER+'#' not in g.bc('volume'),g.bc('volume'))
+
+
+def dimensions(g,c):
+    g.new_world('wp23-dimensions')
+    size=(5,3,4)
+    box(g,c,size)
+    place(g,c)
+    select(g,1)
+    base.supply(g,AT,'minecraft:oak_planks',7)
+    engine(g)
+    c.that('主世界填充七格',base.wait_for(g,lambda:number(g,'Placed')==7))
+    g.command(f'execute in minecraft:the_nether run tp @p 7.5 {Y} 10.5')
+    c.that('实际进入下界',base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:the_nether'))
+    g.command(f'fill 3 {Y-1} 3 19 {Y-1} 19 minecraft:stone')
+    g.command(f'fill 3 {Y} 3 19 {Y+8} 19 minecraft:air')
+    box(g,c,size)
+    place(g,c)
+    select(g,4)
+    base.supply(g,AT,'minecraft:oak_planks',60)
+    engine(g)
+    done(g,c)
+    grid(g,c,size,mask(size,4))
+    g.command(f'execute in minecraft:overworld run tp @p 7.5 {Y} 10.5')
+    c.that('返回主世界',base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:overworld'))
+    c.that('同坐标主世界仍是填满且仅七格',number(g,'Pattern')==1 and number(g,'Placed')==7 and stock(g)==0,read(g,''))
+    base.supply(g,AT,'minecraft:oak_planks',53)
+    done(g,c)
+    grid(g,c,size,mask(size,1))
+
+
+PARTS={'probe':probe,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')
