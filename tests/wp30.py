@@ -134,6 +134,7 @@ def functional(g):
     g.wait(40)
     assert wp17.machine_state(g, pos)["battery"] == 64000000
     show(g, "logging")
+    g.shot("logging_settings.png")
     click(g, 100, 56)
     g.raw("type", "buildcraftcore:debug/loggingProfile")
     g.wait(2)

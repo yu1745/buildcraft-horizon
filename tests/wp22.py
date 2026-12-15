@@ -65,6 +65,8 @@ def machine(g, c, enchant=None):
         g.give(Q)
     hit = g.aim((0, Y - 1, -1), "up")
     c.that("看准机器地基", hit.get("pos") == [0, Y - 1, -1], hit)
+    held = g.command("data get entity @s SelectedItem")
+    c.that("服务端手持采石场", any(Q in line for line in held), held)
     g.click()
     g.wait(5)
     block = g.block(*AT)
