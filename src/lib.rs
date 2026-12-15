@@ -536,7 +536,12 @@ impl Hooks for BuildCraft {
     /// is answered here, since how a fluid surface is drawn is the client's own choice.
     /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
     fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
-        if robotics::commands::cursor(host, &event.command) { return Flow::Cancel; }
+        // 普通玩家命令和服务端机器人命令不需要进入客户端诊断处理器。
+        if (event.command.starts_with("bc robot cursor ") || event.command.starts_with("bc robot renders "))
+            && robotics::commands::cursor(host, &event.command)
+        {
+            return Flow::Cancel;
+        }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;
         }
