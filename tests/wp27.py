@@ -304,13 +304,14 @@ def delivery(g,c):
         g.set(p,'minecraft:barrel')
     item='minecraft:cobblestone'
     g.command('clear')
+    g.command('give @p minecraft:cobblestone 3')
+    g.raw('hotbar',1)
     g.stand(3.5,200,6.5)
     g.look_at((3.5,200.5,4.875))
     g.wait(3)
     c.that('准星指向请求站',g.aimed_block().get('pos')==list(home),g.aimed_block())
     g.click()
     g.raw('menu')
-    g.give(item,3)
     slots=g.raw('ui')['widgets']
     stack=next(s for s in slots if (s.get('stack') or {}).get('item')==item)
     slot=int(stack['id'].split('-')[1])
