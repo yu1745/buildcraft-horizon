@@ -551,9 +551,19 @@ def network(g, kind, n, floor, defer=False):
         return verify
     fluid = kind == 'fluid'
     rows = [(y, z) for y in ys for z in range(0, 50, 2)]
-    for y, z in rows:
+    for index, (y, z) in enumerate(rows):
         g.raw('fill', 0, y, z, 19, y, z, wp11.pipe('cobblestone_fluid' if fluid else 'cobblestone_power'))
         g.raw('setblock', 20, y, z, wp10.TANK if fluid else wp11.CONVERTER)
+        # getblock 是服务端读数，block 读取本地。防止客户端尚未收到前批方块就开始注水。
+        if fluid and (index + 1) % 5 == 0:
+            end = (20, y, z)
+            server = g.block(*end)
+            for _ in range(60):
+                local = g.raw('block', *end)['state']
+                if local == server or g.stopped_groups():
+                    break
+                g.wait(1)
+            check('流体排末端同步 ' + str(end), local == server and wp10.TANK in local, [local, server])
     g.wait(40)
     stats = g.bc('fpipe' if fluid else 'ppipe', 'stats')
     check('管数 ' + kind, f'pipes={n} ' in stats, stats)
@@ -709,12 +719,17 @@ def perf(g, only=None):
                     writes = fluid_activity() - start_writes
                     check('本窗管内流体有实际变化', writes > 0, writes)
                 if name in ('quarry', 'builder', 'mixed'):
-                    start = base.profile_start(g)
-                    g.wait(3)
-                    profile = base.profile_stop(g, f'{name}-{index}.json', start)
-                    peak = base.slowest_hook(profile)
-                    check('峰值采样完整', profile['dropped'] == 0 and peak[1]['peak_ms'] < 100, peak)
-                    record['peaks'].append(peak)
+                    # 混合场单帧上千次方块绘制，4096 条线程缓冲拆为三段，各测一刻。
+                    peaks = []
+                    for segment in range(3 if name == 'mixed' else 1):
+                        start = base.profile_start(g)
+                        g.wait(1 if name == 'mixed' else 3)
+                        profile = base.profile_stop(g, f'{name}-{index}-{segment}.json', start)
+                        peak = base.slowest_hook(profile)
+                        check('峰值采样完整', profile['dropped'] == 0 and peak[1]['peak_ms'] < 100,
+                              [peak, profile['dropped']])
+                        peaks.append(peak)
+                    record['peaks'].append(max(peaks, key=lambda p: p[1]['peak_ms']))
                 if name in ('builder', 'mixed'):
                     after = int(base.builder_state(g, at)['placed'])
                     check('建造者采样期间放置', after > before, [before, after])
