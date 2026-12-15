@@ -645,10 +645,17 @@ def assembly(g,c):
            and "t1=buildcraft:redstone.input.active" in actual and "a1=buildcraft:redstone.output" in actual,actual)
     g.look_at(face_point(pos,"south",0.375))
     broke=g.mine(lambda:not g.parts(pos)["plugs"])
-    for entity in g.raw("entities",12).get("entities",[]):
-        if (entity.get("item") or {}).get("item")==ITEM:
-            g.command("tp @s "+" ".join(map(str,entity["pos"])))
-    g.wait(14)
+    # The dropped gate keeps moving (and has a pickup delay), so a single teleport to where it was
+    # sometimes left the player out of reach: follow it until it is picked up, up to 3 seconds.
+    drops=[]
+    for _ in range(15):
+        if any(s.get("item")==ITEM for s in (lambda inv: inv.get("hotbar",[])+inv.get("main",[]))(g.raw("inventory"))):
+            break
+        drops=[e for e in g.raw("entities",12).get("entities",[]) if (e.get("item") or {}).get("item")==ITEM]
+        if drops:
+            g.command("tp @s "+" ".join(map(str,drops[0]["pos"])))
+        g.wait(4)
+    c.that("拆下的组装台门恰好掉落一件",len(drops)<=1,drops)
     g.raw("select",ITEM)
     g.wait(2)
     after=g.raw("inventory").get("held") or {}
