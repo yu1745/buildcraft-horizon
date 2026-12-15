@@ -503,6 +503,8 @@ def gui(g,c):
     for k,name in enumerate(NAMES):
         p=(k*2,TOP,0)
         machine(g,p,k)
+        if k:
+            g.command("clear @s")
         show(g,p,k)
         g.away()
         image=g.shot(name+".png")
@@ -510,7 +512,7 @@ def gui(g,c):
         metrics=EVIDENCE/(name+".json")
         subprocess.run([sys.executable,str(ROOT/"tools/ui-compare"),str(base/"empty-window.png"),str(image),str(EVIDENCE/(name+"-compare.png")),
                         "--baseline-screen",str(base),"--current-body",*map(lambda n:str(round(n)),g._origin),"176",str(HEIGHT[k]),"--metrics",str(metrics),"--diff",str(EVIDENCE/(name+"-diff.png")),
-                        "--mask",str(ROOT/f"assets/buildcraftsilicon/textures/gui/{name}.png"),"--rect","0","0","176",str(HEIGHT[k])],check=True)
+                        "--whole-window","--extents","28","0","28","0","--rect","0","0","176",str(HEIGHT[k])],check=True)
         rect=json.loads(metrics.read_text())["rects"][0]
         c.that(name+" 面板匹配率",rect["within_8"]>=.97,rect)
         g.raw("close")
@@ -527,6 +529,19 @@ def gui(g,c):
         g.click((*FIRST[k],16,16),shift=True)
         c.that(name+" 重开后 Shift 取出",not slots(g,p),dump(g,p))
         g.raw("close")
+
+    # 光标持四件，按下后依次划过两个材料格，松开时两格各两件。
+    p=(4,TOP,0)
+    g.command("item replace entity @s hotbar.2 with minecraft:cobblestone 4")
+    show(g,p,2)
+    g.raw("click-slot",2)
+    g.wait(2)
+    g.raw("drag-at",*g.at((15,85,16,16)),*g.at((33,85,16,16)),*g.at((15,85,16,16)))
+    g.wait(2)
+    g.shot("drag.png")
+    c.that("高级台实际拖放均分四件",slots(g,p)==[("minecraft:cobblestone",2)]*2,dump(g,p))
+    g.raw("close")
+
 
 GATE='buildcraftsilicon:plug/gate[minecraft:custom_data={gate:{logic:0b,material:3b,modifier:0b}}]'
 def beam_pixels(path):
@@ -853,9 +868,11 @@ def placement(g,c):
             g.command("gamemode creative")
         g.stand(0,TOP,3)
         g.command("item replace entity @s hotbar.0 with "+block)
-        g.raw("select",block)
+        g.raw("select",1)
         g.look_at([.5,TOP,.5])
         g.wait(3)
+        held=g.raw("inventory").get("held") or {}
+        c.that(name+" 放置前手持对应方块",held.get("item")==block,held)
         g.world_click()
         c.that(name+" 真实放置",g.block(p)==block,g.block(p))
         if g.block(p)!=block:
@@ -863,7 +880,7 @@ def placement(g,c):
         item=[CELL,"minecraft:clock","minecraft:oak_log",BOARD][k]
         put(g,p,0,item)
         g.command("item replace entity @s hotbar.0 with minecraft:diamond_pickaxe")
-        g.raw("select","minecraft:diamond_pickaxe")
+        g.raw("select",1)
         g.command("gamemode survival")
         g.look_at([.5,TOP+.25,.5])
         g.wait(3)
