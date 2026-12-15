@@ -1798,6 +1798,7 @@ def profile_cost(profile):
         "level_tick_post", "block_entity_tick", "block_entity_update_tag", "contents_changed",
         "block_changed", "payload", "block_entity_on_load", "neighbor_changed", "level_save",
         "level_unload", "chunk_unload",
+        "entity_tick_listened", "entity_tick_pre", "mob_despawn", "entity_join_level", "entity_leave_level",
     }
     hooks = {}
     for hook, calls, total in re.findall(r"([a-z_]+) calls=(\d+) total_ms=([\d.]+)", profile):
@@ -1880,6 +1881,8 @@ def perf(game, checks):
             game.wait(wait_ticks)
             profile = game.command("bc perf")[0]
             cost = profile_cost(profile)
+            if cost["ticks"] != ticks or "level_tick_post" not in cost["hooks"] or "running=false" not in profile:
+                raise SystemExit(f"incomplete {label} profile: {profile}")
             cost["window"] = index + 1
             if label == "full":
                 after = [mj_line(game, table)[0] for table in tables]
@@ -1943,21 +1946,38 @@ def perf(game, checks):
     for laser_pos, facing, _ in rigs:
         game.set(laser_pos, "minecraft:air")
     game.wait(4)
-    for laser_pos, facing, _ in rigs:
-        game.set(laser_pos, f"buildcraftsilicon:laser[facing={facing}]")
-    game.wait(20)
-    idle_tables = [table_state(game, table) for table in tables]
-    idle_lasers = [parse_laser(game, rig[0]) for rig in rigs]
-    checks.that("perf: the idle scene has sixteen targetless tables and sixty-four empty lasers",
-                all("target=0" in state for state in idle_tables)
-                and all(entry["battery"] == 0 and entry["target"] is None for entry in idle_lasers),
-                (idle_tables[:2], idle_lasers[:2]))
-    idle_windows = server_windows("idle", 3, 100, 105)
-    idle_median = median([entry["ms_per_tick"] for entry in idle_windows])
-    checks.that("perf: 64 idle lasers and 16 idle tables cost at most 0.1 ms/tick (median of three total_ms/ticks windows)",
-                all(entry["ticks"] > 0 for entry in idle_windows) and idle_median <= 0.1,
-                [{"window": entry["window"], "ticks": entry["ticks"], "total_ms": entry["total_ms"],
-                  "ms_per_tick": entry["ms_per_tick"]} for entry in idle_windows])
+    idle_windows = []
+    positions = [pos for pos, _, _ in rigs] + tables
+    for window in range(1, 4):
+        if window > 1:
+            for table in tables:
+                game.set(table, "buildcraftsilicon:assembly_table")
+        for laser_pos, facing, _ in rigs:
+            game.set(laser_pos, f"buildcraftsilicon:laser[facing={facing}]")
+        game.wait(20)
+        idle_tables = [table_state(game, table) for table in tables]
+        idle_lasers = [parse_laser(game, rig[0]) for rig in rigs]
+        checks.that(f"perf: idle window {window} has sixteen targetless tables and sixty-four empty lasers",
+                    all("power=0 target=0" in state for state in idle_tables)
+                    and all(entry["battery"] == 0 and entry["target"] is None for entry in idle_lasers),
+                    (idle_tables[:2], idle_lasers[:2]))
+        idle = server_windows("idle", 1, 100, 105)[0]
+        for pos in positions:
+            game.set(pos, "minecraft:air")
+        game.wait(20)
+        occupied = [pos for pos in positions if game.block(pos) != "minecraft:air"]
+        checks.that(f"perf: baseline {window} has all eighty machines removed", not occupied, occupied)
+        baseline = server_windows("baseline", 1, 100, 105)[0]
+        baseline["window"] = window
+        delta = idle["ms_per_tick"] - baseline["ms_per_tick"]
+        idle.update(window=window, baseline=baseline, delta_ms_per_tick=delta)
+        idle_windows.append(idle)
+        game.say(f"    idle {window}: {idle['ms_per_tick']:.4f} - {baseline['ms_per_tick']:.4f} = {delta:.4f} ms/tick")
+    idle_median = median([entry["delta_ms_per_tick"] for entry in idle_windows])
+    checks.that("perf: median idle cost above paired empty baselines is at most 0.1 ms/tick",
+                idle_median <= 0.1,
+                [(entry["ms_per_tick"], entry["baseline"]["ms_per_tick"], entry["delta_ms_per_tick"])
+                 for entry in idle_windows])
     frame_median = median([entry["frame_p95_ms"] for entry in frames])
     checks.that("perf: 64 beams on screen keep frame p95 at or under 5 ms (median of three windows)",
                 all(entry["frame_p95_ms"] is not None for entry in frames) and frame_median <= 5.0,
@@ -1966,7 +1986,8 @@ def perf(game, checks):
         "full": full_windows,
         "full_median_ms_per_tick": full_median,
         "idle": idle_windows,
-        "idle_median_ms_per_tick": idle_median,
+        "idle_median_ms_per_tick": median([entry["ms_per_tick"] for entry in idle_windows]),
+        "idle_delta_median_ms_per_tick": idle_median,
         "frames": frames,
         "frame_median_p95_ms": frame_median,
         "beam_pixels": beam_counts,
@@ -1974,7 +1995,7 @@ def perf(game, checks):
     }
     (EVIDENCE / "perf.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
     game.say(
-        f"    perf full median {full_median:.4f} ms/tick, idle median {idle_median:.4f} ms/tick, "
+        f"    perf full median {full_median:.4f} ms/tick, idle delta median {idle_median:.4f} ms/tick, "
         f"frame p95 median {frame_median:.2f} ms")
     return world
 
