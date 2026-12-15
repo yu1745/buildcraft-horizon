@@ -1702,12 +1702,16 @@ def stop_dimensions(game, checks):
     # 新进程中重新申请下界区块，不能假设打开主世界也会加载下界。
     run("minecraft:the_nether", "forceload add 0 0 15 15")
     game.wait(10)
-    run("minecraft:the_nether", f"data get block {xyz} BcFactoryStop")
+    marker = run("minecraft:the_nether", f"data get block {xyz} BcFactoryStop")
+    checks.that("下界已消费停服快照并清除有效标记", marker.endswith(" 0b"), marker)
     keys = ("dimension", "input", "gas", "liquid", "battery", "distill_power", "recipe", "pending")
     for dim in doses:
         after = view(dim)
         checks.that(f"新进程 {dim} 同位置罐量、电量、进度及配方与停服前一致",
-                    all(after[key] == before[dim][key] for key in keys),
+                    all(after[key] == before[dim][key] for key in keys)
+                    and after["saved_input"] == after["input"]
+                    and after["saved_power"] == after["distill_power"]
+                    and after["saved_battery"] == after["battery"],
                     {"before": before[dim], "after": after})
 
 
