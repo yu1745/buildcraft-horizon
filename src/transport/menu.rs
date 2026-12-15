@@ -365,6 +365,11 @@ pub struct ScreenPart {
 #[mod_api::horizon_part]
 impl MenuPart for ScreenPart {
     fn menu_screen(&self, _: &dyn ClientHost, event: &mut MenuScreenEvent<'_>) -> Option<Screen> {
+        if event.menu == crate::compat::screen::MENU {
+            let mut screen = crate::gui::screen(self.menu);
+            screen.inventory_x = 26.;
+            return Some(screen);
+        }
         (event.menu == self.menu.name()).then(|| crate::gui::screen(self.menu))
     }
 }
@@ -589,6 +594,7 @@ pub fn click_sent(_: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
 
 /// No screen is open any more: the game gave the cursor stack back to the inventory.
 pub fn reset_cursor() {
+    crate::compat::screen::reset();
     *CURSOR.lock().unwrap() = None;
 }
 
@@ -601,7 +607,8 @@ pub fn screen_press(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32)
     }
     let Some(origin) = origin_of(id.name()) else { return false };
     let at = [screen.mouse[0] - origin[0], screen.mouse[1] - origin[1]];
-    let Some(encoded) = frame::click(host, at, button == 1, id) else { return false };
+    let local = (id.name() == crate::compat::screen::MENU).then(|| crate::compat::screen::click(at, button)).flatten();
+    let Some(encoded) = local.or_else(|| frame::click(host, at, button == 1, id)) else { return false };
     if encoded == 0 {
         return true;
     }
@@ -653,6 +660,9 @@ pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuP
         _ => return,
     };
     let opened = OPENED.lock().unwrap().iter().find(|open| open.player == player.uuid()).map(|open| (open.menu, open.pos));
+    if wanted == crate::compat::screen::MENU && !player.entity().eye_position(&*host).is_some_and(|eye| {
+        eye.into_iter().zip(pos).map(|(a,b)| (a - f64::from(b) - 0.5).powi(2)).sum::<f64>() <= 64.
+    }) { return; }
     if opened != Some((wanted, pos)) {
         return;
     }
@@ -730,9 +740,9 @@ fn apply(host: &mut dyn ServerHost, player: u128, kind: u8, current: &mut State,
         sim::Router::Propolis => {
             if let Some(slot) = id.0.checked_sub(0x500).filter(|n| *n < 54 && *n % 9 < 6) {
                 changed = ghost_press(host, player, carried, &mut current.filters[slot as usize], click, crate::gui::ghost::Count::One);
-            } else if let Some(face) = id.0.checked_sub(0x540).filter(|n| *n < 6) {
-                let rule = &mut current.rules[face as usize];
-                let next = if click.right { 0 } else { (*rule + 1) % 4 };
+            } else if let Some(choice) = id.0.checked_sub(0x540).filter(|n| *n < 6 * sim::propolis::RULE_COUNT) {
+                let rule = &mut current.rules[(choice / sim::propolis::RULE_COUNT) as usize];
+                let next = (choice % sim::propolis::RULE_COUNT) as u8;
                 changed = next != *rule;
                 *rule = next;
             }

@@ -469,6 +469,7 @@ pub struct Net<S> {
 
 /// What the world does for an item that leaves or enters a pipe.
 pub trait Sink {
+    fn individual(&self, _: &Self::Stack) -> Option<propolis::Individual> { None }
     type Stack: Stack;
     /// Offers `stack` to the inventory at `pos`, in through its `side` face. What it didn't take.
     fn insert(&mut self, pos: Pos, side: u8, stack: Self::Stack) -> Option<Self::Stack>;
@@ -941,7 +942,8 @@ impl<S: Stack> Net<S> {
             }
             Router::Propolis => {
                 let pipe = &self.pipes[&pos];
-                candidates = propolis::route(candidates, &pipe.rules, &pipe.filters, |filter| filter.same_item(&stack));
+                candidates = propolis::route(candidates, &pipe.rules, &pipe.filters, |filter| filter.same_item(&stack),
+                    sink.individual(&stack).as_ref(), |sample| sink.individual(sample));
             }
             Router::Diamond => {
                 let filters = &self.pipes[&pos].filters;

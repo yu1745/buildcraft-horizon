@@ -39,29 +39,12 @@ impl Menu for Propolis {
         let state = client_pipe(ui);
         for face in 0..6 {
             let y = 18. + 18. * face as f32;
-            let rule = state.as_ref().map_or(0, |(_, s)| s.rules[face].min(3));
-            let rect = Rect::at(44., y);
-            ui.icon(
-                rect,
-                [
-                    "buildcraftcompat:gui/closed",
-                    "buildcraftcompat:gui/anything",
-                    "buildcraftcompat:gui/item",
-                    "buildcraftcompat:gui/sample",
-                ][rule as usize],
-            );
-            ui.hotspot(Id(0x540 + face as u16), rect);
-            ui.tip(
-                rect,
-                Tip::key(
-                    [
-                        "bc.filter.closed",
-                        "bc.filter.anything",
-                        "bc.filter.item",
-                        "bc.filter.sample",
-                    ][rule as usize],
-                ),
-            );
+            let rule = state
+                .as_ref()
+                .map_or(0, |(_, s)| s.rules[face].min(RULE_COUNT as u8 - 1));
+            let rect = Rect::new(44., y, 16., 16.);
+            ui.icon(rect, ICONS[rule as usize]);
+            ui.tip(rect, Tip::key(RULES[rule as usize]));
             for col in 0..6 {
                 let i = face * 9 + col;
                 let x = 80. + 45. * (col / 2) as f32 + 18. * (col % 2) as f32;
@@ -117,7 +100,8 @@ pub fn place(side: HostSide<'_>, event: &mut UseOnEvent<'_>) -> InteractionResul
                 &[StateConstraint::new("kind", "forestry_propolis")],
             )
             .ok()?;
-        player.place_block(host, level, pos, state.into(), true)
+        player
+            .place_block(host, level, pos, state.into(), true)
             .ok()?;
         if player.is_creative(&*host) != Some(true) {
             let _ = player.set_inventory_slot(host, slot, event.stack.clone().shrink(1));
@@ -129,4 +113,244 @@ pub fn place(side: HostSide<'_>, event: &mut UseOnEvent<'_>) -> InteractionResul
     } else {
         InteractionResult::Fail
     }
+}
+
+use crate::gui::widget::{self, Click};
+use crate::transport::sim::propolis::{Individual, RULE_COUNT};
+use std::cell::RefCell;
+pub fn individual(stack: &ItemStack) -> Option<Individual> {
+    stack.components()?;
+    let data = crate::core::data::custom_data(stack);
+    let Tag::Compound(g) = data.get(&"buildcraftcompat:individual".into())? else {
+        return None;
+    };
+    let text = |key| crate::util::text(g, key).filter(|s| !s.is_empty());
+    let flag = |key| crate::util::byte(g, key) != 0;
+    Some(Individual {
+        stage: text("stage")?,
+        species: [text("active")?, text("inactive")?],
+        rain: [flag("rain"), flag("rain2")],
+        cave: [flag("cave"), flag("cave2")],
+        metaturnal: flag("metaturnal"),
+        active_at_15000: flag("active_at_15000"),
+    })
+}
+const ICONS: [&str; RULE_COUNT as usize] = [
+    "buildcraftcompat:gui/closed",
+    "buildcraftcompat:gui/anything",
+    "buildcraftcompat:gui/item",
+    "buildcraftcompat:gui/sample",
+    "buildcraftcompat:gui/bee",
+    "buildcraftcompat:gui/tree",
+    "buildcraftcompat:gui/drone",
+    "buildcraftcompat:gui/princess",
+    "buildcraftcompat:gui/queen",
+    "buildcraftcompat:gui/tree_sapling",
+    "buildcraftcompat:gui/pollen",
+    "buildcraftcompat:gui/pure_breed",
+    "buildcraftcompat:gui/nocturnal",
+    "buildcraftcompat:gui/pure_nocturnal",
+    "buildcraftcompat:gui/flyer",
+    "buildcraftcompat:gui/pure_flyer",
+    "buildcraftcompat:gui/cave",
+    "buildcraftcompat:gui/pure_cave",
+];
+const RULES: [&str; RULE_COUNT as usize] = [
+    "bc.filter.closed",
+    "bc.filter.anything",
+    "bc.filter.item",
+    "bc.filter.sample",
+    "bc.filter.bee",
+    "bc.filter.tree",
+    "bc.filter.drone",
+    "bc.filter.princess",
+    "bc.filter.queen",
+    "bc.filter.tree_sapling",
+    "bc.filter.pollen",
+    "bc.filter.pure_breed",
+    "bc.filter.nocturnal",
+    "bc.filter.pure_nocturnal",
+    "bc.filter.flyer",
+    "bc.filter.pure_flyer",
+    "bc.filter.cave",
+    "bc.filter.pure_cave",
+];
+const SHEET: &str = "buildcraftcompat:gui/filter_selection";
+#[derive(Default)]
+struct Selector {
+    face: Option<u16>,
+    query: String,
+    focus: bool,
+    visible: Vec<u16>,
+}
+thread_local! { static SELECT:RefCell<Selector>=RefCell::new(Selector::default()); }
+pub fn reset() {
+    SELECT.set(Selector::default());
+}
+pub fn key(screen: &ScreenView<'_>, key: &str) -> bool {
+    if screen.menu != Some(MENU) {
+        return false;
+    }
+    SELECT.with_borrow_mut(|s| {
+        if s.face.is_none() {
+            return false;
+        }
+        if key.eq_ignore_ascii_case("escape") {
+            s.face = None;
+            return true;
+        }
+        if !s.focus {
+            return false;
+        }
+        if key.eq_ignore_ascii_case("backspace") {
+            s.query.pop();
+        }
+        true
+    })
+}
+pub fn character(screen: &ScreenView<'_>, c: char) -> bool {
+    screen.menu == Some(MENU)
+        && SELECT.with_borrow_mut(|s| {
+            if s.face.is_none() || !s.focus {
+                return false;
+            }
+            if !c.is_control() && s.query.chars().count() < 50 {
+                s.query.push(c);
+            }
+            true
+        })
+}
+/// Some(0) 表示选择器消费了本地点击，不发包。显式选中或重置才编码。
+pub fn click([x, y]: [f32; 2], button: i32) -> Option<i32> {
+    SELECT.with_borrow_mut(|s| {
+        let send = |face: u16, rule: u16| {
+            Some(widget::encode(
+                Id(0x540 + face * RULE_COUNT + rule),
+                Click::LEFT,
+            ))
+        };
+        if (44.0..60.).contains(&x) && (18.0..126.).contains(&y) && (y - 18.) % 18. < 16. {
+            let face = ((y - 18.) / 18.) as u16;
+            if button == 1 {
+                s.face = None;
+                return send(face, 0);
+            }
+            s.focus = false;
+            s.face = if s.face == Some(face) {
+                None
+            } else {
+                Some(face)
+            };
+            return Some(0);
+        }
+        let face = s.face?;
+        s.focus = (125.0..205.).contains(&x) && (138.0..149.).contains(&y);
+        if button == 0 && (12.0..188.).contains(&x) && (150.0..214.).contains(&y) {
+            let i = ((y - 150.) / 16.) as usize * 11 + ((x - 12.) / 16.) as usize;
+            if let Some(&rule) = s.visible.get(i) {
+                s.face = None;
+                return send(face, rule);
+            }
+        }
+        if !(0.0..212.).contains(&x) || !(134.0..222.).contains(&y) {
+            s.face = None;
+        }
+        Some(0)
+    })
+}
+pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
+    if e.screen.menu != Some(MENU) {
+        return;
+    }
+    let Some((face, query, focus)) =
+        SELECT.with_borrow(|s| Some((s.face?, s.query.clone(), s.focus)))
+    else {
+        return;
+    };
+    let [x, y, ..] = e.screen.rect;
+    let d = &mut e.draw;
+    let _ = d.sprite(
+        SHEET,
+        [212., 0., 18., 18.],
+        [x + 43., y + 17. + 18. * face as f32, 18., 18.],
+        None,
+    );
+    let _ = d.sprite(SHEET, [0., 0., 212., 88.], [x, y + 134., 212., 88.], None);
+    let zh = host.client_session().client_language().as_deref() == Some("zh_cn");
+    let names = if zh {
+        [
+            "关闭",
+            "任意物品",
+            "物品",
+            "匹配样本",
+            "任意蜜蜂",
+            "任意树木",
+            "雄蜂",
+            "公主蜂",
+            "蜂后",
+            "树苗",
+            "花粉",
+            "纯种",
+            "夜行",
+            "纯夜行",
+            "耐雨",
+            "纯耐雨",
+            "穴居",
+            "纯穴居",
+        ]
+    } else {
+        [
+            "Closed",
+            "Anything",
+            "item",
+            "Target samples",
+            "Any Bees",
+            "Any Tree",
+            "Drones",
+            "Princesses",
+            "Queen",
+            "Sapling",
+            "Pollen",
+            "Pure-Bred",
+            "Nocturnal",
+            "Pure Nocturnal",
+            "Strong Flyers",
+            "Pure Flyers",
+            "Cave-Dwellers",
+            "Pure Cave-Dwellers",
+        ]
+    };
+    let q = query.to_lowercase();
+    let mut visible: Vec<u16> = (0..RULE_COUNT)
+        .filter(|i| names[*i as usize].to_lowercase().contains(&q))
+        .collect();
+    visible.sort_by_key(|i| names[*i as usize].to_lowercase());
+    let mut label = if zh {
+        "选择规则"
+    } else {
+        "Filter Selection"
+    };
+    for (col, &i) in visible.iter().enumerate() {
+        let at = [
+            x + 12. + 16. * (col % 11) as f32,
+            y + 150. + 16. * (col / 11) as f32,
+        ];
+        let _ = d.sprite(
+            ICONS[i as usize],
+            [0., 0., 16., 16.],
+            [at[0], at[1], 16., 16.],
+            None,
+        );
+        if Rect::new(at[0], at[1], 16., 16.).contains(e.screen.mouse) {
+            label = names[i as usize];
+        }
+    }
+    d.text(label, [x + 12., y + 138.], 0xff404040, false);
+    d.text(
+        &format!("{}{}", query, if focus { "_" } else { "" }),
+        [x + 125., y + 138.],
+        0xffffffff,
+        false,
+    );
+    SELECT.with_borrow_mut(|s| s.visible = visible);
 }

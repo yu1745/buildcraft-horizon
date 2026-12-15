@@ -35,6 +35,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| silicon::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         guide::register(r);
+        compat::hud::register(r);
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
@@ -245,6 +246,7 @@ impl Hooks for BuildCraft {
         let Some(name) = level.dimension().id(&*host) else { return };
         transport::tick(host, level, &name);
         energy::tick(host, level, &name);
+        compat::hud::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
         builders::tick(host);
@@ -321,6 +323,7 @@ impl Hooks for BuildCraft {
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
         transport::stopped();
         energy::server_reset();
+        compat::hud::stopped();
         gui::stopped();
         fluid::stopped();
         factory::unloaded(None);
@@ -339,6 +342,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
+        compat::hud::reset();
         transport::client::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
@@ -366,6 +370,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
+        compat::hud::reset();
         transport::client::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
@@ -432,11 +437,13 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if compat::screen::key(event.screen, event.key) { return Flow::Cancel; }
         if guide::key(event.screen, event.key) { return Flow::Cancel; }
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if compat::screen::character(event.screen, event.c) { return Flow::Cancel; }
         if guide::character(event.screen, event.c) { return Flow::Cancel; }
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
@@ -463,10 +470,16 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        compat::screen::overlay(host, event);
         guide::draw(host, event);
     }
 
+    fn gui_render_post(&self, host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
+        compat::hud::draw(host, event);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+        compat::hud::client_tick(host);
         core::marker::client::refresh(host);
         transport::client::tick();
         transport::fluid::client::tick();
