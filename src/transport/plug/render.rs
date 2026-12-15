@@ -171,8 +171,6 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     });
     let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return false };
     let animated = fittings.plugs.iter().flatten().any(|p| p.def.id()=="buildcraftsilicon:pulsar" && p.def.needs_tick(&p.data));
-    fittings.joined = joined_of(host, state);
-    fittings.kind = kind_of(host, state);
     for (side, plug) in fittings.plugs.iter().enumerate() {
         if let Some(plug) = plug {
             plug.def.draw_at(draw, host, pos, side, &plug.data);
@@ -181,6 +179,8 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     if !fittings.any_wire() {
         return animated;
     }
+    fittings.joined = joined_of(host, state);
+    fittings.kind = kind_of(host, state);
     let Some(level) = host.local_player().and_then(|player| player.level(host)) else { return animated };
     let snapshot = client_snapshot(host, level, pos, fittings);
     let light = draw.light();
@@ -328,4 +328,10 @@ pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
     *event.use_item = TriState::False;
     *event.cancellation_result = InteractionResult::Success;
     true
+}
+
+pub fn tinted(draw:&mut dyn BlockEntityDrawContext,model:&str,side:usize,tint:u32) {
+    if let Some(key) = MODELS.try_lock().ok().and_then(|m| m.as_ref()?.get(&form_id(model,side)).copied().flatten()) {
+        let _ = draw.model(key, tint);
+    }
 }

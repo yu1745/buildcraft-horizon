@@ -65,6 +65,8 @@ impl Pluggable for Pulsar {
             "buildcraftsilicon:plugs/pulsar_static",
             "buildcraftsilicon:plugs/pulsing_false",
             "buildcraftsilicon:plugs/pulsing_true",
+            "buildcraftsilicon:plugs/led_auto",
+            "buildcraftsilicon:plugs/led_manual",
         ]
     }
     fn draw_at(
@@ -79,11 +81,7 @@ impl Pluggable for Pulsar {
         draw_model(draw, h, self.models()[0], side);
         let control = read(d);
         let on = control.active();
-        let now = h
-            .local_player()
-            .and_then(|p| p.level(h))
-            .and_then(|l| l.game_time(h))
-            .unwrap_or_default();
+        let now = draw.game_time();
         let t = if on {
             (stage(d, now) as f32 + draw.partial()) / 20.
         } else {
@@ -98,34 +96,18 @@ impl Pluggable for Pulsar {
         draw.translate(util::NORMAL[side].map(|n| -(n as f32) * distance));
         draw_model(draw, h, self.models()[1 + usize::from(on)], side);
         draw.pop();
-        draw.push();
-        match side {
-            0 => draw.rotate_about([0., 0., 1.], 90., [0.5; 3]),
-            1 => draw.rotate_about([0., 0., 1.], -90., [0.5; 3]),
-            2 => draw.rotate_about([0., 1., 0.], -90., [0.5; 3]),
-            3 => draw.rotate_about([0., 1., 0.], 90., [0.5; 3]),
-            5 => draw.rotate_about([0., 1., 0.], 180., [0.5; 3]),
-            _ => {}
+        for (index, lit, colour) in [
+            (3, control.ticks > 0 || control.singles > 0, 0xff9999),
+            (4, control.manual, 0x99ff99),
+        ] {
+            draw.set_light(if lit { light | 0xf000 } else { light });
+            crate::transport::plug::render::tinted(
+                draw,
+                self.models()[index],
+                side,
+                if lit { colour } else { 0x222222 },
+            );
         }
-        // pulsar_dynamic 的八个 led_auto / led_manual，只有外向的一面可见。
-        let auto = control.ticks > 0 || control.singles > 0;
-        for (face, first, second) in [(2, 6.5, 8.5), (3, 8.5, 6.5), (0, 8.5, 6.5), (1, 6.5, 8.5)] {
-            for (shift, lit, colour) in
-                [(first, auto, 0xff9999), (second, control.manual, 0x99ff99)]
-            {
-                let edge = if face % 2 == 0 { 4.9 } else { 11. };
-                let (lo, hi) = if face < 2 {
-                    ([2.5, edge, shift], [3.5, edge + 0.1, shift + 1.])
-                } else {
-                    ([2.5, shift, edge], [3.5, shift + 1., edge + 0.1])
-                };
-                draw.set_light(if lit { light | 0xf000 } else { light });
-                let mut faces = [None; 6];
-                faces[face] = Some(CubeFace::new("minecraft:block/white_concrete"));
-                let _ = draw.cube(lo, hi, faces, if lit { colour } else { 0x222222 });
-            }
-        }
-        draw.pop();
         draw.set_light(light);
     }
     fn blocking(&self) -> bool {

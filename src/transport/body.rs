@@ -118,9 +118,19 @@ fn joined(host: &dyn ClientHost, state: BlockState) -> u8 {
 }
 
 /// The block entity's own body, by the state the server sent (`block_entity_submit`).
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, _nbt: &Compound) {
-    if let Some(params) = crate::transport::power::params_named(crate::transport::kind_of_state(host, state)) {
-        let mask = joined(host, state);
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, _nbt: &Compound) -> &'static str {
+    // 同一种方块状态的材质和六面永远相同，动画帧无需重复解析属性串。
+    thread_local! {
+        static STATES: std::cell::RefCell<HashMap<BlockState, (&'static str, u8)>> = std::cell::RefCell::new(HashMap::new());
+    }
+    let (name, mask) = STATES.with_borrow_mut(|map| *map.entry(state).or_insert_with(||
+        (crate::transport::kind_of_state(host, state), joined(host, state))));
+    draw_body(host, draw, pos, name, mask);
+    name
+}
+
+fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, name: &'static str, mask: u8) {
+    if let Some(params) = crate::transport::power::params_named(name) {
         if params.limiter {
             let shift = crate::transport::power::client::limit_of(pos);
             if shift != 0 {
@@ -148,7 +158,6 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         return;
     }
     let Some(client) = behaviour::client_state(pos) else { return };
-    let mask = joined(host, state);
     let kind = client.kind;
     let router = MATERIALS[kind as usize].router;
     let dir = usize::try_from(client.dir).ok().filter(|dir| *dir < 6);

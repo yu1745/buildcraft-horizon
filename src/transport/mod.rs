@@ -1279,7 +1279,7 @@ impl BlockEntityPart for PipeEntity {
         // The pipe's own state: its facing, filters, mode and paint. The server's table knows the
         // kind (the block entity does not); a plain pipe has no such key at all.
         let kind = match event.entity.nbt.get(&"kind".into()) {
-            Some(Tag::Byte(kind)) if (0..=27).contains(kind) => Some(*kind as u8),
+            Some(Tag::Byte(kind)) if (0..=28).contains(kind) => Some(*kind as u8),
             _ => kind_at(event.pos),
         };
         if let Some(kind) = kind
@@ -1310,10 +1310,9 @@ impl BlockEntityPart for PipeEntity {
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         let animated = plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
-        body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        let name = body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
-        let name = kind_of_state(host, event.state);
         if let Some(params) = power::params_named(name) {
             power::render::submit(host, event.draw, event.pos, event.state, params);
             return;
@@ -1322,6 +1321,7 @@ impl BlockEntityPart for PipeEntity {
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
         if !fluid {
             client::submit(event.draw, event.pos, animated);
+            return;
         }
         fluid::render::submit(host, event.draw, event.pos, event.state);
     }

@@ -85,3 +85,15 @@ for code in ["en_us","zh_cn"]:
         copy("assets/buildcraftcore/textures/triggers/trigger_dir_"+side+".png")
         table["gate.action.pipe.direction."+side]=table["gate.action.pipe.direction"].replace("%s",side if code=="en_us" else "下上北南西东"[i])
     write(path,table)
+# 每组四个灯只有一个面可见。保持 BCCE 坐标，运行时由门控与手动位分别着色。
+for group in ["led_auto","led_manual"]:
+    elements=[]
+    for e in model("silicon/bcmodels/plugs/pulsar_dynamic")["elements"][2:]:
+        if e.pop("inline")!=group:
+            continue
+        x,y,z=e["from"]
+        face="down" if y<5 else "up" if y>=11 else "north" if z<5 else "south"
+        e["faces"]={face:{"texture":"#led","uv":[0,0,16,16]}}
+        e["shade"]=False
+        elements.append(e)
+    bake("buildcraftsilicon:plugs/"+group,elements,{"led":"minecraft:block/white_concrete","particle":"#led"})
