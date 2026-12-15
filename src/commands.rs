@@ -672,6 +672,15 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             })(),
             _ => snapshots(host),
         },
+        "builder" => match event.command.literals.get(2).map(String::as_str) {
+            Some("display") => block_pos(argument("pos")).map(|pos| crate::builders::builder::debug_display(host, pos)),
+            Some("charge") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let mj = i64::from(integer(argument("mj"))?);
+                crate::builders::builder::debug_charge(host, pos, mj)
+            })(),
+            _ => block_pos(argument("pos")).map(|pos| crate::builders::builder::debug_report(host, pos)),
+        },
         "fpipe" => match event.command.literals.get(2).map(String::as_str) {
             None => block_pos(argument("pos")).and_then(|pos| {
                 let name = host.dimension();
@@ -1143,6 +1152,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot timing off",
         "bc snapshot timing reset",
         "bc snapshot access <hash:word>",
+        "bc builder <pos:block_pos>",
+        "bc builder display <pos:block_pos>",
+        "bc builder charge <pos:block_pos> <mj:integer>",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

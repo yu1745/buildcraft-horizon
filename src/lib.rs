@@ -110,14 +110,17 @@ impl Hooks for BuildCraft {
         event: &mut RegisterRenderPipelinesEvent<'_>,
     ) {
         core::marker::client::register_pipelines(event);
+        builders::ghost::register_pipelines(event);
     }
 
     fn client_setup(&self, host: &mut dyn ClientHost, _: &mut ClientSetupEvent) {
         core::marker::client::resolve_pipelines(host);
+        builders::ghost::resolve(host);
     }
 
     fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _: &mut ClientResourcesReloadedEvent) {
         core::marker::client::resolve_pipelines(host);
+        builders::ghost::resolve(host);
     }
 
     /// The item models ask for BCCE's numeric properties (`map_type`, `used`, robot board/charge).
@@ -214,6 +217,7 @@ impl Hooks for BuildCraft {
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
+        builders::builder::block_changed(name, pos);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
@@ -265,6 +269,7 @@ impl Hooks for BuildCraft {
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
+        builders::builder::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -314,6 +319,8 @@ impl Hooks for BuildCraft {
         robotics::client_reset();
         energy::client_reset();
         builders::library::client_reset();
+        builders::ghost::client_reset();
+        builders::builder_gui::client_reset();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -339,11 +346,28 @@ impl Hooks for BuildCraft {
         core::marker::client_reset();
         robotics::client_reset();
         builders::library::client_reset();
+        builders::ghost::client_reset();
+        builders::builder_gui::client_reset();
+    }
+
+    fn player_container_open(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerOpenEvent<'_>) {
+        if let Some(pos) = event.pos {
+            builders::builder::container_opened(event.dimension, pos, event.player, event.menu);
+        }
+    }
+
+    fn player_container_close(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerCloseEvent<'_>) {
+        if let Some(pos) = event.pos {
+            builders::builder::container_closed(event.dimension, pos, event.player, event.menu);
+        }
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
+            return Flow::Cancel;
+        }
         if gui::mouse_pressed(host, event.screen, event.button, event.modifiers) {
             return Flow::Cancel;
         }
@@ -354,10 +378,16 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if builders::builder_gui::mouse_released(event.screen, event.button) {
+            return Flow::Cancel;
+        }
         if gui::mouse_released(host, event.screen, event.button, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if builders::builder_gui::mouse_dragged(event.screen, event.button, event.delta) {
+            return Flow::Cancel;
+        }
         if gui::mouse_dragged(host, event.screen, event.button, event.delta, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -406,6 +436,18 @@ impl Hooks for BuildCraft {
         builders::client_tick(host);
     }
 
+    /// The shared blueprint preview under an item tooltip (BCCE's `BlueprintTooltipOverlay`).
+    fn render_tooltip_pre(&self, _: &dyn ClientHost, event: &mut RenderTooltipPreEvent<'_>) -> Flow {
+        builders::ghost::render_tooltip_pre(
+            event.draw,
+            event.stack,
+            event.screen_width,
+            event.screen_height,
+            event.place,
+        );
+        Flow::Continue
+    }
+
     /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a
     /// menu opened without a block has no server-side menu handle to read it from).
     fn container_click_sent(&self, host: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
@@ -413,6 +455,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
+        builders::ghost::forget_chunk(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
@@ -425,6 +468,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::standalone_models(&mut event.forms);
         transport::body::standalone_models(&mut event.forms);
         transport::power::render::standalone_models(&mut event.forms);
+        builders::ghost::standalone_models(event);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
@@ -443,6 +487,7 @@ impl Hooks for BuildCraft {
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         transport::power::render::draw_straight(event);
         transport::plug::render::outline(host, event);
+        builders::ghost::custom_geometry(host, event);
     }
 
     /// A command the local player typed, before the server sees it: `/bc fluid alpha half|full`

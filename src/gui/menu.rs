@@ -275,6 +275,12 @@ pub fn grown(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
     }
 }
 
+pub fn grown_if_pending(host: &dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
+    if !SHORT.lock().unwrap().is_empty() {
+        grown(host, event);
+    }
+}
+
 /// The rules of the menus declared with any ([`declare`]): attached to each by [`super::register`].
 pub struct SlotRules;
 

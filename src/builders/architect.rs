@@ -1076,34 +1076,7 @@ impl ItemPart for ArchitectItem {
 /// `place_one`: put one scanned cell back in the world. This is the foundation package 21 uses;
 /// it places the block and replaces the block entity's data, without charging materials.
 pub fn place_one(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &SchematicBlock) -> Option<BlockState> {
-    if block.kind == BlockKind::Air {
-        return None;
-    }
-    let (id, properties) = super::snapshot::rules::split_state(&block.state);
-    let key = block_key_of(host, &id)?;
-    let constraints: Vec<StateConstraint> = properties
-        .iter()
-        .map(|(name, value)| StateConstraint::new(name.clone(), value.clone()))
-        .collect();
-    let state: BlockState = host.block_states().of(key, &constraints).ok()?.into();
-    if level.set_block(&mut *host, at, state, BlockUpdateFlags::CLIENTS).ok() != Some(true) {
-        return None;
-    }
-    if let Some(bytes) = &block.tile_nbt
-        && let Some(tag) = nbt_convert::decode(bytes)
-        && let Some(entity) = host.block_entity(level, at)
-    {
-        let mut tag = tag;
-        schematic::strip_block_entity(&block.place_block, &mut tag);
-        if let Some(compound) = nbt_convert::nbt_to_compound(&tag) {
-            let _ = entity.replace_data(host, compound);
-        }
-    }
-    Some(state)
-}
-
-fn block_key_of(host: &dyn Host, id: &str) -> Option<BlockKey> {
-    host.block_key(id)
+    super::place::place_one(host, level, at, block)
 }
 
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {

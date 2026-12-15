@@ -837,6 +837,14 @@ impl<'a> Ui<'a> {
         });
     }
 
+    /// A 3D scene in `rect`, converting the GUI framework's `[x, y, w, h]` into the host's
+    /// `draw_scene` corner form `[x0, y0, x1, y1]`. WP21's builder panel is the first caller
+    /// needing this; the host's `DrawContext::draw_scene` documents `(x0, y0, x1, y1)`.
+    pub fn scene_box(&mut self, rect: Rect, scene: &Scene, view: SceneView) -> Result<(), SceneError> {
+        let [x, y, width, height] = rect.on_screen(self.client.panel_origin());
+        self.draw.draw_scene([x, y, x + width, y + height], scene, view)
+    }
+
     /// A tooltip over `rect`.
     pub fn tip(&mut self, rect: Rect, tip: impl Into<Tip>) {
         self.client.tips.push((rect, tip.into()));

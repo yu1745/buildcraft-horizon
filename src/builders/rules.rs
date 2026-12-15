@@ -7,7 +7,8 @@ use mod_api::*;
 
 use super::nbt_convert::tag_to_nbt;
 use super::snapshot::nbt::Nbt;
-use super::snapshot::rules::{self, Lookup, Rule, RuleSet, Stack};
+pub use super::snapshot::rules::{FluidAmount, Stack, merge_stack_public, split_state};
+use super::snapshot::rules::{self, Lookup, Rule, RuleSet};
 
 const RULES_JSON: &str = include_str!("../../assets/buildcraftbuilders/horizon/builders_rules.json");
 
@@ -37,6 +38,12 @@ pub struct Resolver<'a> {
 
 impl Lookup for Resolver<'_> {
     fn item_for_block(&self, place: &str, state: &str) -> Option<String> {
+        if place == "buildcrafttransport:pipe_holder" {
+            let (_, properties) = rules::split_state(state);
+            let item = format!("buildcrafttransport:{}", properties.get("kind")?);
+            let key = self.host.item_key(&Identifier::parse(&item).ok()?)?;
+            return self.host.item_block(key).filter(|block| Some(*block) == self.host.block_key(place)).map(|_| item);
+        }
         // BCCE `RequiredExtractorItemFromBlock`: five engines share one block, and the state's
         // `type` picks the item.
         if place == "buildcraftcore:engine" {
