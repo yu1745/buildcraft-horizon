@@ -43,7 +43,11 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
-                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: (*model).to_owned(), turns: turns(side), uvlock: false });
+                let (asset, rotation) = match definition.oriented_model(model, side) {
+                    Some(asset) => (asset, [0; 3]),
+                    None => ((*model).to_owned(), turns(side)),
+                };
+                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: asset, turns: rotation, uvlock: false });
             }
         }
     }
@@ -282,4 +286,15 @@ pub fn outline(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>)
         }
     }
     let _ = event.draw.lines(&lines);
+}
+
+pub fn gate_data(pos: Pos, side: usize, variant: u8) -> Option<std::sync::Arc<Compound>> {
+    let table = CLIENT.try_lock().ok()?;
+    let gate = table.get(&pos)?.plugs.get(side)?.as_ref()?;
+    crate::silicon::gate::matches_variant(gate.def.id(), &gate.data, variant).then(|| gate.data.clone())
+}
+
+pub fn gate_at(pos: Pos, side: usize) -> bool {
+    CLIENT.try_lock().is_ok_and(|table| table.get(&pos).and_then(|f| f.plugs.get(side))
+        .and_then(Option::as_ref).is_some_and(|p| crate::silicon::gate::GATES.iter().any(|g| p.def.id() == g.id)))
 }

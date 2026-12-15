@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""从物化的 BCCE 资源烘焙管道门。"""
+import json, shutil, subprocess
+from pathlib import Path
+src=Path(subprocess.check_output(['python3','-B','tools/bcce_source.py'],text=True).strip())/'src/main/resources/assets/buildcraftsilicon'
+a=Path('assets/buildcraftsilicon')
+d=Path('data/buildcraftsilicon/horizon')
+def write(path,obj):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
+def copy(p,q):
+    q.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(p,q)
+subprocess.run(['tools/bake_bcmodels','.build-gate','buildcraftsilicon','gate'],check=True)
+gates=sorted((Path('.build-gate')/a/'models/block/gate').glob('*.json'))
+assert len(gates)==240
+for model in gates:
+    copy(model,a/'models/block/gate'/model.name)
+base='block/gate/clay_brick_and_no_modifier_west'
+copy(Path('.build-gate')/a/'models'/(base+'.json'),a/'models'/(base+'.json'))
+copy(src/'textures/gui/gate_interface.png',a/'textures/gui/gate_interface.png')
+for p in (src/'textures/gates').glob('*.png'):
+    copy(p,a/'textures/block'/p.name)
+led=json.loads(Path('src/models/fixtures/gate_dynamic.json').read_text())['elements'][0]
+led.pop('light')
+for face in led['faces'].values(): face['texture']='#light'
+for name in ['gate_on','gate_off']:
+    write(a/f'models/block/{name}.json',{'textures':{'light':'buildcraftsilicon:block/'+name},'elements':[led]})
+write(d/'menu/gate.json',{'slots':1,'data_slots':8})
+
+# 静态物品键代替 gate 组件，合成、插件和物品模型共用同一变体名。
+import runpy
+from import_resources import recipe, load_json
+ns = 'buildcraftsilicon:'
+materials = ['clay_brick','iron','nether_brick','gold']
+modifiers = ['no_modifier','lapis','quartz','diamond']
+items = [ns+'plug/gate']
+lang = {'en_us':load_json((src.parent/'buildcraft/lang/en_us.json').read_bytes()),
+        'zh_cn':runpy.run_path('tools/import-wp04')['localizations']()}
+tables = {code:load_json(Path('assets/buildcraft/lang',code+'.json').read_bytes()) for code in lang}
+for material in materials[1:]:
+    for logic in ('and','or'):
+        for modifier in modifiers:
+            suffix=f'{material}_{logic}_{modifier}'
+            key='plug/gate/'+suffix
+            items.append(ns+key)
+            other=key.replace(f'_{logic}_','_or_' if logic=='and' else '_and_')
+            model=f'block/gate/{suffix}_west'
+            copy(Path('.build-gate')/a/'models'/(model+'.json'),a/'models'/(model+'.json'))
+            write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+model}})
+            label='item.buildcraftsilicon.gate.'+suffix
+            for code,table in tables.items():
+                title=table['gate.name']%(table['gate.material.'+material],table['gate.logic.'+logic])
+                if modifier!='no_modifier':
+                    title+=' ('+({'lapis':'青金石','quartz':'石英','diamond':'钻石'}[modifier] if code=='zh_cn' else modifier.title())+')'
+                table.setdefault(label,title)
+            write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':label}}})
+            write(d.parent/f'recipe/gate_logic_change/{suffix}.json',recipe({'type':'minecraft:crafting_shapeless',
+                'ingredients':[ns+key],'result':{'id':ns+other}}))
+for path in sorted((src.parents[1]/'data/buildcraftsilicon/recipe/plug_gate_create').glob('*.json')):
+    doc=load_json(path.read_bytes())
+    gate=doc['result']['components']['minecraft:custom_data']['gate']
+    mat=materials[gate['material']]
+    result=ns+'plug/gate'
+    if gate['material']:
+        result+=f"/{mat}_and_{modifiers[gate['modifier']]}"
+    if 'g' in doc['key']:
+        assert doc['key']['g']['nbt']=='{gate:{logic:0b,material:1b,modifier:0b}}'
+        doc['key']['g']=ns+'plug/gate/iron_and_no_modifier'
+    doc['result']={'id':result}
+    write(d.parent/'recipe/plug_gate_create'/path.name,recipe(doc))
+# WP24 统一导入芯片组、基础门与复制器的物品、模型和组装台配方。
+for key in ['gate_copier','plug/gate']+['redstone_chipset/'+i for i in ['red','iron','gold','quartz','diamond']]:
+    assert (d/f'item/{key}.json').exists()
+    assert (a/f'items/{key}.json').exists()
+for code,table in tables.items():
+    for k in lang['en_us']:
+        if k.startswith(('chat.gateCopier.','buildcraft.help.gate.')) or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
+            table.setdefault(k,lang[code].get(k,lang['en_us'][k]))
+for adv in ['plugging_the_gap','pipe_logic','extended_logic']:
+    path=Path(f'data/buildcrafttransport/advancement/{adv}.json')
+    doc=load_json((src.parents[1]/path).read_bytes())
+    if adv=='extended_logic':
+        doc['display']['icon']={'id':ns+'plug/gate/gold_or_diamond'}
+    for part in ('title','description'):
+        key=doc['display'][part]['translate']
+        for code,table in tables.items():
+            table.setdefault(key,lang[code].get(key,lang['en_us'][key]))
+    write(path,doc)
+for rows in (2,4):
+    write(d/f'menu/gate_{rows}.json',{'slots':1,'data_slots':8})
+for code,table in tables.items():
+    table.setdefault('item.buildcraftsilicon.plug.gate',lang[code].get('item.buildcraftsilicon.plug.gate', '门' if code=='zh_cn' else 'Gate'))
+    write(Path('assets/buildcraft/lang',code+'.json'),table)
+write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items})
+for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob('trigger_pipesignal_*.png')):
+    copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
+for pattern in ('trigger_pipecontents_containsitems','trigger_pipecontents_containsfluids','trigger_pipecontents_requestsenergy','trigger_limiter_m*','trigger_fe_limiter_m*'):
+    for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob(pattern+'.png')):
+        copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
+special=Path('data/buildcraftsilicon/recipe/special/gate_logic_change.json')
+copy(src.parents[1]/special,special)

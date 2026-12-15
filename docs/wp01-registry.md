@@ -12,7 +12,7 @@
 | 物品 | 186 | 130 |
 | 方块 | 66 | 18 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 198 |
+| 配方 | 325 | 204 |
 | 战利品表 | 32 | 17 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -37,7 +37,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 - 多出（BCCE 没有）：无。
 - 共有的部分顺序**与 BCCE 不同**（BCCE 每种材质依次是物品、流体、动力、FE 管）。
 
-本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`。
+本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`、`buildcraftsilicon:plug/gate/gold_and_diamond`、`buildcraftsilicon:plug/gate/gold_and_lapis`、`buildcraftsilicon:plug/gate/gold_and_no_modifier`、`buildcraftsilicon:plug/gate/gold_and_quartz`、`buildcraftsilicon:plug/gate/gold_or_diamond`、`buildcraftsilicon:plug/gate/gold_or_lapis`、`buildcraftsilicon:plug/gate/gold_or_no_modifier`、`buildcraftsilicon:plug/gate/gold_or_quartz`、`buildcraftsilicon:plug/gate/iron_and_diamond`、`buildcraftsilicon:plug/gate/iron_and_lapis`、`buildcraftsilicon:plug/gate/iron_and_no_modifier`、`buildcraftsilicon:plug/gate/iron_and_quartz`、`buildcraftsilicon:plug/gate/iron_or_diamond`、`buildcraftsilicon:plug/gate/iron_or_lapis`、`buildcraftsilicon:plug/gate/iron_or_no_modifier`、`buildcraftsilicon:plug/gate/iron_or_quartz`、`buildcraftsilicon:plug/gate/nether_brick_and_diamond`、`buildcraftsilicon:plug/gate/nether_brick_and_lapis`、`buildcraftsilicon:plug/gate/nether_brick_and_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_and_quartz`、`buildcraftsilicon:plug/gate/nether_brick_or_diamond`、`buildcraftsilicon:plug/gate/nether_brick_or_lapis`、`buildcraftsilicon:plug/gate/nether_brick_or_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_or_quartz`。
 
 ## 按工作包
 
@@ -519,12 +519,12 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fe` | 11 | 已有 | — |
 | `buildcrafttransport:wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
 | `buildcrafttransport:wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
-| `buildcraftsilicon:plug_gate_create/clay_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 可导入 | — |
-| `buildcraftsilicon:plug_gate_create/iron_lapis` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 可导入 | — |
-| `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 可导入 | — |
-| `buildcraftsilicon:plug_gate_create/iron_quartz` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 可导入 | — |
-| `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 可导入 | — |
-| `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 自定义（buildcraftsilicon:gate_logic_change） | — |
+| `buildcraftsilicon:plug_gate_create/clay_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_lapis` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_quartz` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 已有 | — |
 | `buildcraftsilicon:special/facade` | `buildcraftsilicon:facade` | `None` | 13 | 自定义（buildcraftsilicon:facade） | — |
 | `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 自定义（buildcraftsilicon:facade_swap） | — |
 | `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 等 13 | — |
