@@ -16,6 +16,7 @@ pub mod rules;
 pub mod scan_visual;
 pub mod snapshot;
 pub mod storage;
+pub mod surface;
 pub mod task;
 
 use mod_api::*;

@@ -604,6 +604,9 @@ pub fn clear_at(dimension: &str, pos: Pos) {
 }
 
 pub fn block_changed(dimension: &str, pos: Pos) {
+    if !RUNTIMES_ANY.load(Ordering::Relaxed) {
+        return;
+    }
     // Only a change inside a live builder's box can affect it. Ignoring everything else keeps
     // fill commands and the builder's own placements from filling the queue and makes changes
     // made before a builder existed irrelevant.
@@ -986,11 +989,6 @@ fn init_runtime(
     let high = [low[0] + size[0] - 1, low[1] + size[1] - 1, low[2] + size[2] - 1];
     let cells = snapshot.cells();
     let palette_len = snapshot.palette.len();
-    let mut pending_mask = vec![0xFFu8; cells.div_ceil(8)];
-    if cells % 8 != 0 {
-        let last = pending_mask.len() - 1;
-        pending_mask[last] = (1u8 << (cells % 8)) - 1;
-    }
     let mut battery = read_battery(nbt);
     let mut pending_power_refund = saved_power_refund(nbt);
     let mut placed = long(nbt, PLACED_COUNT);
@@ -1026,7 +1024,7 @@ fn init_runtime(
         order_stage: 0,
         order_state: task::OrderState::default(),
         check_results: vec![task::CHECK_UNKNOWN; cells],
-        pending_mask,
+        pending_mask: task::pending_mask(cells),
         unknown: cells,
         correct: 0,
         to_break: 0,
@@ -2552,6 +2550,7 @@ fn reset_for_base(runtime: &mut Runtime) {
     runtime.order_state = task::OrderState::default();
     let cells = runtime.cells();
     runtime.check_results = vec![task::CHECK_UNKNOWN; cells];
+    runtime.pending_mask = task::pending_mask(cells);
     runtime.unknown = cells;
     runtime.correct = 0;
     runtime.to_break = 0;

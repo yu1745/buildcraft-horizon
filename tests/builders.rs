@@ -5,6 +5,8 @@
 mod snapshot;
 #[path = "../src/builders/task.rs"]
 mod task;
+#[path = "../src/builders/surface.rs"]
+mod surface;
 #[path = "../src/builders/robot.rs"]
 mod robot;
 

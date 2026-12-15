@@ -578,9 +578,24 @@ pub fn preview_stride(size: [i32; 3], cap: usize) -> i32 {
     }
 }
 
+pub fn pending_mask(cells: usize) -> Vec<u8> {
+    let mut mask = vec![u8::MAX; cells.div_ceil(8)];
+    if cells % 8 != 0 {
+        mask[cells / 8] = (1 << (cells % 8)) - 1;
+    }
+    mask
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_path_segment_starts_with_all_cells_pending() {
+        assert!(pending_mask(0).is_empty());
+        assert_eq!(pending_mask(8), [255]);
+        assert_eq!(pending_mask(19), [255, 255, 7]);
+    }
 
     #[test]
     fn classification_matches_bcce_including_empty_support_cases() {

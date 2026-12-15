@@ -12,7 +12,7 @@
 //! faces, limited to the view's shared quad capacity. A frame never scans or decodes a snapshot
 //! and never bakes a laser beam: it only draws cached geometry.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
@@ -25,6 +25,7 @@ use super::items;
 use super::snapshot::rotate;
 use super::snapshot::schematic::BlockKind;
 use super::snapshot::snap::{self, Snapshot};
+use super::surface::{self, Surface};
 use super::task;
 
 pub const GHOST_MODEL: &str = "buildcraftbuilders:block/ghost";
@@ -55,14 +56,6 @@ const PATH: &str = "Path";
 const STATUS: &str = "Status";
 const CLIENT_BREAK: &str = "ClientBreak";
 const CLIENT_PLACE: &str = "ClientPlace";
-const STEPS: [[i32; 3]; 6] = [
-    [0, -1, 0],
-    [0, 1, 0],
-    [0, 0, -1],
-    [0, 0, 1],
-    [-1, 0, 0],
-    [1, 0, 0],
-];
 const LAMP_OFF: u32 = 0x1f_10_1b;
 const LAMP_GREEN: u32 = 0x77_dd_77;
 const LAMP_RED: u32 = 0xdd_22_22;
@@ -130,7 +123,6 @@ struct WorkGeometry {
 
 /// One machine's ghost geometry and its screen preview, rebuilt only when the server sends a
 /// different snapshot, turning, base or pending bitmap.
-#[derive(Clone)]
 struct Machine {
     hash: Option<[u8; 32]>,
     turns: u8,
@@ -140,7 +132,7 @@ struct Machine {
     pending_raw: Vec<u8>,
     model_mode: bool,
     model_cells: Arc<Vec<Pos>>,
-    quads: Arc<Vec<PipelineQuad>>,
+    surface: Surface,
     scene: Option<Arc<SceneEntry>>,
     has_snapshot: bool,
     status: i32,
@@ -163,7 +155,7 @@ impl Default for Machine {
             pending_raw: Vec::new(),
             model_mode: false,
             model_cells: Arc::new(Vec::new()),
-            quads: Arc::new(Vec::new()),
+            surface: Surface::default(),
             scene: None,
             has_snapshot: false,
             status: -1,
@@ -186,12 +178,20 @@ pub struct SceneEntry {
 }
 
 static MACHINES: LazyLock<Mutex<BTreeMap<Pos, Machine>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+#[derive(Default)]
+struct View {
+    key: Option<(Pos, usize)>,
+    quads: Vec<PipelineQuad>,
+}
+
+static VIEW: LazyLock<Mutex<View>> = LazyLock::new(|| Mutex::new(View::default()));
 static SCENES: LazyLock<Mutex<BTreeMap<([u8; 32], u8), Arc<SceneEntry>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 pub fn reset() {
     if let Ok(mut machines) = MACHINES.lock() {
         machines.clear();
+        *VIEW.lock().unwrap() = View::default();
     }
     if let Ok(mut scenes) = SCENES.lock() {
         scenes.clear();
@@ -317,10 +317,6 @@ fn client_tasks(nbt: &Compound, key: &str) -> Vec<ClientTask> {
     tasks
 }
 
-fn bit(mask: &[u8], index: usize) -> bool {
-    mask.get(index / 8).is_some_and(|byte| byte >> (index % 8) & 1 == 1)
-}
-
 fn face_corners([x, y, z]: Pos, side: usize) -> [[f64; 3]; 4] {
     let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
     match side {
@@ -398,57 +394,6 @@ pub fn ensure_scene(host: &dyn ClientHost, snapshot: &Arc<Snapshot>, turns: u8) 
         scenes.insert(key, entry.clone());
     }
     Some(entry)
-}
-
-fn build_machine_geometry(
-    snapshot: &Arc<Snapshot>,
-    base: Pos,
-    turns: u8,
-    pending: &[u8],
-) -> (bool, Arc<Vec<Pos>>, Arc<Vec<PipelineQuad>>) {
-    let mut cells = Vec::new();
-    let cells_count = snapshot.cells();
-    for index in 0..cells_count {
-        if !bit(pending, index) {
-            continue;
-        }
-        let Some(local) = snap::local_of(snapshot.size, index) else { continue };
-        if snapshot.kind == snap::Kind::Blueprint {
-            let Some(palette) = snapshot.palette_index(local) else { continue };
-            if snapshot.palette.get(palette as usize).is_none_or(|entry| entry.kind == BlockKind::Air) {
-                continue;
-            }
-        } else if !snapshot.filled(local) {
-            continue;
-        }
-        cells.push(snapshot.to_world(base, turns, local));
-    }
-    let pending_cells = cells.len();
-    let model_mode = pending_cells > 0 && pending_cells <= MODEL_CELLS;
-    let mut model_cells = Vec::new();
-    let mut quads = Vec::new();
-    if model_mode {
-        model_cells = cells;
-    } else if pending_cells > MODEL_CELLS {
-        let set: HashSet<Pos> = cells.iter().copied().collect();
-        let mut shown = BTreeSet::new();
-        'cells: for cell in &cells {
-            for (side, step) in STEPS.iter().enumerate() {
-                let neighbour = [cell[0] + step[0], cell[1] + step[1], cell[2] + step[2]];
-                if set.contains(&neighbour) {
-                    continue;
-                }
-                let key = (*cell, side);
-                if shown.insert(key) {
-                    quads.push(PipelineQuad::spanning(face_corners(*cell, side), QUAD_TINT));
-                    if quads.len() >= MAX_PIPELINE_QUADS {
-                        break 'cells;
-                    }
-                }
-            }
-        }
-    }
-    (model_mode, Arc::new(model_cells), Arc::new(quads))
 }
 
 fn box_corner(min: [f64; 3], max: [f64; 3], bits: usize) -> [f64; 3] {
@@ -677,7 +622,9 @@ fn update_machine(host: &dyn ClientHost, at: Pos, nbt: &Compound) {
     let path = path_positions(nbt);
     if !active && path.is_empty() {
         if let Ok(mut machines) = MACHINES.lock() {
-            machines.remove(&at);
+            if machines.remove(&at).is_some() {
+                VIEW.lock().unwrap().key = None;
+            }
         }
         return;
     }
@@ -721,29 +668,27 @@ fn update_machine(host: &dyn ClientHost, at: Pos, nbt: &Compound) {
         }
         return;
     }
-    let prev_place: Vec<(Pos, i64)> = MACHINES
-        .lock()
-        .ok()
-        .and_then(|machines| {
-            machines.get(&at).map(|old| {
-                old.place_tasks
-                    .iter()
-                    .map(|task| (task.pos, task.power))
-                    .collect::<Vec<_>>()
-            })
-        })
-        .unwrap_or_default();
+    let old = MACHINES.lock().unwrap().remove(&at).unwrap_or_default();
+    let prev_place = old.place_tasks.iter().map(|task| (task.pos, task.power)).collect();
     let geometry = Arc::new(build_work_geometry(at, low, high, &path, &break_tasks, &place_tasks));
-    let snapshot = cached;
-    let (has_snapshot, model_mode, model_cells, quads, scene) = match snapshot {
-        Some(snapshot) => {
-            let scene = if active { ensure_scene(host, &snapshot, turns) } else { None };
-            let (model_mode, model_cells, quads) =
-                build_machine_geometry(&snapshot, base, turns, &pending);
-            (true, model_mode, model_cells, quads, scene)
+    let has_snapshot = cached.is_some();
+    let reuse = has_snapshot && old.has_snapshot && old.hash == content_hash
+        && old.base == base && old.turns == turns;
+    let mut surface = if reuse { old.surface } else { Surface::default() };
+    let mut model_cells = Arc::new(Vec::new());
+    if !reuse || old.pending_raw != pending {
+        VIEW.lock().unwrap().key = None;
+        if let Some(snapshot) = &cached {
+            surface.update(snapshot, base, turns, &old.pending_raw, &pending);
+            if surface.count() > 0 && surface.count() <= MODEL_CELLS {
+                model_cells = Arc::new(surface.cells(snapshot, base, turns));
+            }
         }
-        None => (false, false, Arc::new(Vec::new()), Arc::new(Vec::new()), None),
-    };
+    } else {
+        model_cells = old.model_cells;
+    }
+    let model_mode = !model_cells.is_empty();
+    let scene = cached.as_ref().and_then(|snapshot| ensure_scene(host, snapshot, turns));
     let machine = Machine {
         hash: content_hash,
         turns,
@@ -753,7 +698,7 @@ fn update_machine(host: &dyn ClientHost, at: Pos, nbt: &Compound) {
         pending_raw: pending,
         model_mode,
         model_cells,
-        quads,
+        surface,
         scene,
         has_snapshot,
         status,
@@ -983,39 +928,41 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     // arriving (its arrival is not a block entity change).
     if machine.has_snapshot && !dynamic && machine.model_mode && !machine.model_cells.is_empty() {
         event.draw.keep();
-    } else if machine.has_snapshot && !dynamic && !machine.model_mode && !machine.quads.is_empty() {
+    } else if machine.has_snapshot && !dynamic && !machine.model_mode && machine.surface.count() > 0 {
         event.draw.keep();
     }
 }
 
 /// `submit_custom_geometry`: the large-ghost tier submits cached visible faces through the
 /// translucent pipeline, clipped to what remains of this view's shared 4,096-quad capacity.
-pub fn custom_geometry(_host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
-    let pipeline = PIPELINE.lock().ok().and_then(|pipeline| *pipeline);
+pub fn custom_geometry(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
     let Ok(machines) = MACHINES.lock() else { return };
-    for machine in machines.values() {
-        if !machine.has_snapshot || machine.model_mode || machine.quads.is_empty() {
-            continue;
-        }
-        let quads = &machine.quads;
-        let usage = event.draw.usage();
-        let left = usage.quad_capacity.saturating_sub(usage.quads) as usize;
-        if left == 0 {
-            break;
-        }
-        let take = quads.len().min(left);
-        if take == 0 {
-            continue;
-        }
-        if let Some(pipeline) = pipeline {
-            let _ = event.draw.pipeline_quads(pipeline, &quads[..take]);
-        } else {
-            let plain: Vec<WorldQuad> = quads[..take]
-                .iter()
-                .map(|quad| WorldQuad::new(quad.corners, QUAD_TINT, WorldDepth::Tested))
-                .collect();
-            let _ = event.draw.quads(&plain);
-        }
+    let mut surfaces = machines.values().filter(|machine| machine.surface.count() > MODEL_CELLS)
+        .map(|machine| &machine.surface).peekable();
+    if surfaces.peek().is_none() {
+        return;
+    }
+    let usage = event.draw.usage();
+    let limit = MAX_PIPELINE_QUADS.min(usage.quad_capacity.saturating_sub(usage.quads) as usize);
+    if limit == 0 {
+        return;
+    }
+    let Some(camera) = host.camera() else { return };
+    let key = (camera.position.map(|value| value.floor() as i32), limit);
+    let mut view = VIEW.lock().unwrap();
+    if view.key != Some(key) {
+        view.quads = surface::nearest(surfaces, camera.position, limit).into_iter()
+            .map(|(cell, side)| PipelineQuad::spanning(face_corners(cell, side), QUAD_TINT))
+            .collect();
+        view.key = Some(key);
+    }
+    if let Some(pipeline) = PIPELINE.lock().ok().and_then(|pipeline| *pipeline) {
+        let _ = event.draw.pipeline_quads(pipeline, &view.quads);
+    } else {
+        let plain: Vec<WorldQuad> = view.quads.iter()
+            .map(|quad| WorldQuad::new(quad.corners, QUAD_TINT, WorldDepth::Tested))
+            .collect();
+        let _ = event.draw.quads(&plain);
     }
 }
 
