@@ -128,6 +128,23 @@ def route(g):
         (g.chest(east, "minecraft:gold_ingot"), g.chest(south, "minecraft:gold_ingot")),
         (7, 0),
     )
+    # 两堆同一种物品只改变个体阶段。检验物品组件确实进入真实管道路由。
+    open_pipe(g)
+    select(g, 5, 6)
+    g.raw("close")
+    g.wait(3)
+    for stage, count, expected in [("queen", 4, (0, 4)), ("drone", 9, (9, 4))]:
+        stack = (
+            'minecraft:paper[minecraft:custom_data={"buildcraftcompat:individual":'
+            '{stage:"' + stage + '",active:"A",inactive:"B"}}]'
+        )
+        assert f"injected {count} " in g.bc("inject", *P, "west", count, stack, 500)
+        g.wait(18)
+        check(
+            "个体分流 " + stage,
+            (g.chest(east, "minecraft:paper"), g.chest(south, "minecraft:paper")),
+            expected,
+        )
     g.raw("give minecraft:apple 1")
     g.wait(3)
     open_pipe(g)
@@ -163,7 +180,7 @@ def route(g):
 def select(g, face, rule):
     g.raw("click-at", 214 + 52, 69 + 26 + 18 * face)
     g.wait(2)
-    index = [4, 2, 6, 17][rule]
+    index = {0: 4, 1: 2, 2: 6, 3: 17, 6: 5}[rule]
     g.raw("click-at", 214 + 20 + 16 * (index % 11), 69 + 158 + 16 * (index // 11))
     g.wait(3)
 
@@ -347,7 +364,7 @@ def persist(g):
     g.command("gamemode creative")
 
 
-def perf(g):
+def perf(g, peak_only=False):
     import statistics
     import wp17
 
@@ -394,7 +411,10 @@ def perf(g):
         return r
 
     rows = []
-    for i in range(3):
+    if peak_only:
+        setup(KIND, True)
+        check("峰值场景", g.stats()["items"], 4096)
+    for i in range(0 if peak_only else 3):
         data = {}
         for label, kind, full in [
             ("empty", None, False),
@@ -410,13 +430,16 @@ def perf(g):
     assert g.bc("perf", 60) == "profiling 60 ticks"
     assert g.bc("guidetrace") == "trace started"
     trace = []
-    for i in range(5):
-        g.wait(5)
-        trace.append(g.bc("guidepeak" if i == 4 else "guidedrain"))
+    # 高帧率时五刻即可填满 4096 条缓冲，每刻排空，覆盖至少同样的 25 刻。
+    for i in range(25):
+        g.wait(1)
+        trace.append(g.bc("guidepeak" if i == 24 else "guidedrain"))
     (OUT / "trace.json").write_text(json.dumps(trace, indent=2))
     assert all(0 < int(re.search(r"samples=(\d+)", s)[1]) < 4096 for s in trace)
     assert "level_tick_post" in " ".join(trace)
     assert max(map(int, re.findall(r'": (\d+)', " ".join(trace)))) < 50000000
+    if peak_only:
+        return
     assert statistics.median(d["idle_delta"] for d in rows) <= 0.05
     assert statistics.median(d["full_delta"] for d in rows) <= 0.2
 
@@ -444,6 +467,7 @@ def main():
                     "guide": guide,
                     "persist": persist,
                     "perf": perf,
+                    "peak": lambda g: perf(g, True),
                 }[part](g)
             except Exception:
                 import traceback

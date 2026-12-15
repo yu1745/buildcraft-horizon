@@ -186,6 +186,7 @@ impl Hooks for BuildCraft {
                     return Flow::Cancel;
                 }
                 if silicon::gate::claim(host, event) { return Flow::Cancel; }
+                if compat::screen::claim(host, event) { return Flow::Cancel; }
                 if transport::power::claim_wrench(HostSide::Client(&mut *host), event) {
                     return Flow::Cancel;
                 }

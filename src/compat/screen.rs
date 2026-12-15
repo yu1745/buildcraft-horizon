@@ -308,3 +308,31 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
     );
     SELECT.with_borrow_mut(|s| s.visible = visible);
 }
+
+/// 服务器负责开窗，客户端认领同一次点击，以免手中物品再使用一次。
+pub fn claim(host: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
+    let c = *event.click;
+    let Some(state) = host
+        .level(c.dimension.key().id())
+        .and_then(|l| l.block_state(host, c.pos))
+    else {
+        return false;
+    };
+    if state.block() != crate::transport::block_key()
+        || crate::transport::kind_of_state(host, state) != "forestry_propolis"
+    {
+        return false;
+    }
+    if c.stack.is_some()
+        && host
+            .player(c.player)
+            .and_then(|p| p.is_secondary_use_active(host))
+            == Some(true)
+    {
+        return false;
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::False;
+    *event.cancellation_result = InteractionResult::Success;
+    true
+}
