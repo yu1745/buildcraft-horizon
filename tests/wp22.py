@@ -644,14 +644,16 @@ def missing(g, c):
             "探针和矿场强制均由管理员暂时撤销",
             " ".join(g.command("forceload query")) == "No force loaded chunks were found in minecraft:overworld",
         )
-        g.raw("options-set", "renderDistance", 2)
-        g.raw("options-set", "simulationDistance", 6)
+        # 方块实体同时受视距与模拟距离限制。主机距离 5 区块，矿石距离 8。
+        g.raw("options-set", "renderDistance", 5)
+        g.raw("options-set", "simulationDistance", 5)
         power(g)
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
         initial = ticks()
+        c.that("主机区块的探针确实在工作",base.wait_for(g,lambda:ticks()>initial,limit=4),initial)
         if not gone:
             raise AssertionError("远端仍然加载")
         paused = wait_state(
