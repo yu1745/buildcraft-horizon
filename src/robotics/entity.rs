@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -38,7 +38,7 @@ static ROBOTS: LazyLock<Mutex<BTreeMap<u32, LiveRobot>>> = LazyLock::new(|| Mute
 static TOUCHED: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 /// Every dimension's live station book. The attachment is written on every change, so this cache
 /// is only a decode shortcut; it is dropped when the level unloads or the server stops.
-static BOOKS: LazyLock<Mutex<BTreeMap<String, StationBook>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static BOOKS: LazyLock<Mutex<BTreeMap<String, Arc<StationBook>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 /// Source entities BCCE's `hurt` refuses: enemies (`instanceof Enemy`) and falling blocks, by
 /// dimension and entity id, learned at `entity_join_level` (the damage hook has no entity lookup).
 static HOSTILE: LazyLock<Mutex<BTreeMap<(String, u32), Hostile>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -509,30 +509,31 @@ pub static BOOK: AttachmentType<Vec<u8>> = AttachmentType {
 // The per-dimension registry book
 // ---------------------------------------------------------------------------------------
 
-fn cached_book(dimension: &str) -> Option<StationBook> {
+fn cached_book(dimension: &str) -> Option<Arc<StationBook>> {
     BOOKS.lock().ok().and_then(|books| books.get(dimension).cloned())
 }
 
-fn put_book_cache(dimension: &str, book: StationBook) {
+fn put_book_cache(dimension: &str, book: Arc<StationBook>) {
     if let Ok(mut books) = BOOKS.lock() {
         books.insert(dimension.to_owned(), book);
     }
 }
 
 /// Reads the level's book into the cache if it is not loaded yet.
-fn load_book_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+fn load_book_in(host: &mut dyn ServerHost, dimension: &str) -> Arc<StationBook> {
     if let Some(book) = cached_book(dimension) {
         return book;
     }
     let bytes = BOOK.get_existing(host.attachments(), Holder::Level).ok().flatten().unwrap_or_default();
-    let book = StationBook::decode(&bytes).unwrap_or_default();
+    let book = Arc::new(StationBook::decode(&bytes).unwrap_or_default());
     put_book_cache(dimension, book.clone());
     book
 }
 
-fn store_book_in(host: &mut dyn ServerHost, dimension: &str, book: &StationBook) {
-    put_book_cache(dimension, book.clone());
-    let _ = BOOK.set(host.attachments(), Holder::Level, book.encode());
+fn store_book_in(host: &mut dyn ServerHost, dimension: &str, book: StationBook) {
+    let bytes = book.encode();
+    put_book_cache(dimension, Arc::new(book));
+    let _ = BOOK.set(host.attachments(), Holder::Level, bytes);
 }
 
 pub fn with_book_in<R>(
@@ -541,15 +542,15 @@ pub fn with_book_in<R>(
     edit: impl FnOnce(&mut StationBook) -> R,
 ) -> R {
     let before = load_book_in(host, dimension);
-    let mut book = before.clone();
+    let mut book = (*before).clone();
     let answer = edit(&mut book);
-    if book != before {
+    if book != *before {
         for (&key, station) in &book.stations {
             if before.station_state(key) != station.state(true) {
                 super::station::refresh(dimension, key.pos);
             }
         }
-        store_book_in(host, dimension, &book);
+        store_book_in(host, dimension, book);
     }
     answer
 }
@@ -559,26 +560,26 @@ pub fn with_book<R>(host: &mut dyn ServerHost, edit: impl FnOnce(&mut StationBoo
     with_book_in(host, &dimension, edit)
 }
 
-pub fn book_snapshot_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+pub fn book_snapshot_in(host: &mut dyn ServerHost, dimension: &str) -> Arc<StationBook> {
     load_book_in(host, dimension)
 }
 
-pub fn book_snapshot(host: &mut dyn ServerHost) -> StationBook {
+pub fn book_snapshot(host: &mut dyn ServerHost) -> Arc<StationBook> {
     let dimension = host.dimension().to_owned();
     load_book_in(host, &dimension)
 }
 
 pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
     let before = load_book_in(host, dimension);
-    let mut book = before.clone();
+    let mut book = (*before).clone();
     book.init_restored_deadlines(now.saturating_add(RESTORED_LEASE_GRACE_TICKS));
-    if book != before {
+    if book != *before {
         for (&key, station) in &book.stations {
             if before.station_state(key) != station.state(true) {
                 super::station::refresh(dimension, key.pos);
             }
         }
-        store_book_in(host, dimension, &book);
+        store_book_in(host, dimension, book);
     }
 }
 
@@ -1063,14 +1064,7 @@ pub fn docked_robot(
     key: StationKey,
 ) -> Option<(EntityRef, RobotState)> {
     let robot_id = station_holder(host, dimension, key)?;
-    let entity = entity_by_robot_id(host, robot_id)?;
-    let in_dimension = robots()
-        .lock()
-        .ok()
-        .is_some_and(|table| table.get(&entity.id()).is_some_and(|hot| hot.dimension == dimension));
-    if !in_dimension {
-        return None;
-    }
+    let entity = loaded_in(dimension, robot_id)?;
     let state = state_of_in(host, dimension, entity)?;
     (state.current_station == Some(key)).then_some((entity, state))
 }
