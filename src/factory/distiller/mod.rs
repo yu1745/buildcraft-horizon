@@ -196,8 +196,12 @@ pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
     let state = load_state(host, pos);
     let visible = read_visible(host, pos);
     let time = level.game_time(host).unwrap_or(0);
+    let tanks = super::hot::TANKS.read(host, pos);
+    let saved = STATE.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let persisted = store::TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let amount = |name| stored_stack(&tanks, name).map_or(0, |stack| stack.amount);
     Some(format!(
-        "battery={} distill_power={} pending={} recipe={} has_work={} active={} power_average={} power_max={} average={} time={}",
+        "battery={} distill_power={} pending={} recipe={} has_work={} active={} power_average={} power_max={} average={} time={} input={} gas={} liquid={} saved_battery={} saved_power={} saved_input={} dimension={}",
         state.battery,
         state.distill_power,
         state.pending_refund,
@@ -208,6 +212,9 @@ pub fn debug_line(host: &mut dyn ServerHost, pos: Pos) -> Option<String> {
         visible.power_max,
         state.average.average_long(),
         time,
+        amount("in"), amount("gasOut"), amount("liquidOut"),
+        saved.battery, saved.distill_power, stored_stack(&persisted, "in").map_or(0, |s| s.amount),
+        host.dimension(),
     ))
 }
 
@@ -842,6 +849,7 @@ impl BlockEntityPart for Entity {
             let Some(level) = event.entity.level(&*host) else { return };
             let Some(pos) = event.entity.position(&*host) else { return };
             let Some(name) = level.dimension().id(&*host) else { return };
+            super::hot::restore(host, event.entity, pos);
             store::refresh(host, pos);
             loaded_add(&name, pos);
         }

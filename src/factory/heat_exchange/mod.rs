@@ -1647,6 +1647,7 @@ impl BlockEntityPart for Entity {
             let Some(level) = event.entity.level(&*host) else { return };
             let Some(pos) = event.entity.position(&*host) else { return };
             let Some(name) = level.dimension().id(&*host) else { return };
+            super::hot::restore(host, event.entity, pos);
             store::refresh(host, pos);
             loaded_add(&name, pos);
             enqueue(&name, pos);
