@@ -1,0 +1,68 @@
+"""Pin the source textures used by tests/wp01.py, including the two WP12 gate sprites."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import bcce_source
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+from wp01 import (GATE, ICON_HASHES, SHARD, VANILLA_MATERIALS, item_definition,
+                  model_textures, named_models, port_items)
+
+BCCE_SOURCE = bcce_source.ensure() / "src/main/resources"
+
+
+def bcce_png(texture):
+    """The BCCE PNG a texture id names, or None. BCCE's own assets use both the singular
+    `textures/item` and the plural `textures/items`, and the models name the singular."""
+    namespace, _, path = texture.partition(":")
+    # BCCE's own tree holds the same picture under `textures/`, `textures/items/` and
+    # `textures/blocks/`, and its models name it with a leading `item/` (sometimes twice).
+    stems = [path]
+    for prefix in ("item/", "block/"):
+        while path.startswith(prefix) and path[len(prefix):] not in stems:
+            path = path[len(prefix):]
+            stems.append(path)
+    for stem in stems:
+        for base in ("textures", "textures/items", "textures/blocks"):
+            found = BCCE_SOURCE / "assets" / namespace / base / (stem + ".png")
+            if found.exists():
+                return found
+    return None
+
+
+def bcce_texture(item):
+    """The BCCE texture for `item`, from the materialised source tree, or None."""
+    if item == SHARD:
+        return bcce_png("buildcraftcore:items/fragile_fluid_shard_base")
+    if item == "buildcraftrobotics:robot":
+        return bcce_png("buildcraftrobotics:entities/robot_base")
+    direct = bcce_png(item)
+    if direct is not None:
+        return direct
+    # A gear's and a brush's texture name is not the item id: its model says which it is.
+    for model in named_models(item_definition(item) or {})[0]:
+        for texture in model_textures(model):
+            found = bcce_png(texture)
+            if found is not None:
+                return found
+    return None
+
+
+def main():
+    sources = {item: bcce_texture(item) for item in port_items()
+               if item not in VANILLA_MATERIALS and not item.startswith(GATE)}
+    for logic in ("and", "or"):
+        sources["gate_" + logic] = bcce_png("buildcraftsilicon:gates/gate_" + logic)
+    refs = {}
+    for key, path in sources.items():
+        if not path:
+            raise ValueError(f"No BCCE source texture for {key}")
+        refs[key] = {"source": str(path.relative_to(BCCE_SOURCE / "assets")),
+                     "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    ICON_HASHES.write_text(json.dumps(refs, indent=1, sort_keys=True) + "\n")
+
+
+if __name__ == "__main__":
+    main()

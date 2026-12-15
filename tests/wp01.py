@@ -21,7 +21,7 @@ with its reply go to evidence/wp01/. The exit code is 1 when a check fails. The 
 here and stopped by its own pid, never by name.
 """
 import argparse
-import glob
+import hashlib
 import json
 import math
 import os
@@ -538,9 +538,28 @@ def tab(game, checks):
 
 def recipes():
     """Every recipe this package imported, as the grid it fills: (row, column) -> ingredient."""
-    found = {}
-    for path in glob.glob(str(ROOT / "data" / "**" / "recipe" / "**" / "*.json"), recursive=True):
+    found, refused = {}, []
+    for path in sorted(ROOT.glob("data/*/recipe/**/*.json")):
         data = json.loads(Path(path).read_text())
+        # Validate every file before indexing by result. WP24 assembly recipes
+        # share gate outputs and have their own strict-NBT ingredient codec.
+        assembly = data.get("type") == "buildcraftsilicon:assembly"
+
+        def valid(value):
+            if isinstance(value, list):
+                return bool(value) and all(valid(option) for option in value)
+            if isinstance(value, str):
+                return bool(value)
+            return (assembly and isinstance(value, dict)
+                    and value.get("type") == "buildcraftlib:strict_nbt"
+                    and isinstance(value.get("item"), str)
+                    and isinstance(value.get("nbt", ""), str))
+
+        ingredients = list((data.get("key") or {}).values()) + (data.get("ingredients") or [])
+        if not all(valid(value) for value in ingredients):
+            refused.append(str(path.relative_to(ROOT)))
+        if assembly:
+            continue
         result = data.get("result") or {}
         item = result.get("id") or result.get("item")
         if not item:
@@ -566,7 +585,7 @@ def recipes():
                 grid[(index // 3, index % 3)] = ingredient
         found[item] = {"grid": grid, "count": result.get("count", 1), "type": data.get("type"),
                        "path": str(Path(path).relative_to(ROOT))}
-    return found
+    return found, refused
 
 
 def substitute(ingredient, have):
@@ -621,12 +640,10 @@ def craft(game, checks):
     game.new_world("craft")
     game.raw("setblock", 3, TOP, 0, "minecraft:crafting_table", timeout=30)
     game.wait(4)
-    known = recipes()
-    # Horizon drops a recipe whose ingredient is 1.21.1's `{"item": ...}` object, saying so only in
-    # the log: an ingredient here is an id or `#tag`.
-    refused = [entry["path"] for entry in known.values()
-               if any(not isinstance(ingredient, str) for ingredient in entry["grid"].values() if ingredient)]
-    checks.that("craft: every recipe writes its ingredients the way Horizon reads them", not refused, refused)
+    known, refused = recipes()
+    checks.that("craft: every recipe uses its own ingredient format", not refused, refused)
+    if refused:
+        return
     # What the player carries: every ingredient the recipes ask for, tags resolved to a concrete
     # item, so each grid can be filled. One stack a recipe needs is one item, and `give` tops up.
     everything = set()
@@ -983,11 +1000,29 @@ def wrench(game, checks):
     game.stand(0.5, TOP, 2.5)
     game.look_at((0.5, TOP + 0.5, 0.5))
     before = holdings(game)
-    # BCCE's engine needs the right tool to drop anything (`BCCoreBlocks.ENGINE_BC8` is
-    # `requiresCorrectToolForDrops`, and sits in `minecraft:mineable/pickaxe`), and the wrench is
-    # no pickaxe: the break takes the engine off and gives nothing back. Its hardness is 2.0
-    # (`data/buildcraftcore/horizon/block/engine.json`), so the button is held up to twenty seconds.
-    broke = game.mine(lambda: game.block(0, TOP, 0) == "minecraft:air", rounds=40, ticks=10)
+    # BCCoreBlocks.ENGINE_BC8: strength(5), requiresCorrectToolForDrops. Horizon
+    # mining::destroy_progress gives 1 / 5 / 100 per tick without a pickaxe.
+    # Test both sides of that boundary in ONE continuous stroke. Check at 400
+    # (the old deadline), then release after 501 updates (f32 accumulation).
+    game.wait(2)
+    state = game.raw("state", timeout=30)
+    target = state["looking_at"]["block"]
+    checks.that("wrench: survival stroke starts on the stone engine with a wrench",
+                state["held"]["item"] == WRENCH and target["pos"] == [0, TOP, 0]
+                and target["block"] == ENGINE and "type=stone" in target["state"],
+                {"hand": state["held"], "target": target})
+    game.raw("mouse", "left", "down", timeout=30)
+    try:
+        game.wait(400)
+        intermediate = game.raw("state", timeout=30)["looking_at"]["block"]
+        game.wait(5 * 100 + 1 - 400)
+    finally:
+        game.raw("mouse", "left", "up", timeout=30)
+    game.wait(4)
+    checks.that("wrench: the same stone engine is still under the crosshair at 400 ticks",
+                intermediate["pos"] == target["pos"] and intermediate["state"] == target["state"],
+                intermediate)
+    broke = game.block(0, TOP, 0) == "minecraft:air"
     game.wait(20)
     got = gained(before, holdings(game))
     checks.that("wrench: a left-click break with the wrench takes the engine off and gives nothing "
@@ -1157,12 +1192,8 @@ def pictures(game, checks):
     textured = [item for item, found in matches.items() if found.get("texture")]
     checks.that("pictures: every one of the %d ids is drawn in a slot of its own" % len(owned),
                 len(drawn) == len(owned), sorted(set(owned) - set(drawn))[:8])
-    # BCCE's texture goes beside the drawn icon for every id it has one for. The exception is the
-    # fragile fluid shard, whose icon is two fluid layers rather than one picture
-    # (`neoforge:fluid_container`), so there is no single file to compare with; the MJ converter is this port's own block.
-    checks.that("pictures: BCCE's own texture is there to put beside "
-                "%d of the %d ids" % (len(textured), len(owned)),
-                set(owned) - set(textured) <= {SHARD, "buildcraftcompat:mj_converter"},
+    checks.that("pictures: every icon has its verified source texture (BCCE or vanilla material)",
+                set(owned) == set(textured),
                 {"textured": len(textured), "missing": sorted(set(owned) - set(textured))})
     # The chests are the picture's props; they go before the laser shots, which stand where one of
     # them was.
@@ -1236,39 +1267,42 @@ def main():
     return 1 if failed else 0
 
 
-BCCE_SOURCE = ROOT / ".build-bcce-src" / "src" / "main" / "resources"
+# bc103 excludes .build-bcce-src. A packaged PNG can stand in for the
+# original only if its bytes match the independently materialised BCCE file.
+ICON_HASHES = ROOT / "tests/wp01-icons.json"
+VANILLA_MATERIALS = {"buildcraftcompat:mj_converter": "minecraft:block/iron_block",
+                     "buildcraftsilicon:plug/facade": "minecraft:block/stone"}
+GATE = "buildcraftsilicon:plug/gate/"
 
 
-def bcce_png(texture):
-    """The BCCE PNG a texture id names, or None. BCCE's own assets use both the singular
-    `textures/item` and the plural `textures/items`, and the models name the singular."""
-    namespace, _, path = texture.partition(":")
-    # BCCE's own tree holds the same picture under `textures/`, `textures/items/` and
-    # `textures/blocks/`, and its models name it with a leading `item/` (sometimes twice).
-    stems = {path}
-    for prefix in ("item/", "block/"):
-        while path.startswith(prefix) and path[len(prefix):] not in stems:
-            path = path[len(prefix):]
-            stems.add(path)
-    for stem in stems:
-        for base in ("textures", "textures/items", "textures/blocks"):
-            found = BCCE_SOURCE / "assets" / namespace / base / (stem + ".png")
-            if found.exists():
-                return found
-    return None
-
-
-def bcce_texture(item):
-    """The BCCE texture for `item`, from the materialised source tree, or None."""
-    direct = bcce_png(item.replace(":item/", ":item/", 1))
-    if direct is not None:
-        return direct
-    # A gear's and a brush's texture name is not the item id: its model says which it is.
-    for model in named_models(item_definition(item) or {})[0]:
-        for texture in model_textures(model):
-            found = bcce_png(texture)
-            if found is not None:
-                return found
+def icon_source(item, originals):
+    definition = item_definition(item)["model"]
+    if item == "buildcraftrobotics:robot":
+        # No board and no power: BCCE models/item/robot.json's parent.
+        definition = definition["fallback"]["fallback"]
+        if definition["model"] != "buildcraftrobotics:item/robot/off/empty":
+            return None
+    models, textures = named_models(definition)
+    for model in models:
+        textures.extend(model_textures(model))
+    if item in VANILLA_MATERIALS:
+        material = VANILLA_MATERIALS[item]
+        png = game_dir("wp01").parent / "resources/assets/minecraft/textures" / (material.split(":")[1] + ".png")
+        return png if material in textures and png.is_file() else None
+    if item.startswith(GATE):
+        variant = item.removeprefix(GATE)
+        if models != [f"buildcraftsilicon:block/gate/{variant}_west"]:
+            return None
+        logic = "and" if "_and_" in variant else "or"
+        key = f"gate_{logic}"
+    else:
+        key = item
+    if key not in originals:
+        return None
+    for name in textures:
+        png = texture_path(name)
+        if png and hashlib.sha256(png.read_bytes()).hexdigest() == originals[key]["sha256"]:
+            return png
     return None
 
 
@@ -1318,6 +1352,7 @@ def icon_mosaic(game, item_list, columns=10, cell=32):
         cells.update(icon_cells(game, chunk, chest, "wp01-icons-chest-%d.png" % (index // CHEST_SLOTS)))
     rows = (len(item_list) + columns - 1) // columns
     mosaic = Image.new("RGB", (columns * cell * 2, rows * cell), (24, 24, 24))
+    originals = json.loads(ICON_HASHES.read_text())
     matches = {}
     for index, item in enumerate(item_list):
         icon = cells.get(item)
@@ -1328,7 +1363,7 @@ def icon_mosaic(game, item_list, columns=10, cell=32):
             continue
         drawn = icon.resize((cell - 4, cell - 4), Image.NEAREST)
         mosaic.paste(drawn, (left + 2, top + 2))
-        source = bcce_texture(item)
+        source = icon_source(item, originals)
         reference = None
         if source is not None:
             reference = Image.open(source).convert("RGBA").resize((cell - 4, cell - 4), Image.NEAREST)
@@ -1336,7 +1371,7 @@ def icon_mosaic(game, item_list, columns=10, cell=32):
         # How much of the texture's own opaque paint shows up in the drawn cell, colour for colour:
         # the slot's background shows through the texture's transparent pixels, so those are
         # skipped. A missing or wrong texture shows as a low share.
-        paste = 1.0
+        paste = None
         if reference is not None:
             painted = matched = 0
             for (r, g, b), (rr, gg, bb, ra) in zip(drawn.convert("RGB").getdata(), reference.getdata()):
@@ -1347,7 +1382,7 @@ def icon_mosaic(game, item_list, columns=10, cell=32):
                     matched += 1
             paste = matched / painted if painted else 0.0
         matches[item] = {"drawn": True, "texture": source.name if source else None,
-                         "share_of_texture_in_cell": round(paste, 3)}
+                         "share_of_texture_in_cell": round(paste, 3) if paste is not None else None}
     mosaic.save(EVIDENCE / "wp01-icons-mosaic.png")
     (EVIDENCE / "wp01-icons.json").write_text(json.dumps(matches, ensure_ascii=False, indent=1) + "\n")
     return mosaic, matches
