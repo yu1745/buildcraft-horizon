@@ -14,7 +14,7 @@ use crate::{
 pub use menu::{closed, edit, register, reset, screen};
 use mod_api::*;
 use program::{Program, Variant};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 pub struct Gate {
     item: OnceLock<ItemKey>,
@@ -51,6 +51,7 @@ struct Context {
     level: LevelRef,
     pos: Pos,
     side: u8,
+    inputs: [Option<i32>; 6],
     out: [u8; 6],
     powered: u16,
     broadcast: u16,
@@ -61,6 +62,7 @@ impl Context {
             level: pipe.level(),
             pos: pipe.pos(),
             side: pipe.side() as u8,
+            inputs: [None; 6],
             out: [0; 6],
             powered: pipe
                 .fittings()
@@ -95,11 +97,13 @@ impl host::Container for Context {
         true
     }
     fn redstone_input(&mut self, h: &mut dyn ServerHost, side: Option<u8>) -> i32 {
-        let read = |s: usize| {
-            self.level
-                .signal(h, plug::offset(self.pos, s), Direction::ALL[s])
-                .unwrap_or(0)
-                .clamp(0, 15)
+        let mut read = |s: usize| {
+            *self.inputs[s].get_or_insert_with(|| {
+                self.level
+                    .signal(h, plug::offset(self.pos, s), Direction::ALL[s])
+                    .unwrap_or(0)
+                    .clamp(0, 15)
+            })
         };
         match side {
             Some(s) => read(s as usize),
@@ -177,7 +181,7 @@ impl Pluggable for Gate {
     fn removed(&self, p: &mut Pipe<'_>, _: &Compound) {
         publish(p, 0)
     }
-    fn tick(&self, p: &mut Pipe<'_>, data: &mut Compound) {
+    fn tick_snapshot(&self, p: &mut Pipe<'_>, data: &mut Arc<Compound>) {
         if data.is_empty() {
             publish(p, 0);
             return;
@@ -206,7 +210,7 @@ impl Pluggable for Gate {
             .zip(program.lights(&result))
         {
             if util::byte(data, key) != b as i8 {
-                util::put(data, key, Tag::Byte(b as i8));
+                util::put(Arc::make_mut(data), key, Tag::Byte(b as i8));
             }
         }
     }

@@ -49,7 +49,7 @@ pub fn command(
         let Tag::Compound(n) = host::to_tag(&program.write()) else {
             return Err("配置编码失败".into());
         };
-        gate.data = n;
+        gate.data = n.into();
         plug::store(&name, pos, &f);
         plug::write_one(h, level, &name, pos);
         return Ok("已设置".into());

@@ -327,7 +327,7 @@ fn place(
     if !allowed {
         return false;
     }
-    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+    next.plugs[side] = Some(Plug { def: definition, data: definition.create().into() });
     // A blocking pluggable on a joined face: the pipe lets go of it at once.
     let join = (definition.blocking() && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
     let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
@@ -722,7 +722,7 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
                     if next.plugs[side].is_some() {
                         return Err("a pluggable already stands there".into());
                     }
-                    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+                    next.plugs[side] = Some(Plug { def: definition, data: definition.create().into() });
                 }
             }
             next.unknown[side] = false;

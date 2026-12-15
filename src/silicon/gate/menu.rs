@@ -203,10 +203,10 @@ pub fn edit(h: &mut dyn ServerHost, player: PlayerRef, m: &wire::Message, n: &st
     let Tag::Compound(next) = host::to_tag(&program.write()) else {
         return;
     };
-    if next == g.data {
+    if next == *g.data {
         return;
     }
-    g.data = next;
+    g.data = next.into();
     plug::store(&o.name, o.pos, &f);
     plug::write_one(h, level, &o.name, o.pos);
 }

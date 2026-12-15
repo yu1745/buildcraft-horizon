@@ -20,7 +20,7 @@ pub mod render;
 pub mod wire;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -109,6 +109,12 @@ pub trait Pluggable: Send + Sync {
     }
     /// `onTick`.
     fn tick(&self, _pipe: &mut Pipe<'_>, _data: &mut Compound) {}
+    /// 快照只读时无需复制配置，原有插件可继续实现 tick。
+    fn tick_snapshot(&self, pipe: &mut Pipe<'_>, data: &mut Arc<Compound>) {
+        if self.needs_tick(data) {
+            self.tick(pipe, Arc::make_mut(data));
+        }
+    }
     /// `onRemove`: it was taken off its pipe. `pipe` is the pipe without it.
     fn removed(&self, _pipe: &mut Pipe<'_>, _data: &Compound) {}
     /// The pipe's connections changed: a pluggable was placed or taken off, or a neighbour went.
@@ -172,7 +178,7 @@ impl<'a> Pipe<'a> {
     }
     /// The pluggable on `side` and its data, if there is one.
     pub fn plug(&self, side: usize) -> Option<(&'static dyn Pluggable, &Compound)> {
-        self.fittings.plugs.get(side)?.as_ref().map(|plug| (plug.def, &plug.data))
+        self.fittings.plugs.get(side)?.as_ref().map(|plug| (plug.def, plug.data.as_ref()))
     }
     /// The colour of the wire on the corner `part`, 1 to 16 ([`DYES`]), `None` for none.
     pub fn wire_colour(&self, part: usize) -> Option<u8> {
@@ -313,7 +319,7 @@ pub fn register(registrar: &mut dyn Registrar) {
 #[derive(Clone)]
 pub struct Plug {
     pub def: &'static dyn Pluggable,
-    pub data: Compound,
+    pub data: Arc<Compound>,
 }
 
 impl PartialEq for Plug {
@@ -443,7 +449,7 @@ pub fn read(nbt: &Compound) -> Fittings {
                     Some(Tag::Compound(data)) => data.clone(),
                     _ => Compound::new(),
                 };
-                fittings.plugs[side] = Some(Plug { def, data });
+                fittings.plugs[side] = Some(Plug { def, data: data.into() });
             }
             None => fittings.unknown[side] = true,
         }
@@ -479,7 +485,7 @@ pub fn write(fittings: &Fittings, out: &mut Compound) {
         match &fittings.plugs[side] {
             Some(plug) => {
                 out.insert(plug_key(side).as_str().into(), Tag::String(plug.def.id().into()));
-                out.insert(plug_data_key(side).as_str().into(), Tag::Compound(plug.data.clone()));
+                out.insert(plug_data_key(side).as_str().into(), Tag::Compound((*plug.data).clone()));
             }
             None => {
                 out.insert(plug_key(side).as_str().into(), Tag::String("".into()));
@@ -911,7 +917,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     for (pos, before) in batch {
         let mut after = before.clone();
         after.redstone = [0; 6];
-        let saved = ask(host, level, pos, &mut after, |definition, _, pipe, data| definition.tick(pipe, data));
+        let saved = ask_snapshot(host, level, pos, &mut after, |definition, _, pipe, data| definition.tick_snapshot(pipe, data));
         if saved || after.redstone != before.redstone || after.outputs != before.outputs {
             results.push((pos, before, after));
         }
@@ -1005,6 +1011,15 @@ pub fn ask<F>(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fittings: &m
 where
     F: FnMut(&'static dyn Pluggable, usize, &mut Pipe<'_>, &mut Compound),
 {
+    ask_snapshot(host, level, pos, fittings, |def, side, pipe, data| {
+        ask(def, side, pipe, Arc::make_mut(data));
+    })
+}
+
+fn ask_snapshot<F>(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fittings: &mut Fittings, mut ask: F) -> bool
+where
+    F: FnMut(&'static dyn Pluggable, usize, &mut Pipe<'_>, &mut Arc<Compound>),
+{
     let mut changed = false;
     for side in 0..6 {
         let Some(mut current) = std::mem::take(&mut fittings.plugs[side]) else { continue };
@@ -1014,7 +1029,7 @@ where
             let mut pipe = Pipe { host: &mut *host, level, pos, side, fittings };
             ask(definition, side, &mut pipe, &mut current.data);
         }
-        changed |= before != current.data;
+        changed |= !Arc::ptr_eq(&before, &current.data) && before != current.data;
         fittings.plugs[side] = Some(current);
     }
     changed

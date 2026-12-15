@@ -284,10 +284,10 @@ pub fn outline(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>)
     let _ = event.draw.lines(&lines);
 }
 
-pub fn gate_data(pos:Pos,side:usize,id:&str)->Option<Compound>{
- let table=CLIENT.try_lock().ok()?;
- let gate=table.get(&pos)?.plugs.get(side)?.as_ref()?;
- (gate.def.id()==id).then(||gate.data.clone())
+pub fn gate_data(pos: Pos, side: usize, id: &str) -> Option<std::sync::Arc<Compound>> {
+    let table = CLIENT.try_lock().ok()?;
+    let gate = table.get(&pos)?.plugs.get(side)?.as_ref()?;
+    (gate.def.id() == id).then(|| gate.data.clone())
 }
 
 pub fn gate_at(pos: Pos, side: usize) -> bool {
