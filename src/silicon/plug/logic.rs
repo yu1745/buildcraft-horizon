@@ -80,3 +80,107 @@ mod tests {
         assert!(bright(8, 0, 9));
     }
 }
+
+/// 16 种染色相位与一个无色相位。相位表按物品中的顺序排列。
+pub fn phase_index(phases: &[Option<u8>], selected: Option<u8>) -> Result<Option<usize>, ()> {
+    if phases.is_empty() || phases.len() > 17 {
+        return Err(());
+    }
+    let mut seen = 0_u32;
+    for &phase in phases {
+        if phase.is_some_and(|x| x >= 16) {
+            return Err(());
+        }
+        let bit = 1 << phase.unwrap_or(16);
+        if seen & bit != 0 {
+            return Err(());
+        }
+        seen |= bit;
+    }
+    Ok(phases.iter().position(|&x| x == selected))
+}
+pub fn swap_hollow(slots: usize, hollow: bool) -> Option<bool> {
+    (slots == 1).then_some(!hollow)
+}
+pub fn material_path(path: &str) -> bool {
+    if path.starts_with("waxed_") {
+        let base = path.strip_prefix("waxed_").unwrap();
+        let stripped = ["exposed_", "weathered_", "oxidized_"]
+            .iter()
+            .find_map(|x| base.strip_prefix(x))
+            .unwrap_or(base);
+        return matches!(stripped, "cut_copper" | "chiseled_copper" | "copper_bulb")
+            || base == "copper_block"
+            || (stripped != base && stripped == "copper");
+    }
+    !path.ends_with("_slab")
+        && !matches!(
+            path,
+            "cobweb"
+                | "wheat"
+                | "kelp"
+                | "kelp_plant"
+                | "short_grass"
+                | "tall_grass"
+                | "fern"
+                | "large_fern"
+                | "water"
+                | "lava"
+        )
+        && ![
+            "chute",
+            "vine",
+            "sculk_vein",
+            "glow_lichen",
+            "chorus_flower",
+            "sunflower",
+            "rose_bush",
+            "lilac",
+            "peony",
+            "berry",
+        ]
+        .iter()
+        .any(|k| path.contains(k))
+}
+#[cfg(test)]
+mod panels {
+    use super::*;
+    #[test]
+    fn phases() {
+        let v = [Some(5), None, Some(0)];
+        assert_eq!(phase_index(&v, None), Ok(Some(1)));
+        assert_eq!(phase_index(&v, Some(0)), Ok(Some(2)));
+        assert_eq!(phase_index(&v, Some(3)), Ok(None));
+        assert!(phase_index(&[None, None], None).is_err());
+        assert!(phase_index(&[Some(2); 2], Some(2)).is_err())
+    }
+    #[test]
+    fn recipe() {
+        assert_eq!(swap_hollow(0, true), None);
+        assert_eq!(swap_hollow(2, false), None);
+        for b in [true, false] {
+            assert_eq!(swap_hollow(1, b), Some(!b));
+            assert_eq!(swap_hollow(1, !b), Some(b))
+        }
+    }
+    #[test]
+    fn materials() {
+        for path in [
+            "glass",
+            "waxed_weathered_cut_copper",
+            "waxed_copper_block",
+            "oak_leaves",
+        ] {
+            assert!(material_path(path))
+        }
+        for path in [
+            "waxed_copper_grate",
+            "waxed_weathered_copper_stairs",
+            "cobweb",
+            "oak_slab",
+            "lava",
+        ] {
+            assert!(!material_path(path))
+        }
+    }
+}

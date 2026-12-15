@@ -53,11 +53,20 @@ impl Pluggable for Mounted {
         let Some(phases) = phases(&d) else {
             return false;
         };
+        if labels(&d).is_none_or(|v| devices::logic::phase_index(&v, None).is_err()) {
+            return false;
+        }
         phases.iter().all(|phase| {
             let Some(state) = state(h, phase) else {
                 return false;
             };
-            h.block_states().has_block_entity(state) == Some(false)
+            let id = state.block().id(h);
+            let path = id.split_once(':').map_or(id.as_str(), |v| v.1);
+            devices::logic::material_path(path)
+                && (path.ends_with("glass")
+                    || path.ends_with("_leaves")
+                    || h.block_states().is_solid_render(state) == Some(true))
+                && h.block_states().has_block_entity(state) == Some(false)
                 && h.state_outline(state)
                     .is_some_and(|boxes| boxes.as_slice() == [[0., 0., 0., 1., 1., 1.]])
         })
@@ -149,12 +158,12 @@ fn state(h: &dyn Host, phase: &Tag) -> Option<BlockState> {
 fn swap(grid: &CraftingGrid) -> Option<ItemStack> {
     let mut slots = grid.cells.iter().flatten();
     let item = slots.next()?;
-    if slots.next().is_some() || item.item() != FACADE.item()? {
+    if item.item() != FACADE.item()? {
         return None;
     }
     let mut d = FACADE.create_from(item);
     phases(&d)?;
-    let next = !hollow(&d);
+    let next = devices::logic::swap_hollow(1 + slots.count(), hollow(&d))?;
     let Tag::Compound(f) = d.get_mut(&"facade".into())? else {
         return None;
     };
@@ -257,4 +266,48 @@ fn project(
         }
     }
     draw.set_light(own);
+}
+
+fn labels(d: &Compound) -> Option<Vec<Option<u8>>> {
+    phases(d)?
+        .iter()
+        .map(|p| {
+            let Tag::Compound(p) = p else { return None };
+            match util::text(p, "activeColour") {
+                None => Some(None),
+                Some(key) => crate::core::items::DYES
+                    .iter()
+                    .position(|x| x.eq_ignore_ascii_case(&key))
+                    .map(|n| Some(n as u8)),
+            }
+        })
+        .collect()
+}
+pub fn paint(h: &dyn Host, d: &mut Compound, dye: Option<usize>) -> Option<()> {
+    let colours = labels(d)?;
+    let at = usize::try_from(util::int(d, "activeState")).ok()?;
+    let selected = devices::logic::phase_index(&colours, dye.map(|x| x as u8)).ok()?;
+    if let Some(i) = selected
+        && i != at
+        && colours.len() > 1
+    {
+        util::put(d, "activeState", Tag::Int(i as i32));
+        return Some(());
+    }
+    let old = state(h, phases(d)?.get(at)?)?;
+    let next = crate::core::paint::recolored_state(h, old, dye)?;
+    let Tag::Compound(f) = d.get_mut(&"facade".into())? else {
+        return None;
+    };
+    let Tag::List(v) = f.get_mut(&"states".into())? else {
+        return None;
+    };
+    let Tag::Compound(p) = v.get_mut(at)? else {
+        return None;
+    };
+    let Tag::Compound(tag) = p.get_mut(&"state".into())? else {
+        return None;
+    };
+    util::put(tag, "Name", Tag::String(next.block().id(h).as_str().into()));
+    Some(())
 }

@@ -442,6 +442,21 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
     // A pluggable that is clicked uses the click first.
     if let geom::Target::Plug(side) = aimed.target {
         let mut fittings = aimed.snapshot.here.clone();
+        let dye=crate::core::brush::dye(host,stack);
+        if (dye.is_some() || crate::core::items::is_clean_brush(host,item))
+            && let Some(part)=fittings.plugs[side].as_mut()
+            && part.def.id()=="buildcraftsilicon:facade"
+            && crate::silicon::plug::mounted::paint(host,std::sync::Arc::make_mut(&mut part.data),dye).is_some()
+        {
+            plug::store(&name,click.pos,&fittings);
+            plug::write_one(host,level,&name,click.pos);
+            crate::core::paint::play_change_colour(host,level,click.pos,dye);
+            if let Some(next)=crate::core::brush::worn(host,stack)
+                && let Some(slot)=crate::core::hand_slot(host,&player,click.hand) {
+                let _=player.set_inventory_slot(host,slot,Some(next));
+            }
+            return (Some(InteractionResult::Success),String::new());
+        }
         let mut used = false;
         let saved = plug::ask(host, level, click.pos, &mut fittings, |definition, at, pipe, data| {
             if at == side {
