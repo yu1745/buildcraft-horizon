@@ -686,6 +686,12 @@ def main():
         (E/"client.pid").unlink(missing_ok=True)
         if log.exists():
             c.that("模组未停组","stopped its group" not in log.read_text(errors="replace"))
+        # 分段运行也保留每段的完整结果及客户端日志，防止后段覆盖前段。
+        import shutil
+        name=args.only
+        (E/f"summary-{name}.json").write_text(json.dumps(c.results,ensure_ascii=False,indent=2)+"\n")
+        if log.exists():
+            shutil.copyfile(log,E/f"client-{name}.log")
         (E/"summary.json").write_text(json.dumps(c.results,ensure_ascii=False,indent=2)+"\n")
     return int(bool(c.failed()))
 
