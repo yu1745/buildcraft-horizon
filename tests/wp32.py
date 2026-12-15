@@ -1195,7 +1195,7 @@ def main():
                 wp26.EVIDENCE = target
                 g = wp26.Game(args.task, log)
             else:
-                g = (SurvivalGame if action == chain else base.Game)(args.task, log)
+                g = (SurvivalGame if action in (chain, awards) else base.Game)(args.task, log)
             try:
                 g.start()
                 if part == 'chips':
