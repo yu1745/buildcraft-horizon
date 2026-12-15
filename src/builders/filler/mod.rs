@@ -498,11 +498,7 @@ impl BlockEntityPart for Entity {
             "ParamA",
             "ParamB",
             "Inverted",
-            &ui.tr(if get(5) != 0 {
-                "tip.filler.preview.on"
-            } else {
-                "tip.filler.preview.off"
-            }),
+            "Preview",
             "Done",
             "ClientBreak",
             "ClientPlace",
