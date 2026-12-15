@@ -245,24 +245,16 @@ impl Menu for Sheet {
         ui.sprite(Rect::new(0., 0., 176., 191.), SHEET, [0., 0., 176., 191.]);
     }
     fn controls(&self, ui: &mut Ui<'_>) {
-        let Some((token, mut list)) = view(ui.host()) else {
+        let Some((token, list)) = view(ui.host()) else {
             return;
         };
-        let text = ui.field(Id(30), Rect::new(10., 10., 156., 12.), 32);
-        if LABEL_TOKEN.lock().unwrap().replace(token) != Some(token) {
-            ui.set_field(Id(30), &list.label);
-        } else if text != list.label {
-            Arc::make_mut(&mut list).label = text.clone();
-            *VIEW.lock().unwrap() = Some((token, list.clone()));
-            let mut queue = PENDING.lock().unwrap();
-            queue.retain(|v| v.token != token || v.id != 30);
-            queue.push(Edit {
-                token,
-                id: 30,
-                stack: vec![],
-                label: text,
-            });
-        }
+        let active = *LABEL_TOKEN.lock().unwrap() == Some(token);
+        ui.fill(
+            Rect::new(10., 10., 156., 12.),
+            if active { 0xffffffff } else { 0xff777777 },
+        );
+        ui.fill(Rect::new(11., 11., 154., 10.), 0xff000000);
+        ui.text([13., 12.], &list.label, 0xffffffff, false);
         for row in 0..2 {
             let y = 32. + 34. * row as f32;
             let flags = list.flags[row];
@@ -360,6 +352,11 @@ pub fn click(h: &dyn ClientHost, s: &ScreenView<'_>, button: i32) -> bool {
         return false;
     }
     let at = [s.mouse[0] - s.rect[0], s.mouse[1] - s.rect[1]];
+    let field = (10.0..166.).contains(&at[0]) && (10.0..22.).contains(&at[1]);
+    *LABEL_TOKEN.lock().unwrap() = if field { view(h).map(|v| v.0) } else { None };
+    if field {
+        return true;
+    }
     let Some(code) = frame::click(h, at, button == 1, &Sheet) else {
         return false;
     };
@@ -447,4 +444,41 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         },
     ));
     Ok(())
+}
+
+pub fn input(h: &dyn ClientHost, s: &ScreenView<'_>, key: &str, c: Option<char>) -> bool {
+    if s.menu != Some(ID) {
+        return false;
+    }
+    let Some((token, mut list)) = view(h) else {
+        return false;
+    };
+    if *LABEL_TOKEN.lock().unwrap() != Some(token) {
+        return false;
+    }
+    if matches!(key, "key.keyboard.escape" | "key.keyboard.enter") {
+        *LABEL_TOKEN.lock().unwrap() = None;
+        return true;
+    }
+    let mut label = list.label.clone();
+    if let Some(ch) = c.filter(|ch| !ch.is_control()) {
+        if label.chars().count() < 32 {
+            label.push(ch)
+        }
+    } else if key == "key.keyboard.backspace" {
+        label.pop();
+    }
+    if label != list.label {
+        Arc::make_mut(&mut list).label = label.clone();
+        *VIEW.lock().unwrap() = Some((token, list));
+        let mut queue = PENDING.lock().unwrap();
+        queue.retain(|v| v.token != token || v.id != 30);
+        queue.push(Edit {
+            token,
+            id: 30,
+            stack: vec![],
+            label,
+        });
+    }
+    true
 }

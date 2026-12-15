@@ -442,6 +442,7 @@ pub struct Client {
     color: u8,
     history: [map::History; 16],
     legacy: bool,
+    full: bool,
     drag: Option<Drag>,
     /// What the stroke under way would paint.
     preview: Area,
@@ -475,6 +476,7 @@ impl Client {
             erase: false,
             color: 0,
             legacy: false,
+            full: false,
             drag: None,
             preview: Area::new(),
             made: false,
@@ -494,6 +496,7 @@ impl Client {
         }
         self.planner = Some(planner);
         self.name.clear();
+        self.full = false;
         self.focus = false;
         self.modified = 0;
         self.saving = false;
@@ -656,7 +659,46 @@ pub fn closed() {
 }
 
 /// The pointer's place in the window.
+fn screen_size(screen: &ScreenView<'_>) -> [f32; 2] {
+    [2. * screen.rect[0] + WIDTH, 2. * screen.rect[1] + HEIGHT]
+}
+pub fn foreground(draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
+    if !is_planner(screen) {
+        return;
+    }
+    let cl = lock();
+    if !cl.full {
+        return;
+    }
+    let [w, h] = screen_size(screen);
+    draw.fill([0., 0., w, h], 0xff808080);
+    if cl.made {
+        draw.sprite(TEXTURE, [0., 0., MAP[2], MAP[3]], [0., 0., w, h], None);
+    }
+    if let Some(Drag::Stroke { from, to }) = cl.drag {
+        let a = cl.screen_at([from[0].min(to[0]), from[1].min(to[1])]);
+        let b = cl.screen_at([from[0].max(to[0]) + 1, from[1].max(to[1]) + 1]);
+        frame(
+            draw,
+            [
+                (a[0] - 8.) * w / MAP[2],
+                (a[1] - 8.) * h / MAP[3],
+                (b[0] - a[0]) * w / MAP[2],
+                (b[1] - a[1]) * h / MAP[3],
+            ],
+            dye(DYES[cl.color as usize]),
+        );
+    }
+}
 fn local(screen: &ScreenView<'_>) -> [f32; 2] {
+    if lock().full {
+        let [w, h] = screen_size(screen);
+        return [
+            8. + screen.mouse[0] * MAP[2] / w,
+            9. + screen.mouse[1] * MAP[3] / h,
+        ];
+    }
+
     [
         screen.mouse[0] - screen.rect[0],
         screen.mouse[1] - screen.rect[1],
@@ -897,6 +939,12 @@ pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
         client.drag = None;
         return true;
     }
+    if client.legacy && (111.0..126.).contains(&at[1]) && (44.0..64.).contains(&at[0]) {
+        client.full = true;
+        client.bpp = client.bpp.min(4.);
+        client.dirty = true;
+        return true;
+    }
     if client.legacy && (111.0..126.).contains(&at[1]) && (27.0..42.).contains(&at[0]) {
         client.erase = !client.erase;
         return true;
@@ -1046,7 +1094,10 @@ pub fn scrolled(event: &mut ScreenMouseScrolledPreEvent<'_>) -> bool {
     if !is_planner(event.screen) {
         return false;
     }
-    let at = local(event.screen);
+    let mut at = local(event.screen);
+    if lock().legacy {
+        at[1] -= 1.;
+    }
     if !in_map(at) {
         return false;
     }
@@ -1056,7 +1107,7 @@ pub fn scrolled(event: &mut ScreenMouseScrolledPreEvent<'_>) -> bool {
         value if value < 0.0 => 2.0,
         _ => return false,
     };
-    let next = (client.bpp * factor).clamp(MIN_BPP, MAX_BPP);
+    let next = (client.bpp * factor).clamp(MIN_BPP, if client.full { 4. } else { MAX_BPP });
     if (next - client.bpp).abs() < 1e-9 {
         return false;
     }
@@ -1175,12 +1226,37 @@ pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String>
     Ok(())
 }
 
-pub fn input(screen: &ScreenView<'_>, key: &str, c: Option<char>) -> bool {
+pub fn input(screen: &ScreenView<'_>, key: &str, c: Option<char>, modifiers: u32) -> bool {
     if !is_planner(screen) {
         return false;
     }
     let mut cl = lock();
     if !cl.focus {
+        if cl.legacy && key == "key.keyboard.m" {
+            cl.full = modifiers & 1 != 0;
+            if cl.full {
+                cl.bpp = cl.bpp.min(4.);
+            }
+            cl.dirty = true;
+            return true;
+        }
+        if cl.full && key == "key.keyboard.escape" {
+            cl.full = false;
+            cl.drag = None;
+            return true;
+        }
+        if !cl.legacy && modifiers & 2 != 0 {
+            match key {
+                "key.keyboard.z" => cl.step(modifiers & 1 != 0),
+                "key.keyboard.y" => cl.step(true),
+                "key.keyboard.backspace" => {
+                    let stroke = cl.layers[cl.color as usize].clone();
+                    cl.paint(stroke, false);
+                }
+                _ => return false,
+            }
+            return true;
+        }
         return false;
     }
     if let Some(ch) = c {

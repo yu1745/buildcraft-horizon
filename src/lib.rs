@@ -505,12 +505,14 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
-        if robotics::zone::input(event.screen,event.key,None){return Flow::Cancel;}
+        if robotics::zone::input(event.screen,event.key,None,event.modifiers){return Flow::Cancel;}
+        if core::list::input(host,event.screen,event.key,None){return Flow::Cancel;}
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
-        if robotics::zone::input(event.screen,"",Some(event.c)){return Flow::Cancel;}
+        if robotics::zone::input(event.screen,"",Some(event.c),event.modifiers){return Flow::Cancel;}
+        if core::list::input(host,event.screen,"",Some(event.c)){return Flow::Cancel;}
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -536,6 +538,7 @@ impl Hooks for BuildCraft {
     /// Help outlines and ghost slots' highlight, over the host's slot items.
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);
+        robotics::zone::foreground(event.draw,event.screen);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {

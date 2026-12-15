@@ -176,6 +176,9 @@ def interface(g,c):
     legacy=zones(g)
     c.that('旧版地图偏移一格且可绘制',legacy=={0:{(x,z) for x in range(2,8) for z in range(3,6)}},str(legacy))
     c.that('旧版保存区域名称','name="legacy"' in g.bc('zone',*P))
+    tap(g,246,184)
+    g.shot('fullscreen.png')
+    g.raw('key','m','tap')
     tap(g,436,58)
     tap(g,332,200)
     g.raw('type','_2')
@@ -213,15 +216,13 @@ def request(g,c):
     g.raw('hotbar',2)
     open_block(g,c,dest)
     slot=find(g,item)
-    click(g,slot)
+    g.raw('click-slot',slot['id'][5:])
     tap(g,257,140)
-    click(g,slot)
-    g.raw('ui')
-    g.raw('inventory')
+    g.raw('click-slot',slot['id'][5:])
+    c.that('点模板后样本总数仍为三件',g.inventory().get(item)==3,g.raw('inventory'))
     g.shot('request-set.png')
     g.raw('close')
     g.command('data get entity @p Inventory')
-    c.that('样本三件不消耗',g.inventory().get(item)==3,g.holdings())
     g.command('data get block 2 200 4')
     g.raw('container',*origin,item,7)
     rid=base.spawn(g,(3,201,4),'delivery',100000)
@@ -231,6 +232,7 @@ def request(g,c):
         if count(g,dest,item)==3:
             break
     g.shot('request-delivery.png')
+    c.that('样本三件不消耗',g.inventory().get(item)==3 and g.holdings().get(item)==3,g.holdings())
     stocks=g.raw('container',*dest)['slots']
     c.that('对应第八槽三件，其余空',len(stocks)>7 and
            [i for i,v in enumerate(stocks) if v]==[7] and stocks[7]['item']==item and stocks[7]['count']==3,stocks)
