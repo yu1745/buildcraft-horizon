@@ -233,3 +233,41 @@ mod tests {
         assert_eq!(interpolate([0; 3], [1, 2, 4], 0.5), [0.5, 1., 2.]);
     }
 }
+
+/// 逐层向下时，先遇到的障碍遮住整列，无需为每个候选格再扫描到顶。
+#[derive(Debug, Default, PartialEq)]
+pub struct Barriers(pub Vec<i64>);
+impl Barriers {
+    fn index(site: Site, p: P) -> (usize, i64) {
+        let x = (p[0] - site.lo[0] - 1) as usize;
+        let z = (p[2] - site.lo[2] - 1) as usize;
+        (x, 1i64 << (z % 64))
+    }
+    pub fn blocked(&self, site: Site, p: P) -> bool {
+        let (x, z) = Self::index(site, p);
+        self.0.get(x).is_some_and(|v| v & z != 0)
+    }
+    pub fn mark(&mut self, site: Site, p: P) {
+        let (x, z) = Self::index(site, p);
+        if x >= 64 {
+            return;
+        }
+        if self.0.len() <= x {
+            self.0.resize(x + 1, 0)
+        }
+        self.0[x] |= z;
+    }
+}
+#[test]
+fn barrier_columns() {
+    let s = Site {
+        lo: [-40, 56, -8],
+        hi: [24, 60, 56],
+        floor: -64,
+    };
+    let mut b = Barriers::default();
+    b.mark(s, [-11, 23, 55]);
+    assert!(b.blocked(s, [-11, -20, 55]));
+    assert!(!b.blocked(s, [-11, 5, 54]));
+    assert!(!b.blocked(s, [-12, 0, 55]));
+}

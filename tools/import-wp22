@@ -39,5 +39,6 @@ for mask in range(64):
             box[axis]=.75 if i%2 else 0
             box[axis+3]=1 if i%2 else .25
             boxes.append(box)
-    shapes[','.join(f'{key}={str(bool(mask>>i&1)).lower()}' for i,key in enumerate(props[:-1]))]=boxes
+    shapes[','.join(str(bool(mask>>i&1)).lower() for i,key in enumerate(props[:-1]))]=boxes
+shapes={'properties':props[:-1],'values':shapes}
 write(d/'horizon/block/frame.json',dict(template='minecraft:iron_block',item=False,properties=dict(hardness=.25,explosion_resistance=3.,occludes=False,requires_tool=False),state_properties={p:{'type':'boolean'} for p in props},default_state={p:'false' for p in props},shapes=shapes,collision_shapes=shapes))

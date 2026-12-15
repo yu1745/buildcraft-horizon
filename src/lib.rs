@@ -219,10 +219,12 @@ impl Hooks for BuildCraft {
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
+        builders::quarry::world::changed(name,pos,event.old,event.new);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
+        builders::quarry::items::drops(level,event);
         transport::plug::edit::drops(level, event)
     }
 
@@ -236,6 +238,7 @@ impl Hooks for BuildCraft {
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
         builders::tick(host);
+        builders::quarry::world::tick(host,level,&name);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
@@ -271,6 +274,7 @@ impl Hooks for BuildCraft {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
+        builders::quarry::world::unload(event.dimension,Some(event.chunk));
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -279,6 +283,7 @@ impl Hooks for BuildCraft {
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
         chunkload::unloaded(event.dimension);
+        builders::quarry::world::unload(event.dimension,None);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
         robotics::level_unloaded(&event.dimension);
@@ -303,6 +308,7 @@ impl Hooks for BuildCraft {
         statement::stopped();
         robotics::server_stopped();
         builders::reset();
+        builders::quarry::world::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).

@@ -1,5 +1,10 @@
 //! 采石场。电池和任务只写方块实体，能力事务不修改运行缓存。
+pub mod items;
 pub mod plan;
+pub mod world;
+use std::sync::OnceLock;
+static KEYS: OnceLock<[BlockKey; 2]> = OnceLock::new();
+static ITEM: OnceLock<ItemKey> = OnceLock::new();
 use super::place;
 use crate::{
     core::marker,
@@ -29,6 +34,14 @@ impl MjHandler for Port {
     }
     fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
         CAP
+    }
+    fn requested(&self, h: &mut dyn ServerHost) -> i64 {
+        let d = self.data(h);
+        if byte(&d, "Done") != 0 {
+            0
+        } else {
+            CAP - long(&d, "Battery")
+        }
     }
     fn can_insert(&self) -> bool {
         true
@@ -68,6 +81,13 @@ impl MjHandler for Port {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let b = r.block_key(BLOCK);
     let k = r.block_entity_type("quarry").blocks(&[BLOCK]).build();
+    let _ = KEYS.set([b, r.block_key(RAIL)]);
+    let item = r.item_key(BLOCK);
+    let _ = ITEM.set(item);
+    r.item_part(item, items::MachineItem);
+    r.block_entity_capability_before_game(&ITEMS, &k, |_, _| {
+        Some(Box::new(items::Outlet) as Box<dyn ResourceHandler<ItemResource>>)
+    });
     r.block_part(b, Quarry);
     r.block_entity_part(&k, Quarry)
         .map_err(|e| format!("{e:?}"))?;
@@ -98,7 +118,23 @@ fn init(h: &mut dyn ServerHost, l: LevelRef, at: P) -> Site {
     let dir = NORMAL[f ^ 1];
     let back = offset(at, dir);
     let mut s = Site::default_at(at, dir);
-    if let Some(a) = marker::area_at(h, back)
+    let markers = marker::saved::markers(h);
+    let provider = markers
+        .volume
+        .connections()
+        .iter()
+        .find_map(|conn| {
+            let area = conn.area()?;
+            (area.contains(back)
+                && !area.contains(at)
+                && area.min[1] == at[1]
+                && area.max[0] - area.min[0] >= 2
+                && area.max[2] - area.min[2] >= 2)
+                .then(|| conn.markers().first().copied())
+                .flatten()
+        })
+        .unwrap_or(back);
+    if let Some(a) = marker::area_at(h, provider)
         && a.max[0] - a.min[0] >= 2
         && a.max[2] - a.min[2] >= 2
         && a.min[1] == at[1]
@@ -106,13 +142,10 @@ fn init(h: &mut dyn ServerHost, l: LevelRef, at: P) -> Site {
         s.lo = a.min;
         s.hi = a.max;
         s.hi[1] = s.hi[1].max(s.lo[1] + 4);
-        marker::take_area(h, l, back);
+        marker::take_area(h, l, provider);
     }
-    let (bottom, top) = if h.dimension() == "minecraft:overworld" {
-        (-64, 320)
-    } else {
-        (0, 256)
-    };
+    let (bottom, height) = h.level_height(l).unwrap_or((-64, 384));
+    let top = bottom + height;
     if s.hi[1] >= top {
         let dy = s.hi[1] - s.lo[1];
         s.lo[1] -= dy;
@@ -143,6 +176,9 @@ fn site(n: &Compound) -> Option<Site> {
     })
 }
 fn output(h: &mut dyn ServerHost, l: LevelRef, at: P, stack: ItemStack) {
+    if items::pipe(h, l, at, &stack) {
+        return;
+    }
     let mut count = stack.count();
     let resource = ItemResource::of(&stack);
     for (i, d) in NORMAL.into_iter().enumerate() {
@@ -194,6 +230,7 @@ fn set(h: &mut dyn ServerHost, l: LevelRef, p: P, id: &str) -> bool {
 struct Runtime {
     frames: Arc<Vec<P>>,
     site: Site,
+    repair: bool,
 }
 type Key = (String, P);
 static SITES: LazyLock<Mutex<BTreeMap<Key, Runtime>>> = LazyLock::new(Default::default);
@@ -205,6 +242,8 @@ fn select(
     frames: &[P],
     w: &mut Work,
     limit: &mut usize,
+    eff: i32,
+    barriers: &mut Barriers,
 ) -> Option<()> {
     while *limit > 0 {
         *limit -= 1;
@@ -238,6 +277,10 @@ fn select(
         if !l.is_loaded(h, p) {
             return None;
         }
+        if w.phase == MINE && barriers.blocked(s, p) {
+            w.cursor += 1;
+            continue;
+        }
         let (state, id) = name(h, l, p)?;
         if w.phase == FRAME && id != RAIL && (pass(&id) || id == "minecraft:lava") {
             w.start(ADD, p, 24 * MJ);
@@ -251,6 +294,7 @@ fn select(
             if w.phase != MINE {
                 return None;
             }
+            barriers.mark(s, p);
             w.cursor += 1;
             continue;
         }
@@ -264,7 +308,7 @@ fn select(
         w.start(
             BREAK,
             p,
-            break_cost(h.block_states().destroy_speed(state)?, 0),
+            break_cost(h.block_states().destroy_speed(state)?, eff),
         );
         return Some(());
     }
@@ -278,6 +322,8 @@ fn run(
     frames: &[P],
     w: &mut Work,
     b: &mut i64,
+    ench: Option<&Compound>,
+    barriers: &mut Barriers,
 ) {
     let refund = w.refund.min(CAP - *b);
     w.refund -= refund;
@@ -303,7 +349,7 @@ fn run(
                     true
                 }
                 _ => {
-                    if let Some(drops) = place::excavate(h, l, p) {
+                    if let Some(drops) = items::excavate(h, l, p, ench) {
                         if w.phase == MINE {
                             for item in drops {
                                 output(h, l, at, item)
@@ -321,7 +367,19 @@ fn run(
             }
             w.finish(ok);
         }
-        if select(h, l, at, s, frames, w, &mut limit).is_none() {
+        if select(
+            h,
+            l,
+            at,
+            s,
+            frames,
+            w,
+            &mut limit,
+            items::efficiency(ench),
+            barriers,
+        )
+        .is_none()
+        {
             break;
         }
     }
@@ -338,17 +396,18 @@ impl BlockEntityPart for Quarry {
         let dim = h.dimension().to_owned();
         let Some(l) = h.level(&dim) else { return };
         let s = site(n).unwrap_or_else(|| init(h, l, at));
-        let frames = {
+        let (frames, repair) = {
             let Ok(mut sites) = SITES.lock() else { return };
             let r = sites.entry((dim, at)).or_insert_with(|| Runtime {
                 site: s,
+                repair: false,
                 frames: Arc::new(s.frames(at)),
             });
             if r.site != s {
                 r.site = s;
                 r.frames = Arc::new(s.frames(at));
             }
-            r.frames.clone()
+            (r.frames.clone(), std::mem::take(&mut r.repair))
         };
         let mut w = match n.get(&"Work".into()) {
             Some(Tag::LongArray(v)) => {
@@ -359,10 +418,32 @@ impl BlockEntityPart for Quarry {
         };
         let mut b = long(n, "Battery").clamp(0, CAP);
         let before = w.clone();
+        if repair && w.phase >= FRAME {
+            w.finish(false);
+            w.phase = FRAME;
+            w.cursor = 0;
+        }
         if w.kind != 0 && b == 0 && w.refund == 0 {
             return;
         }
-        run(h, l, at, s, &frames, &mut w, &mut b);
+        let mut barriers = match n.remove(&"Barriers".into()) {
+            Some(Tag::LongArray(v)) if !repair && v.len() <= 64 => Barriers(v),
+            _ => Barriers::default(),
+        };
+        run(
+            h,
+            l,
+            at,
+            s,
+            &frames,
+            &mut w,
+            &mut b,
+            items::enchant(n),
+            &mut barriers,
+        );
+        if !barriers.0.is_empty() {
+            n.insert("Barriers".into(), Tag::LongArray(barriers.0));
+        }
         if w != before || !n.contains_key(&"Work".into()) {
             n.insert(
                 "Frame".into(),
