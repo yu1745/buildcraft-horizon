@@ -1787,18 +1787,25 @@ def external(game, checks):
 
 
 def path(game, checks):
-    """A three-marker bent path takes the path, builds every expanded base and returns the blueprint."""
-    game.new_world("path")
-    game.bc("marker", "line", 0, TOP, 1, 1, 0, 0, 3)
-    game.bc("marker", "line", 2, TOP, 1, 0, 0, 1, 3)
+    for step_x, step_z, count in [(1, 1, 3), (3, 2, 2)]:
+        path_case(game, checks, step_x, step_z, count)
+
+
+def path_case(game, checks, step_x, step_z, count):
+    corner = (count - 1) * step_x
+    end = 1 + (count - 1) * step_z
+    game.new_world(f"path-{count}")
+    game.bc("marker", "line", 0, TOP, 1, step_x, 0, 0, count)
+    game.bc("marker", "line", corner, TOP, 1, 0, 0, step_z, count)
     game.wait(10)
-    marker_positions = [(0, TOP, 1), (1, TOP, 1), (2, TOP, 1), (2, TOP, 2), (2, TOP, 3)]
+    marker_positions = [(index * step_x, TOP, 1) for index in range(count)]
+    marker_positions.extend((corner, TOP, 1 + index * step_z) for index in range(1, count))
     path_line = game.bc("marker", *marker_positions[0])
-    checks.that("path: five path markers stand in a bent line",
+    checks.that(f"path: {len(marker_positions)} 个路径标记组成折线",
                 all(block_id_of(game.block(*pos)) == "buildcraftcore:marker_path" for pos in marker_positions),
                 [game.block(*pos) for pos in marker_positions])
-    checks.that("path: the markers form one connected five-point path",
-                "members=[" in path_line and path_line.count(",") >= 10, path_line)
+    members = "; ".join(f"{x}, {y}, {z}" for x, y, z in marker_positions)
+    checks.that("path: 标记顺序与折线一致", path_line == f"path loop=false members=[{members}]", path_line)
     source, size = (10, TOP, 0), (1, 1, 1)
     hsh = scan_area(game, (10, TOP, 4), source, size,
                     setup=lambda: game.set(10, TOP, 0, "minecraft:stone"))
@@ -1812,11 +1819,12 @@ def path(game, checks):
     put_blueprint_in_builder(game, builder, face)
     state = builder_state(game, builder)
     low, high = blueprint_box(state)
-    bases = [(0, TOP, 1), (1, TOP, 1), (2, TOP, 1), (2, TOP, 2), (2, TOP, 3)]
-    offset = tuple(low[i] - bases[0][i] for i in range(3))
-    expected = [tuple(base[i] + offset[i] for i in range(3)) for base in bases]
-    checks.that("path: the three markers expand to five disjoint bases",
-                state.get("bases") == "5" and len(set(expected)) == 5,
+    expected = [(x, TOP, -2) for x in range(corner + 1)]
+    expected.extend((corner, TOP, z - 3) for z in range(2, end + 1))
+    copies = 5 if count == 3 else 6
+    checks.that(f"path: {len(marker_positions)} 个标记展开为 {copies} 个独立落点",
+                state.get("bases") == str(copies) and len(set(expected)) == copies
+                and tuple(low) == tuple(high) == expected[0],
                 f"state={state} expected={expected}")
     supply(game, builder, "minecraft:stone", len(expected))
     game.bc("builder", "charge", *builder, 25)
@@ -1828,7 +1836,7 @@ def path(game, checks):
             break
     checks.that("path: the builder advances along the path before finishing",
                 moving is not None and int(moving.get("base_index", "0")) >= 1
-                and moving.get("bases") == "5" and moving.get("done") == "false",
+                and moving.get("bases") == str(copies) and moving.get("done") == "false",
                 moving)
     charge_full(game, builder)
     wait_done(game, builder, checks, "path")
@@ -1839,9 +1847,9 @@ def path(game, checks):
     hi = tuple(max(pos[i] for pos in expected) for i in range(3))
     region_counts, _ = box_counts(game, lo, hi)
     checks.that("path: every expanded base received one block and the blueprint returned",
-                final.get("done") == "true" and final.get("placed") == "5"
+                final.get("done") == "true" and final.get("placed") == str(copies)
                 and all(block == "minecraft:stone" for block in counts.values())
-                and region_counts.get("minecraft:stone") == 5
+                and region_counts.get("minecraft:stone") == copies
                 and left.get("minecraft:stone", 0) == 0
                 and left.get(BLUEPRINT, 0) == 1,
                 f"state={final} cells={counts} counts={region_counts} left={left}")
