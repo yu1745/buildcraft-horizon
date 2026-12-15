@@ -8,7 +8,7 @@ pub(super) fn step(
     s: &mut State,
     time: i64,
 ) {
-    let Some(mut held) = stack(h, p) else { return };
+    let Some(held) = stack(h, p) else { return };
     if held.amount < 1000 || l.has_neighbor_signal(h, p) {
         return;
     }
@@ -24,15 +24,13 @@ pub(super) fn step(
     let Some(q) = j.fill.next(p, f, s.closed, gas, &|q| cell(h, l, q)) else {
         return;
     };
-    if !set(h, l, q, f) {
+    // 宿主桶放置与扣液在同一事务中进行，覆盖下界蒸发和放置失败。
+    let Some(source) = l.capability(h, &FLUIDS, p, None) else {
+        return;
+    };
+    if fluid_util::try_place_fluid(h, &source, None, l, q, false).is_none() {
         return;
     }
-    held.amount -= 1000;
-    let mut now = store::Stored::default();
-    if held.amount > 0 {
-        now.tanks.push(("tank".into(), Some(held)));
-    }
-    store::produced(h, p, now);
     grant(
         h,
         l,

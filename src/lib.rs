@@ -163,9 +163,11 @@ impl Hooks for BuildCraft {
         energy::use_item_on_block(host, event)
     }
 
-    /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
-    fn break_block(&self,h:&mut dyn ServerHost,e:&mut BreakBlockEvent<'_>)->Flow{factory::pump::protect(h,e.pos)}
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        factory::pump::protect(host, event.pos)
+    }
 
+    /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         // Package 01's brush, then package 05's buckets.
         match host {
@@ -231,7 +233,7 @@ impl Hooks for BuildCraft {
         transport::power::block_changed(name, pos, power_kind);
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
-        factory::pump::changed(name,pos,event.old,event.new);
+        factory::pump::changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
         silicon::block_changed(&name, pos, event.old, event.new);
@@ -251,7 +253,7 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
-        factory::pump::tick(host,level,&name);
+        factory::pump::tick(host, level, &name);
         builders::tick(host);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
@@ -291,7 +293,7 @@ impl Hooks for BuildCraft {
 
     fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
         factory::hot::unwatch(host, event.chunk);
-        factory::hot::miner_save(host,true);
+        factory::hot::miner_save(host, true);
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
@@ -308,7 +310,7 @@ impl Hooks for BuildCraft {
         energy::level_gone(event.dimension);
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
-        factory::pump::forget(Some(&event.dimension),None);
+        factory::pump::forget(Some(&event.dimension), None);
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
@@ -333,7 +335,7 @@ impl Hooks for BuildCraft {
         gui::stopped();
         fluid::stopped();
         factory::unloaded(None);
-        factory::pump::forget(None,None);
+        factory::pump::forget(None, None);
         chunkload::reset();
         core::marker::reset();
         statement::stopped();

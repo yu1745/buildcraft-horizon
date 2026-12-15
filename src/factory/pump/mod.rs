@@ -1,3 +1,5 @@
+//! 井管机器共用注册、分维度工作队列及状态附件。工作队列只保留可重建的搜索图、
+//! 上次显示值和只读跟踪记录。服务端 tick 期间移出整棵位置索引，避免宿主写方块重入死锁。
 mod fill;
 mod gate;
 use gate::GATE;
@@ -65,6 +67,8 @@ impl MjHandler for Receiver {
 #[derive(Default)]
 struct Job {
     awarded: u8,
+    controlled: Option<bool>,
+    outlets: Option<u8>,
     well: bool,
     gate: bool,
     fill: fill::Fill,
@@ -200,6 +204,28 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
     let Some(&[b, _, _, w, g]) = KEYS.get() else {
         return;
     };
+    if let Some(level) = JOBS.lock().unwrap().get_mut(name)
+        && !level.is_empty()
+    {
+        if let Some(job) = level.get_mut(&p) {
+            job.controlled = None;
+        }
+        if old.block() != new.block() {
+            for side in 0..6 {
+                if let Some(job) = level.get_mut(&near(p, side)) {
+                    job.outlets = None;
+                }
+            }
+            // 同列事件只唤醒已停止的井。正在做功时以目标格的实时读取为准。
+            for (at, job) in
+                level.range_mut([p[0], p[1] + 1, i32::MIN]..=[p[0], p[1] + 256, i32::MAX])
+            {
+                if at[2] == p[2] && job.well {
+                    job.retry = 0;
+                }
+            }
+        }
+    }
     if old.block() == new.block() {
         return;
     }
@@ -380,6 +406,7 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
         };
         if resize(h, l, p, s, len)
             && amount <= 8000
+            && (s.energy > 0 || s.progress >= 10_000_000)
             && let Some(q) = s.target
             && l.is_loaded(h, q)
             && s.work(10_000_000)
@@ -432,15 +459,39 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
             }
         }
     }
-    if (produced || held.is_some())
-        && (0..6).any(|i| {
-            l.block(h, near(p, i)).is_some_and(|b| {
-                let k = KEYS.get().unwrap();
-                b != k[2] && b != k[1] && b != k[0] && b != k[3]
-            })
-        })
-    {
-        crate::fluid::util::push_around(h, l, p, 16000);
+    if !(produced || held.is_some()) {
+        return;
+    }
+    // 仅缓存邻居存在流体能力的面。每次传输重新取能力，保留事务回滚语义。
+    if j.outlets.is_none() || (time + p[0] as i64 + 7 * p[2] as i64).rem_euclid(64) == 0 {
+        let mut mask = 0;
+        for i in 0..6 {
+            if l.capability(h, &FLUIDS, near(p, i), Some(Direction::ALL[i ^ 1]))
+                .is_some()
+            {
+                mask |= 1 << i
+            }
+        }
+        j.outlets = Some(mask);
+    }
+    let mask = j.outlets.unwrap_or_default();
+    if mask == 0 {
+        return;
+    }
+    let Some(from) = l.capability(h, &FLUIDS, p, None) else {
+        return;
+    };
+    for i in 0..6 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let n = from.amount(h, 0);
+        if n == 0 {
+            break;
+        }
+        if let Some(to) = l.capability(h, &FLUIDS, near(p, i), Some(Direction::ALL[i ^ 1])) {
+            let _ = h.transaction(|h, tx| move_resources(h, &from, &to, |_| true, n, tx));
+        }
     }
 }
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
@@ -462,7 +513,9 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
         let before = MINERS.read(h, p);
         let mut s = (*before).clone();
         if !j.gate
-            && crate::util::property(h, l, p, "redstone_module").as_deref() == Some("true")
+            && *j.controlled.get_or_insert_with(|| {
+                crate::util::property(h, l, p, "redstone_module").as_deref() == Some("true")
+            })
             && !l.has_neighbor_signal(h, p)
         {
             continue;
@@ -508,7 +561,14 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
             MINERS.put(h.dimension(), p, s);
         }
     }
-    let flush = l.game_time(h).unwrap_or(0) % 20 == 0;
+    // 本轮挖掘可能拆掉同维度另一台机器，不能把刚删除的工作项重新插回。
+    if let Some(dead) = CLEANUP.lock().unwrap().get(name) {
+        for q in dead {
+            jobs.remove(q);
+            hot::miner_removed(name, *q);
+        }
+    }
+    let flush = time % 20 == 0;
     hot::miner_save(h, flush);
     if !jobs.is_empty() {
         JOBS.lock()
