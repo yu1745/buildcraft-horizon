@@ -94,6 +94,12 @@ pub trait Pluggable: Send + Sync {
     fn create(&self) -> Compound {
         Compound::new()
     }
+    /// The data a pluggable just placed from `stack` starts with (`IItemPluggable.onPlace`).
+    /// The default is [`Pluggable::create`]; a pluggable whose item carries data overrides it
+    /// and keeps that data in its saved compound, so [`Pluggable::pick`] can put it back.
+    fn create_from(&self, _stack: &ItemStack) -> Compound {
+        self.create()
+    }
     /// `IPlacementPredicate`: whether it may be placed on the face `side` of `pipe`.
     fn can_place(&self, _pipe: &Pipe<'_>, _side: usize) -> bool {
         true
@@ -264,7 +270,16 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 }
 
 /// Every pluggable, in the order they are registered.
-static ALL: [&'static dyn Pluggable; 2] = [&blocker::BLOCKER, &crate::robotics::station::ROBOT_STATION];
+static ALL: [&'static dyn Pluggable; 8] = [
+    &blocker::BLOCKER,
+    &crate::robotics::station::ROBOT_STATION,
+    &crate::silicon::plug::GATE,
+    &crate::silicon::plug::LENS,
+    &crate::silicon::plug::FACADE,
+    &crate::silicon::plug::TIMER,
+    &crate::silicon::plug::PULSAR,
+    &crate::silicon::plug::LIGHT_SENSOR,
+];
 
 /// The pluggable registered under `id`.
 pub fn lookup(id: &str) -> Option<&'static dyn Pluggable> {

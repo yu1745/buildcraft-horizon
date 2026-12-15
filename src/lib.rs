@@ -16,6 +16,7 @@ pub mod gui;
 pub mod inventory;
 pub mod mj;
 pub mod robotics;
+pub mod silicon;
 pub mod statement;
 pub mod transport;
 pub mod util;
@@ -30,6 +31,7 @@ impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| core::register(r));
+        let ready = ready.and_then(|()| silicon::register(r));
         let ready = ready.and_then(|()| gui::register(r));
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
@@ -173,6 +175,9 @@ impl Hooks for BuildCraft {
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(silicon::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -189,6 +194,9 @@ impl Hooks for BuildCraft {
                     return Flow::Cancel;
                 }
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                if matches!(silicon::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 if matches!(builders::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
@@ -218,6 +226,7 @@ impl Hooks for BuildCraft {
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
+        silicon::block_changed(&name, pos, event.old, event.new);
     }
 
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
@@ -238,6 +247,7 @@ impl Hooks for BuildCraft {
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
+        silicon::level_tick_post(host, level, &name);
         robotics::level_tick_post(host, level, &name);
     }
 
@@ -258,6 +268,7 @@ impl Hooks for BuildCraft {
     /// The server's data tables were built (first open or `/reload`): the engine fuel list is
     /// read again from the item registry and its data-pack components.
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
+        silicon::tags_updated();
         energy::tags_updated(host, event);
     }
 
@@ -270,6 +281,7 @@ impl Hooks for BuildCraft {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
+        silicon::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -280,6 +292,7 @@ impl Hooks for BuildCraft {
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
+        silicon::level_unloaded(event.dimension);
         robotics::level_unloaded(&event.dimension);
     }
 
@@ -288,6 +301,7 @@ impl Hooks for BuildCraft {
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);
+        silicon::save_all(host);
         builders::flush(host);
     }
 
@@ -300,6 +314,7 @@ impl Hooks for BuildCraft {
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
+        silicon::server_stopped();
         robotics::server_stopped();
         builders::reset();
     }

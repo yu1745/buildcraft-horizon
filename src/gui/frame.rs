@@ -229,6 +229,10 @@ pub enum Kind {
     Field,
     /// A stack shown in a slot frame, never pressed.
     Preview { stack: Option<ItemStack> },
+    /// A stack shown in a slot frame that reports a left press with its control id.
+    Clickable { stack: Option<ItemStack> },
+    /// An invisible rectangle that reports a left press with its control id.
+    Hotspot,
     /// A statement slot (`GuiElementStatement`).
     Statement {
         wrapper: Option<crate::statement::core::Wrapper>,
@@ -563,6 +567,29 @@ impl<'a> Ui<'a> {
     pub fn preview_at(&mut self, rect: Rect, at: usize) {
         let stack = crate::gui::items::read(self.host, self.data.get(at..at + 2));
         self.preview(rect, stack);
+    }
+
+    /// A slot frame with a stack that reports a left press on `id` (`SlotDisplay` made clickable
+    /// for a menu's own recipe list). Nothing is stored; the server validates the press.
+    pub fn clickable_preview(&mut self, id: Id, rect: Rect, stack: Option<ItemStack>) {
+        if let Some(stack) = &stack {
+            let count = stack.count();
+            let text = (count > 1).then(|| count.to_string());
+            let origin = self.client.panel_origin();
+            self.draw.gui_draw_item_with(stack, [origin[0] + rect.x, origin[1] + rect.y], text.as_deref());
+        }
+        self.client.elements.push(Element { id, rect, kind: Kind::Clickable { stack } });
+    }
+
+    /// [`Self::clickable_preview`] of the stack two data slots carry at `at`.
+    pub fn clickable_preview_at(&mut self, id: Id, rect: Rect, at: usize) {
+        let stack = crate::gui::items::read(self.host, self.data.get(at..at + 2));
+        self.clickable_preview(id, rect, stack);
+    }
+
+    /// An invisible clickable rectangle, for controls a menu draws itself (page arrows).
+    pub fn hotspot(&mut self, id: Id, rect: Rect) {
+        self.client.elements.push(Element { id, rect, kind: Kind::Hotspot });
     }
 
     /// The host, for a control that has to ask it something (an item's stack size, an icon).
@@ -996,6 +1023,9 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         if matches!(element.kind, Kind::Ghost { stack: Some(_) } | Kind::Preview { stack: Some(_) }) && element.rect.contains(at) {
             draw.fill(element.rect.on_screen(origin), 0x70_ff_ff_ff);
         }
+        if matches!(element.kind, Kind::Clickable { stack: Some(_) }) && element.rect.contains(at) {
+            draw.fill(element.rect.on_screen(origin), 0x70_ff_ff_ff);
+        }
     }
     if let Some(drag) = &client.statement_drag {
         let [x, y] = host.cursor();
@@ -1096,6 +1126,9 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
                 Some(0)
             }
             Kind::Preview { .. } => None,
+            Kind::Clickable { .. } | Kind::Hotspot => {
+                (!click.right && !click.middle).then(|| widget::encode(found.id, click))
+            }
             Kind::Scroll { .. } => None,
             Kind::Field => Some(0),
             Kind::Statement { wrapper, options, can_interact, .. } => {
@@ -1183,7 +1216,7 @@ pub fn tooltip(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<String>, men
         let screen_at = [at[0] + client.origin[0], at[1] + client.origin[1]];
         client.shown.tooltip(screen_at, origin, client.panel(), client.screen, lines);
         if let Some(stack) = client.element_at(panel_at).and_then(|element| match &element.kind {
-            Kind::Ghost { stack } | Kind::Preview { stack } => stack.as_ref(),
+            Kind::Ghost { stack } | Kind::Preview { stack } | Kind::Clickable { stack } => stack.as_ref(),
             _ => None,
         }) {
             lines.push(host.hover_name(stack));

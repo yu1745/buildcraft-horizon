@@ -84,16 +84,27 @@ def main():
         files[Path("assets", NS, "textures/wires", f"{dye}.png")] = (transport / "textures/wires" / f"{dye}.png").read_bytes()
         files.update(item(f"wire/{dye}", f"item.pipewire.{dye}"))
         keys.append(f"item.pipewire.{dye}")
-    files[Path("assets/minecraft/atlases/items.json")] = json_bytes({"sources": [
-        {"type": "minecraft:directory", "source": "items/wire", "prefix": "items/wire/"}]})
-    files[Path("data", NS, "horizon/creative_tab/plugs.json")] = json_bytes({
-        "title": "itemGroup.buildcraft.plugs", "icon": f"{NS}:{PLUG}",
-        "items": [f"{NS}:{PLUG}", *(f"{NS}:wire/{dye}" for dye in WIRES)]})
+    atlas = Path("assets/minecraft/atlases/items.json")
+    sources = load_json((ROOT / atlas).read_bytes()) if (ROOT / atlas).is_file() else {"sources": []}
+    wire = {"type": "minecraft:directory", "source": "items/wire", "prefix": "items/wire/"}
+    if wire not in sources["sources"]:
+        sources["sources"].append(wire)
+    files[atlas] = json_bytes(sources)
+    tab = Path("data", NS, "horizon/creative_tab/plugs.json")
+    plugs = load_json((ROOT / tab).read_bytes()) if (ROOT / tab).is_file() else {"items": []}
+    plugs.update(title="itemGroup.buildcraft.plugs", icon=f"{NS}:{PLUG}")
+    for item_id in [f"{NS}:{PLUG}", *(f"{NS}:wire/{dye}" for dye in WIRES)]:
+        if item_id not in plugs["items"]:
+            plugs["items"].append(item_id)
+    files[tab] = json_bytes(plugs)
     pickaxe = load_json((resources / "data/minecraft/tags/block/mineable/pickaxe.json").read_bytes())
     if slice1_assets.PIPE_BLOCK not in pickaxe["values"]:
         raise SystemExit(f"BCCE does not list {slice1_assets.PIPE_BLOCK} as pickaxe mineable")
-    files[Path("data/minecraft/tags/block/mineable/pickaxe.json")] = json_bytes({
-        "replace": False, "values": [slice1_assets.PIPE_BLOCK]})
+    tag = Path("data/minecraft/tags/block/mineable/pickaxe.json")
+    mineable = load_json((ROOT / tag).read_bytes()) if (ROOT / tag).is_file() else {"replace": False, "values": []}
+    if slice1_assets.PIPE_BLOCK not in mineable["values"]:
+        mineable["values"].append(slice1_assets.PIPE_BLOCK)
+    files[tag] = json_bytes(mineable)
     # The names, appended to the language files slice1 wrote.
     names = localizations(resources)
     missing = []

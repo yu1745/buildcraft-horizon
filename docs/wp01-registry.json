@@ -604,121 +604,121 @@
    "id": "buildcraftrobotics:hard_disk",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_crystal",
    "owner": "24",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:plug/gate",
    "owner": "12",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:plug/facade",
    "owner": "13",
    "note": "",
-   "now": "无"
+   "now": "已有（缺贴图、模型断链）"
   },
   {
    "id": "buildcraftsilicon:plug/lens",
    "owner": "13",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:plug/light_sensor",
    "owner": "13",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:plug/timer",
    "owner": "13",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:plug/pulsar",
    "owner": "13",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:gate_copier",
    "owner": "12",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:laser",
    "owner": "24",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:assembly_table",
    "owner": "24",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:charging_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:integration_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:advanced_crafting_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:programming_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有（缺贴图、模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/red",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/iron",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/gold",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/quartz",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/diamond",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:filtered_buffer",
@@ -1470,37 +1470,37 @@
    "id": "buildcraftsilicon:laser",
    "owner": "24",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:assembly_table",
    "owner": "24",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:charging_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:integration_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:advanced_crafting_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:programming_table",
    "owner": "25",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcrafttransport:filtered_buffer",
@@ -2335,10 +2335,11 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 43）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 56）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
+    "buildcraftsilicon:gate_copier",
     "buildcraftcore:engine_redstone",
     "buildcraftenergy:engine_stone",
     "buildcraftenergy:engine_iron",
@@ -2376,6 +2377,18 @@
     "buildcraftbuilders:library",
     "buildcraftfactory:tank",
     "buildcrafttransport:filtered_buffer",
+    "buildcraftsilicon:laser",
+    "buildcraftsilicon:assembly_table",
+    "buildcraftsilicon:advanced_crafting_table",
+    "buildcraftsilicon:integration_table",
+    "buildcraftsilicon:charging_table",
+    "buildcraftsilicon:programming_table",
+    "buildcraftsilicon:redstone_chipset/red",
+    "buildcraftsilicon:redstone_chipset/iron",
+    "buildcraftsilicon:redstone_chipset/gold",
+    "buildcraftsilicon:redstone_chipset/quartz",
+    "buildcraftsilicon:redstone_chipset/diamond",
+    "buildcraftsilicon:redstone_crystal",
     "buildcraftcore:redstone_control_module",
     "buildcraftcore:volume_box"
    ]
@@ -2521,7 +2534,7 @@
     "buildcraftsilicon:plug/lens": 34
    },
    "port_id": "buildcrafttransport:plugs",
-   "now": "不一致（图标 buildcrafttransport:plug_blocker，条目 17）",
+   "now": "不一致（图标 buildcrafttransport:plug_blocker，条目 22）",
    "expected": [
     "buildcrafttransport:plug_blocker",
     "buildcrafttransport:wire/black",
@@ -2539,7 +2552,12 @@
     "buildcrafttransport:wire/light_blue",
     "buildcrafttransport:wire/magenta",
     "buildcrafttransport:wire/orange",
-    "buildcrafttransport:wire/white"
+    "buildcrafttransport:wire/white",
+    "buildcraftsilicon:plug/gate",
+    "buildcraftsilicon:plug/lens",
+    "buildcraftsilicon:plug/pulsar",
+    "buildcraftsilicon:plug/light_sensor",
+    "buildcraftsilicon:plug/timer"
    ]
   },
   {
@@ -2600,10 +2618,11 @@
     "buildcraftrobotics:redstone_board": 21
    },
    "port_id": "buildcraftrobotics:boards",
-   "now": "一致",
+   "now": "不一致（图标 buildcraftrobotics:robot，条目 2）",
    "expected": [
     "buildcraftrobotics:robot",
-    "buildcraftrobotics:robot_station"
+    "buildcraftrobotics:robot_station",
+    "buildcraftrobotics:hard_disk"
    ]
   },
   {
@@ -2616,7 +2635,9 @@
    "variants": {},
    "port_id": null,
    "now": "无",
-   "expected": []
+   "expected": [
+    "buildcraftsilicon:plug/facade"
+   ]
   }
  ],
  "recipes": [
@@ -4175,10 +4196,8 @@
     "minecraft:quartz",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/gold"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4472,10 +4491,7 @@
     "buildcraftsilicon:redstone_crystal",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond",
-    "buildcraftsilicon:redstone_crystal"
-   ],
+   "missing": [],
    "now": "已有",
    "simple": true
   },
@@ -4493,9 +4509,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [
-    "buildcraftrobotics:zone_planner",
-    "buildcraftsilicon:programming_table",
-    "buildcraftsilicon:redstone_crystal"
+    "buildcraftrobotics:zone_planner"
    ],
    "now": "等",
    "simple": true
@@ -4510,9 +4524,7 @@
     "buildcraftsilicon:redstone_chipset/gold",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/gold"
-   ],
+   "missing": [],
    "now": "已有",
    "simple": true
   },
@@ -4545,10 +4557,8 @@
     "minecraft:crafting_table",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/red"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -4562,7 +4572,7 @@
     "#c:gems/diamond"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4573,7 +4583,7 @@
    "owner": "24",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4584,7 +4594,7 @@
    "owner": "24",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4597,7 +4607,7 @@
     "minecraft:nether_bricks"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4609,10 +4619,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4625,7 +4633,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4637,10 +4645,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4652,10 +4658,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4668,7 +4672,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4680,10 +4684,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4695,10 +4697,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4711,7 +4711,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4723,10 +4723,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4738,10 +4736,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4754,7 +4750,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4766,10 +4762,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4781,10 +4775,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4797,7 +4789,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4809,10 +4801,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4824,10 +4814,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4840,7 +4828,7 @@
     "#c:gems/lapis"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4852,10 +4840,8 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4866,7 +4852,7 @@
    "owner": "24",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4877,7 +4863,7 @@
    "owner": "24",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4890,7 +4876,7 @@
     "minecraft:nether_bricks"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4903,10 +4889,8 @@
     "buildcraftcore:wrench",
     "buildcraftsilicon:redstone_chipset/iron"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/iron"
-   ],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -4920,7 +4904,7 @@
     "#c:ingots/gold"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4934,7 +4918,7 @@
     "#c:ingots/iron"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4948,7 +4932,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4962,7 +4946,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4976,7 +4960,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4990,7 +4974,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5004,7 +4988,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5018,7 +5002,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5032,7 +5016,7 @@
     "minecraft:light_blue_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5046,7 +5030,7 @@
     "minecraft:light_gray_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5060,7 +5044,7 @@
     "minecraft:lime_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5074,7 +5058,7 @@
     "minecraft:magenta_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5088,7 +5072,7 @@
     "minecraft:orange_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5102,7 +5086,7 @@
     "minecraft:pink_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5116,7 +5100,7 @@
     "minecraft:purple_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5130,7 +5114,7 @@
     "minecraft:red_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5144,7 +5128,7 @@
     "minecraft:white_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5158,7 +5142,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5172,7 +5156,7 @@
     "minecraft:iron_bars"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5185,7 +5169,7 @@
     "minecraft:glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5198,7 +5182,7 @@
     "minecraft:black_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5211,7 +5195,7 @@
     "minecraft:blue_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5224,7 +5208,7 @@
     "minecraft:brown_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5237,7 +5221,7 @@
     "minecraft:cyan_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5250,7 +5234,7 @@
     "minecraft:gray_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5263,7 +5247,7 @@
     "minecraft:green_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5276,7 +5260,7 @@
     "minecraft:light_blue_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5289,7 +5273,7 @@
     "minecraft:light_gray_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5302,7 +5286,7 @@
     "minecraft:lime_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5315,7 +5299,7 @@
     "minecraft:magenta_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5328,7 +5312,7 @@
     "minecraft:orange_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5341,7 +5325,7 @@
     "minecraft:pink_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5354,7 +5338,7 @@
     "minecraft:purple_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5367,7 +5351,7 @@
     "minecraft:red_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5380,7 +5364,7 @@
     "minecraft:white_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5393,7 +5377,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5406,7 +5390,7 @@
     "minecraft:daylight_detector"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5420,7 +5404,7 @@
     "buildcraftcore:engine_redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5433,7 +5417,7 @@
     "minecraft:clock"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5447,7 +5431,7 @@
     "#c:gems/quartz"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5460,7 +5444,7 @@
     "#c:dusts/redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5473,7 +5457,7 @@
     "minecraft:redstone_block"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5487,7 +5471,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5501,7 +5485,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5515,7 +5499,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5529,7 +5513,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5543,7 +5527,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5557,7 +5541,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5571,7 +5555,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5585,7 +5569,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5599,7 +5583,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5613,7 +5597,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5627,7 +5611,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5641,7 +5625,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5655,7 +5639,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5669,7 +5653,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5683,7 +5667,7 @@
     "minecraft:white_dye"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5697,7 +5681,7 @@
     "minecraft:yellow_dye"
    ],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:assembly）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5713,7 +5697,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5728,10 +5712,8 @@
     "minecraft:iron_ingot",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/red"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -5746,10 +5728,8 @@
     "minecraft:gold_ingot",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/iron"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -5764,7 +5744,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5779,7 +5759,7 @@
     "minecraft:brick"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -5792,7 +5772,7 @@
     "#c:dyes/blue"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -5807,7 +5787,7 @@
     "buildcrafttransport:plug_blocker"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -5820,7 +5800,7 @@
     "#c:gems/quartz"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -5835,7 +5815,7 @@
     "minecraft:nether_brick"
    ],
    "missing": [],
-   "now": "等",
+   "now": "可导入",
    "simple": true
   },
   {
@@ -5851,8 +5831,7 @@
     "minecraft:obsidian"
    ],
    "missing": [
-    "buildcraftrobotics:redstone_board",
-    "buildcraftsilicon:redstone_chipset/red"
+    "buildcraftrobotics:redstone_board"
    ],
    "now": "等",
    "simple": true
@@ -7373,32 +7352,32 @@
   {
    "id": "buildcraftsilicon:blocks/advanced_crafting_table",
    "owner": "25",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/assembly_table",
    "owner": "24",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/charging_table",
    "owner": "25",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/integration_table",
    "owner": "25",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/laser",
    "owner": "24",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/programming_table",
    "owner": "25",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcrafttransport:blocks/filtered_buffer",
@@ -7745,8 +7724,28 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:hard_disk",
    "buildcraftrobotics:robot",
    "buildcraftrobotics:robot_station",
+   "buildcraftsilicon:advanced_crafting_table",
+   "buildcraftsilicon:assembly_table",
+   "buildcraftsilicon:charging_table",
+   "buildcraftsilicon:gate_copier",
+   "buildcraftsilicon:integration_table",
+   "buildcraftsilicon:laser",
+   "buildcraftsilicon:plug/facade",
+   "buildcraftsilicon:plug/gate",
+   "buildcraftsilicon:plug/lens",
+   "buildcraftsilicon:plug/light_sensor",
+   "buildcraftsilicon:plug/pulsar",
+   "buildcraftsilicon:plug/timer",
+   "buildcraftsilicon:programming_table",
+   "buildcraftsilicon:redstone_chipset/diamond",
+   "buildcraftsilicon:redstone_chipset/gold",
+   "buildcraftsilicon:redstone_chipset/iron",
+   "buildcraftsilicon:redstone_chipset/quartz",
+   "buildcraftsilicon:redstone_chipset/red",
+   "buildcraftsilicon:redstone_crystal",
    "buildcrafttransport:clay_fluid",
    "buildcrafttransport:clay_item",
    "buildcrafttransport:cobblestone_fe",
@@ -7833,6 +7832,12 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftsilicon:advanced_crafting_table",
+   "buildcraftsilicon:assembly_table",
+   "buildcraftsilicon:charging_table",
+   "buildcraftsilicon:integration_table",
+   "buildcraftsilicon:laser",
+   "buildcraftsilicon:programming_table",
    "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],
@@ -7883,7 +7888,20 @@
      "buildcraftbuilders:blueprint",
      "buildcraftbuilders:template",
      "buildcraftbuilders:schematic_single",
-     "buildcraftbuilders:builder"
+     "buildcraftbuilders:builder",
+     "buildcraftsilicon:laser",
+     "buildcraftsilicon:assembly_table",
+     "buildcraftsilicon:advanced_crafting_table",
+     "buildcraftsilicon:integration_table",
+     "buildcraftsilicon:charging_table",
+     "buildcraftsilicon:programming_table",
+     "buildcraftsilicon:redstone_chipset/red",
+     "buildcraftsilicon:redstone_chipset/iron",
+     "buildcraftsilicon:redstone_chipset/gold",
+     "buildcraftsilicon:redstone_chipset/quartz",
+     "buildcraftsilicon:redstone_chipset/diamond",
+     "buildcraftsilicon:redstone_crystal",
+     "buildcraftsilicon:gate_copier"
     ]
    },
    "buildcraftcore:pipes": {
@@ -7965,7 +7983,12 @@
      "buildcrafttransport:wire/brown",
      "buildcrafttransport:wire/green",
      "buildcrafttransport:wire/red",
-     "buildcrafttransport:wire/black"
+     "buildcrafttransport:wire/black",
+     "buildcraftsilicon:plug/gate",
+     "buildcraftsilicon:plug/lens",
+     "buildcraftsilicon:plug/pulsar",
+     "buildcraftsilicon:plug/light_sensor",
+     "buildcraftsilicon:plug/timer"
     ]
    }
   },
@@ -8013,6 +8036,96 @@
    "buildcraftfactory:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
+   "buildcraftrobotics:hard_disk",
+   "buildcraftsilicon:",
+   "buildcraftsilicon:",
+   "buildcraftsilicon:",
+   "buildcraftsilicon:",
+   "buildcraftsilicon:",
+   "buildcraftsilicon:diamond_chipset",
+   "buildcraftsilicon:gate/and_gold_no_modifier",
+   "buildcraftsilicon:gate/and_iron_no_modifier",
+   "buildcraftsilicon:gate/and_nether_brick_no_modifier",
+   "buildcraftsilicon:gate/modifier/and_gold_diamond",
+   "buildcraftsilicon:gate/modifier/and_gold_lapis",
+   "buildcraftsilicon:gate/modifier/and_gold_quartz",
+   "buildcraftsilicon:gate/modifier/and_iron_diamond",
+   "buildcraftsilicon:gate/modifier/and_iron_lapis",
+   "buildcraftsilicon:gate/modifier/and_iron_quartz",
+   "buildcraftsilicon:gate/modifier/and_nether_brick_diamond",
+   "buildcraftsilicon:gate/modifier/and_nether_brick_lapis",
+   "buildcraftsilicon:gate/modifier/and_nether_brick_quartz",
+   "buildcraftsilicon:gate/modifier/or_gold_diamond",
+   "buildcraftsilicon:gate/modifier/or_gold_lapis",
+   "buildcraftsilicon:gate/modifier/or_gold_quartz",
+   "buildcraftsilicon:gate/modifier/or_iron_diamond",
+   "buildcraftsilicon:gate/modifier/or_iron_lapis",
+   "buildcraftsilicon:gate/modifier/or_iron_quartz",
+   "buildcraftsilicon:gate/modifier/or_nether_brick_diamond",
+   "buildcraftsilicon:gate/modifier/or_nether_brick_lapis",
+   "buildcraftsilicon:gate/modifier/or_nether_brick_quartz",
+   "buildcraftsilicon:gate/or_gold_no_modifier",
+   "buildcraftsilicon:gate/or_iron_no_modifier",
+   "buildcraftsilicon:gate/or_nether_brick_no_modifier",
+   "buildcraftsilicon:gate_copier",
+   "buildcraftsilicon:gold_chipset",
+   "buildcraftsilicon:iron_chipset",
+   "buildcraftsilicon:lens/filter/black",
+   "buildcraftsilicon:lens/filter/blue",
+   "buildcraftsilicon:lens/filter/brown",
+   "buildcraftsilicon:lens/filter/cyan",
+   "buildcraftsilicon:lens/filter/gray",
+   "buildcraftsilicon:lens/filter/green",
+   "buildcraftsilicon:lens/filter/light_blue",
+   "buildcraftsilicon:lens/filter/light_gray",
+   "buildcraftsilicon:lens/filter/lime",
+   "buildcraftsilicon:lens/filter/magenta",
+   "buildcraftsilicon:lens/filter/orange",
+   "buildcraftsilicon:lens/filter/pink",
+   "buildcraftsilicon:lens/filter/purple",
+   "buildcraftsilicon:lens/filter/red",
+   "buildcraftsilicon:lens/filter/white",
+   "buildcraftsilicon:lens/filter/yellow",
+   "buildcraftsilicon:lens/lens_filter",
+   "buildcraftsilicon:lens/lens_regular",
+   "buildcraftsilicon:lens/regular/black",
+   "buildcraftsilicon:lens/regular/blue",
+   "buildcraftsilicon:lens/regular/brown",
+   "buildcraftsilicon:lens/regular/cyan",
+   "buildcraftsilicon:lens/regular/gray",
+   "buildcraftsilicon:lens/regular/green",
+   "buildcraftsilicon:lens/regular/light_blue",
+   "buildcraftsilicon:lens/regular/light_gray",
+   "buildcraftsilicon:lens/regular/lime",
+   "buildcraftsilicon:lens/regular/magenta",
+   "buildcraftsilicon:lens/regular/orange",
+   "buildcraftsilicon:lens/regular/pink",
+   "buildcraftsilicon:lens/regular/purple",
+   "buildcraftsilicon:lens/regular/red",
+   "buildcraftsilicon:lens/regular/white",
+   "buildcraftsilicon:lens/regular/yellow",
+   "buildcraftsilicon:light_sensor",
+   "buildcraftsilicon:plug_pulsar",
+   "buildcraftsilicon:plug_timer",
+   "buildcraftsilicon:quartz_chipset",
+   "buildcraftsilicon:redstone_chipset",
+   "buildcraftsilicon:redstone_crystal",
+   "buildcraftsilicon:wire/black",
+   "buildcraftsilicon:wire/blue",
+   "buildcraftsilicon:wire/brown",
+   "buildcraftsilicon:wire/cyan",
+   "buildcraftsilicon:wire/gray",
+   "buildcraftsilicon:wire/green",
+   "buildcraftsilicon:wire/light_blue",
+   "buildcraftsilicon:wire/light_gray",
+   "buildcraftsilicon:wire/lime",
+   "buildcraftsilicon:wire/magenta",
+   "buildcraftsilicon:wire/orange",
+   "buildcraftsilicon:wire/pink",
+   "buildcraftsilicon:wire/purple",
+   "buildcraftsilicon:wire/red",
+   "buildcraftsilicon:wire/white",
+   "buildcraftsilicon:wire/yellow",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
@@ -8095,6 +8208,12 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftsilicon:advanced_crafting_table",
+   "buildcraftsilicon:assembly_table",
+   "buildcraftsilicon:charging_table",
+   "buildcraftsilicon:integration_table",
+   "buildcraftsilicon:laser",
+   "buildcraftsilicon:programming_table",
    "buildcrafttransport:filtered_buffer",
    "buildcrafttransport:pipe_holder"
   ],

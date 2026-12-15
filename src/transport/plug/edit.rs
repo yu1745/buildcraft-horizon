@@ -314,6 +314,7 @@ fn place(
     snapshot: &Snapshot,
     side: usize,
     definition: &'static dyn Pluggable,
+    stack: &ItemStack,
     hand: Option<Hand>,
 ) -> bool {
     if snapshot.here.plugs[side].is_some() || snapshot.here.unknown[side] {
@@ -327,7 +328,7 @@ fn place(
     if !allowed {
         return false;
     }
-    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+    next.plugs[side] = Some(Plug { def: definition, data: definition.create_from(stack) });
     // A blocking pluggable on a joined face: the pipe lets go of it at once.
     let join = (definition.blocking() && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
     let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
@@ -459,7 +460,17 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
     // for that break, and no longer stands for the item (docs/wp01.md).
     // A pluggable's item goes on the face aimed at, where none stands.
     if let Some(definition) = plug::pluggable_of(item) {
-        let placed = place(host, player, level, &name, &aimed.snapshot, side, definition, Some(click.hand));
+        let placed = place(
+            host,
+            player,
+            level,
+            &name,
+            &aimed.snapshot,
+            side,
+            definition,
+            stack,
+            Some(click.hand),
+        );
         return (placed.then_some(InteractionResult::Success), if placed { format!("a {} on the {} face of {:?}", definition.id(), plug::SIDES[side], aimed.snapshot.pos) } else { format!("its {} face takes no pluggable", plug::SIDES[side]) });
     }
     // A wire item lays a wire.

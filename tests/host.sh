@@ -78,6 +78,10 @@ statement() {
     rustc "$rustc" --edition 2024 --test "$root/tests/statement.rs" -o "$out/statement-tests"
     "$out/statement-tests"
 }
+silicon() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/silicon.rs" -o "$out/silicon-tests"
+    "$out/silicon-tests"
+}
 # The robot's battery/charging, board table, item data, station/identity book, movement and
 # render brightness (wp26). No Horizon type is involved.
 robotics() {
@@ -103,7 +107,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|robotics|builders|bake) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|silicon|robotics|builders|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -123,6 +127,7 @@ else
     marker
     chunk
     statement
+    silicon
     robotics
     builders
     bake

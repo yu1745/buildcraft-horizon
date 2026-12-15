@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Imports work package 24's BCCE resources, recipes and declarations. Idempotent: running it
+# twice leaves git clean. See tools/wp24_assets.py for the exact list.
+#   tools/import-wp24 [--output DIR]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+python3 -B "$root/tools/wp24_assets.py" --source "$source" --output "$output"
