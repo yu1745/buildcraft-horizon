@@ -638,6 +638,7 @@ def missing(g, c):
     try:
         # 临时由管理员取消强制，制造主机仍有电、远端区块真实卸载的状态。
         g.command(f"fill -78 {Y-1} -3 63 {Y-1} 6 minecraft:stone")
+        g.command(f"fill -66 {Y-1} -84 -65 {Y-1} -4 minecraft:stone")
         g.command(f"fill 1 {Y-1} 1 62 {Y-1} 3 minecraft:bedrock")
         g.command(f"fill 1 {Y-2} 1 62 {Y-2} 3 minecraft:bedrock")
         ore = (61, Y - 1, 2)
@@ -664,6 +665,9 @@ def missing(g, c):
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
         # 已加载的区块在视距外还有驻留环。先退出该环，再恢复主机所需的方块刻视距。
+        # 方块刻按切比雪夫距离传播，驻留范围还受视距圆影响。沿同一条 X 线
+        # 走到模拟正方形的角，机器距玩家仍为 5，矿石与主机坐标保持不变。
+        g.stand(-65.5,Y,-81.5)
         g.raw("options-set","renderDistance",4)
         g.say("回到方块刻视距 "+g.bc("chunk","list"))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
@@ -672,6 +676,7 @@ def missing(g, c):
         c.that("主机区块的探针确实在工作", active, initial)
         if not active:
             raise AssertionError("主机未运行")
+        g.say("实际强制 "+str(g.command("forceload query")))
         if not gone or not base.chunk_unloaded(g, ore):
             raise AssertionError("远端仍然加载")
         paused = wait_state(
