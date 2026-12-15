@@ -798,8 +798,11 @@ def board_job(g, fixture=False):
         contents = wp22.counts(g, chest)
         if contents.get(log):
             break
+    diagnostics = [contents, z.ai(g, rid), r.cargo_of(g, rid), r.robot_by_id(g, rid),
+                   g.bc('inv', 'dump', *motor), g.slots(motor)]
+    g.say('卸货后箱子、任务、货舱、机器人、北侧燃料槽 ' + str(diagnostics))
     check('区外原木保留，区内砍伐并交货一件', g.block(*outside).startswith(log) and
-          g.block(*inside) == 'minecraft:air' and contents.get(log) == 1, [contents, z.ai(g, rid)])
+          g.block(*inside) == 'minecraft:air' and contents.get(log) == 1, diagnostics)
     g.shot('job.png')
 
 
