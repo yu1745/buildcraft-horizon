@@ -171,9 +171,13 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         return;
     };
     let open = gui::menu::open_positions();
+    let mut stale = Vec::new();
     for (&p, m) in &mut w {
         if m.dirty {
             let Some(e) = h.block_entity(l, p) else {
+                if l.block(h, p) != KEY.get().copied() {
+                    stale.push(p);
+                }
                 continue;
             };
             let Some(n) = e.data(h) else { continue };
@@ -231,7 +235,12 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
             }
         }
     }
-    ALL.lock().unwrap().insert(d.into(), w);
+    for p in stale {
+        w.remove(&p);
+    }
+    if !w.is_empty() {
+        ALL.lock().unwrap().insert(d.into(), w);
+    }
 }
 pub fn claim(h: &dyn ClientHost, e: &mut RightClickBlockEvent<'_>) -> bool {
     let Some(l) = h.level(&e.click.dimension.key().id()) else {

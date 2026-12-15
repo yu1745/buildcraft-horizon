@@ -85,7 +85,8 @@ def pause(g):
     g.wait(210)
     assert stacks(g,EAST)==[('minecraft:torch',4)] and stacks(g,WEST)==[(coal,1)]
     g.set(EAST,'minecraft:dropper')
-    g.raw('container',*EAST,'minecraft:stone',576)
+    for slot in range(9):
+        g.command(f'item replace block 3 64 2 container.{slot} with minecraft:stone 64')
     assert stacks(g,EAST)==[('minecraft:stone',64)]*9
     g.raw('container',*WEST,STICK,1)
     g.wait(210)
@@ -214,10 +215,141 @@ def breaks(g):
         assert sorted(base.item_drops(g))==sorted([(PLANK,5),(block,1)])
         g.command('gamemode creative')
 
+def info(g,p,mode='read',dim=None):
+    cmd='bc crafting '+' '.join(map(str,p))+' '+mode
+    if dim:
+        cmd='execute in '+dim+' run '+cmd
+    line=g.command(cmd)[-1]
+    return {k:int(v) if v.isdigit() else v for k,v in base.re.findall(r'(\w+)=([^ ]*)',line)}
+
+def unload(g):
+    setup(g,{PLANK:[1,4]})
+    open_menu(g,P)
+    g.raw('click-at',246,123)
+    g.wait(3)
+    g.raw('close')
+    assert info(g,P,'abort')['power']==0
+    assert info(g,P,'feed')['power']==12345678
+    assert info(g,P)['recipe']=='minecraft:stick'
+    g.command('tp @s 20000 100 20000')
+    g.wait(120)
+    assert info(g,P)['unloaded']>0
+    g.stand(0,64,0)
+    g.wait(20)
+    current=info(g,P)
+    assert current['power']==12345678 and current['recipe']=='minecraft:stick'
+    g.raw('container',*WEST,PLANK,2)
+    g.set((2,63,2),'minecraft:redstone_block')
+    g.wait(150)
+    assert stacks(g,EAST)==[(STICK,4)] and not stacks(g,WEST)
+
+def dimensions(g):
+    dims=['minecraft:overworld','minecraft:the_nether']
+    for dim in dims:
+        g.command(f'execute in {dim} run forceload add 0 0 15 15')
+        g.wait(10)
+        g.command(f'execute in {dim} run setblock 2 64 1 minecraft:redstone_block')
+        g.command(f'execute in {dim} run setblock 2 64 2 {C}[facing=up]')
+    g.wait(24)
+    assert info(g,P,'feed',dims[0])['power']==1000000
+    assert info(g,P,'read',dims[1])['power']==0
+    g.wait(20-info(g,P)['time']%20)
+    for dim in dims:
+        g.command(f'execute in {dim} run setblock 2 64 1 minecraft:air')
+    g.wait(4)
+    for dim in dims:
+        g.command(f'execute in {dim} run setblock 2 64 1 minecraft:redstone_block')
+    before=[info(g,P,'read',dim) for dim in dims]
+    assert 0<before[0]['power']<1000000 and before[0]['progress']==0
+    assert before[1]['power']==0 and 0<before[1]['progress']<100000
+    assert [s['dimension'] for s in before]==dims
+    assert before[1]['saved_progress']==0 and before[0]['saved_power']==1000000
+    world=g.worlds[-1]
+    g.title()
+    g.stop()
+    g.start()
+    g.open_world(world)
+    g.command('execute in minecraft:the_nether run forceload add 0 0 15 15')
+    g.wait(10)
+    assert g.command('execute in minecraft:the_nether run data get block 2 64 2 BcFactoryStop')[-1].endswith(' 0b')
+    after=[info(g,P,'read',dim) for dim in dims]
+    assert [(s['power'],s['progress']) for s in before]==[(s['power'],s['progress']) for s in after]
+
+def measure(g,kind):
+    import statistics
+    import wp21,wp24
+    wp21.EVIDENCE=E
+    moving=kind=='flow'
+    positions=[(x,66,z) for x in range(-3,12,2) for z in range(-3,12,2 if moving else 4)]
+    ticks=80 if moving else 210
+    def layer(y,block):
+        g.raw('fill',-3,y,-3,11,y,11,'minecraft:'+block)
+    def window():
+        v=wp24.profile_cost(base.profile(g,ticks)['line'])
+        assert v['hooks']['level_tick_post']['calls']>=ticks
+        return v
+    if moving:
+        layer(65,'barrel')
+    runs=[]
+    for i in range(3):
+        layer(67,'redstone_block' if moving else 'air')
+        g.wait(20)
+        empty=window()
+        for p in positions:
+            g.raw('setblock',*p,C+'[facing=up]' if moving else B)
+            xyz=' '.join(map(str,p))
+            if moving:
+                for slot in range(4):
+                    g.command(f'item replace block {xyz} container.{slot} with minecraft:stone 64')
+            elif kind=='busy':
+                g.command('data merge block '+xyz+' {blueprint:{1:{count:1,id:"minecraft:oak_planks"},4:{count:1,id:"minecraft:oak_planks"}}}')
+                g.command(f'item replace block {xyz} container.1 with {PLANK} 64')
+        if kind=='busy':
+            g.command('reload')
+        g.wait(20)
+        if moving:
+            assert all(stacks(g,p)==[('minecraft:stone',64)]*4 for p in positions)
+            layer(67,'air')
+        current=window()
+        if i==0:
+            previous=wp21.profile_start(g)
+            g.wait(50 if moving else 205)
+            peak=wp21.profile_stop(g,kind+'-peak.json',previous)
+            hook,row=wp21.slowest_hook(peak)
+            g.say(f'{kind} 最高 {hook} {row["peak_ms"]} ms')
+            assert peak['dropped']==0 and row['peak_ms']<50
+        if moving:
+            layer(67,'redstone_block')
+        for x,y,z in positions:
+            slots=stacks(g,(x,y,z))
+            if moving:
+                n=sum(c for k,c in stacks(g,(x,y-1,z)) if k=='minecraft:stone')
+                assert ticks<=n<256 and n+sum(c for k,c in slots)==256,(x,z,n,slots)
+            elif kind=='busy':
+                n=slots[0][1]
+                assert n>=4 and n%4==0 and slots==[(STICK,n),(PLANK,64-n//2)],slots
+            else:
+                assert not slots
+        delta=current['ms_per_tick']-empty['ms_per_tick']
+        runs.append(dict(empty=empty,current=current,delta=delta))
+        (E/(kind+'.json')).write_text(base.json.dumps(runs,indent=2))
+        g.say(f"{kind} {i+1} 空场 {empty['ms_per_tick']} 实测 {current['ms_per_tick']} 增量 {delta}")
+        layer(66,'air')
+        if moving:
+            layer(65,'air')
+            layer(65,'barrel')
+        g.command('kill @e[type=minecraft:item]')
+    value=statistics.median(r['delta'] if kind=='idle' else r['current']['ms_per_tick'] for r in runs)
+    g.say(f'{kind} 中位数 {value} ms/t')
+    assert value<=(0.1 if kind=='idle' else 1)
+
+PARTS={fn.__name__:fn for fn in (sticks,cake,pause,chute,gui,breaks,unload,dimensions,persist)}
+PARTS.update({kind:lambda g,k=kind:measure(g,k) for kind in ('idle','busy','flow')})
+
 def main():
     a=argparse.ArgumentParser()
     a.add_argument('--task',default='wp16')
-    a.add_argument('--only',default='sticks')
+    a.add_argument('--only',default=','.join(PARTS))
     args=a.parse_args()
     E.mkdir(parents=True,exist_ok=True)
     (E/'client.log').unlink(missing_ok=True)
@@ -231,7 +363,7 @@ def main():
             for name in args.only.split(','):
                 g.new_world('wp16-'+name)
                 try:
-                    globals()[name](g)
+                    PARTS[name](g)
                     g.say(name+' 通过')
                 except Exception:
                     import traceback
