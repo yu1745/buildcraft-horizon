@@ -291,7 +291,7 @@ static ALL: LazyLock<Vec<&'static dyn Pluggable>> = LazyLock::new(|| {
         &crate::silicon::plug::LENS,
         &crate::silicon::plug::FACADE,
         &crate::silicon::plug::TIMER,
-        &crate::silicon::plug::PULSAR,
+        &crate::silicon::plug::devices::PULSE,
         &crate::silicon::plug::LIGHT_SENSOR,
     ];
 
@@ -547,6 +547,8 @@ pub struct Level {
     pub writes: VecDeque<Pos>,
     /// Pipes to be sent again with a new epoch, for a neighbour's change.
     pub resync: VecDeque<Pos>,
+    /// 仅由管理员开启，至多记录同一根管 128 个连续游戏刻。
+    trace_pulse: Option<(Pos, Vec<(i64, i32, i32, i32)>)>,
 }
 
 #[derive(Default)]
@@ -956,17 +958,19 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     for (pos, before) in batch {
         let mut after = before.clone();
         after.redstone = [0; 6];
-        let saved = ask_snapshot(host, level, pos, &mut after, |definition, _, pipe, data| definition.tick_snapshot(pipe, data));
-        if saved || after.redstone != before.redstone || after.outputs != before.outputs {
+        let saved = ask_snapshot(host, level, pos, &mut after, |definition, _, pipe, data| { definition.tick_snapshot(pipe, data); crate::silicon::plug::devices::apply(pipe); });
+        if saved || after.plugs != before.plugs || after.redstone != before.redstone || after.outputs != before.outputs {
             results.push((pos, before, after));
         }
     }
+    let observe = with_known(name, |table| table.trace_pulse.as_ref().map(|(p, _)| *p)).flatten();
+    let time = observe.and_then(|_| level.game_time(host));
     let mut notify: Vec<Pos> = Vec::new();
     let _ = with_known(name, |table| {
         for (pos, before, after) in results {
             let Some(entry) = table.pipes.get_mut(&pos) else { continue };
             entry.redstone = after.redstone;
-            let done = !entry.ticking() && entry.redstone == [0; 6];
+            let done = !after.ticking() && after.redstone == [0; 6];
             if before.plugs != after.plugs || before.outputs != after.outputs {
                 entry.plugs = after.plugs.clone();
                 entry.outputs = after.outputs;
@@ -985,6 +989,13 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             if before.redstone != after.redstone {
                 notify.push(pos);
             }
+        }
+        if let Some((pos, rows)) = &mut table.trace_pulse
+            && let Some(t) = time
+            && let Some(p) = table.pipes.get(pos).and_then(|f| f.plugs.iter().flatten().find(|p| p.def.id()=="buildcraftsilicon:pulsar")) {
+            let field = |key| crate::util::int(&p.data, key);
+            rows.push((t, crate::silicon::plug::devices::stage(&p.data,t), field("gateEnabledTicks"), field("gateSinglePulses")));
+            if rows.len() > 128 { rows.remove(0); }
         }
     });
     // The wires: a fixed number of elements, then the pipes whose power moved.
@@ -1105,4 +1116,14 @@ pub fn drop_trace() -> String {
 /// The last right clicks on a pipe as the server had them, for `bc aim`.
 pub fn click_trace() -> String {
     edit::click_trace()
+}
+
+pub fn pulse_trace(name: &str, pos: Pos) -> String {
+    with_known(name, |table| {
+        if let Some((at, rows)) = table.trace_pulse.take() && at == pos {
+            return format!("{rows:?}");
+        }
+        table.trace_pulse = Some((pos, Vec::new()));
+        "开始逐刻记录".to_owned()
+    }).unwrap_or_default()
 }

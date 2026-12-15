@@ -15,7 +15,7 @@ use mod_api::*;
 use crate::energy;
 use crate::inventory::nbt;
 use crate::statement::core::{
-    self, Click, ControlMode, FluidNeed, FluidParam, FluidSlotView, ItemNeed, ItemSlotView, Nbt, StackParam, StmtCtx, World,
+    self, StatementClass, Wrapper, Click, ControlMode, FluidNeed, FluidParam, FluidSlotView, ItemNeed, ItemSlotView, Nbt, StackParam, StmtCtx, World,
 };
 use crate::util::{self, Pos};
 
@@ -138,6 +138,25 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
+    fn plug_choices(&mut self, class: StatementClass, out: &mut Vec<Wrapper>) {
+        if let Some(name) = self.level.dimension().id(self.host)
+            && let Some(f) = crate::transport::plug::fittings(&name, self.container.pos()) {
+            crate::silicon::plug::devices::choices(&f, class, out);
+        }
+    }
+    fn pulsar(&mut self, side: u8, single: bool) {
+        crate::silicon::plug::devices::action(self.level, self.container.pos(), side, single);
+    }
+    fn pipe_timer(&mut self, period: i64) -> bool {
+        self.level.game_time(self.host).is_some_and(|t| crate::silicon::plug::devices::logic::timer(t as i64, period))
+    }
+    fn pipe_light(&mut self, side: u8) -> Option<bool> {
+        let p = neighbour(self.container.pos(), side);
+        Some(crate::silicon::plug::devices::logic::bright(
+            self.level.brightness(self.host, LightLayer::Block, p)?,
+            self.level.brightness(self.host, LightLayer::Sky, p)?,
+            self.level.get_sky_darken(self.host)?))
+    }
     fn pipe_has_item(&mut self, filter: Option<&StackParam>) -> bool {
         let Some(name) = self.level.dimension().id(self.host) else { return false };
         crate::transport::pipe_items(&name, self.container.pos()).is_some_and(|items| {

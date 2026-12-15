@@ -853,6 +853,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("stats") => Ok(format!("{} {}", transport::power::stats(), transport::power::render::stats())),
             Some(other) => Err(format!("unknown ppipe command {other}")),
         },
+        "pulse_trace" => (|| {
+            let name = event.command.dimension.id(&*host).ok_or("no level")?;
+            Ok(transport::plug::pulse_trace(&name, block_pos(argument("pos"))?))
+        })(),
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => (|| {
             let name = event.command.dimension.id(&*host).ok_or("no level")?;
@@ -1206,6 +1210,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc ppipe client <pos:block_pos>",
         "bc ppipe quads <pos:block_pos>",
         "bc ppipe stats",
+        "bc pulse_trace <pos:block_pos>",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",

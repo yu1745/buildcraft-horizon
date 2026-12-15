@@ -298,3 +298,23 @@ pub fn gate_at(pos: Pos, side: usize) -> bool {
     CLIENT.try_lock().is_ok_and(|table| table.get(&pos).and_then(|f| f.plugs.get(side))
         .and_then(Option::as_ref).is_some_and(|p| crate::silicon::gate::GATES.iter().any(|g| p.def.id() == g.id)))
 }
+
+/// 让客户端和服务端对插件物品与脉冲器开关使用同一次点击。
+pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
+    let c = *event.click;
+    if c.stack.is_some() && h.player(c.player).and_then(|p| p.is_secondary_use_active(h)) == Some(true) {
+        return false;
+    }
+    let Some(level) = h.level(c.dimension.key().id()) else { return false };
+    if level.block(h, c.pos) != Some(crate::transport::block_key()) { return false; }
+    if !c.stack.is_some_and(|s| super::pluggable_of(s.item()).is_some()) {
+        let Some((pos, geom::Target::Plug(side), _)) = aimed(h) else { return false };
+        if pos != c.pos || !CLIENT.try_lock().is_ok_and(|table| table.get(&pos)
+            .and_then(|f| f.plugs.get(side)).and_then(Option::as_ref)
+            .is_some_and(|p| p.def.id() == "buildcraftsilicon:pulsar")) { return false; }
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::False;
+    *event.cancellation_result = InteractionResult::Success;
+    true
+}

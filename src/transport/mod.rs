@@ -1410,3 +1410,13 @@ impl ItemPart for PipeItem {
         ));
     }
 }
+
+/// 复用引擎的抽取入口，单发必须先能完整收下。
+pub fn pulse(pipe: &mut plug::Pipe<'_>, single: bool) -> bool {
+    let (level, pos) = (pipe.level(), pipe.pos());
+    let at = BlockSide { level, pos, side: None };
+    let receiver = WoodPipe { at };
+    let host = pipe.host();
+    if single && receiver.push(host, MICRO, false, None) != MICRO { return false; }
+    power_any(host, level, pos, MICRO) == 0
+}

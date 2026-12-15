@@ -54,6 +54,8 @@ mj() {
 # A pipe holder's parts (wp08): the geometry and which part a ray meets, the wires and their
 # systems. No Horizon type is involved.
 plug() {
+    rustc "$rustc" --edition 2024 --test "$root/src/silicon/plug/logic.rs" -o "$out/wp13-tests"
+    "$out/wp13-tests"
     rustc "$rustc" --edition 2024 --test "$root/tests/plug.rs" -o "$out/plug-tests"
     "$out/plug-tests"
 }

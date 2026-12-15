@@ -425,6 +425,10 @@ pub struct FluidSlotView {
 /// What the trigger and action formulas ask of the world. The host gives it the game; the tests
 /// give it a plain table. Nothing here allocates beyond the snapshots the caller asks for.
 pub trait World {
+    fn plug_choices(&mut self, _class: StatementClass, _out: &mut Vec<Wrapper>) {}
+    fn pulsar(&mut self, _side: u8, _single: bool) {}
+    fn pipe_timer(&mut self, _period: i64) -> bool { false }
+    fn pipe_light(&mut self, _side: u8) -> Option<bool> { None }
     fn pipe_has_item(&mut self, _filter: Option<&StackParam>) -> bool { false }
     fn pipe_has_fluid(&mut self, _filter: Option<&FluidParam>) -> bool { false }
     fn pipe_requests_power(&mut self) -> bool { false }
@@ -1893,6 +1897,7 @@ pub fn available_triggers(world: &mut dyn World, max_params: usize) -> Vec<Wrapp
             }
         }
     }
+    world.plug_choices(StatementClass::Trigger, &mut out);
     out.sort_by(compare_wrappers);
     out.dedup();
     out
@@ -1924,6 +1929,7 @@ pub fn available_actions(world: &mut dyn World, max_params: usize) -> Vec<Wrappe
             }
         }
     }
+    world.plug_choices(StatementClass::Action, &mut out);
     out.sort_by(compare_wrappers);
     out.dedup();
     out
