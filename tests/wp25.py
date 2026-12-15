@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -341,6 +342,8 @@ def charge(g,c):
     result=dump(g)
     samples=[tuple(map(int,row)) for row in re.findall(r"\((\d+), (\d+), (\d+), (\d+)\)",table_state(g,T))]
     c.that("逐刻实收四 FE、台内只扣对应费用",len(samples)==8 and all(t==samples[0][0]+i and stored==i*4 and got==4 and rest==min(6400000*(i+1),32000000)-4000000*(i+1) for i,(t,stored,got,rest) in enumerate(samples)),samples)
+    refusal=g.command("bc mj pull 0 200 0 up 1000000")[0]
+    c.that("充电台不反向供电", "moved=0" in refusal and dump(g)==result,refusal)
     c.that("充满 32 FE",re.search(r'test_cell"?:\s*32\b',result),result)
     c.that("激光付出与充电实收相等",accepted.get("accepted")==1024000000 and mj_line(g,L)[0]==992000000 and mj_line(g,T)==(0,0),mj_line(g,L))
 
@@ -437,6 +440,20 @@ def integration(g,c):
     supply(g,c,T,L,500000000)
     result=dump(g)
     c.that("中心和外围材料消耗并写入透镜 Damage",slots(g,T)==[("buildcraftsilicon:plug/lens",1)] and '"Damage":16' in result and " 9:{" in result,result)
+
+
+    g.set(L,"minecraft:air")
+    gate=(4,TOP,1)
+    machine(g,gate,1)
+    put(g,gate,0,'buildcraftsilicon:plug/gate[minecraft:custom_data={gate:{logic:0b,material:1b,modifier:0b}}]')
+    put(g,gate,7,'minecraft:lapis_lazuli')
+    g.wait(3)
+    c.that("严格匹配铁门和青金石",mj_line(g,gate)==(0,40000000000),dump(g,gate))
+    for _ in range(20):
+        push(g,gate,"up",2000000000)
+    g.wait(3)
+    made=dump(g,gate)
+    c.that("铁门写入青金石修饰组件",slots(g,gate)==[("buildcraftsilicon:plug/gate",1)] and " 9:{" in made and all(x in made for x in ['"modifier":1b','"material":1b','"logic":0b']),made)
 
 
 def pattern(g,p,stack,indices):
@@ -869,7 +886,18 @@ def main():
     try:
         game.start()
         for part in parts:
-            PARTS[part](game,checks)
+            try:
+                PARTS[part](game,checks)
+            except (Exception, SystemExit) as exc:
+                game.say(traceback.format_exc())
+                checks.that(f"{part} 完整执行",False,str(exc))
+                try:
+                    game.shot(part+"-error.png")
+                except (Exception,SystemExit):
+                    pass
+            if "stopped its group" in (EVIDENCE/"client.log").read_text(errors="replace"):
+                checks.that("出现停组，终止后续场景",False,part)
+                break
     finally:
         try:
             game.delete_worlds()
