@@ -179,6 +179,7 @@ impl Hooks for BuildCraft {
                 if matches!(silicon::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(builders::filler::claim(host, event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }

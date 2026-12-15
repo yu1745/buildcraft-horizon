@@ -1,0 +1,78 @@
+//! 填充器及角落规划器共用的图案编辑器。
+use super::{
+    pattern::{NAMES, Pattern},
+    *,
+};
+use crate::gui::frame::Tip;
+pub fn edit(mut p: Pattern, id: Id, click: Click) -> Option<Pattern> {
+    let [a, b] = p.limits();
+    let cycle = |v: u8, n: u8| (v + if click.right { n - 1 } else { 1 }) % n;
+    match id.0 {
+        1 => {
+            p.kind = cycle(p.kind, 11);
+            p.a = 0;
+            p.b = 0;
+        }
+        2 if a > 1 => p.a = cycle(p.a, a),
+        3 if b > 1 => p.b = cycle(p.b, b),
+        4 => p.inverted = !p.inverted,
+        _ => return None,
+    }
+    Some(p)
+}
+pub fn icon(ui: &mut Ui<'_>, id: u16, x: f32, y: f32, u: f32, v: f32, tip: &str) {
+    let r = Rect::new(x, y, 16., 16.);
+    ui.hotspot(Id(id), r);
+    ui.sprite(r, "buildcraftbuilders:gui/filler_buttons", [u, v, 16., 16.]);
+    ui.tip(r, Tip::text(tip));
+}
+pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
+    let r = Rect::new(12., 32., 32., 32.);
+    ui.hotspot(Id(1), r);
+    let name = NAMES[p.kind as usize];
+    if p.kind != 0 {
+        ui.sprite(
+            r,
+            &format!("buildcraftbuilders:gui/wp23/{name}"),
+            [0., 0., 16., 16.],
+        );
+    }
+    ui.tip(
+        r,
+        Tip::text(format!("{} ◀ / ▶", ui.tr(&format!("fillerpattern.{name}")))),
+    );
+    let params = match p.kind {
+        7 | 8 => vec![["filled_inner", "filled_outer", "hollow"][p.a as usize]],
+        9 | 10 => vec![
+            ["stairs_ascend", "stairs_descend"][p.a as usize],
+            if p.kind == 9 {
+                [
+                    "center_4", "center_0", "center_1", "center_2", "center_5", "center_8",
+                    "center_7", "center_6", "center_3",
+                ][p.b as usize]
+            } else {
+                ["arrow_right", "arrow_down", "arrow_left", "arrow_up"][p.b as usize]
+            },
+        ],
+        _ => vec![],
+    };
+    for (i, key) in params.into_iter().enumerate() {
+        let r = Rect::new(54. + 18. * i as f32, 40., 16., 16.);
+        ui.hotspot(Id(2 + i as u16), r);
+        ui.sprite(
+            r,
+            &format!("buildcraftbuilders:gui/wp23/{key}"),
+            [0., 0., 16., 16.],
+        );
+        ui.tip(r, Tip::text(key.replace('_', " ")));
+    }
+    icon(
+        ui,
+        4,
+        152.,
+        40.,
+        if p.inverted { 16. } else { 0. },
+        32.,
+        "Invert",
+    );
+}

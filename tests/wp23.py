@@ -111,7 +111,75 @@ def probe(g,c):
     c.that('耗材 512，剩余 0',not any(g.slots(AT)) and number(g,'Placed')==512,g.slots(AT))
 
 
-PARTS={'probe':probe}
+def compare(g,c,name):
+    import subprocess
+    ref=base.BASELINE/name
+    h=81 if name=='filler_planner' else 241
+    top=(360-h)//2
+    shot=g.shot(name+'.png')
+    metrics=OUT/(name+'.json')
+    subprocess.run([base.sys.executable,base.ROOT/'tools/ui-compare',ref/'empty-window.png',shot,
+                    OUT/(name+'-compare.png'),'--baseline-screen',ref,'--current-body','232',str(top),'176',str(h),
+                    '--metrics',metrics,'--diff',OUT/(name+'-diff.png'),'--rect','0','0','176',str(h)],check=True)
+    stats=json.loads(metrics.read_text())['rects'][0]
+    c.that(name+' 面板匹配率 ≥97%',stats['within_8']>=.97,stats)
+
+
+def mask(size,k,a=0,b=0):
+    for line in (base.ROOT/'tests/wp23-masks.txt').read_text().splitlines():
+        *dims,bits=line.split()
+        if list(map(int,dims))==[k,a,b,*size]:
+            return lambda p:'minecraft:oak_planks' if bits!='-' and bits[(p[1]*size[2]+p[2])*size[0]+p[0]]=='1' else 'minecraft:air'
+    raise ValueError((size,k,a,b))
+
+
+def series(g,c,large=False):
+    size=(8,8,8) if large else (5,3,4)
+    g.new_world('wp23-large' if large else 'wp23-patterns')
+    box(g,c,size)
+    place(g,c)
+    menu(g)
+    compare(g,c,'filler')
+    base.close_menu(g)
+    total=512 if large else 128
+    base.supply(g,AT,'minecraft:oak_planks',total)
+    engine(g)
+    g.wait(20)
+    grid(g,c,size,mask(size,0))
+    c.that('未选图案时库存不变',sum(s['count'] for s in g.slots(AT) if s)==total)
+    for k in range(1,5 if large else 11):
+        menu(g)
+        click(g,28,48)
+        a,b={7:(1,0),8:(2,0),9:(1,3),10:(1,1)}.get(k,(0,0))
+        for _ in range(a):
+            click(g,62,48)
+        for _ in range(b):
+            click(g,80,48)
+        base.close_menu(g)
+        c.that(f'图案 {k} 与参数',tuple(number(g,key) for key in ['Pattern','ParamA','ParamB'])==(k,a,b))
+        done(g,c)
+        want=mask(size,k,a,b)
+        grid(g,c,size,want)
+        placed=sum(want(p)!='minecraft:air' for p in itertools.product(*map(range,size)))
+        stock=sum(s['count'] for s in g.slots(AT) if s and s['item']=='minecraft:oak_planks')
+        c.that(f'图案 {k} 材料守恒，拆除回收',placed+stock==total,(placed,stock))
+        if k==1:
+            cells=itertools.product(*(range(v,v+n) for v,n in zip(LOW,size)))
+            c.that('逐格距离能耗',number(g,'EnergySpent')==base.expected_place_spend(AT,cells),read(g,'EnergySpent'))
+    g.set(*SIGNAL,'minecraft:air')
+    g.wait(20)
+    amount=number(g,'EnergyReceived')
+    c.that('创造引擎输出等于机器收下',amount and amount==base.engine_pushed(g,ENGINE),amount)
+    c.that('电池与工作支出平账',amount==number(g,'EnergySpent')+number(g,'battery.stored'),amount)
+    menu(g)
+    click(g,138,28)
+    deadline=number(g,'RefreshReadyAt')
+    click(g,138,28)
+    c.that('刷新冷却阻止第二次刷新',deadline and deadline==number(g,'RefreshReadyAt'),deadline)
+    base.close_menu(g)
+
+
+PARTS={'probe':probe,'patterns':series,'large':lambda g,c:series(g,c,True)}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')

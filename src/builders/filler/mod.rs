@@ -1,5 +1,95 @@
 //! 填充器。材料始终留在宿主的 27 个真实槽里。
+mod editor;
+mod pattern;
 use super::builder;
+use crate::inventory::{
+    handler::{Access, Part},
+    host::{self, HandlerSpec, Layout},
+};
+use pattern::Pattern;
+static LAYOUT: Layout = Layout {
+    slots: 27,
+    handlers: &[HandlerSpec {
+        name: "resources",
+        first: 0,
+        slots: 27,
+        access: Access::Insert,
+        parts: &[
+            Part::Center,
+            Part::Side(0),
+            Part::Side(1),
+            Part::Side(2),
+            Part::Side(3),
+            Part::Side(4),
+            Part::Side(5),
+        ],
+        limit: u32::MAX,
+        filter: None,
+    }],
+};
+fn pattern(n: &Compound) -> Pattern {
+    Pattern::decode(&["Pattern", "ParamA", "ParamB", "Inverted"].map(|k| int(n, k) as u8))
+        .unwrap_or_default()
+}
+fn save(n: &mut Compound, p: Pattern) {
+    for (k, v) in ["Pattern", "ParamA", "ParamB", "Inverted"]
+        .into_iter()
+        .zip(p.encode())
+    {
+        n.insert(k.into(), Tag::Int(v.into()));
+    }
+}
+fn now(host: &dyn ServerHost) -> i64 {
+    host.level(host.dimension())
+        .and_then(|l| l.game_time(host))
+        .unwrap_or(0)
+}
+fn cooldown(host: &dyn ServerHost, n: &Compound) -> i32 {
+    let dt = crate::util::long(n, "RefreshReadyAt").saturating_sub(now(host));
+    if dt > 0 {
+        ((dt.min(300) + 19) / 20) as i32
+    } else if int(n, "Pattern") == 0 || pos(n, "Low").is_none() {
+        -1
+    } else {
+        0
+    }
+}
+fn data(h: &dyn ServerHost, n: &Compound) -> Vec<i32> {
+    let mut d = pattern(n).encode().map(i32::from).to_vec();
+    d.extend([
+        int(n, "CanExcavate"),
+        int(n, "Preview"),
+        int(n, "Mode"),
+        cooldown(h, n),
+    ]);
+    crate::util::words(builder::filler_stored(n), &mut d);
+    d.extend([
+        int(n, "Done"),
+        int(n, "ToBreak").min(32767),
+        int(n, "ToPlace").min(32767),
+        0,
+        0,
+    ]);
+    d
+}
+pub fn claim(client: &dyn ClientHost, e: &mut RightClickBlockEvent<'_>) -> Flow {
+    let Some(l) = client.level(e.click.dimension.key().id()) else {
+        return Flow::Continue;
+    };
+    if l.block(client, e.click.pos) != client.block_key(BLOCK) {
+        return Flow::Continue;
+    }
+    if e.click.stack.is_some()
+        && client
+            .player(e.click.player)
+            .and_then(|p| p.is_secondary_use_active(client))
+            == Some(true)
+    {
+        return Flow::Continue;
+    }
+    *e.cancellation_result = InteractionResult::Success;
+    Flow::Cancel
+}
 use crate::{
     core::marker,
     gui::{
@@ -28,6 +118,7 @@ fn pos(n: &Compound, k: &str) -> Option<Pos> {
 fn attach(host: &mut dyn ServerHost, level: LevelRef, at: Pos, n: &mut Compound) {
     use marker::volume::{Lock, LockTarget};
     let mut boxes = marker::saved::boxes(host);
+    n.entry("CanExcavate".into()).or_insert(Tag::Byte(1));
     let state = level.block_state(host, at);
     let prefer = state
         .and_then(|s| host.block_state_string(s))
@@ -106,24 +197,117 @@ impl Menu for Panel {
         );
     }
     fn controls(&self, ui: &mut Ui<'_>) {
-        let r = Rect::new(12., 32., 32., 32.);
-        ui.hotspot(Id(1), r);
-        ui.label(
-            r,
-            if ui.data().first() == Some(&1) {
-                "Fill"
-            } else {
-                "-"
-            },
+        let d = ui.data();
+        let get = |i: usize| d.get(i).copied().unwrap_or_default();
+        let p = Pattern::decode(&[get(0) as u8, get(1) as u8, get(2) as u8, get(3) as u8])
+            .unwrap_or_default();
+        let title = ui.tr("block.buildcraftbuilders.filler");
+        ui.text(
+            [88. - ui.text_width(&title) / 2., 10.],
+            &title,
             0xff404040,
             false,
         );
-    }
-    fn press(&self, _: &mut dyn ServerHost, e: &mut MenuButtonEvent<'_>, id: Id, _: Click) -> bool {
-        if id != Id(1) {
-            return false;
+        ui.text(
+            [7., 74.],
+            &ui.tr("gui.filling.resources"),
+            0xff404040,
+            false,
+        );
+        ui.text([7., 141.], &ui.tr("gui.inventory"), 0xff404040, false);
+        editor::draw(ui, p);
+        editor::icon(
+            ui,
+            5,
+            130.,
+            40.,
+            if get(4) != 0 { 48. } else { 32. },
+            0.,
+            "Excavate",
+        );
+        editor::icon(
+            ui,
+            6,
+            152.,
+            20.,
+            if get(5) != 0 { 16. } else { 0. },
+            0.,
+            "Preview",
+        );
+        let cooldown = get(7);
+        let tip = match cooldown {
+            -1 => "Unavailable".into(),
+            0 => "Refresh".into(),
+            s => format!("Refresh ({s}s)"),
+        };
+        editor::icon(
+            ui,
+            7,
+            130.,
+            20.,
+            if cooldown == 0 { 32. } else { 48. },
+            32.,
+            &tip,
+        );
+        let mode = match get(6) {
+            1 => "Off",
+            2 => "Loop",
+            _ => "On",
+        };
+        let r = Rect::new(32., 16., 20., 16.);
+        ui.hotspot(Id(8), r);
+        if get(6) != 0 {
+            ui.label(r, mode, 0xff404040, false);
         }
-        e.entity.nbt.insert("Pattern".into(), Tag::Int(1));
+        ui.tip(r, crate::gui::frame::Tip::text(format!("Mode: {mode}")));
+        if p.kind != 0 || get(8) != 0 || get(9) != 0 || get(10) != 0 {
+            let mj = crate::util::long_of(d, 8) as f64 / 1e6;
+            ui.text([54., 27.], &format!("{mj:.1} MJ"), 0xff404040, false);
+            ui.text(
+                [54., 60.],
+                &format!(
+                    "-{} +{} {}",
+                    get(12),
+                    get(13),
+                    if get(11) != 0 { "✓" } else { "" }
+                ),
+                0xff404040,
+                false,
+            );
+        }
+    }
+    fn press(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut MenuButtonEvent<'_>,
+        id: Id,
+        click: Click,
+    ) -> bool {
+        let n = &mut e.entity.nbt;
+        if let Some(p) = editor::edit(pattern(n), id, click) {
+            save(n, p);
+        } else {
+            match id.0 {
+                5 => {
+                    n.insert(
+                        "CanExcavate".into(),
+                        Tag::Byte((int(n, "CanExcavate") == 0) as i8),
+                    );
+                }
+                6 => {
+                    n.insert("Preview".into(), Tag::Int(1 - int(n, "Preview")));
+                    return true;
+                }
+                7 if !click.right && cooldown(h, n) == 0 => {
+                    n.insert("RefreshReadyAt".into(), Tag::Long(now(h) + 300));
+                }
+                8 => {
+                    n.insert("Mode".into(), Tag::Int((int(n, "Mode") + 1) % 3));
+                }
+                _ => return false,
+            }
+        }
+        builder::cancel_filler(h.dimension(), e.context.pos, n);
         true
     }
 }
@@ -139,10 +323,15 @@ impl BlockPart for Block {
     }
     fn use_item_on(
         &self,
-        _: &mut dyn ServerHost,
-        _: &mut UseItemOnEvent<'_>,
+        h: &mut dyn ServerHost,
+        e: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
-        Some(InteractionResult::TryWithEmptyHand)
+        let p = h.player(e.click.player)?;
+        if p.is_secondary_use_active(h) == Some(true) && e.click.stack.is_some() {
+            return None;
+        }
+        let l = p.level(h)?;
+        crate::gui::menu::open(h, e.click, l)
     }
     fn use_without_item(
         &self,
@@ -172,7 +361,7 @@ impl BlockEntityPart for Entity {
         crate::gui::menu::grown_if_pending(&*h, e);
         let entity = &mut *e.entity;
         let n = &mut entity.nbt;
-        let pat = int(n, "Pattern");
+        let pat = pattern(n);
         if int(n, "Checked") == 0 {
             let Some(l) = h.level(h.dimension()) else {
                 return;
@@ -180,19 +369,26 @@ impl BlockEntityPart for Entity {
             attach(h, l, e.pos, n);
             *e.reply = BlockEntityTickReply::Changed;
         }
-        if pat == 1 && int(n, "Done") == 0 && builder::filler_stored(n) >= 1_000_000 {
+        if pat.kind != 0
+            && int(n, "Mode") != 1
+            && (int(n, "Done") == 0 || int(n, "Mode") == 2)
+            && builder::filler_stored(n) >= 1_000_000
+        {
             if let (Some(lo), Some(hi), Some(l)) =
                 (pos(n, "Low"), pos(n, "High"), h.level(h.dimension()))
             {
                 let size = std::array::from_fn(|i| hi[i] - lo[i] + 1);
                 if super::snapshot::snap::cells_of(size).is_some() {
-                    builder::filler_step(h, l, e.pos, n, &mut entity.items, lo, hi, |_| true);
+                    builder::filler_step(h, l, e.pos, n, &mut entity.items, lo, hi, |p| {
+                        pat.select(size, p).unwrap_or(false)
+                    });
                     *e.reply = BlockEntityTickReply::Changed;
                 }
             }
         }
-        if e.entity.data.first() != Some(&pat) {
-            e.entity.data = vec![pat; 16];
+        let d = data(h, n);
+        if entity.data != d {
+            entity.data = d;
             *e.reply = BlockEntityTickReply::Changed;
         }
     }
@@ -225,6 +421,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let rules = crate::gui::menu::Rules::default();
     crate::gui::menu::declare(BLOCK, BLOCK, rules);
     r.block_container(&b, rules.container(27, BLOCK));
+    host::expose(r, &k, &LAYOUT);
     builder::register_filler_power(r, b);
     Ok(())
 }

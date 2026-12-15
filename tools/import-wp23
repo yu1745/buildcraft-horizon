@@ -31,3 +31,19 @@ for suffix in ('','_redstone'):
 for f in (src/f'assets/{ns}/textures/blocks/filler').glob('*.png'):
     copy(f.relative_to(src))
 write(f'assets/{ns}/blockstates/filler.json',dict(variants={f'facing={face},redstone_module={red}':dict(model=f'{ns}:block/filler/main'+('_redstone' if red=='true' else ''),y=i*90) for i,face in enumerate(['north','east','south','west']) for red in ('true','false')}))
+copy(f'assets/{ns}/textures/gui/filler_buttons.png')
+for sub in ['patterns','parameters']:
+    for f in (src/f'assets/{ns}/textures/filler/{sub}').glob('*.png'):
+        if f.stem.startswith(('2d_','sphere_','axis_','face_','rotation_')): continue
+        dest=root/f'assets/{ns}/textures/gui/wp23'/f.name
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(f,dest)
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    en=json.loads((src/'assets/buildcraft/lang/en_us.json').read_text())
+    obj=json.loads((root/path).read_text())
+    names={'block.buildcraftbuilders.filler':'填充器','item.buildcraftbuilders.filler_planner':'填充规划器','block.buildcraftbuilders.replacer':'替换器','gui.filling.resources':'填充材料','gui.inventory':'物品栏'}
+    names.update({'fillerpattern.'+k:v for k,v in zip('none fill clear box frame flatten horizon cylinder sphere pyramid stairs'.split(),'无 填满 清空 外壳 框架 整平 地平面 圆柱 球体 金字塔 楼梯'.split())})
+    for key,v in names.items():
+        obj.setdefault(key,v if lang=='zh_cn' else en.get(key,key.split('.')[-1].title()))
+    write(path,obj)

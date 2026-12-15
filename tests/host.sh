@@ -89,6 +89,10 @@ robotics() {
     "$out/robotics-tests"
 }
 # The snapshot data, rules, rotation and security (wp20); no Horizon type.
+filler() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp23.rs" -o "$out/filler-tests"
+    "$out/filler-tests"
+}
 builders() {
     rustc "$rustc" --edition 2024 --test "$root/tests/builders.rs" -o "$out/builders-tests"
     "$out/builders-tests"
@@ -107,7 +111,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|silicon|robotics|builders|bake) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|silicon|robotics|builders|filler|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -130,5 +134,6 @@ else
     silicon
     robotics
     builders
+    filler
     bake
 fi
