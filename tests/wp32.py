@@ -740,14 +740,15 @@ def board_job(g, fixture=False):
     check('机器人装板需求 5000 MJ', 'target=5000000000' in state, state)
     base.close_menu(g)
     wait_output(g, integration, 9, ROBOT, 7000)
-    use_face(g, integration, z.MAP, 'south')
+    # 空白地图会优先记录方块坐标并消费右击，开菜单时手持引擎。
+    use_face(g, integration, STIRLING, 'south')
     g.shot('integrated.png')
     machine_output(g, 309, ROBOT)
     select(g, ROBOT)
     hand = r.held_item(g)
     check('伐木机器人初始电量', hand.get('board') == 'lumberjack' and hand.get('energy') == '20000', hand)
 
-    use_face(g, planner, z.MAP, 'south')
+    use_face(g, planner, STIRLING, 'south')
     z.drag(g, (5, 4), (9, 6))
     zones = z.zones(g, 1, planner)
     check('规划器选中十五格', zones == {0: {(x, zz) for x in range(5, 10) for zz in range(20, 23)}}, str(zones))
