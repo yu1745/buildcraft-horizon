@@ -252,8 +252,15 @@ def craft(g, item, amount=1):
                     '#minecraft:stone_tool_materials': 'minecraft:cobblestone',
                     '#minecraft:stone_crafting_materials': 'minecraft:cobblestone'}.get(value, value)
     while count(g, item) < amount:
-        for ingredient, number in Counter(items.values()).items():
-            craft(g, ingredient, number)
+        # 高阶齿轮会消耗本配方也要用的低阶齿轮，按实际库存重新补齐。
+        required = Counter(items.values())
+        for _ in range(len(required) + 1):
+            missing = [(key, n) for key, n in required.items() if count(g, key) < n]
+            if not missing:
+                break
+            for ingredient, number in reversed(missing):
+                craft(g, ingredient, number)
+        assert all(count(g, key) >= n for key, n in required.items()), required
         g.stand(TABLE[0] + .5, Y, TABLE[2] + 2.5)
         point(g, TABLE, [x + .5 for x in TABLE])
         g.click()
@@ -582,6 +589,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', default='wp32')
     parser.add_argument('--only', default='chain,perf,slots,icon,multi')
+    parser.add_argument('--scenes', help='仅测指定的性能场景，逗号分隔')
     args = parser.parse_args()
     if args.task != 'wp32' or os.environ.get('BC_TASK') != args.task:
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
@@ -596,7 +604,10 @@ def main():
             g = base.Game(args.task, log)
             try:
                 g.start()
-                action(g)
+                if action == perf and args.scenes:
+                    perf(g, args.scenes.split(','))
+                else:
+                    action(g)
             except (Exception, SystemExit):
                 failures.append(part)
                 g.say(traceback.format_exc())
