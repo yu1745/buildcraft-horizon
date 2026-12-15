@@ -79,6 +79,8 @@ def probe(g,c):
         slots=g.slots(BOX)
         if any(v and v['item']=='minecraft:diamond' for v in slots):break
     g.shot('probe.png')
+    view(g,'drill-first',(-3,Y+6,-4))
+    view(g,'drill-later',(9,Y+5,9))
     n=data(g)
     c.that('完成远角框架',g.block(7,Y+4,7).startswith(F),n)
     c.that('钻头挖掉第一层钻石矿',air(g,(3,Y-1,4)),n)
@@ -162,16 +164,16 @@ def order(g,c):
     for p,(block,_,_) in cells.items():g.set(*p,'minecraft:'+block)
     machine(g,c)
     g.set(*BOX,'minecraft:chest')
-    power(g,4)
+    power(g,3)
     order=[p for p in order_for(7,5) if p in cells]
     expected={}
     for i,p in enumerate(order):
         _,item,mj=cells[p]
         v=wait_state(g,lambda a:a.get('phase')==2 and a['kind']==1)
         c.that(f'第 {i+1} 格坐标和能耗',v['dest']==list(p) and v['target']==mj*1000000,v)
-        if i==0:view(g,'drill-first')
-        if i==3:view(g,'drill-later')
+        before=v['spent']
         v=wait_state(g,lambda a:a.get('mined',0)>i)
+        c.that(f'第 {i+1} 格实扣',v['spent']-before==mj*1000000,(before,v))
         expected['minecraft:'+item]=expected.get('minecraft:'+item,0)+1
         actual=counts(g)
         c.that(f'第 {i+1} 格原方块和箱内产物',air(g,p) and actual==expected and v['mined']==i+1,(actual,v))
@@ -190,11 +192,15 @@ def hold(g,c):
     wait_state(g,lambda v:v.get('mined',0)>=1)
     g.set(1,Y,-2,'minecraft:air')
     wait_state(g,lambda v:v.get('battery')==0 and v['kind']!=0)
+    g.stand(8.5,Y,12.5)
+    g.look_at([.5,Y+.5,-.5])
     frozen=state(g)
     g.wait(12)
     c.that('断电后预扣和游标不变',frozen==state(g) and frozen['mined']>0,frozen)
     query=' '.join(g.command('forceload query'))
     c.that('两块矿区均强制且有所有者','0, 0' in query and '1, 0' in query and 'owners=1' in g.bc('chunk','list'),query)
+    # 强制区块会连带驻留相邻主机区块。先确认申请，再由管理员撤销模拟失载。
+    g.command('forceload remove 0 0 18 0')
     g.raw('tp',4000,Y+30,4000)
     gone=base.wait_for(g,lambda:base.chunk_unloaded(g,AT),limit=60,step=5)
     c.that('框外主机区块真实卸载',gone and g.bc('quarry',*AT)=='unloaded')
@@ -227,6 +233,11 @@ def drops(g,c):
         g.command(f'fill 1 {Y-1} 1 6 {Y-1} 5 minecraft:diamond_ore')
         g.set(3,Y-1,4,'minecraft:bedrock')
         g.set(3,Y-2,4,'minecraft:gold_block')
+        # 基岩围住岩浆，避免水在采掘中将它转化为黑曜石。四块矿石下移一层。
+        for x,z in [(4,2),(6,2),(5,1),(5,3)]:g.set(x,Y-1,z,'minecraft:bedrock')
+        for x,z in [(1,3),(3,2),(4,5),(6,4)]:
+            g.set(x,Y-2,z,'minecraft:diamond_ore')
+            g.set(x,Y-3,z,'minecraft:bedrock')
         g.set(5,Y-1,2,'minecraft:lava')
         g.set(5,Y-2,2,'minecraft:iron_block')
         g.set(2,Y-1,1,'minecraft:water')
@@ -240,7 +251,7 @@ def drops(g,c):
         start=wait_state(g,lambda v:v.get('phase')==2 and v['kind']==1)
         c.that('效率 V 将钻石矿能耗降至 32 MJ',start['efficiency']==5 and start['target']==32000000,start)
         end=wait_state(g,lambda v:v.get('phase')==3)
-        c.that('基岩与岩浆挡住下方，水下矿石可采',g.block(3,Y-2,4)=='minecraft:gold_block' and g.block(5,Y-2,2)=='minecraft:iron_block' and air(g,(2,Y-2,1)) and end['mined']==28,end)
+        c.that('基岩与岩浆挡住下方，水下矿石可采',g.block(3,Y-2,4)=='minecraft:gold_block' and g.block(5,Y-2,2)=='minecraft:iron_block' and g.block(5,Y-1,2).startswith('minecraft:lava') and g.block(2,Y-2,1).startswith('minecraft:water') and end['mined']==28,end)
         g.wait(30)
         got=counts(g,(-2,Y,-1))
         if silk:
@@ -254,6 +265,8 @@ def dimensions(g,c):
     original=state(g)
     g.command('execute in minecraft:the_nether run tp @p 0.5 100 -1.5')
     base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:the_nether')
+    ready=base.wait_for(g,lambda:not any('not loaded' in line for line in g.command(f'execute in minecraft:the_nether run data get block 0 {Y} -1')))
+    c.that('下界区块已加载',ready)
     g.command(f'execute in minecraft:the_nether run setblock 0 {Y} -1 {Q}[facing=east]')
     g.wait(10)
     other=state(g,dimension='minecraft:the_nether')
