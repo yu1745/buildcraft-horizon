@@ -98,6 +98,8 @@ struct LaserRuntime {
     level_has_updated: bool,
     move_tracker: SafeTimeTracker,
     sync_tracker: SafeTimeTracker,
+    endpoint_tracker: SafeTimeTracker,
+    jitter: i64,
     last_sent_band: Option<usize>,
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
@@ -121,6 +123,8 @@ impl LaserRuntime {
             level_has_updated: true,
             move_tracker: SafeTimeTracker::with_random(laser::TARGET_MOVE_DELAY, laser::TARGET_MOVE_RANDOM),
             sync_tracker: SafeTimeTracker::new(laser::SERVER_RENDER_SYNC_INTERVAL),
+            endpoint_tracker: SafeTimeTracker::with_random(laser::CLIENT_MOVE_DELAY, laser::CLIENT_MOVE_RANDOM),
+            jitter: 0,
             last_sent_band: None,
             last_saved_battery: -1,
             last_saved_target: None,
@@ -968,6 +972,7 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
         Tag::IntArray(runtime.target.map(|target| target.to_vec()).unwrap_or_default()),
     );
     util::put(&mut data, "render_power", Tag::Long(runtime.render_power));
+    util::put(&mut data, "jitter", Tag::Long(runtime.jitter));
     if entity.merge_data(host, data).is_ok() {
         runtime.last_saved_target = runtime.target;
         runtime.last_saved_render = runtime.render_power;
@@ -1061,11 +1066,16 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     let beam_changed = band.is_some() != runtime.last_sent_band.is_some();
     let sync_random = fallback_random.rotate_left(13);
     let band_changed = band != runtime.last_sent_band && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
-    let sync = target_changed || beam_changed || band_changed;
+    let seed = (now as u64 ^ laser::block_pos_long(pos) as u64).wrapping_mul(0x9e3779b97f4a7c15);
+    let jitter = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    let moved = band.is_some() && runtime.endpoint_tracker.mark_time_if_delay(now, jitter);
+    if moved || target_changed {
+        runtime.jitter = jitter as i64;
+    }
+    let sync = target_changed || beam_changed || band_changed || moved;
     save_laser(host, level, pos, runtime, sync);
     if sync {
         runtime.last_sent_band = band;
-        host.block_entity_sync(pos);
     }
     true
 }
@@ -1694,6 +1704,7 @@ impl BlockEntityPart for LaserEntity {
             Tag::IntArray(target.map(|pos| pos.to_vec()).unwrap_or_default()),
         );
         util::put(&mut tag, "render_power", Tag::Long(util::long(nbt, "render_power")));
+        util::put(&mut tag, "jitter", Tag::Long(util::long(nbt, "jitter")));
         Some(tag)
     }
 
