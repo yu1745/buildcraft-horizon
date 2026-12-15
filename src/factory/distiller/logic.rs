@@ -68,8 +68,8 @@ impl Default for AverageLong {
 }
 
 impl AverageLong {
-    pub fn is_empty(&self) -> bool {
-        self.average_raw == 0 && self.tick_value == 0
+    pub fn settled(&self) -> bool {
+        self.data.iter().all(|value| *value == self.tick_value)
     }
 
     pub fn tick(&mut self) {

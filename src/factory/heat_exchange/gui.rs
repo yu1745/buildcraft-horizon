@@ -72,7 +72,7 @@ impl Menu for HeatMenu {
             (fluid_from_code(code), amount, capacity)
         });
 
-        let mut draw_tank = |ui: &mut Ui<'_>, index: usize, rect: Rect, id: Id| {
+        let draw_tank = |ui: &mut Ui<'_>, index: usize, rect: Rect, id: Id| {
             let (fluid, amount, capacity) = &tanks[index];
             let share = if *capacity > 0 {
                 (*amount as f32 / *capacity as f32).clamp(0.0, 1.0)

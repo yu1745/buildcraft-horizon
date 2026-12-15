@@ -461,6 +461,12 @@ struct Controllers {
 
 static CONTROLLERS: LazyLock<Mutex<BTreeMap<String, Controllers>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
+pub(super) fn wake_all() {
+    for controllers in lock(&CONTROLLERS).values_mut() {
+        controllers.active.extend(controllers.endpoints.values().copied());
+    }
+}
+
 pub(crate) fn wake(dimension: &str, pos: Pos) {
     if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension)
         && let Some(start) = controllers.endpoints.get(&pos)
@@ -521,7 +527,7 @@ fn menu_data(host: &mut dyn ServerHost, level: LevelRef, start: Pos) -> Option<V
     for stack in &order {
         let (fluid, amount) = match stack {
             Some(stack) if stack.amount > 0 => {
-                (fluid_code(host, &stack.fluid.0), u32::try_from(stack.amount).unwrap_or(u32::MAX))
+                (fluid_code(&stack.fluid.0), u32::try_from(stack.amount).unwrap_or(u32::MAX))
             }
             _ => (0, 0),
         };
@@ -545,7 +551,7 @@ fn push_tank_data(data: &mut Vec<i32>, fluid: i32, amount: u32, capacity: u32) {
 }
 
 /// Our compact fluid code: 0 none, 1 water, 2 lava, 3+ index into `fluid::table::FLUIDS`.
-fn fluid_code(host: &mut dyn ServerHost, id: &str) -> i32 {
+fn fluid_code(id: &str) -> i32 {
     match id {
         "minecraft:water" => 1,
         "minecraft:lava" => 2,

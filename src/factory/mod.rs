@@ -85,6 +85,12 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     heat_exchange::register(r)
 }
 
+pub fn recipes_reloaded() {
+    recipe_host::reset();
+    distiller::wake_all();
+    heat_exchange::wake_all();
+}
+
 /// `Hooks::level_tick_post`: the tanks whose neighbours, contents or comparators changed, and
 /// the loaded distillers and heat exchangers.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {

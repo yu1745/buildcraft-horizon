@@ -327,7 +327,7 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         Some(recipe) => {
             let job = DistillJob {
                 key: &identity,
-                input_fluid: &recipe.input.fluid,
+                input_fluid: input.fluid.unwrap_or(&recipe.input.fluid),
                 input_mb: recipe.input.mb,
                 gas: recipe.gas.as_ref().map(|gas| (gas.fluid.as_str(), gas.mb)),
                 liquid: recipe.liquid.as_ref().map(|liquid| (liquid.fluid.as_str(), liquid.mb)),
@@ -388,14 +388,14 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         || previous.distill_power != state.distill_power
         || previous.recipe_key != state.recipe_key
         || previous.pending_refund != state.pending_refund;
-    let average_changed = previous.average != state.average;
-    if core_changed || (average_changed && !previous.average.is_empty()) {
+    let settling = !state.average.settled();
+    if core_changed || settling || !previous.average.settled() {
         save_state(host, pos, &state);
     }
 
     update_visible(host, pos, visible_of(&state, &result), time);
 
-    result.active || core_changed || !state.average.is_empty()
+    result.active || core_changed || settling
 }
 
 fn has_work_now(host: &mut dyn ServerHost, pos: Pos) -> bool {
@@ -622,6 +622,10 @@ static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(
 static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 static SLEEPING: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(super) fn wake_all() {
+    lock(&SLEEPING).clear();
+}
 
 pub(crate) fn wake(dimension: &str, pos: Pos) {
     if let Some(set) = lock(&SLEEPING).get_mut(dimension) {

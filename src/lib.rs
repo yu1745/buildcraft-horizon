@@ -248,6 +248,9 @@ impl Hooks for BuildCraft {
     /// The server's data tables were built (first open or `/reload`): the engine fuel list is
     /// read again from the item registry and its data-pack components.
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
+        if matches!(&host, HostSide::Server(_)) {
+            factory::recipes_reloaded();
+        }
         energy::tags_updated(host, event);
     }
 
