@@ -36,6 +36,7 @@ class Game(wp05.Game):
         self.hdb.ready(120)
         for k, v in (
             ("tutorialStep", "none"),
+            ("chatVisibility", "2"),
             ("lang", "en_us"),
             ("enableVsync", "false"),
             ("maxFps", "260"),
@@ -54,7 +55,7 @@ class Game(wp05.Game):
             self.title()
         self.raw("open", name, seed, "creative", timeout=120)
         self.hdb.loaded(300)
-        self.command("gamerule minecraft:spawn_mobs false")
+        self.command("gamerule doMobSpawning false")
         self.command("time set noon")
         self.command("weather clear")
         self.command("gamerule minecraft:advance_time false")
@@ -351,7 +352,7 @@ def springs(g):
         rows = g.scan(1, 181, 10, 26, 181, 27)
         return [(x, z) for x, y, z in wells if rows.get((x, y + 1, z)) == SOURCE]
 
-    g.command("bc oiltrace start")
+    assert g.command("bc oiltrace start")[-1] == "started"
     g.wait(6)
     trace(g)
     assert not filled()
@@ -374,7 +375,7 @@ def idle(g):
     pos = (8, 180, 6)
 
     def window():
-        g.command("bc perf 120")
+        assert "profiling 120 ticks" in g.command("bc perf 120")[-1]
         g.wait(130)
         line = g.command("bc perf")[-1]
         assert "ticks=120 running=false" in line, line
@@ -418,11 +419,11 @@ def gel(g):
     assert g.block_at((8, 180, 6)).startswith("buildcraftfactory:water_gel[stage=spread_0")
     assert g.raw("inventory")["counts"]["buildcraftfactory:water_gel"] == 1
     g.shot("凝胶初态.png")
-    g.command("bc oiltrace start")
+    assert g.command("bc oiltrace start")[-1] == "started"
     g.command("gamerule minecraft:random_tick_speed 512")
-    g.wait(30)
+    g.wait(4)
     trace(g)
-    g.wait(170)
+    g.wait(196)
     g.command("gamerule minecraft:random_tick_speed 0")
     cells = g.scan(7, 180, 4, 9, 180, 6)
     g.say(str(cells))
@@ -435,8 +436,10 @@ def gel(g):
     g.command("gamerule minecraft:random_tick_speed 512")
     g.wait(90)
     assert "gelling_0" in g.block_at((7, 180, 6))
+    g.hold("minecraft:diamond_pickaxe")
     g.look(180, 60)
     g.wait(4)
+    assert g.raw("state")["looking_at"]["block"]["pos"] == [8, 180, 6]
     g.raw("mouse left down")
     g.wait(18)
     g.raw("mouse left up")
@@ -537,6 +540,10 @@ def main():
             for name in args.only.split(","):
                 game.say(name)
                 try:
+                    # 在命令回调内停止 trace 后，宿主仍持有全局 profiler。隔离各测量进程。
+                    if name in ("gel", "spring", "idle"):
+                        game.quit()
+                        game.start()
                     PARTS[name](game)
                     game.say(f"{name} 通过")
                 except (Exception, SystemExit):
