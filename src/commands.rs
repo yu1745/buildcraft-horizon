@@ -780,6 +780,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             {
                 return Err("invalid refinery grid".to_owned());
             }
+            if tank == "benchmark" {
+                crate::factory::COMPUTE_ONLY.store(amount != 0, std::sync::atomic::Ordering::Relaxed);
+                return Ok(format!("compute_only={amount}"));
+            }
             let mut minimum = u64::MAX;
             for row in 0..rows {
                 for column in 0..columns {

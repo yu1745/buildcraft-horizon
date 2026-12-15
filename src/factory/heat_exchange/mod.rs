@@ -1360,6 +1360,9 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     let previous = state.tile.start.clone();
     let previous_end = state.tile.start.middle_count;
     let transfer = logic::tick(&mut state.tile.start, &view, end.is_some(), DEFAULT_WARMUP, THROUGHPUT);
+    if super::compute_only() {
+        return std::hint::black_box(transfer.is_some());
+    }
     if state.tile.start != previous {
         save_state(host, pos, &state);
     }

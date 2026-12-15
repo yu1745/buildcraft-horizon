@@ -357,6 +357,9 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         ),
     };
 
+    if super::compute_only() {
+        return std::hint::black_box(result.active);
+    }
     if result.completed && let Some((recipe, _)) = recipe {
         let mut next = store::Stored::default();
         for (name, amount, product) in [
