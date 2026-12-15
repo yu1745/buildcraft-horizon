@@ -846,6 +846,13 @@ def flat_snbt(text):
     return text.replace('"', "").replace(" ", "")
 
 
+def copy_slot(game, source, source_slot, target, target_slot):
+    game.command(
+        f"item replace block {target[0]} {target[1]} {target[2]} container.{target_slot} "
+        f"from block {source[0]} {source[1]} {source[2]} container.{source_slot}")
+    game.wait(2)
+
+
 def place_and_take(game, pipe, checks, label, item_id, before_held, expect_id):
     start_count = (game.raw("inventory", timeout=30).get("counts") or {}).get(item_id, 0)
     game.set(pipe, STONE_PIPE)
@@ -995,17 +1002,93 @@ def products(game, checks):
     game.set(pipe, "minecraft:air")
     game.wait(2)
 
+    # Quartz chipset -> iron gate + quartz chipset -> quartz modifier gate. Both the gate input
+    # and the output carry strict NBT (bytes).
+    reset_production(game, table, chest)
+    for item, count in (("minecraft:redstone", 1), ("minecraft:iron_ingot", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table}: {filled}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/iron_chipset", 20_000_000_000)
+    wait_chest(game, chest, "buildcraftsilicon:redstone_chipset/iron")
+    copy_slot(game, chest, 0, table, 2)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gate/and_iron_no_modifier", 20_000_000_000)
+    wait_chest(game, chest, "buildcraftsilicon:plug/gate")
+    copy_slot(game, chest, 0, table, 3)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(6)
+    for item, count in (("minecraft:redstone", 1), ("minecraft:quartz", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table}: {filled}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/quartz_chipset", 60_000_000_000)
+    quartz_dump = wait_chest(game, chest, "buildcraftsilicon:redstone_chipset/quartz")
+    checks.that("products: the assembly produces the quartz chipset",
+                "buildcraftsilicon:redstone_chipset/quartz" in quartz_dump, quartz_dump)
+    copy_slot(game, chest, 0, table, 4)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(10)
+    modifier_state = table_state(game, table)
+    checks.that("products: the produced iron gate and quartz chipset discover the modifier recipe",
+                "gate/modifier/and_iron_quartz" in modifier_state, modifier_state)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gate/modifier/and_iron_quartz", 60_000_000_000)
+    quartz_gate_dump = wait_chest(game, chest, "buildcraftsilicon:plug/gate")
+    checks.that("products: the produced quartz chipset modifies the produced gate (modifier 2b)",
+                "gate:{logic:0b,material:1b,modifier:2b}" in flat_snbt(quartz_gate_dump), quartz_gate_dump)
+    quartz_held = give_produced(game, chest, "buildcraftsilicon:plug/gate")
+    place_and_take(game, pipe, checks, "quartz modifier gate", "buildcraftsilicon:plug/gate",
+                   quartz_held, "buildcraftsilicon:gate")
+
+    # Gold chipset -> gold gate, then diamond chipset -> diamond modifier gate.
+    reset_production(game, table, chest)
+    for item, count in (("minecraft:redstone", 1), ("minecraft:gold_ingot", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table}: {filled}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gold_chipset", 40_000_000_000)
+    gold_dump = wait_chest(game, chest, "buildcraftsilicon:redstone_chipset/gold")
+    checks.that("products: the assembly produces the gold chipset",
+                "buildcraftsilicon:redstone_chipset/gold" in gold_dump, gold_dump)
+    copy_slot(game, chest, 0, table, 2)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gate/and_gold_no_modifier", 80_000_000_000)
+    gold_gate_dump = wait_chest(game, chest, "buildcraftsilicon:plug/gate")
+    checks.that("products: the produced gold chipset makes a gold gate (material 3b)",
+                "gate:{logic:0b,material:3b,modifier:0b}" in flat_snbt(gold_gate_dump), gold_gate_dump)
+    copy_slot(game, chest, 0, table, 3)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(6)
+    for item, count in (("minecraft:redstone", 1), ("minecraft:diamond", 1)):
+        filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center {item} {count}")[0]
+        if f"went={count}" not in filled:
+            raise SystemExit(f"could not put {item} into {table}: {filled}")
+    game.wait(10)
+    save_and_power(game, table, "buildcraftsilicon:assembly/diamond_chipset", 80_000_000_000)
+    diamond_dump = wait_chest(game, chest, "buildcraftsilicon:redstone_chipset/diamond")
+    checks.that("products: the assembly produces the diamond chipset",
+                "buildcraftsilicon:redstone_chipset/diamond" in diamond_dump, diamond_dump)
+    copy_slot(game, chest, 0, table, 4)
+    game.command(f"bc inv empty {chest[0]} {chest[1]} {chest[2]}")
+    game.wait(10)
+    diamond_state = table_state(game, table)
+    checks.that("products: the produced gold gate and diamond chipset discover the modifier recipe",
+                "gate/modifier/and_gold_diamond" in diamond_state, diamond_state)
+    save_and_power(game, table, "buildcraftsilicon:assembly/gate/modifier/and_gold_diamond", 180_000_000_000)
+    diamond_gate_dump = wait_chest(game, chest, "buildcraftsilicon:plug/gate")
+    checks.that("products: the produced diamond chipset modifies the gold gate (material 3b, modifier 3b)",
+                "gate:{logic:0b,material:3b,modifier:3b}" in flat_snbt(diamond_gate_dump), diamond_gate_dump)
+    diamond_held = give_produced(game, chest, "buildcraftsilicon:plug/gate")
+    place_and_take(game, pipe, checks, "diamond modifier gate", "buildcraftsilicon:plug/gate",
+                   diamond_held, "buildcraftsilicon:gate")
+
     # The remaining recipe classes with no consumer in WP24: produce and check their output.
     for label, inputs, recipe_id, energy, item in (
-        ("quartz chipset", [("minecraft:redstone", 1), ("minecraft:quartz", 1)],
-         "buildcraftsilicon:assembly/quartz_chipset", 60_000_000_000,
-         "buildcraftsilicon:redstone_chipset/quartz"),
-        ("gold chipset", [("minecraft:redstone", 1), ("minecraft:gold_ingot", 1)],
-         "buildcraftsilicon:assembly/gold_chipset", 40_000_000_000,
-         "buildcraftsilicon:redstone_chipset/gold"),
-        ("diamond chipset", [("minecraft:redstone", 1), ("minecraft:diamond", 1)],
-         "buildcraftsilicon:assembly/diamond_chipset", 80_000_000_000,
-         "buildcraftsilicon:redstone_chipset/diamond"),
         ("redstone crystal", [("minecraft:redstone_block", 1)],
          "buildcraftsilicon:assembly/redstone_crystal", 100_000_000_000,
          "buildcraftsilicon:redstone_crystal"),
