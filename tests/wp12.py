@@ -655,7 +655,12 @@ def assembly(g,c):
         if drops:
             g.command("tp @s "+" ".join(map(str,drops[0]["pos"])))
         g.wait(4)
-    c.that("拆下的组装台门恰好掉落一件",len(drops)<=1,drops)
+    left = [e["item"] for e in g.raw("entities",12).get("entities",[])
+            if (e.get("item") or {}).get("item")==ITEM]
+    picked = g.inventory().get(ITEM,0)
+    c.that("拆下的组装台门恰好掉落一件",len(drops)<=1 and
+           picked + sum(stack["count"] for stack in left) == 1, (picked,left,drops))
+    c.that("拆下的铁门全部拾取且地面无残留", picked == 1 and not left, (picked,left))
     g.raw("select",ITEM)
     g.wait(2)
     after=g.raw("inventory").get("held") or {}
