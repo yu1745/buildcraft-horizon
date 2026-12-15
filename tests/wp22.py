@@ -693,7 +693,7 @@ def missing(g, c):
         power(g)
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
-        c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
+        c.that("远端卸载，主机方块实体仍可读", gone and not base.chunk_unloaded(g, AT))
         # 即使尚未走到远端，矿区缺块也应冻结目标、预扣和游标，电池仍可充电。
         before = state(g)
         paused = wait_state(g, lambda v: v.get("battery") == 24000000000)
