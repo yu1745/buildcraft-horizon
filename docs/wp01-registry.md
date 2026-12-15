@@ -165,8 +165,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:distiller` | 17 | 已有（模型断链） |  |
 | `buildcraftfactory:heat_exchange` | 17 | 已有（模型断链） |  |
 | `buildcraftfactory:autoworkbench_item` | 16 | 无 |  |
-| `buildcraftfactory:water_gel` | 18 | 已有 | `BlockWaterGel` 归 18 |
-| `buildcraftfactory:gel` | 18 | 已有 | 水凝胶的产物 |
+| `buildcraftfactory:water_gel` | 18 | 已有（模型断链） | `BlockWaterGel` 归 18 |
+| `buildcraftfactory:gel` | 18 | 已有（模型断链） | 水凝胶的产物 |
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
 | `buildcraftrobotics:robot` | 26 | 已有 |  |
 | `buildcraftrobotics:robot_station` | 26 | 已有 |  |

@@ -544,13 +544,13 @@
    "id": "buildcraftfactory:water_gel",
    "owner": "18",
    "note": "`BlockWaterGel` 归 18",
-   "now": "已有"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:gel",
    "owner": "18",
    "note": "水凝胶的产物",
-   "now": "已有"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftlib:guide",
