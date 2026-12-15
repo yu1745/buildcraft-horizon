@@ -156,17 +156,12 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         !entry.visible.active && entry.previous == 0.0 && entry.state == 0.0
     };
     let boxes = base_boxes();
-    let mut settled = stopped && ready;
     for (index, (min, max)) in boxes.iter().enumerate() {
         let (min, max) = rotate_box(*min, *max, steps);
-        if settled && render::shown(event.pos, index, f64::from(partial))
-            .is_some_and(|(_, amount, target)| (amount - f64::from(target)).abs() > 0.001) {
-            settled = false;
-        }
         render::tank(&mut *event.draw, event.pos, index, TANK_CAPACITY, min, max, 0);
     }
     event.draw.set_light(light);
-    if settled {
+    if stopped && ready && render::ready_to_keep(event.pos, util::long(&event.entity.nbt, "BcVisual") as u32) {
         crate::factory::settled(event.pos);
         event.draw.keep();
     }

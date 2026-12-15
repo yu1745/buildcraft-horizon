@@ -293,11 +293,9 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     }
     event.draw.set_light(light);
 
-    let settled = (0..2).all(|index| match render::shown(event.pos, index, partial) {
-        Some((_, shown, target)) => (shown - f64::from(target)).abs() <= 0.5,
-        None => true,
-    });
-    if ready && anim.state == 0 && settled {
+    if ready && anim.state == 0
+        && render::ready_to_keep(event.pos, crate::util::long(&event.entity.nbt, "BcVisual") as u32)
+    {
         crate::factory::settled(event.pos);
         event.draw.keep();
     }

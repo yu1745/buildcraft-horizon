@@ -335,6 +335,16 @@ pub struct Stored {
 }
 
 impl Stored {
+    pub(crate) fn visual_key(&self) -> u32 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        self.tanks.iter().fold(0, |key, (name, stack)| {
+            let Some(stack) = stack else { return key };
+            let mut hash = DefaultHasher::new();
+            (name, &stack.fluid.0, stack.amount).hash(&mut hash);
+            key ^ hash.finish() as u32
+        })
+    }
+
     fn of(tanks: Vec<(String, Option<GameStack>)>) -> Self {
         Self { tanks: tanks.into_iter().filter(|(_, fluid)| fluid.is_some()).collect() }
     }

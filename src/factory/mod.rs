@@ -71,7 +71,9 @@ pub fn client_chunk_unloaded(chunk: [i32; 2]) {
 pub(crate) fn bump_visual(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
     let Some(entity) = host.block_entity(level, pos) else { return };
     let mut data = Compound::new();
-    crate::util::put(&mut data, "BcVisual", Tag::Long(VISUAL_TOKEN.fetch_add(1, Ordering::Relaxed) as i64));
+    let key = crate::fluid::store::told(host, pos).map_or(0, |stored| stored.visual_key());
+    let revision = (VISUAL_TOKEN.fetch_add(1, Ordering::Relaxed) << 32) | u64::from(key);
+    crate::util::put(&mut data, "BcVisual", Tag::Long(revision as i64));
     let _ = entity.merge_data(host, data);
     if heat_exchange::is_start(host, level, pos) {
         heat_exchange::size_items(host, entity);
