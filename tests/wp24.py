@@ -1827,6 +1827,9 @@ def perf(game, checks):
     game.raw("options-set", "renderDistance", 8, timeout=20)
     game.raw("fill", -16, TOP - 1, -16, 40, TOP - 1, 40, "minecraft:stone", timeout=120)
     game.raw("fill", -16, TOP, -16, 40, TOP + 10, 40, "minecraft:air", timeout=120)
+    # A fresh world keeps the animals its chunks generated with; their entity and mob_despawn hooks
+    # swung the totals from run to run (2870 vs 1190 mob_despawn calls), so the fixture has none.
+    game.command("kill @e[type=!minecraft:player]")
     game.wait(4)
 
     tables = [(x * 8, TOP, z * 8) for x in range(4) for z in range(4)]
