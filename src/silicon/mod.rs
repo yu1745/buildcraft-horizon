@@ -249,7 +249,32 @@ impl TableRuntime {
     }
 }
 
-type LaserLevels = BTreeMap<String, BTreeMap<Pos, LaserRuntime>>;
+#[derive(Default)]
+struct LaserLevel {
+    lasers: BTreeMap<Pos, LaserRuntime>,
+    active: BTreeSet<Pos>,
+}
+
+impl LaserLevel {
+    fn load(&mut self, pos: Pos, runtime: LaserRuntime) {
+        self.lasers.insert(pos, runtime);
+        self.active.insert(pos);
+    }
+
+    fn changed(&mut self, pos: Pos) {
+        let range = laser::TARGET_RANGE;
+        let start = [pos[0] - range, i32::MIN, i32::MIN];
+        let end = [pos[0] + range, i32::MAX, i32::MAX];
+        for (source, runtime) in self.lasers.range_mut(start..=end) {
+            if (source[1] - pos[1]).abs() <= range && (source[2] - pos[2]).abs() <= range {
+                runtime.level_has_updated = true;
+                self.active.insert(*source);
+            }
+        }
+    }
+}
+
+type LaserLevels = BTreeMap<String, LaserLevel>;
 
 #[derive(Default)]
 struct TableLevel {
@@ -267,7 +292,6 @@ static PENDING_TABLES: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static TABLE_SAVING: AtomicBool = AtomicBool::new(false);
 static RECIPES: LazyLock<Mutex<Option<Arc<Vec<RecipeDef>>>>> = LazyLock::new(|| Mutex::new(None));
-static PENDING_CHANGES: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 static LASER_KEY: OnceLock<BlockKey> = OnceLock::new();
 static TABLE_KEY: OnceLock<BlockKey> = OnceLock::new();
 
@@ -621,12 +645,12 @@ fn consume_items(
 
 fn ensure_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<LaserRuntime> {
     let name = level.dimension().id(host)?;
-    if let Some(runtime) = LASERS.lock().unwrap().get(&name).and_then(|map| map.get(&pos)).cloned() {
+    if let Some(runtime) = LASERS.lock().unwrap().get(&name).and_then(|map| map.lasers.get(&pos)).cloned() {
         return Some(runtime);
     }
     let nbt = host.block_entity(level, pos)?.data(host)?;
     let runtime = LaserRuntime::from_nbt(&nbt);
-    LASERS.lock().unwrap().entry(name).or_default().insert(pos, runtime.clone());
+    LASERS.lock().unwrap().entry(name).or_default().load(pos, runtime.clone());
     Some(runtime)
 }
 
@@ -765,13 +789,16 @@ fn settle_mj(host: &dyn ServerHost, level: LevelRef, name: &str) {
         if accepted <= 0 {
             continue;
         }
-        if let Some(runtime) = LASERS.lock().unwrap().get_mut(name).and_then(|map| map.get_mut(&pos)) {
+        if let Some(lasers) = LASERS.lock().unwrap().get_mut(name)
+            && let Some(runtime) = lasers.lasers.get_mut(&pos)
+        {
             if runtime.battery == 0 && runtime.target.is_none() {
                 runtime.last_scan_time = i64::MIN;
                 runtime.level_has_updated = true;
             }
             runtime.battery = battery_from_nbt(&nbt).clamp(0, laser::BATTERY_CAPACITY);
             runtime.last_saved_battery = runtime.battery;
+            lasers.active.insert(pos);
         } else if let Some(tables) = TABLES.lock().unwrap().get_mut(name)
             && let Some(runtime) = tables.tables.get_mut(&pos)
         {
@@ -785,7 +812,7 @@ fn settle_mj(host: &dyn ServerHost, level: LevelRef, name: &str) {
 
 fn laser_battery_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
     let Some(name) = level.dimension().id(host) else { return 0 };
-    if let Some(battery) = LASERS.lock().unwrap().get(&name).and_then(|map| map.get(&pos)).map(|runtime| runtime.battery) {
+    if let Some(battery) = LASERS.lock().unwrap().get(&name).and_then(|map| map.lasers.get(&pos)).map(|runtime| runtime.battery) {
         return battery + pending_mj(host, level, &name, pos);
     }
     host.block_entity(level, pos)
@@ -1030,29 +1057,27 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
 }
 
 fn tick_lasers(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    let any_awake = {
-        let map = LASERS.lock().unwrap();
-        let Some(levels) = map.get(name) else { return };
-        levels.values().any(|runtime| {
-            !(runtime.battery <= 0
-                && runtime.target.is_none()
-                && !runtime.level_has_updated
-                && runtime.average.is_zero())
-        })
-    };
-    if !any_awake {
-        return;
-    }
-    let now = level.game_time(&*host).unwrap_or(0);
-    let Some(taken) = LASERS.lock().unwrap().remove(name) else { return };
-    let mut alive = BTreeMap::new();
-    for (pos, mut runtime) in taken {
-        if tick_one_laser(host, level, name, pos, &mut runtime, now) {
-            alive.insert(pos, runtime);
+    let active = {
+        let mut map = LASERS.lock().unwrap();
+        let Some(entry) = map.get_mut(name) else { return };
+        if entry.active.is_empty() {
+            return;
         }
-    }
-    if !alive.is_empty() {
-        LASERS.lock().unwrap().entry(name.to_owned()).or_default().extend(alive);
+        std::mem::take(&mut entry.active)
+    };
+    let now = level.game_time(&*host).unwrap_or(0);
+    for pos in active {
+        let runtime = LASERS.lock().unwrap().get_mut(name).and_then(|entry| entry.lasers.remove(&pos));
+        let Some(mut runtime) = runtime else { continue };
+        if !tick_one_laser(host, level, name, pos, &mut runtime, now) {
+            continue;
+        }
+        let mut map = LASERS.lock().unwrap();
+        let Some(entry) = map.get_mut(name) else { return };
+        if runtime.battery > 0 || runtime.target.is_some() || runtime.level_has_updated || !runtime.average.is_zero() {
+            entry.active.insert(pos);
+        }
+        entry.lasers.insert(pos, runtime);
     }
 }
 
@@ -1494,7 +1519,7 @@ impl MjHandler for LaserPort {
             .lock()
             .unwrap()
             .get(&name)
-            .is_some_and(|levels| levels.contains_key(&self.at.pos));
+            .is_some_and(|entry| entry.lasers.contains_key(&self.at.pos));
         if missing
             && let Some(nbt) = host.block_entity(self.at.level, self.at.pos).and_then(|entity| entity.data(host))
         {
@@ -1502,10 +1527,9 @@ impl MjHandler for LaserPort {
             LASERS
                 .lock()
                 .unwrap()
-                .entry(name.clone())
+                .entry(name)
                 .or_default()
-                .entry(self.at.pos)
-                .or_insert(runtime);
+                .load(self.at.pos, runtime);
         }
         let current = self.amount(host);
         deposit(host, &self.at, current, micro.min(laser::BATTERY_CAPACITY - current), true)
@@ -1638,7 +1662,7 @@ impl BlockEntityPart for LaserEntity {
         let Some(name) = level.dimension().id(&*host) else { return };
         let Some(nbt) = event.entity.data(&*host) else { return };
         let runtime = LaserRuntime::from_nbt(&nbt);
-        LASERS.lock().unwrap().entry(name).or_default().insert(pos, runtime);
+        LASERS.lock().unwrap().entry(name).or_default().load(pos, runtime);
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
@@ -1831,26 +1855,6 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     settle_mj(host, level, name);
-    let pending: Vec<Pos> = {
-        let mut set = PENDING_CHANGES.lock().unwrap();
-        let mine: Vec<Pos> = set.iter().filter(|(level_name, _)| level_name == name).map(|(_, pos)| *pos).collect();
-        for pos in &mine {
-            set.remove(&(name.to_owned(), *pos));
-        }
-        mine
-    };
-    if !pending.is_empty() {
-        let mut map = LASERS.lock().unwrap();
-        if let Some(lasers) = map.get_mut(name) {
-            for pos in pending {
-                for (laser_pos, runtime) in lasers.iter_mut() {
-                    if (0..3).all(|axis| (laser_pos[axis] - pos[axis]).abs() <= laser::TARGET_RANGE) {
-                        runtime.level_has_updated = true;
-                    }
-                }
-            }
-        }
-    }
     tick_lasers(host, level, name);
     tick_tables(host, level, name);
 }
@@ -1860,11 +1864,13 @@ pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
         if let Some(pending) = RECEIPTS.lock().unwrap().get_mut(name) {
             pending.remove(&pos);
         }
-        if Some(&old.block()) == LASER_KEY.get()
-            && let Some(lasers) = LASERS.lock().unwrap().get_mut(name)
-        {
-            lasers.remove(&pos);
+    }
+    if let Some(entry) = LASERS.lock().unwrap().get_mut(name) {
+        if old.block() != new.block() && Some(&old.block()) == LASER_KEY.get() {
+            entry.lasers.remove(&pos);
+            entry.active.remove(&pos);
         }
+        entry.changed(pos);
     }
     if let Some(table) = TABLE_KEY.get().copied()
         && old.block() == table
@@ -1878,7 +1884,6 @@ pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
             pending.remove(&pos);
         }
     }
-    PENDING_CHANGES.lock().unwrap().insert((name.to_owned(), pos));
 }
 
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
@@ -1886,7 +1891,8 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
         pending.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
     }
     if let Some(lasers) = LASERS.lock().unwrap().get_mut(name) {
-        lasers.retain(|pos, _| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+        lasers.lasers.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
+        lasers.active.retain(|pos| [pos[0] >> 4, pos[2] >> 4] != chunk);
     }
     if let Some(tables) = TABLES.lock().unwrap().get_mut(name) {
         tables.tables.retain(|pos, _| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
@@ -1902,7 +1908,6 @@ pub fn level_unloaded(name: &str) {
     TABLES.lock().unwrap().remove(name);
     PENDING_TABLES.lock().unwrap().remove(name);
     RECEIPTS.lock().unwrap().remove(name);
-    PENDING_CHANGES.lock().unwrap().retain(|(dimension, _)| dimension != name);
 }
 
 pub fn server_stopped() {
@@ -1910,7 +1915,6 @@ pub fn server_stopped() {
     TABLES.lock().unwrap().clear();
     PENDING_TABLES.lock().unwrap().clear();
     RECEIPTS.lock().unwrap().clear();
-    PENDING_CHANGES.lock().unwrap().clear();
     *RECIPES.lock().unwrap() = None;
 }
 
@@ -1949,7 +1953,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
         let Some(level) = host.level(&name) else { continue };
         let lasers = {
             let mut all = LASERS.lock().unwrap();
-            all.get_mut(&name).map(std::mem::take).unwrap_or_default()
+            all.get_mut(&name).map(|entry| std::mem::take(&mut entry.lasers)).unwrap_or_default()
         };
         let mut saved = BTreeMap::new();
         for (pos, mut runtime) in lasers {
@@ -1959,7 +1963,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
         let mut all = LASERS.lock().unwrap();
         let entry = all.entry(name).or_default();
         for (pos, runtime) in saved {
-            entry.insert(pos, runtime);
+            entry.lasers.insert(pos, runtime);
         }
     }
 }

@@ -1811,6 +1811,10 @@ def median(values):
 
 def perf(game, checks):
     world = game.new_world("perf")
+    for rule in ("random_tick_speed 0", "advance_weather false", "fire_spread_radius_around_player 0"):
+        answer = game.command(f"gamerule minecraft:{rule}")
+        if "Incorrect argument" in " ".join(answer):
+            raise SystemExit(f"invalid performance fixture rule {rule}: {answer}")
     game.command("weather clear 1000000")
     game.raw("options-set", "renderDistance", 8, timeout=20)
     game.raw("fill", -16, TOP - 1, -16, 40, TOP - 1, 40, "minecraft:stone", timeout=120)
