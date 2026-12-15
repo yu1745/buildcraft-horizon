@@ -97,7 +97,7 @@ def logistics(g,c):
     loaded=None
     for _ in range(90):
         g.wait(3)
-        if count(g,origin,item)==0 and base.cargo_of(g,rid).get('cobblestone')=='9':
+        if not loaded and count(g,origin,item)==0 and base.cargo_of(g,rid).get('cobblestone')=='9':
             loaded=base.robot_by_id(g,rid)
         if count(g,dest,item)==9:
             break
@@ -164,11 +164,15 @@ def processor(g,c):
     loaded=open_panel()
     c.that('关掉重开保留硬盘',installed(),loaded)
     g.raw('close')
+    power=g.bc('mj','push',*p,'up',50_000_000)
+    g.wait(3)
+    c.that('硬盘通电后面板进入工作状态','active=true' in g.block(p),(power,g.block(p)))
     g.quit()
     g.start()
     g.open_world(world)
     loaded=open_panel()
     c.that('新进程仍可见单个硬盘',installed() and count(g,p,disk)==1,loaded)
+    c.that('面板电量和工作状态重进后保留','active=true' in g.block(p),g.block(p))
     g.raw('close')
 
 
@@ -365,21 +369,31 @@ def dimension(g,c):
         for _ in range(25):
             g.wait(4)
             if g.status().get('dimension')=='minecraft:'+name:
-                return
+                g.hdb.loaded(300)
+                g.command(f'execute in minecraft:{name} run forceload add 0 0')
+                for _ in range(60):
+                    if g.bc('robot','loaded',*target)=='loaded=true':
+                        return
+                    g.wait(2)
+                raise AssertionError('目标区块未载入 '+name)
         raise AssertionError(g.status())
 
     def prepare(board,tool,block):
-        g.raw('fill',0,69,0,12,69,11,'minecraft:stone')
-        g.raw('fill',0,70,0,12,76,11,'minecraft:air')
+        dim=g.status()['dimension']
+        g.command(f'execute in {dim} run fill 0 69 0 12 69 11 minecraft:stone')
+        g.command(f'execute in {dim} run fill 0 70 0 12 76 11 minecraft:air')
         g.stand(1.5,70,8.5)
-        g.set(target,block)
+        g.command(f'execute in {dim} run setblock 9 71 7 {block}')
         rid,_=launch(g,station,board,tool)
+        c.that(board+' 目标与主站确实位于当前维度',g.block(target).startswith(block)
+               and base.station_info(g,station).get('state')=='linked',
+               (dim,g.block(target),g.raw('container',*chest),base.station_info(g,station),base.robot_list(g)))
         g.bc('robot','area',rid,2,70,1,11,73,9)
         for _ in range(50):
             g.wait(2)
             if ai(g,rid).get('work')=='9,71,7':
                 break
-        c.that(board+' 同坐标作业开始',ai(g,rid).get('work')=='9,71,7',ai(g,rid))
+        c.that(board+' 同坐标作业开始',ai(g,rid).get('work')=='9,71,7',(ai(g,rid),g.block(target),base.robot_list(g),g.raw('container',*chest)))
         return rid
 
     g.command('forceload add 0 0')
@@ -405,6 +419,7 @@ def dimension(g,c):
            g.block(target)=='minecraft:air' and base.station_info(g,station).get('state')=='linked',
            (first,second,g.raw('container',*chest),base.station_info(g,station)))
     g.command('forceload remove 0 0')
+    g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
 PARTS={'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
