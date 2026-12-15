@@ -1679,11 +1679,8 @@ impl BlockEntityPart for Entity {
                 }
             }
         }
-        for stack in event.entity.items.iter().flatten() {
-            if stack.count() > 0 {
-                event.drops.push(stack.clone());
-            }
-        }
+        // gui::register 已登记四个实槽，宿主会自动掉落其内容。
+        // 此处仅补充附件里的流体碎片，否则同一批物品会被结算两次。
     }
 
     fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
