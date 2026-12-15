@@ -325,6 +325,7 @@ impl Hooks for BuildCraft {
         robotics::server_stopped();
         builders::reset();
         builders::filler::planner::reset();
+        builders::replacer::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -377,12 +378,14 @@ impl Hooks for BuildCraft {
     fn player_container_open(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerOpenEvent<'_>) {
         if let Some(pos) = event.pos {
             builders::builder::container_opened(event.dimension, pos, event.player, event.menu);
+            builders::replacer::session(event.dimension, pos, event.player, event.menu, true);
         }
     }
 
     fn player_container_close(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerCloseEvent<'_>) {
         if let Some(pos) = event.pos {
             builders::builder::container_closed(event.dimension, pos, event.player, event.menu);
+            builders::replacer::session(event.dimension, pos, event.player, event.menu, false);
         }
     }
 

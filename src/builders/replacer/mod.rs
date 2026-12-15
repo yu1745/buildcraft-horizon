@@ -19,6 +19,39 @@ use crate::{
 };
 use mod_api::*;
 pub const BLOCK: &str = "buildcraftbuilders:replacer";
+// 预览缓存只保存打开期间的输入，物品组件为 Arc。重新打开必读现场。
+#[derive(Default)]
+struct Session {
+    players: Vec<u128>,
+    previous: Option<Vec<Option<ItemStack>>>,
+}
+use std::{
+    collections::BTreeMap,
+    sync::{LazyLock, Mutex},
+};
+static OPEN: LazyLock<Mutex<BTreeMap<(String, Pos), Session>>> = LazyLock::new(Default::default);
+pub fn session(dim: &str, at: Pos, player: u128, menu: &str, opened: bool) {
+    if menu != BLOCK {
+        return;
+    }
+    let mut list = OPEN.lock().unwrap();
+    let key = (dim.to_owned(), at);
+    if opened {
+        let session = list.entry(key).or_default();
+        session.previous = None;
+        if !session.players.contains(&player) {
+            session.players.push(player)
+        }
+    } else if let Some(session) = list.get_mut(&key) {
+        session.players.retain(|p| *p != player);
+        if session.players.is_empty() {
+            list.remove(&key);
+        }
+    }
+}
+pub fn reset() {
+    OPEN.lock().unwrap().clear()
+}
 const APPLY: Id = Id(1);
 const NAME: Id = Id(2);
 const NAME_START: usize = map::CELLS + 4;
@@ -81,8 +114,13 @@ fn edit_blueprint(
         return None;
     };
     let mut header = key.header.clone()?;
+    // 过大的快照不能在点击回调中一次性反序列化和重写。
+    let (_, size) = storage::content_info(h, &key.hash)?;
+    if snap::cells_of(size)? > 65536 {
+        return None;
+    }
     let mut bp = storage::get(h, &key)?;
-    if bp.kind != Kind::Blueprint {
+    if bp.kind != Kind::Blueprint || bp.palette.len() > 256 {
         return None;
     }
     let mut v = View {
@@ -238,7 +276,8 @@ fn update(h: &mut dyn ServerHost, at: Pos, entity: &mut ModBlockEntityView<'_>, 
     let v = if entity.items[0].is_some() {
         edit_blueprint(h, &mut entity.items, &name, apply)
     } else {
-        let entity=&mut **entity;let n = &entity.nbt;
+        let entity = &mut **entity;
+        let n = &entity.nbt;
         edit_world(h, l, at, n, &mut entity.items, apply)
     };
     entity.data = v.unwrap_or_default().pack();
@@ -343,30 +382,26 @@ impl BlockEntityPart for Entity {
             filler::attach(BLOCK, h, l, e.pos, &mut e.entity.nbt);
             *e.reply = BlockEntityTickReply::Changed;
         }
-        if !gui::menu::open_positions().contains(&e.pos) {
-            return;
-        }
-        gui::text::drain(h, e, &Panel);
-        let mut sig = Vec::new();
-        for s in &e.entity.items {
-            if let Some(stack) = s {
-                sig.extend(
-                    crate::inventory::nbt::stack_tag(h, stack)
-                        .to_network_bytes()
-                        .unwrap_or_default(),
-                )
-            } else {
-                sig.push(0)
+        let key = (h.dimension().to_owned(), e.pos);
+        let changed = {
+            let mut list = OPEN.lock().unwrap();
+            let Some(view) = list.get_mut(&key) else {
+                return;
+            };
+            let changed = view.previous.as_ref() != Some(&e.entity.items);
+            if changed {
+                view.previous = Some(e.entity.items.clone());
             }
-        }
-        let key = "ViewSignature".into();
-        if e.entity.data.len() != NAME_START + 64
-            || !matches!(e.entity.nbt.get(&key),Some(Tag::ByteArray(b)) if *b==sig)
-        {
-            e.entity.nbt.insert(key, Tag::ByteArray(sig));
+            changed
+        };
+        gui::text::drain(h, e, &Panel);
+        if changed {
             update(h, e.pos, &mut e.entity, false);
             *e.reply = BlockEntityTickReply::Changed;
         }
+    }
+    fn can_place_item(&self, e: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        (e.slot == 0).then(|| blueprint(e.stack))
     }
     fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
         (event.block == BLOCK).then(|| crate::gui::screen(&Panel))
