@@ -1,0 +1,78 @@
+#[path = "../src/factory/pump/logic.rs"]
+mod logic;
+use Cell::*;
+use logic::*;
+const OIL: &str = "buildcraftenergy:oil";
+#[test]
+fn shaft() {
+    let read = |p: P| match p {
+        [0, 6, 0] => Source(WATER),
+        [1, 5, 0] => Flow(OIL),
+        [0, 3, 0] | [1, 3, 0] | [0, 3, -1] | [0, 3, -2] | [2, 3, 0] => Source(OIL),
+        [0, 2, 0] => Solid,
+        [0, 1, 0] => Source("minecraft:lava"),
+        _ => Air,
+    };
+    let mut g = Graph::default();
+    g.begin([0, 8, 0], "minecraft:lava");
+    g.advance(-64, &read, |_| false);
+    assert!(g.ready);
+    assert_eq!(g.shaft, [0, 3, 0]);
+    assert_eq!(g.fluid, OIL);
+    assert_eq!(
+        g.sources,
+        [[0, 3, 0], [0, 3, -1], [1, 3, 0], [0, 3, -2], [2, 3, 0]]
+    );
+    assert!(!g.connected([2, 3, 0], &|p| if p == [1, 3, 0] { Air } else { read(p) }));
+}
+#[test]
+fn range() {
+    let mut g = Graph::default();
+    g.begin([0, 1, 0], "");
+    let read = |[x, y, z]: P| {
+        if y == 0 && z == 0 && x >= 0 {
+            Source(OIL)
+        } else {
+            Solid
+        }
+    };
+    g.advance(-64, &read, |_| false);
+    assert_eq!(g.sources.len(), 65);
+    assert_eq!(g.sources.last(), Some(&[64, 0, 0]));
+    assert!(!inside([0; 3], [64, 1, 0]));
+}
+#[test]
+fn water() {
+    for floor in [Air, Solid, Flow(WATER)] {
+        let read = |p: P| match p {
+            [0, -1, 0] => floor,
+            [0, 0, -1] | [1, 0, 0] => Source(WATER),
+            _ => Air,
+        };
+        assert_eq!(renewable([0; 3], &read), floor != Air)
+    }
+    assert!(!renewable([0; 3], &|p| if p[0] == 0 && p[2] == 0 {
+        Source(WATER)
+    } else {
+        Solid
+    }));
+}
+#[test]
+fn energy() {
+    let mut s = State {
+        target: Some([10, -21, 33]),
+        len: 7,
+        ..State::default()
+    };
+    assert_eq!(s.receive(50, 6), 6);
+    assert!(!s.work(10));
+    assert_eq!(s.progress, 6);
+    assert_eq!(s, State::unpack(&s.pack()));
+    assert_eq!(s.receive(50, 100), 50);
+    assert!(s.work(10));
+    s.finish();
+    assert_eq!((s.energy, s.paid, s.progress, s.received), (46, 10, 0, 56));
+    assert_eq!(State::unpack(&[9]), State::default());
+    assert_eq!(ease(0., 7.), 1.);
+    assert_eq!(ease(6.999, 7.), 7.);
+}

@@ -1,112 +1,422 @@
-use super::hot::{self,MINERS};
-use crate::{energy::MjHandler,fluid::store::{self,GameStack,MachineSpec,TankSpec},util::Pos};
+mod click;
+pub use click::click;
+pub mod logic;
+pub mod render;
+use super::hot::{self, MINERS};
+use crate::{
+    energy::MjHandler,
+    fluid::store::{self, GameStack, MachineSpec, TankSpec},
+    util::Pos,
+};
+pub(super) use logic::{Cell, Fluid, Graph, State, WATER, near, renewable};
 use mod_api::*;
-use std::{collections::BTreeMap,sync::{LazyLock,Mutex,OnceLock}};
-const PUMP:&str="buildcraftfactory:pump";
-const TUBE:&str="buildcraftfactory:tube";
-const AIR:&str="minecraft:air";
-const WATER:&str="minecraft:water";
-static KEYS:OnceLock<[BlockKey;3]>=OnceLock::new();
-#[derive(Clone,Default,PartialEq)]
-pub(super) struct State {energy:i64,progress:i64,len:i32}
-pub(super) static STATE:AttachmentType<State>=AttachmentType{
-namespace:"buildcraftfactory",name:"miner_state",default:State::default,copy_on_death:false,sync:false,
-codec:Some(AttachmentCodec{encode:|s|Ok(Compound::from([("Work".into(),Tag::LongArray(vec![s.energy,s.progress,s.len as i64]))])),decode:|d|{
-let mut s=State::default();if let Some(Tag::LongArray(v))=d.get(&"Work".into()) && let [e,p,l]=v[..]{s.energy=e;s.progress=p;s.len=l as i32;}Ok(s)}})};
+use std::{
+    collections::BTreeMap,
+    sync::{LazyLock, Mutex, OnceLock},
+};
+const PUMP: &str = "buildcraftfactory:pump";
+const TUBE: &str = "buildcraftfactory:tube";
+const AIR: &str = "minecraft:air";
+
+static KEYS: OnceLock<[BlockKey; 3]> = OnceLock::new();
+pub(super) static STATE: AttachmentType<State> = AttachmentType {
+    namespace: "buildcraftfactory",
+    name: "miner_state",
+    default: State::default,
+    copy_on_death: false,
+    sync: false,
+    codec: Some(AttachmentCodec {
+        encode: |s| Ok(Compound::from([("Work".into(), Tag::LongArray(s.pack()))])),
+        decode: |d| {
+            Ok(match d.get(&"Work".into()) {
+                Some(Tag::LongArray(v)) => State::unpack(v),
+                _ => State::default(),
+            })
+        },
+    }),
+};
 struct Receiver(Pos);
 impl MjHandler for Receiver {
-fn amount(&self,h:&mut dyn ServerHost)->i64{MINERS.read(h,self.0).energy}
-fn capacity(&self,_:&mut dyn ServerHost)->i64{50_000_000}
-fn pulsed(&self)->bool{true}
-fn insert(&self,h:&mut dyn ServerHost,_:&Transaction,n:i64)->i64{
-let mut s=(*MINERS.read(h,self.0)).clone();
-let got=n.min(self.capacity(h)-s.energy).max(0);
-s.energy+=got;
-if got>0 && MINERS.external(h,self.0,s).is_some(){got}else{0}
-}
+    fn amount(&self, h: &mut dyn ServerHost) -> i64 {
+        MINERS.read(h, self.0).energy
+    }
+    fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
+        50_000_000
+    }
+    fn pulsed(&self) -> bool {
+        true
+    }
+    fn insert(&self, h: &mut dyn ServerHost, _: &Transaction, n: i64) -> i64 {
+        let mut s = (*MINERS.read(h, self.0)).clone();
+        let got = s.receive(self.capacity(h), n);
+        if got > 0 && MINERS.external(h, self.0, s).is_some() {
+            got
+        } else {
+            0
+        }
+    }
 }
 #[derive(Default)]
-struct Job{checked:bool}
-type Jobs=BTreeMap<Pos,Job>;
-static JOBS:LazyLock<Mutex<BTreeMap<String,Jobs>>>=LazyLock::new(Default::default);
-fn add(name:&str,p:Pos){JOBS.lock().unwrap().entry(name.into()).or_default().entry(p).or_default();}
+struct Job {
+    graph: Graph,
+    started: bool,
+    retry: i64,
+    visual: Option<(i32, i32)>,
+    trace: std::collections::VecDeque<(i64, Pos)>,
+}
+type Jobs = BTreeMap<Pos, Job>;
+static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<Pos>>>> = LazyLock::new(Default::default);
+static JOBS: LazyLock<Mutex<BTreeMap<String, Jobs>>> = LazyLock::new(Default::default);
+fn add(name: &str, p: Pos) {
+    JOBS.lock()
+        .unwrap()
+        .entry(name.into())
+        .or_default()
+        .entry(p)
+        .or_default();
+}
 struct Entity;
 #[mod_api::horizon_part]
-impl BlockPart for Entity{}
+impl BlockPart for Entity {}
 #[mod_api::horizon_part]
-impl BlockEntityPart for Entity{
-fn block_entity_on_load(&self,side:HostSide<'_>,e:&mut BlockEntityOnLoadEvent){
-if let HostSide::Server(h)=side && let Some(p)=e.entity.position(h) && let Some(name)=e.entity.level(h).and_then(|l|l.dimension().id(h)){
-hot::restore(h,e.entity,p);add(&name,p);
-}}
-fn block_entity_render_bounding_box(&self,_:&dyn ClientHost,e:&mut BlockEntityRenderBoundingBoxEvent<'_>){e.bounds[3..].fill(f32::INFINITY);}
+impl BlockEntityPart for Entity {
+    fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
+        if let HostSide::Server(h) = side
+            && let Some(p) = e.entity.position(h)
+            && let Some(name) = e.entity.level(h).and_then(|l| l.dimension().id(h))
+        {
+            hot::miner_restore(h, e.entity, p);
+            add(&name, p);
+        }
+    }
+    fn block_entity_submit(&self, _: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        render::submit(e);
+    }
+    fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut n = Compound::new();
+        for key in ["Len", "Power"] {
+            if let Some(v) = e.entity.nbt.get(&key.into()) {
+                n.insert(key.into(), v.clone());
+            }
+        }
+        (!n.is_empty()).then_some(n)
+    }
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        e.bounds[3..].fill(f32::INFINITY);
+    }
 }
-pub fn register(r:&mut dyn Registrar)->Result<(),String>{
-let b=r.block_key(PUMP);
-let _=KEYS.set([b,r.block_key(TUBE),r.block_key(WATER)]);
-let k=r.block_entity_type("pump").blocks(&[PUMP]).build();
-r.block_entity_part(&k,Entity).map_err(|e|format!("{e:?}"))?;
-store::declare(r,k,b,MachineSpec::new(vec![TankSpec::new("tank",16000).io(false,true)]));
-r.block_capability(&crate::energy::MJ,&b,|_,at,_,_|Some(Box::new(Receiver(at.pos)) as Box<dyn MjHandler>));
-Ok(())
+pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    let b = r.block_key(PUMP);
+    let _ = KEYS.set([b, r.block_key(TUBE), r.block_key(AIR)]);
+    let mut fluids = vec![
+        (r.block_key(WATER), WATER),
+        (r.block_key("minecraft:lava"), "minecraft:lava"),
+    ];
+    for f in crate::fluid::table::FLUIDS {
+        let id: Fluid = Box::leak(f.id().into_boxed_str());
+        fluids.push((r.block_key(id), id));
+    }
+    let _ = FLUIDS_BY_BLOCK.set(fluids);
+    let k = r.block_entity_type("pump").blocks(&[PUMP]).build();
+    r.block_entity_part(&k, Entity)
+        .map_err(|e| format!("{e:?}"))?;
+    store::declare(
+        r,
+        k,
+        b,
+        MachineSpec::new(vec![TankSpec::new("tank", 16000).io(false, true)]),
+    );
+    r.block_capability(&crate::energy::MJ, &b, |_, at, _, _| {
+        Some(Box::new(Receiver(at.pos)) as Box<dyn MjHandler>)
+    });
+    Ok(())
 }
-pub fn changed(name:&str,p:Pos,old:BlockState,new:BlockState){
-let Some(&[b,_,_])=KEYS.get() else{return};
-if old.block()==new.block(){return}
-if old.block()==b{hot::miner_removed(name,p);if let Some(m)=JOBS.lock().unwrap().get_mut(name){m.remove(&p);}}
-if new.block()==b{add(name,p)}
+pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
+    let Some(&[b, _, _]) = KEYS.get() else { return };
+    if old.block() == new.block() {
+        return;
+    }
+    if old.block() == b {
+        hot::miner_removed(name, p);
+        CLEANUP
+            .lock()
+            .unwrap()
+            .entry(name.into())
+            .or_default()
+            .push(p);
+        if let Some(m) = JOBS.lock().unwrap().get_mut(name) {
+            m.remove(&p);
+        }
+    }
+    if new.block() == b {
+        add(name, p)
+    }
 }
-pub fn forget(name:Option<&str>,c:Option<[i32;2]>){
-hot::miner_forget(name,c);
-let mut all=JOBS.lock().unwrap();
-let Some(n)=name else{all.clear();return};
-let Some(c)=c else{all.remove(n);return};
-if let Some(m)=all.get_mut(n){m.retain(|p,_|[p[0]>>4,p[2]>>4]!=c);}
+pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
+    hot::miner_forget(name, c);
+    let mut cleanup = CLEANUP.lock().unwrap();
+    match name {
+        None => cleanup.clear(),
+        Some(n) => {
+            if let Some(v) = cleanup.get_mut(n) {
+                v.retain(|p| c.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]))
+            }
+        }
+    }
+    let mut all = JOBS.lock().unwrap();
+    let Some(n) = name else {
+        all.clear();
+        return;
+    };
+    let Some(c) = c else {
+        all.remove(n);
+        return;
+    };
+    if let Some(m) = all.get_mut(n) {
+        m.retain(|p, _| [p[0] >> 4, p[2] >> 4] != c);
+    }
 }
-fn set(h:&mut dyn ServerHost,l:LevelRef,p:Pos,id:&str)->bool{
-let Some(s)=crate::builders::place::resolve_state(h,id) else{return false};
-l.set_block(h,p,s,BlockUpdateFlags::CLIENTS|BlockUpdateFlags::NEIGHBORS|BlockUpdateFlags::SUPPRESS_DROPS).unwrap_or(false)
+fn set(h: &mut dyn ServerHost, l: LevelRef, p: Pos, id: &str) -> bool {
+    let Some(s) = crate::builders::place::resolve_state(h, id) else {
+        return false;
+    };
+    l.set_block(
+        h,
+        p,
+        s,
+        BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::SUPPRESS_DROPS,
+    )
+    .unwrap_or(false)
 }
-const DIR:[Pos;6]=[[0,-1,0],[0,1,0],[0,0,-1],[0,0,1],[-1,0,0],[1,0,0]];
-fn near(p:Pos,i:usize)->Pos{std::array::from_fn(|a|p[a]+DIR[i][a])}
-fn push(h:&mut dyn ServerHost,l:LevelRef,p:Pos){
-let Some(from)=l.capability(h,&FLUIDS,p,None) else{return};
-for i in 0..6{
-let n=from.amount(h,0);if n==0{break}
-if let Some(to)=l.capability(h,&FLUIDS,near(p,i),Some(Direction::ALL[i^1])){
-let _=h.transaction(|h,tx|move_resources(h,&from,&to,|_|true,n,tx));
+static FLUIDS_BY_BLOCK: OnceLock<Vec<(BlockKey, Fluid)>> = OnceLock::new();
+fn cell(h: &dyn ServerHost, l: LevelRef, p: Pos) -> Cell {
+    if !l.is_loaded(h, p) {
+        return Cell::Missing;
+    }
+    let Some(st) = l.block_state(h, p) else {
+        return Cell::Missing;
+    };
+    let b = st.block();
+    let keys = KEYS.get().unwrap();
+    if b == keys[1] {
+        return Cell::Tube;
+    }
+    if b == keys[2] {
+        return Cell::Air;
+    }
+    if let Some(&(_, f)) = FLUIDS_BY_BLOCK
+        .get()
+        .unwrap()
+        .iter()
+        .find(|(key, _)| *key == b)
+    {
+        return if st
+            .property(&h.block_states(), "level")
+            .ok()
+            .flatten()
+            .is_some_and(|s| s != "0")
+        {
+            Cell::Flow(f)
+        } else {
+            Cell::Source(f)
+        };
+    }
+    if h.block_states().replaceable(st) == Some(true) {
+        Cell::Soft
+    } else {
+        Cell::Solid
+    }
 }
+fn resize(h: &mut dyn ServerHost, l: LevelRef, p: Pos, s: &mut State, len: i32) -> bool {
+    let old = s.len;
+    for depth in len.max(1)..old {
+        let q = [p[0], p[1] - depth, p[2]];
+        if cell(h, l, q) == Cell::Tube {
+            set(h, l, q, AIR);
+        }
+    }
+    for depth in old.max(1)..len {
+        let q = [p[0], p[1] - depth, p[2]];
+        let c = cell(h, l, q);
+        if !c.pass() || (c != Cell::Tube && !set(h, l, q, TUBE)) {
+            s.len = depth - 1;
+            return false;
+        }
+    }
+    s.len = len;
+    true
 }
+fn stack(h: &mut dyn ServerHost, p: Pos) -> Option<GameStack> {
+    hot::TANKS
+        .read(h, p)
+        .tanks
+        .first()
+        .and_then(|(_, v)| v.clone())
 }
-fn step(h:&mut dyn ServerHost,l:LevelRef,p:Pos,j:&mut Job,s:&mut State){
-let [_,tube,water]=*KEYS.get().unwrap();
-let mut q=near(p,0);
-while q[1]>=p[1]-16{
-let Some(st)=l.block_state(h,q) else{return};
-if st.block()==water{
-if !j.checked{
-for y in q[1]+1..p[1]{set(h,l,[p[0],y,p[2]],TUBE);}
-s.len=p[1]-q[1];j.checked=true;
+fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State, time: i64) {
+    let held = stack(h, p);
+    if j.graph.ready && j.graph.sources.is_empty() && time < j.retry && held.is_none() {
+        return;
+    }
+    let amount = held.as_ref().map_or(0, |v| v.amount);
+    let g = &mut j.graph;
+    if !j.started || (g.ready && g.sources.is_empty() && time >= j.retry) {
+        let previous = held
+            .as_ref()
+            .and_then(|v| {
+                FLUIDS_BY_BLOCK
+                    .get()?
+                    .iter()
+                    .find(|(_, id)| *id == v.fluid.0)
+                    .map(|a| a.1)
+            })
+            .unwrap_or(g.fluid);
+        g.begin(p, previous);
+        j.started = true;
+        j.retry = time + 30;
+    }
+    if !g.ready {
+        let bottom = l.height(h).unwrap_or((-64, 384)).0;
+        g.advance(bottom, &|q| cell(h, l, q), crate::fluid::table::is_gas);
+    }
+    let mut produced = false;
+    if g.ready {
+        s.target = g.sources.last().copied();
+        let len = if s.target.is_some() {
+            p[1] - g.shaft[1]
+        } else {
+            0
+        };
+        if resize(h, l, p, s, len)
+            && amount <= 8000
+            && let Some(q) = s.target
+            && l.is_loaded(h, q)
+            && s.work(10_000_000)
+        {
+            let read = |q| cell(h, l, q);
+            if read(q) != Cell::Source(g.fluid) || !g.connected(q, &read) {
+                g.sources.pop();
+            } else if held.as_ref().is_none_or(|v| v.fluid.0 == g.fluid) {
+                let keep = g.infinite && g.fluid == WATER && renewable(q, &read);
+                if keep || set(h, l, q, AIR) {
+                    let liquid = GameStack {
+                        fluid: store::FluidId::new(g.fluid),
+                        amount: amount + 1000,
+                        components: None,
+                    };
+                    store::produced(
+                        h,
+                        p,
+                        store::Stored {
+                            tanks: vec![("tank".into(), Some(liquid))],
+                        },
+                    );
+                    produced = true;
+                    s.finish();
+                    if j.trace.len() == 16 {
+                        j.trace.pop_front();
+                    }
+                    j.trace.push_back((time, q));
+                    if !keep {
+                        g.sources.pop();
+                    }
+                }
+            } else if time >= j.retry {
+                j.started = false;
+            }
+            s.target = g.sources.last().copied();
+            if s.target.is_none() {
+                resize(h, l, p, s, 0);
+            }
+        }
+    }
+    if produced || held.is_some() {
+        crate::fluid::util::push_around(h, l, p, 16000);
+    }
 }
-if s.energy>=10_000_000 && set(h,l,q,AIR){
-s.energy-=10_000_000;
-store::produced(h,p,store::Stored{tanks:vec![("tank".into(),Some(GameStack{fluid:store::FluidId::new(WATER),amount:1000,components:None}))]});
+pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
+    let remove = CLEANUP.lock().unwrap().remove(name).unwrap_or_default();
+    for mut p in remove {
+        for _ in 0..384 {
+            p = near(p, 0);
+            if cell(h, l, p) != Cell::Tube || !set(h, l, p, AIR) {
+                break;
+            }
+        }
+    }
+    let Some(mut jobs) = JOBS.lock().unwrap().remove(name) else {
+        return;
+    };
+    let time = l.game_time(h).unwrap_or(0);
+    hot::miner_save(h, false);
+    for (&p, j) in &mut jobs {
+        let before = MINERS.read(h, p);
+        let mut s = (*before).clone();
+        if crate::util::property(h, l, p, "redstone_module").as_deref() == Some("true")
+            && !l.has_neighbor_signal(h, p)
+        {
+            continue;
+        }
+        step(h, l, p, j, &mut s, time);
+        let key = (s.len, (s.energy * 15 / 50_000_000) as i32);
+        if j.visual != Some(key)
+            && (time % 10 == 0 || j.visual.map(|v| v.0) != Some(s.len))
+            && let Some(be) = h.block_entity(l, p)
+        {
+            let n = Compound::from([
+                ("Len".into(), Tag::Int(key.0)),
+                ("Power".into(), Tag::Int(key.1)),
+            ]);
+            if be.merge_data(h, n) == Ok(true) {
+                j.visual = Some(key);
+            }
+        }
+        if s != *before {
+            MINERS.put(h.dimension(), p, s);
+        }
+    }
+    let flush = l.game_time(h).unwrap_or(0) % 20 == 0;
+    hot::miner_save(h, flush);
+    if !jobs.is_empty() {
+        JOBS.lock()
+            .unwrap()
+            .entry(name.into())
+            .or_default()
+            .append(&mut jobs);
+    }
 }
-break
-}
-if st.block()!=tube && Some(st.block())!=h.block_key(AIR){break}
-q=near(q,0)
-}
-if !hot::TANKS.read(h,p).tanks.is_empty(){push(h,l,p)}
-}
-pub fn tick(h:&mut dyn ServerHost,l:LevelRef,name:&str){
-let Some(mut jobs)=JOBS.lock().unwrap().remove(name) else{return};
-hot::miner_save(h,false);
-for (&p,j) in &mut jobs{
-let before=MINERS.read(h,p);
-let mut s=(*before).clone();step(h,l,p,j,&mut s);
-if s!=*before{MINERS.put(h.dimension(),p,s);}
-}
-let flush=l.game_time(h).unwrap_or(0)%20==0;hot::miner_save(h,flush);
-if !jobs.is_empty(){JOBS.lock().unwrap().entry(name.into()).or_default().append(&mut jobs);}
+pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
+    let l = h.level(h.dimension()).ok_or("维度")?;
+    if l.block(h, p) != KEYS.get().map(|k| k[0]) {
+        return Err("未找到机器".into());
+    }
+    let s = MINERS.read(h, p);
+    let [x, y, z] = s.target.unwrap_or(p);
+    let trace = JOBS
+        .lock()
+        .unwrap()
+        .get(h.dimension())
+        .and_then(|m| m.get(&p))
+        .map(|j| {
+            j.trace
+                .iter()
+                .map(|(t, [x, y, z])| format!("{t}:{x},{y},{z}"))
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default();
+    Ok(format!(
+        "energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} trace={trace}",
+        s.energy,
+        s.progress,
+        s.paid,
+        s.received,
+        s.operations,
+        s.len,
+        l.game_time(h).unwrap_or(0)
+    ))
 }

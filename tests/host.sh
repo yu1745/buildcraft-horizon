@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|gate|robotics|bake|wp17
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|gate|robotics|bake|wp15|wp17
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -89,6 +89,10 @@ silicon() {
 }
 
 # The distiller and heat exchanger rules (wp17).
+wp15() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp15.rs" -o "$out/wp15-tests"
+    "$out/wp15-tests"
+}
 wp17() {
     rustc "$rustc" --edition 2024 --test "$root/tests/wp17.rs" -o "$out/wp17-tests"
     "$out/wp17-tests"
@@ -118,7 +122,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp17) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp15|wp17) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -143,5 +147,6 @@ else
     robotics
     builders
     bake
+    wp15
     wp17
 fi

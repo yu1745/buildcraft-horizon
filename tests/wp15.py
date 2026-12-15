@@ -13,11 +13,11 @@ WATER = 'minecraft:water'
 AIR = 'minecraft:air'
 
 
-def power(g, p):
+def power(g, p, index=1):
     x,y,z = p
     engine = x,y,z+1
     g.set(engine, api.ENGINE+'[type=creative,facing=north]')
-    g.command(f'data merge block {x} {y} {z+1} {{CurrentOutputIndex:1}}')
+    g.command(f'data merge block {x} {y} {z+1} {{CurrentOutputIndex:{index}}}')
     g.set((x,y-1,z+1),'minecraft:redstone_block')
     return engine
 
@@ -44,7 +44,86 @@ def smoke(g,c):
     c.that('引擎付出等于余电加一桶做功',mj and eng['pushed']==mj[0]+10_000_000,(eng,mj))
 
 
-RUN={'smoke':smoke}
+def miner(g,p):
+    import re
+    fields=dict(re.findall(r'(\w+)=([^ ]*)',g.bc('miner',*p)))
+    trace=fields.pop('trace','')
+    target=tuple(map(int,fields.pop('target').split(',')))
+    rows=[tuple(map(int,row.replace(':',',').split(','))) for row in trace.split('/') if row]
+    return dict({k:int(v) for k,v in fields.items()},target=target,trace=rows)
+
+
+def scene(g,name,at,point):
+    g.camera(at,point)
+    g.shot(name+'.png')
+    g.camera_off()
+
+
+def pump(g,c):
+    import wp10
+    g.new_world('wp15-pump')
+    oil='buildcraftenergy:oil'
+    p=(4,70,4)
+    t=(5,70,4)
+    g.raw('fill',2,64,1,7,65,6,'minecraft:stone')
+    # 北支短、东支长，北支端点再向上。西侧水比井心高，不能抢走原油的优先级。
+    oil_cells=[(4,64,4),(4,64,3),(5,64,4),(4,64,2),(6,64,4),(4,65,2)]
+    for q in oil_cells:
+        g.set(q,oil)
+    g.set((4,65,4),AIR)
+    g.set((3,65,4),WATER)
+    g.set(t,TANK)
+    g.set(p,PUMP)
+    g.wait(36)
+    scene(g,'pump-long',(9,68,0),(4.5,67.5,4.5))
+    before=miner(g,p)
+    c.that('油优先且管长六格',before['len']==6 and before['target']==oil_cells[-1],before)
+    e=power(g,p,8)
+    g.wait(70)
+    g.set((4,69,5),AIR)
+    g.wait(20)
+    after=miner(g,p)
+    got=[row[1:] for row in after['trace']]
+    for i,q in enumerate(reversed(oil_cells)):
+        c.that(f'第{i+1}桶原油来自{q}',got[i:i+1]==[q],got)
+    times=[row[0] for row in after['trace']]
+    c.that('首个满电周期连续五刻每刻一桶',len(times)>=5 and times[:5]==list(range(times[0],times[0]+5)),times)
+    tank=info(g,t)
+    c.that('油入相邻罐',tank.get('fluid')==oil and tank.get('amount')==6000,tank)
+    c.that('高处水最后抽取',got[6:]==[(3,65,4)],got)
+    c.that('水未混入油罐',api.contents(g,p)[0]['tank']==(WATER,1000,16000))
+    c.that('真实引擎供能全部入账',api.engine(g,e)['pushed']==after['received']==after['energy']+after['progress']+after['paid'] and after['paid']==70_000_000,after)
+    c.that('结束后收管',after['len']==0 and g.block((4,68,4))==AIR)
+    # 独立熔岩经金流体管送往储罐
+    p=(9,66,8)
+    q=(9,64,8)
+    pipe=(10,66,8)
+    t=(11,66,8)
+    g.raw('fill',8,64,7,10,64,9,'minecraft:stone')
+    g.set(q,'minecraft:lava')
+    g.set(t,TANK)
+    g.set(pipe,wp10.pipe('gold_fluid'))
+    g.set(p,PUMP)
+    g.wait(32)
+    scene(g,'pump-short',(6,67,5),(9.5,65.5,8.5))
+    power(g,p,8)
+    g.wait(65)
+    amount=info(g,t)
+    left=wp10.probe(g,pipe)
+    c.that('熔岩经流体管送达且无残留',amount.get('fluid')=='minecraft:lava' and amount.get('amount')==1000 and left.get('total')==0 and api.contents(g,p)[0]['tank'][1]==0 and g.block(q)==AIR,(amount,left))
+    # 四源方池的井口本身满足再生条件
+    g.raw('fill',-3,64,6,0,64,9,'minecraft:stone')
+    g.raw('fill',-2,64,7,-1,64,8,WATER)
+    r=(-2,67,7)
+    g.set(r,PUMP)
+    power(g,r,8)
+    g.wait(60)
+    c.that('超过半罐才停，水源保留',api.contents(g,r)[0]['tank']==(WATER,9000,16000) and g.block((-2,64,7)).startswith(WATER) and miner(g,r)['operations']==9,miner(g,r))
+    g.set(r,AIR)
+    c.that('拆机收连续管',all(g.block((-2,y,7))==AIR for y in (65,66)))
+
+
+RUN={'smoke':smoke,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')

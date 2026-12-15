@@ -174,6 +174,7 @@ impl Hooks for BuildCraft {
                 if matches!(robotics::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(factory::pump::click(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -196,6 +197,7 @@ impl Hooks for BuildCraft {
                 if matches!(robotics::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(factory::pump::click(HostSide::Server(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -315,7 +317,7 @@ impl Hooks for BuildCraft {
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
-        factory::hot::miner_save(host,true);
+        factory::hot::miner_stop(host);
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);
@@ -354,6 +356,7 @@ impl Hooks for BuildCraft {
         robotics::client_reset();
         energy::client_reset();
         factory::client_level();
+        factory::pump::render::forget(None);
         builders::library::client_reset();
         builders::ghost::client_reset();
         builders::builder_gui::client_reset();
@@ -382,6 +385,7 @@ impl Hooks for BuildCraft {
         fluid::client_level();
         core::marker::client_reset();
         factory::client_level();
+        factory::pump::render::forget(None);
         robotics::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
@@ -471,6 +475,7 @@ impl Hooks for BuildCraft {
         gui::tick(host);
         fluid::client_tick_post(host);
         factory::client_tick(host);
+        factory::pump::render::tick();
         robotics::client_tick(host);
         builders::client_tick(host);
     }
@@ -496,6 +501,7 @@ impl Hooks for BuildCraft {
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         builders::ghost::forget_chunk(event.chunk);
         factory::client_chunk_unloaded(event.chunk);
+        factory::pump::render::forget(Some(event.chunk));
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));

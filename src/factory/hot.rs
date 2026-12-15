@@ -280,7 +280,63 @@ pub(super) fn restore(host: &mut dyn ServerHost, entity: BlockEntityRef, pos: Po
 }
 
 // WP15 单独管理工作进度，流体仍由共用 TANKS 对账。
-pub(super) static MINERS:Table<super::pump::State>=Table::new(&super::pump::STATE);
-pub(super) fn miner_removed(name:&str,p:Pos){ MINERS.remove(name,p); TANKS.remove(name,p); }
-pub(super) fn miner_forget(name:Option<&str>,c:Option<[i32;2]>){ MINERS.forget(name,c); }
-pub(crate) fn miner_save(h:&mut dyn ServerHost,flush:bool){ let name=h.dimension(); MINERS.settle(h,name,flush); }
+pub(super) static MINERS: Table<super::pump::State> = Table::new(&super::pump::STATE);
+pub(super) fn miner_removed(name: &str, p: Pos) {
+    MINERS.remove(name, p);
+    TANKS.remove(name, p);
+}
+pub(super) fn miner_forget(name: Option<&str>, c: Option<[i32; 2]>) {
+    MINERS.forget(name, c);
+}
+pub(crate) fn miner_save(h: &mut dyn ServerHost, flush: bool) {
+    let name = h.dimension();
+    MINERS.settle(h, name, flush);
+}
+pub(crate) fn miner_stop(h: &mut dyn ServerHost) {
+    miner_save(h, true);
+    let mut pending = Backups::new();
+    MINERS.collect(h.dimension(), &mut pending);
+    for ((dim, pos @ [x, y, z]), nbt) in pending {
+        let Some(level) = h.level(dim) else { continue };
+        if h.block_entity(level, pos).is_none() {
+            continue;
+        }
+        let Ok(bytes) = Tag::Compound(nbt).to_network_bytes() else {
+            continue;
+        };
+        let mut command =
+            format!("execute in {dim} run data merge block {x} {y} {z} {{BcMinerStop:[B;");
+        for (i, b) in bytes.iter().enumerate() {
+            if i > 0 {
+                command.push(',');
+            }
+            let _ = write!(command, "{}b", *b as i8);
+        }
+        command.push_str("]}");
+        let ok = h.commands().run_command(&command);
+        crate::util::log(h, format_args!("WP15 停服写回 {dim} {pos:?} 成功={ok}"));
+    }
+}
+pub(super) fn miner_restore(h: &mut dyn ServerHost, e: BlockEntityRef, p: Pos) {
+    restore(h, e, p);
+    let Some(n) = e.data(h) else { return };
+    let Some(Tag::ByteArray(b)) = n.get(&"BcMinerStop".into()) else {
+        return;
+    };
+    let Ok((Tag::Compound(backup), used)) = Tag::from_network_bytes(b, Some(65536)) else {
+        return;
+    };
+    if used != b.len() {
+        return;
+    }
+    let ok = h
+        .transaction(|h, _| -> Result<(), ()> {
+            MINERS.restore(h, p, &backup)?;
+            if e.merge_data(h, Compound::from([("BcMinerStop".into(), Tag::Byte(0))])) != Ok(true) {
+                return Err(());
+            }
+            Ok(())
+        })
+        .is_ok();
+    crate::util::log(h, format_args!("WP15 恢复 {p:?} 成功={ok}"));
+}
