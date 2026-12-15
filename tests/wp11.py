@@ -1216,7 +1216,10 @@ def part_perf(game, checks):
     game.wait(40)
     stats = game.bc("ppipe", "stats")
     idle = windows()
-    idle_ms = idle["median_ms"]
+    # The mainline already costs ~0.1 ms/tick with nothing placed (entity hooks, mob_despawn); the
+    # idle gate is the pipes' own share: each window minus the same-world empty baseline.
+    deltas = sorted(i - b for i, b in zip(idle["values"], baseline["values"]))
+    idle_ms = deltas[len(deltas) // 2]
     checks.that("perf.idle_200_under_0_1ms", idle_ms <= 0.1 and "pipes=200 awake=0 " in stats,
                 {"stats": stats, "median_ms": idle_ms, "values": idle["values"], "baseline": baseline["values"]})
     for pos in isolated[:200]:
