@@ -117,6 +117,103 @@ def persist(g):
     g.wait(210)
     assert stacks(g,EAST)==[(STICK,8)] and stacks(g,WEST)==[]
 
+C='buildcraftfactory:chute'
+LOCK=(2,64,1)
+BELOW=(2,63,2)
+
+def chute(g):
+    g.set(LOCK,'minecraft:redstone_block')
+    g.set(P,C+'[facing=up]')
+    g.set(BELOW,'minecraft:chest')
+    g.set(EAST,'minecraft:barrel')
+    open_menu(g,P)
+    g.give(STICK,1,False)
+    slot=base.slot_of(g,STICK)
+    g.raw('click-slot',slot)
+    g.wait(2)
+    g.raw('click-at',365,136)
+    g.wait(3)
+    g.raw('click-slot',slot)
+    g.shot('filter.png')
+    g.raw('close')
+    for item,n in [(PLANK,2),(STICK,7),('minecraft:coal',3)]:
+        g.raw('container',*P,item,n)
+    g.wait(12)
+    assert stacks(g,P)==[(PLANK,2),(STICK,7),('minecraft:coal',3)]
+    assert not stacks(g,EAST) and not stacks(g,BELOW)
+    g.command('tick freeze')
+    try:
+        g.raw('setblock',*LOCK,'minecraft:air')
+        for i in range(1,4):
+            g.command('tick step 1')
+            g.wait(3)
+            assert stacks(g,EAST)==[(STICK,i)]
+            assert stacks(g,BELOW)==[(STICK,i)]
+            assert stacks(g,P)==[(PLANK,2),(STICK,7-i*2),('minecraft:coal',3)]
+    finally:
+        g.command('tick unfreeze')
+    g.wait(6)
+    assert stacks(g,P)==[(PLANK,2),('minecraft:coal',3)]
+    assert sum(n for p in (EAST,BELOW) for k,n in stacks(g,p) if k==STICK)==7
+    g.command('summon minecraft:item 2.5 65.1 2.5 {Item:{id:"minecraft:stick",count:3},PickupDelay:32767s}')
+    g.wait(105)
+    assert sum(n for p in (EAST,BELOW) for k,n in stacks(g,p) if k==STICK)==10
+
+def gui(g):
+    for block,tag,height,y in [(B,'auto_workbench',197,81),(C,'chute',153,103)]:
+        g.set(P,block)
+        open_menu(g,P)
+        widgets=base.ui_widgets(g)
+        assert len([k for k in widgets if k.startswith('slot-3') and int(k[5:])>=300])==(10 if block==B else 4)
+        g.raw('scroll-at',85,60,0)
+        g.wait(10)
+        image=g.shot(tag+'.png')
+        ref=base.ROOT.parent/'ui-baseline/bcce'/tag
+        metrics=E/(tag+'.json')
+        base.subprocess.run([base.sys.executable,str(base.ROOT/'tools/ui-compare'),str(ref/'empty-window.png'),str(image),
+                str(E/(tag+'-compare.png')),'--baseline-screen',str(ref),'--current-body','232',str(y),'176',str(height),
+                '--extents','24','5','24','0','--rect','0','0','176',str(height),'--metrics',str(metrics),
+                '--diff',str(E/(tag+'-diff.png'))],check=True)
+        match=base.json.loads(metrics.read_text())['rects'][0]['pixel_match']
+        g.say(f'{tag} 像素匹配 {match:.6f}')
+        assert match>=0.97
+        g.give(PLANK,5,False)
+        slot=base.slot_of(g,PLANK)
+        g.raw('key','shift','down')
+        try:
+            g.raw('click-slot',slot)
+        finally:
+            g.raw('key','shift','up')
+        g.wait(3)
+        assert stacks(g,P)==[(PLANK,5)]
+        g.shot(tag+'-loaded.png')
+        g.raw('close')
+        open_menu(g,P)
+        assert stacks(g,P)==[(PLANK,5)]
+        g.raw('close')
+        g.command('clear')
+
+def breaks(g):
+    for block in (B,C):
+        g.command('clear')
+        g.place(P,block)
+        assert g.block(P).split('[')[0]==block
+        g.raw('container',*P,PLANK,5)
+        g.stand(2,64,5)
+        g.command('kill @e[type=minecraft:item]')
+        g.give('minecraft:diamond_pickaxe')
+        g.command('gamemode survival')
+        assert g.aim(P).get('pos')==list(P)
+        g.raw('mouse','left','down')
+        try:
+            g.wait(35)
+        finally:
+            g.raw('mouse','left','up')
+        g.wait(4)
+        assert g.block(P)=='minecraft:air'
+        assert sorted(base.item_drops(g))==sorted([(PLANK,5),(block,1)])
+        g.command('gamemode creative')
+
 def main():
     a=argparse.ArgumentParser()
     a.add_argument('--task',default='wp16')

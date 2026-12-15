@@ -64,7 +64,6 @@ pub fn changed(dim: &str, p: Pos, old: BlockState, new: BlockState) {
         );
     }
 }
-static UNLOADS:LazyLock<Mutex<BTreeMap<(String,Pos),u32>>>=LazyLock::new(Default::default);
 pub fn forget(dim: Option<&str>, chunk: Option<[i32; 2]>) {
     let mut a = ALL.lock().unwrap();
     if let Some(d) = dim {
@@ -479,3 +478,43 @@ pub(super) fn award(h: &mut dyn ServerHost, owner: &mut Option<String>, id: &str
 
 #[mod_api::horizon_part]
 impl BlockPart for Bench {}
+
+// 观察热状态及真正的卸载事件。供能命令只经正常 MJ 接收器，便于检查事务中止。
+static UNLOADS: LazyLock<Mutex<BTreeMap<(String, Pos), u32>>> = LazyLock::new(Default::default);
+pub fn inspect(h: &mut dyn ServerHost, l: LevelRef, p: Pos, mode: &str) -> Result<String, String> {
+    let d = l.dimension().id(h).ok_or("dimension")?;
+    let unloaded = *UNLOADS.lock().unwrap().entry((d.clone(), p)).or_default();
+    let Some(_) = h.block_entity(l, p) else {
+        return Ok(format!("unloaded={unloaded} missing"));
+    };
+    if !matches!(l.block(h,p),Some(b) if Some(&b)==KEY.get() || super::chute::matches(b)) {
+        return Err("machine required".into());
+    }
+    if mode == "feed" || mode == "abort" {
+        let cap = l
+            .capability(h, &crate::energy::MJ, p, Some(Direction::Up))
+            .ok_or("MJ")?;
+        let _ = h.transaction(|h, t| {
+            let n = cap.insert(h, t, 12_345_678);
+            if mode == "abort" || n == 0 {
+                Err(())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    let state = CRAFT.read(h, p);
+    let id = ALL
+        .lock()
+        .unwrap()
+        .get(&d)
+        .and_then(|w| w.get(&p))
+        .and_then(|m| m.plan.as_ref())
+        .map(|plan| plan.recipe.recipe.clone())
+        .unwrap_or_default();
+
+    Ok(format!(
+        "power={} progress={} off={} recipe={} unloaded={unloaded}",
+        state.power, state.progress, state.off, id
+    ))
+}

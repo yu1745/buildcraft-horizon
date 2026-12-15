@@ -5,3 +5,4 @@ mod inventory {
 }
 #[path = "../src/factory/workbench/logic.rs"]
 mod logic;
+#[path="../src/factory/chute/logic.rs"] mod chute;
