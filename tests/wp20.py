@@ -220,6 +220,7 @@ class Game:
             self.title()
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
+        self.raw("select", 9, timeout=30)
         self.wait(10)
         self.raw("select", 1, timeout=30)
         self.stand(8.5, TOP, 12.5)
