@@ -1,11 +1,18 @@
 //! 与宿主无关的板调度。只有 Job 进存档，搜索前沿在重新加载后重建。
 pub mod request;
+pub mod scheduler;
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque},
 };
 pub type Pos = [i32; 3];
 pub trait World {
+    fn candidates(&self, _lo: Pos, _hi: Pos) -> Option<Vec<Pos>> {
+        None
+    }
+    fn scan_limit(&self) -> usize {
+        24
+    }
     fn open(&self, p: Pos) -> bool;
     fn candidate(&self, p: Pos) -> Option<u16>;
 }
@@ -192,28 +199,42 @@ impl Worker {
             let size: [usize; 3] =
                 std::array::from_fn(|i| (hi[i].abs_diff(lo[i]) as usize + 1).min(256));
             let count = size.iter().product::<usize>();
-            for _ in 0..24 {
-                // Start on the station plane, then visit the other layers cyclically.
-                let k = self.cursor % count;
-                let p = [
-                    lo[0] + (k % size[0]) as i32,
-                    lo[1]
-                        + ((k / size[0] / size[2]
-                            + home[1].clamp(lo[1], hi[1]).abs_diff(lo[1]) as usize)
-                            % size[1]) as i32,
-                    lo[2] + (k / size[0] % size[2]) as i32,
-                ];
-                self.cursor = k + 1;
-                if !self.rejected.contains(&p) && w.candidate(p).is_some() && leases.acquire(id, p)
-                {
+            if let Some(mut found) = w.candidates(lo, hi) {
+                found.sort_unstable_by_key(|&p| (distance(at, p), p));
+                if let Some(p) = found.into_iter().find(|&p| {
+                    j.contains(home, p) && !self.rejected.contains(&p) && leases.acquire(id, p)
+                }) {
                     j.work = Some(p);
-                    break;
-                }
-                if self.cursor == count {
-                    self.cursor = 0;
+                } else {
                     self.rejected.clear();
-                    self.cooldown = 100;
-                    break;
+                    self.cooldown = 20;
+                }
+            } else {
+                for _ in 0..w.scan_limit() {
+                    // Start on the station plane, then visit the other layers cyclically.
+                    let k = self.cursor % count;
+                    let p = [
+                        lo[0] + (k % size[0]) as i32,
+                        lo[1]
+                            + ((k / size[0] / size[2]
+                                + home[1].clamp(lo[1], hi[1]).abs_diff(lo[1]) as usize)
+                                % size[1]) as i32,
+                        lo[2] + (k / size[0] % size[2]) as i32,
+                    ];
+                    self.cursor = k + 1;
+                    if !self.rejected.contains(&p)
+                        && w.candidate(p).is_some()
+                        && leases.acquire(id, p)
+                    {
+                        j.work = Some(p);
+                        break;
+                    }
+                    if self.cursor == count {
+                        self.cursor = 0;
+                        self.rejected.clear();
+                        self.cooldown = 100;
+                        break;
+                    }
                 }
             }
             if j.work.is_none() {

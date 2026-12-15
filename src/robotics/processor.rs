@@ -35,10 +35,19 @@ impl Menu for Panel {
             [0., 0., 331., 272.],
         );
         let title = ui.tr("block.buildcraftrobotics.robot_processor");
-        let hint = ui.tr(if ui.data().first().copied().unwrap_or(0) == 0 {
-            "gui.buildcraftrobotics.robot_processor.disk.required"
-        } else {
-            "gui.buildcraftrobotics.robot_processor.disk.power"
+        let pixels = ui.data().get(1).copied().unwrap_or(0).clamp(0, 88) as f32;
+        if pixels > 0. {
+            ui.sprite(
+                Rect::new(320., 265. - pixels, 6., pixels),
+                "buildcraftrobotics:gui/robot_processor",
+                [476., 60. - pixels * 60. / 88., 16., pixels * 60. / 88.],
+            );
+        }
+        let hint = ui.tr(match ui.data().first().copied().unwrap_or(0) {
+            -1 => "gui.buildcraftrobotics.robot_processor.disk.invalid",
+            0 => "gui.buildcraftrobotics.robot_processor.disk.required",
+            1 => "gui.buildcraftrobotics.robot_processor.disk.power",
+            _ => "gui.buildcraftrobotics.robot_processor.no_robot_selected",
         });
         ui.text(
             [157. - (ui.text_width(&title) / 2.).floor(), 6.],
@@ -83,17 +92,33 @@ impl BlockEntityPart for Contents {
         Some(event.slot == 0 && disk(event.stack))
     }
     fn block_entity_tick(&self, h: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let present = i32::from(
-            event
-                .entity
-                .items
-                .first()
-                .and_then(Option::as_ref)
-                .is_some_and(disk),
-        );
         *event.reply = BlockEntityTickReply::Unchanged;
-        if event.entity.data.as_slice() != [present] {
-            event.entity.data = vec![present];
+        let stored = match event.entity.nbt.get(&BATTERY.into()) {
+            Some(Tag::Compound(b)) => crate::util::long(b, "stored").clamp(0, CAPACITY),
+            _ => 0,
+        };
+        let status = if let Some(stack) = event
+            .entity
+            .items
+            .first_mut()
+            .and_then(Option::as_mut)
+            .filter(|s| disk(s))
+        {
+            match mount(&*h, event.pos, stack) {
+                None => -1,
+                Some(changed) => {
+                    if changed {
+                        *event.reply = BlockEntityTickReply::Changed
+                    }
+                    if stored >= 8_000_000 { 2 } else { 1 }
+                }
+            }
+        } else {
+            0
+        };
+        let data = [status, (stored * 88 / CAPACITY) as i32];
+        if event.entity.data.as_slice() != data {
+            event.entity.data = data.to_vec();
             *event.reply = BlockEntityTickReply::Changed;
         }
         menu::grown(h, event);
@@ -125,6 +150,13 @@ impl BlockEntityPart for Contents {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let _ = HDD.set(r.item_key(DISK));
     let block = r.block_key(BLOCK);
+    let controller = r.item_key(CONTROL);
+    r.item_part(controller, Controller);
+    r.block_capability(&crate::energy::MJ, &block, |_, at, _, _| {
+        Some(Box::new(crate::energy::mj::MjBatteryReceiver::new(
+            at, BATTERY, CAPACITY,
+        )) as Box<dyn crate::energy::MjHandler>)
+    });
     let kind = r
         .block_entity_type("robot_processor")
         .blocks(&[BLOCK])
@@ -161,7 +193,10 @@ pub fn creative(h: &dyn ClientHost, event: &mut BuildCreativeModeTabContentsEven
                 custom,
                 Some(if board.key == "empty" { 16 } else { 1 }),
             ) {
-                event.items.push(s)
+                let key = format!("item.buildcraftrobotics.redstone_board.{}", board.key);
+                if let Some(named) = super::item::named(h, s, &key) {
+                    event.items.push(named)
+                }
             }
         }
     }
@@ -169,5 +204,112 @@ pub fn creative(h: &dyn ClientHost, event: &mut BuildCreativeModeTabContentsEven
         if let Some(s) = stack(id) {
             event.items.push(s)
         }
+    }
+}
+
+const DISK_DATA: &str = "bc_processor_disk";
+const BATTERY: &str = "processorBattery";
+const CAPACITY: i64 = 5_000_000_000;
+fn mount(h: &dyn ServerHost, pos: [i32; 3], stack: &mut ItemStack) -> Option<bool> {
+    let mut tag = crate::core::data::custom_data(stack);
+    if let Some(media) = tag.get(&DISK_DATA.into()) {
+        let Tag::Compound(data) = media else {
+            return None;
+        };
+        if crate::util::long(data, "format") != 1
+            || !matches!(data.get(&"paint".into()),Some(Tag::ByteArray(b)) if b.len()<=25088)
+            || ["offsetX", "offsetZ"]
+                .into_iter()
+                .any(|key| !(-63..=-48).contains(&crate::util::long(data, key)))
+        {
+            return None;
+        }
+        return Some(false);
+    }
+    let dim = h.dimension();
+    let now = h.level(&dim)?.game_time(h)? as u128;
+    let identity = super::item::uuid_string((now << 64) | packed(pos) as u64 as u128);
+    let mut data = Compound::new();
+    data.insert("dimension".into(), Tag::String(dim.into()));
+    data.insert("diskIdentity".into(), Tag::String(identity.as_str().into()));
+    data.insert("paint".into(), Tag::ByteArray(Vec::<u8>::new().into()));
+    for (name, value) in [
+        ("format", 1),
+        ("offsetX", -48 - pos[0].rem_euclid(16)),
+        ("offsetZ", -48 - pos[2].rem_euclid(16)),
+        ("maxExecutionQueue", 5),
+        ("selectedLayer", 0),
+    ] {
+        data.insert(name.into(), Tag::Int(value));
+    }
+    tag.insert(DISK_DATA.into(), Tag::Compound(data));
+    *stack = crate::core::data::stack_with_data(h, stack, tag, None)?;
+    Some(true)
+}
+fn packed([x, y, z]: [i32; 3]) -> i64 {
+    ((i64::from(x) & 0x3ffffff) << 38) | ((i64::from(z) & 0x3ffffff) << 12) | (i64::from(y) & 0xfff)
+}
+fn unpack(n: i64) -> [i32; 3] {
+    [
+        (n >> 38) as i32,
+        ((n << 52) >> 52) as i32,
+        ((n << 26) >> 38) as i32,
+    ]
+}
+struct Controller;
+#[mod_api::horizon_part]
+impl ItemPart for Controller {
+    fn on_item_use_first(
+        &self,
+        h: &mut dyn ServerHost,
+        event: &mut OnItemUseFirstEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let click = event.click;
+        let player = h.player(click.player)?;
+        if player.is_secondary_use_active(&*h) != Some(true) {
+            return None;
+        }
+        let level = player.level(&*h)?;
+        if level.block_state(&*h, click.pos)?.block().id(&*h) != BLOCK {
+            return None;
+        }
+        let mut data = crate::core::data::custom_data(event.stack);
+        data.insert(
+            "dimension".into(),
+            Tag::String(h.dimension().into()),
+        );
+        data.insert("block".into(), Tag::Long(packed(click.pos)));
+        let stack = crate::core::data::stack_with_data(&*h, event.stack, data, None)?;
+        h.living(player.entity())?
+            .set_hand_item(h, click.hand, Some(stack))
+            .ok()?;
+        Some(InteractionResult::Success)
+    }
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(h) = host else {
+            return Some(InteractionResult::Success);
+        };
+        let data = crate::core::data::custom_data(event.stack);
+        let Tag::String(dim) = data.get(&"dimension".into())? else {
+            return None;
+        };
+        if dim.to_string_lossy() != h.dimension() {
+            return Some(InteractionResult::Fail);
+        }
+        let Tag::Long(n) = data.get(&"block".into())? else {
+            return None;
+        };
+        let pos = unpack(*n);
+        let player = h.player(event.player)?;
+        let level = player.level(&*h)?;
+        if !level.is_loaded(&*h, pos) || level.block_state(&*h, pos)?.block().id(&*h) != BLOCK {
+            return Some(InteractionResult::Fail);
+        }
+        let be = h.block_entity(level, pos)?;
+        (player.open_menu(h, be) == Ok(true)).then_some(InteractionResult::Success)
     }
 }

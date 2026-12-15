@@ -382,7 +382,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let s = entity::state_of(host,e).ok_or("no robot")?;
             let (failures,visited)=super::driver::stats(&host.dimension(),e.id());
             let work=s.job.work.map(|[x,y,z]|format!("{x},{y},{z}")).unwrap_or_else(||"none".into());
-            Ok(format!("work={work} failures={failures} visited={visited} returning={} progress={} area={:?}",s.job.returning,s.job.progress,s.job.area))
+            Ok(format!("work={work} failures={failures} visited={visited} returning={} progress={} area={}",s.job.returning,s.job.progress,s.job.area.map(|[a,b]| format!("{},{},{}:{},{},{}",a[0],a[1],a[2],b[0],b[1],b[2])).unwrap_or_else(||"default".into())))
         })(),
         "list" => {
             let all = entity::robots_snapshot(host);

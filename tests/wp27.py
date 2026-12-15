@@ -204,7 +204,7 @@ def unload(g,c):
         if base.robot_by_id(g,rid):
             break
     after=ai(g,rid)
-    c.that('重载恢复作业目标与区域',after.get('work')=='11,201,9' and after.get('area')=='Some([[2,',after)
+    c.that('重载恢复作业目标与区域',after.get('work')=='11,201,9' and after.get('area')=='2,200,1:11,205,10',after)
     for _ in range(60):
         g.wait(4)
         if count(g,chest,'minecraft:oak_log')==1:
@@ -247,7 +247,132 @@ def compete(g,c):
            count(g,(one,two)[owner],'minecraft:oak_log')==0 and g.block(p)=='minecraft:air',base.robot_list(g))
 
 
-PARTS={'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+def perf(g,c):
+    import re
+    import statistics
+    import wp21
+    wp21.EVIDENCE=OUT
+    g.new_world('perf')
+    g.raw('options-set','inactivityFpsLimit','minimized')
+    g.stand(1.5,200,17.5)
+    g.raw('camera','pose',1.5,209,22,180,30)
+    g.wait(45)
+    samples=[]
+    def profile():
+        ticks=60
+        g.bc('perf',ticks)
+        g.wait(ticks+5)
+        line=g.bc('perf')
+        assert f'ticks={ticks} running=false' in line,line
+        client={'render_level_stage','submit_custom_geometry','client_tick_post','block_entity_submit'}
+        costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
+        assert 'level_tick_post' in costs,line
+        return dict(total=sum(costs.values()),hooks=costs,line=line)
+    for window in range(3):
+        empty=profile()
+        ids=[]
+        for i in range(20):
+            x=i-9
+            p=(x,201,1)
+            g.raw('setblock',x,200,1,'minecraft:barrel')
+            g.raw('setblock',*p,base.PIPE)
+            g.bc('plug',*p,'up',base.STATION)
+            rid=base.spawn(g,(x,202,1),'lumberjack',100000)
+            ids.append(rid)
+            g.bc('robot','dock',rid,*p,'up')
+            g.bc('robot','area',rid,x,202,1,x,202,20)
+        g.wait(20)
+        robots=base.robot_list(g)
+        c.that('20 台空闲停站',len(robots)==20 and all(r['dock']!='none' for r in robots),len(robots))
+        idle=profile()
+        g.raw('fill',-9,202,19,10,202,20,'minecraft:oak_log')
+        for x in range(-9,11):
+            g.raw('container',x,200,1,'minecraft:iron_axe',1)
+        for _ in range(30):
+            g.wait(3)
+            active=base.robot_list(g)
+            if len(active)==20 and all(r['dock']=='none' for r in active):
+                break
+        c.that('20 台同时作业',len(active)==20 and all(r['dock']=='none' and r['energy']<100000 for r in active),
+               [(r['dock'],r['energy']) for r in active])
+        busy=profile()
+        before=wp21.profile_start(g)
+        bench=g.bench(3)
+        snapshot=wp21.profile_stop(g,f'peak-{window}.json',before)
+        hook,peak=wp21.slowest_hook(snapshot)
+        c.that('峰值低于 50 ms 且无丢样',peak['peak_ms']<50 and snapshot['dropped']==0,(hook,peak))
+        samples.append(dict(empty=empty,idle=idle,busy=busy,bench=bench,peak=peak,hook=hook))
+        (OUT/'windows.json').write_text(json.dumps(samples,indent=2))
+        g.say(f"窗口 {window+1} 空场 {empty['total']:.5f} 空闲 {idle['total']:.5f} 作业 {busy['total']:.5f} ms/tick 帧 p95 {bench['frame_p95_ms']} ms")
+        g.command(f'kill @e[type={base.ROBOT_KIND}]')
+        g.raw('fill',-9,200,1,10,202,20,'minecraft:air')
+        g.wait(5)
+        g.command('kill @e[type=minecraft:item]')
+        g.wait(40)
+        c.that('空场不残留机器人',not base.robot_list(g),base.robot_list(g))
+    costs=[s['busy']['total'] for s in samples]
+    delta=[s['idle']['total']-s['empty']['total'] for s in samples]
+    frames=[s['bench']['frame_p95_ms'] for s in samples]
+    c.that('作业服务端总量中位数不超过 2 ms/tick',statistics.median(costs)<=2,costs)
+    c.that('停站增量中位数不超过 0.1 ms/tick',statistics.median(delta)<=.1,delta)
+    c.that('帧时间 p95 中位数不超过 5 ms',statistics.median(frames)<=5,frames)
+    g.raw('camera','off')
+
+
+def dimension(g,c):
+    world=g.new_world('dimension')
+    station=(3,70,2)
+    chest=(2,70,2)
+    target=(9,71,7)
+
+    def travel(name):
+        g.command(f'execute in minecraft:{name} run tp @p 1.5 70 8.5')
+        for _ in range(25):
+            g.wait(4)
+            if g.status().get('dimension')=='minecraft:'+name:
+                return
+        raise AssertionError(g.status())
+
+    def prepare(board,tool,block):
+        g.raw('fill',0,69,0,12,69,11,'minecraft:stone')
+        g.raw('fill',0,70,0,12,76,11,'minecraft:air')
+        g.stand(1.5,70,8.5)
+        g.set(target,block)
+        rid,_=launch(g,station,board,tool)
+        g.bc('robot','area',rid,2,70,1,11,73,9)
+        for _ in range(50):
+            g.wait(2)
+            if ai(g,rid).get('work')=='9,71,7':
+                break
+        c.that(board+' 同坐标作业开始',ai(g,rid).get('work')=='9,71,7',ai(g,rid))
+        return rid
+
+    g.command('forceload add 0 0')
+    first=prepare('lumberjack','iron_axe','minecraft:oak_log')
+    travel('the_nether')
+    second=prepare('shovelman','iron_shovel','minecraft:dirt')
+    for _ in range(55):
+        g.wait(4)
+        if count(g,chest,'minecraft:dirt')==1:
+            break
+    c.that('下界箱子只有泥土',count(g,chest,'minecraft:dirt')==1 and count(g,chest,'minecraft:oak_log')==0,
+           g.raw('container',*chest))
+    g.quit()
+    g.start()
+    g.open_world(world)
+    if g.status().get('dimension')!='minecraft:the_nether':
+        travel('the_nether')
+    c.that('下界停服重启后货物和绑定仍在',count(g,chest,'minecraft:dirt')==1 and
+           base.station_info(g,station).get('state')=='linked',base.station_info(g,station))
+    travel('overworld')
+    c.that('停服时后台主世界也已完成并保存，未混入下界产物',
+           count(g,chest,'minecraft:oak_log')==1 and count(g,chest,'minecraft:dirt')==0 and
+           g.block(target)=='minecraft:air' and base.station_info(g,station).get('state')=='linked',
+           (first,second,g.raw('container',*chest),base.station_info(g,station)))
+    g.command('forceload remove 0 0')
+
+
+PARTS={'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

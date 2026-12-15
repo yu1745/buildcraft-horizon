@@ -454,3 +454,7 @@ pub fn command_stack(host: &mut dyn ServerHost, board_name: &str, energy: i64) -
 
 #[allow(dead_code)]
 fn _pipe_types(_pipe: &Pipe<'_>) {}
+
+pub(super) fn named(host: &dyn Host, stack: ItemStack, key: &str) -> Option<ItemStack> {
+    with_item_name(host, stack, key)
+}

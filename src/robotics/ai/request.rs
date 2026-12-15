@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Promise {
     pub robot: i64,
+    pub pos: Pos,
     pub item: String,
     pub left: u32,
 }
@@ -35,7 +36,7 @@ impl Ledger {
         let room = self
             .promises
             .values()
-            .filter(|p| p.item == item)
+            .filter(|p| p.pos == pos && p.item == item)
             .fold(demand, |n, p| n.saturating_sub(p.left));
         let left = want.min(room);
         if left == 0 {
@@ -46,6 +47,7 @@ impl Ledger {
             self.next,
             Promise {
                 robot,
+                pos,
                 item: item.to_owned(),
                 left,
             },
@@ -70,7 +72,7 @@ impl Ledger {
         delivery: u64,
     ) -> Option<u32> {
         let promise = self.promises.get_mut(&id)?;
-        if promise.robot != robot || !d.available(pos, robot) {
+        if promise.pos != pos || promise.robot != robot || !d.available(pos, robot) {
             return None;
         }
         if let Some(n) = self.receipts.get(&(id, delivery)) {

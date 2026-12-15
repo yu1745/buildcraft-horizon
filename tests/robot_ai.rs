@@ -133,3 +133,38 @@ fn reservations_replay_partial_and_cancel() {
     assert!(l.cancel(token, 1));
     assert_eq!(l.deliver(&mut c, p, 1, token, 2), None);
 }
+#[test]
+fn shared_budget_protects_and_rotates() {
+    use ai::scheduler::*;
+    let mut b = Budget::default();
+    for i in 0..10 {
+        b.publish(
+            4,
+            i,
+            Demand {
+                requested: 999,
+                waiting: if i == 0 { 10 } else { 0 },
+                ..Default::default()
+            },
+        )
+    }
+    let granted: Vec<_> = (0..10).map(|i| b.acquire(4, i, 999)).collect();
+    assert_eq!(granted.iter().sum::<usize>(), 2048);
+    assert_eq!(granted[0], 384);
+    assert!(granted[1..].iter().all(|&n| n >= 32 && n < 384));
+    assert_eq!(b.acquire(4, 0, 9), 0);
+    for i in 0..2500 {
+        b.publish(
+            7,
+            i,
+            Demand {
+                requested: 33,
+                ..Default::default()
+            },
+        )
+    }
+    let first: Vec<_> = (0..2500).filter(|&i| b.acquire(7, i, 2) == 1).collect();
+    assert_eq!(first.len(), 2048);
+    assert!((0..2500).all(|i| first.contains(&i) || b.acquire(8, i, 2) == 1));
+    assert_eq!(b.acquire(10, 0, 50), 0);
+}

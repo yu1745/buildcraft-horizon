@@ -1,0 +1,101 @@
+//! 以尝试次数而非墙钟时间分配扫描。一次分配只做一次，重复领取不扩大份额。
+use std::collections::BTreeMap;
+pub const LEVEL_CAP: usize = 2048;
+pub const PANEL_CAP: usize = 384;
+#[derive(Clone, Copy, Default)]
+pub struct Demand {
+    pub requested: usize,
+    pub deficit: usize,
+    pub waiting: usize,
+    pub dirty: bool,
+    pub focused: bool,
+    pub categories: usize,
+}
+impl Demand {
+    fn weight(self) -> usize {
+        2 + (self
+            .waiting
+            .saturating_mul(2)
+            .saturating_add(self.deficit / 2))
+        .min(8)
+            + 3 * usize::from(self.dirty)
+            + usize::from(self.focused)
+            + usize::from(self.categories > 1)
+    }
+}
+#[derive(Default)]
+pub struct Budget {
+    tick: Option<i64>,
+    participants: BTreeMap<u32, (Demand, i64)>,
+    credits: BTreeMap<u32, usize>,
+}
+impl Budget {
+    pub fn remove(&mut self, id: u32) {
+        self.participants.remove(&id);
+        self.credits.remove(&id);
+    }
+    pub fn publish(&mut self, now: i64, id: u32, demand: Demand) {
+        if demand.requested == 0 {
+            self.remove(id);
+            return;
+        }
+        self.participants.insert(id, (demand, now));
+    }
+    pub fn acquire(&mut self, now: i64, id: u32, want: usize) -> usize {
+        if self.tick != Some(now) {
+            self.tick = Some(now);
+            self.credits.clear();
+            self.participants
+                .retain(|_, (_, t)| *t >= now.saturating_sub(1) && *t <= now);
+            let count = self.participants.len();
+            if count == 0 {
+                return 0;
+            }
+            let start = now.rem_euclid(count as i64) as usize;
+            if count > LEVEL_CAP {
+                let skip = (start * LEVEL_CAP) % count;
+                for &id in self.participants.keys().cycle().skip(skip).take(LEVEL_CAP) {
+                    self.credits.insert(id, 1);
+                }
+            } else {
+                let mut left = LEVEL_CAP;
+                let mut active = Vec::new();
+                for (&id, (d, _)) in &self.participants {
+                    let cap = d.requested.min(PANEL_CAP);
+                    let grant = cap.min(32).min(LEVEL_CAP / count);
+                    left -= grant;
+                    self.credits.insert(id, grant);
+                    if grant < cap {
+                        active.push((id, cap, d.weight()))
+                    }
+                }
+                while left > 0 && !active.is_empty() {
+                    let weights: usize = active.iter().map(|t| t.2).sum();
+                    let round = left;
+                    active.retain(|&(id, cap, w)| {
+                        let grant = self.credits.entry(id).or_default();
+                        let n = (round * w / weights).min(cap - *grant);
+                        *grant += n;
+                        left -= n;
+                        *grant < cap
+                    });
+                    if left == round {
+                        active.sort_by_key(|&(id, _, w)| {
+                            (std::cmp::Reverse(w), (id as usize + start) % count)
+                        });
+                        for &(id, _, _) in active.iter().take(left) {
+                            *self.credits.entry(id).or_default() += 1;
+                            left -= 1;
+                        }
+                    }
+                }
+            }
+        }
+        let Some(credit) = self.credits.get_mut(&id) else {
+            return 0;
+        };
+        let n = want.min(*credit);
+        *credit -= n;
+        n
+    }
+}

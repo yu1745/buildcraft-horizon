@@ -63,7 +63,7 @@ for p in ['models/block/robot_processor.json','models/block/robot_processor_off.
 put(d/'horizon/block/robot_processor.json',dict(template='minecraft:iron_block',item=False,
     properties=dict(requires_tool=False),state_properties=dict(facing=dict(type='enum',values=['north','east','south','west']),
     active=dict(type='boolean'),waterlogged=dict(type='boolean')),default_state=dict(facing='north',active='false',waterlogged='false')))
-put(d/'horizon/menu/robot_processor.json',dict(slots=1,data_slots=1))
+put(d/'horizon/menu/robot_processor.json',dict(slots=1,data_slots=2))
 p=d/'loot_table/blocks/robot_processor.json'
 doc=get(res/p)
 for pool in doc['pools']:

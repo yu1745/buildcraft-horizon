@@ -12,12 +12,14 @@ use std::{
 #[derive(Default)]
 struct Fleet {
     leases: Leases,
+    budget: scheduler::Budget,
     workers: BTreeMap<u32, Worker>,
 }
 static FLEETS: LazyLock<Mutex<BTreeMap<String, Fleet>>> = LazyLock::new(Default::default);
 pub fn forget(dim: &str, id: u32) {
     if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
         f.workers.remove(&id);
+        f.budget.remove(id);
         f.leases.release(id)
     }
 }
@@ -43,6 +45,7 @@ struct Scene<'a> {
     l: LevelRef,
     board: &'static str,
     held: Option<&'a ItemStack>,
+    scan_limit: usize,
 }
 impl Scene<'_> {
     fn block(&self, p: Pos) -> Option<String> {
@@ -53,6 +56,28 @@ impl Scene<'_> {
     }
 }
 impl World for Scene<'_> {
+    fn scan_limit(&self) -> usize {
+        self.scan_limit
+    }
+    fn candidates(&self, lo: Pos, hi: Pos) -> Option<Vec<Pos>> {
+        if self.board != "picker" {
+            return None;
+        }
+        let found = self
+            .l
+            .entities_in(self.h, lo.map(f64::from), hi.map(|x| f64::from(x) + 1.))
+            .unwrap_or_default();
+        Some(
+            found
+                .into_iter()
+                .take(256)
+                .filter_map(|e| {
+                    self.h.item_entity(e)?.stack(self.h)?;
+                    e.block_position(self.h)
+                })
+                .collect(),
+        )
+    }
     fn open(&self, p: Pos) -> bool {
         matches!(
             self.block(p).as_deref(),
@@ -60,6 +85,9 @@ impl World for Scene<'_> {
         )
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
+        if self.board == "picker" {
+            return self.candidates(p, p)?.contains(&p).then_some(6);
+        }
         if !self.l.is_loaded(self.h, p) {
             return None;
         }
@@ -182,8 +210,36 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 l,
                 board,
                 held,
+                scan_limit: 0,
             };
             if scene.candidate(p).is_none() {
+                return;
+            }
+            if board == "picker" {
+                let nearby = l
+                    .entities_in(&*h, p.map(f64::from), p.map(|x| f64::from(x) + 1.))
+                    .unwrap_or_default();
+                for target in nearby.into_iter().take(256) {
+                    if target.block_position(&*h) != Some(p) {
+                        continue;
+                    }
+                    let Some(item) = h.item_entity(target) else {
+                        continue;
+                    };
+                    let Some(stack) = item.stack(&*h) else {
+                        continue;
+                    };
+                    let r = ItemResource::of(&stack);
+                    let _ = h.transaction(|h, tx| {
+                        if cargo.insert_any(h, tx, &r, stack.count()) != stack.count()
+                            || !target.discard(h)
+                        {
+                            return Err(());
+                        }
+                        Ok(())
+                    });
+                    break;
+                }
                 return;
             }
             let (at, replacement, harvest) = match board {
@@ -288,14 +344,25 @@ pub fn tick(
     let board = board_by_id(&s.board_id).key;
     if !matches!(
         board,
-        "lumberjack" | "leave_cutter" | "shovelman" | "farmer" | "miner" | "harvester" | "planter"
+        "lumberjack"
+            | "leave_cutter"
+            | "shovelman"
+            | "farmer"
+            | "miner"
+            | "harvester"
+            | "planter"
+            | "picker"
     ) {
         return None;
     }
     let l = h.level(dim)?;
     let id = e.id();
     let docked = s.current_station == Some(station);
-    if board != "harvester" && s.item_in_use.is_none() && docked && !s.job.returning {
+    if !matches!(board, "harvester" | "picker")
+        && s.item_in_use.is_none()
+        && docked
+        && !s.job.returning
+    {
         if (l.game_time(&*h)? + i64::from(id)) % 40 != 0 {
             return None;
         }
@@ -303,7 +370,7 @@ pub fn tick(
         *dirty = true;
     }
     if !s.job.returning
-        && board != "harvester"
+        && !matches!(board, "harvester" | "picker")
         && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
     {
         return None;
@@ -328,7 +395,8 @@ pub fn tick(
             z.floor() as i32,
         ]
     };
-    let scene = Scene {
+    let mut scene = Scene {
+        scan_limit: 0,
         h: &*h,
         l,
         board,
@@ -345,6 +413,19 @@ pub fn tick(
     };
     // Remove runtime state before host calls, which can re-enter hooks.
     let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
+    if !s.job.returning && s.job.work.is_none() && board != "picker" {
+        let now = l.game_time(&*h).unwrap_or(0) as i64;
+        fleet.budget.publish(
+            now,
+            id,
+            scheduler::Demand {
+                requested: 24,
+                waiting: 1,
+                ..Default::default()
+            },
+        );
+        scene.scan_limit = fleet.budget.acquire(now, id, 24);
+    }
     let action =
         fleet
             .workers
@@ -355,7 +436,9 @@ pub fn tick(
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
         s.battery.stored = (s.battery.stored
-            - if matches!(board, "harvester" | "planter") {
+            - if board == "picker" {
+                15
+            } else if matches!(board, "harvester" | "planter") {
                 1
             } else {
                 8
