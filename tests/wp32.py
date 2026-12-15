@@ -617,15 +617,12 @@ def network(g, kind, n, floor, defer=False):
     stats = g.bc('fpipe' if fluid else 'ppipe', 'stats')
     check('管数 ' + kind, f'pipes={n} ' in stats, stats)
     if fluid:
-        # 在冻结的模拟中布置等量水，避免靠前的行在其余行布置时先行排空。
-        g.command('tick freeze')
-        try:
+        # tick freeze 期间 level_tick_post 仍会执行。逐排注水，在相邻管
+        # 首次转移前完成同排七处装填，末排的供水也会持续到最后一个窗口。
+        for y, z in rows:
             for x in (0, 4, 8, 12, 16, 18, 19):
-                for y, z in rows:
-                    answer = g.bc('fpipe', 'seed', x, y, z, 'water', 1000)
-                    assert 'seeded 1000 mB' in answer, (x, y, z, answer)
-        finally:
-            g.command('tick unfreeze')
+                answer = g.bc('fpipe', 'seed', x, y, z, 'water', 1000)
+                assert 'seeded 1000 mB' in answer, (x, y, z, answer)
         def verify():
             stats = g.bc('fpipe', 'stats')
             amounts = [wp10.tank(g, (20, y, z))['amount'] for y, z in rows]
