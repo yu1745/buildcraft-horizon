@@ -12,7 +12,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -297,10 +297,6 @@ def push(game, pos, side, amount):
 
 def stack_ids(slots):
     return [(slot.get("item") or slot.get("id"), slot.get("count")) for slot in slots if slot]
-
-
-def mj_number(text):
-    return int(text)
 
 
 def parse_laser(game, pos):
@@ -604,7 +600,6 @@ def perf(game, checks):
 
     tables = [(x * 8, TOP, z * 8) for x in range(4) for z in range(4)]
     rigs = []
-    facing_for = {"west": "east", "east": "west", "north": "south", "south": "north"}
     offsets = [((-2, 0), "east", "west"), ((2, 0), "west", "east"),
                ((0, -2), "south", "north"), ((0, 2), "north", "south")]
     for table in tables:
@@ -627,7 +622,7 @@ def perf(game, checks):
         if state["target"] != table:
             targets_ok = False
             target_detail.append((laser_pos, table, state["line"]))
-    checks.that("perf: all 64 lasers target their sixteen tables", targets_ok, target_detail[:4])
+    checks.that("性能场景中 64 台激光分别瞄准对应的 16 张台子", targets_ok, target_detail[:4])
 
     def top_up():
         for laser_pos, _, _ in rigs:
@@ -656,7 +651,7 @@ def perf(game, checks):
                 working = sum(state["target"] == table and 0 < state["battery"] < 1_024_000_000
                               and state["render"] > 0 for state, (_, _, table) in zip(states, rigs))
                 cost.update(table_increments=increments, working_lasers=working)
-                checks.that(f"perf: full window {index + 1} keeps 64 lasers firing and all 16 tables advancing",
+                checks.that(f"满载窗口 {index + 1} 的 64 台激光持续发射，16 张台子均推进",
                             working == 64 and min(increments) > 0 and max(after) < 100_000_000_000,
                             (working, increments))
             windows.append(cost)
@@ -665,7 +660,7 @@ def perf(game, checks):
     top_up()
     game.wait(8)
     active_tables = [mj_line(game, table) for table in tables]
-    checks.that("perf: sixteen tables are receiving energy under full load",
+    checks.that("满载时 16 张台子均收到能量",
                 all(power > 0 and cap == 100_000_000_000 for power, cap in active_tables), active_tables[:4])
 
     # 64 beams on screen at once, then frame time in three windows.
@@ -680,7 +675,7 @@ def perf(game, checks):
     top_up()
     game.shot("perf-64-beams.png")
     beam_counts = beam_pixels(EVIDENCE / "perf-64-beams.png")
-    checks.that("perf: the sixty-four lasers draw visible beams in the one view",
+    checks.that("64 台激光同屏可见光束",
                 sum(beam_counts.values()) > 50, beam_counts)
     frames = []
     for index in range(3):
@@ -699,7 +694,7 @@ def perf(game, checks):
     game.wait(3)
     full_windows = server_windows("full", 3, 70, 75)
     full_median = median([entry["ms_per_tick"] for entry in full_windows])
-    checks.that("perf: 64 lasers and 16 tables full load cost at most 2 ms/tick (median of three total_ms/ticks windows)",
+    checks.that("三窗满载每刻总耗时中位数不超过 2 ms",
                 all(entry["ticks"] > 0 for entry in full_windows) and full_median <= 2.0,
                 [{"window": entry["window"], "ticks": entry["ticks"], "total_ms": entry["total_ms"],
                   "ms_per_tick": entry["ms_per_tick"]} for entry in full_windows])
@@ -723,7 +718,7 @@ def perf(game, checks):
         game.wait(20)
         idle_tables = [table_state(game, table) for table in tables]
         idle_lasers = [parse_laser(game, rig[0]) for rig in rigs]
-        checks.that(f"perf: idle window {window} has sixteen targetless tables and sixty-four empty lasers",
+        checks.that(f"空闲窗口 {window} 的 16 张台子无任务、64 台激光无存量和目标",
                     all("power=0 target=0" in state for state in idle_tables)
                     and all(entry["battery"] == 0 and entry["target"] is None for entry in idle_lasers),
                     (idle_tables[:2], idle_lasers[:2]))
@@ -732,20 +727,20 @@ def perf(game, checks):
             game.set(pos, "minecraft:air")
         game.wait(20)
         occupied = [pos for pos in positions if game.block(pos) != "minecraft:air"]
-        checks.that(f"perf: baseline {window} has all eighty machines removed", not occupied, occupied)
+        checks.that(f"同期空场 {window} 的 80 台机器均已拆除", not occupied, occupied)
         baseline = server_windows("baseline", 1, 100, 105)[0]
         baseline["window"] = window
         delta = idle["ms_per_tick"] - baseline["ms_per_tick"]
         idle.update(window=window, baseline=baseline, delta_ms_per_tick=delta)
         idle_windows.append(idle)
-        game.say(f"    idle {window}: {idle['ms_per_tick']:.4f} - {baseline['ms_per_tick']:.4f} = {delta:.4f} ms/tick")
+        game.say(f"    空闲窗口 {window}  {idle['ms_per_tick']:.4f} - {baseline['ms_per_tick']:.4f} = {delta:.4f} ms/tick")
     idle_median = median([entry["delta_ms_per_tick"] for entry in idle_windows])
-    checks.that("perf: median idle cost above paired empty baselines is at most 0.1 ms/tick",
+    checks.that("空闲与同期空场每刻总耗时差的中位数不超过 0.1 ms",
                 idle_median <= 0.1,
                 [(entry["ms_per_tick"], entry["baseline"]["ms_per_tick"], entry["delta_ms_per_tick"])
                  for entry in idle_windows])
     frame_median = median([entry["frame_p95_ms"] for entry in frames])
-    checks.that("perf: 64 beams on screen keep frame p95 at or under 5 ms (median of three windows)",
+    checks.that("64 束激光同屏三窗帧时间 p95 中位数不超过 5 ms",
                 all(entry["frame_p95_ms"] is not None for entry in frames) and frame_median <= 5.0,
                 frames)
     evidence = {
@@ -761,8 +756,8 @@ def perf(game, checks):
     }
     (EVIDENCE / "perf.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
     game.say(
-        f"    perf full median {full_median:.4f} ms/tick, idle delta median {idle_median:.4f} ms/tick, "
-        f"frame p95 median {frame_median:.2f} ms")
+        f"    满载中位数 {full_median:.4f} ms/tick，空闲差中位数 {idle_median:.4f} ms/tick，"
+        f"帧时间 p95 中位数 {frame_median:.2f} ms")
     return world
 
 
@@ -942,7 +937,7 @@ def main():
         "at": time.strftime("%Y-%m-%d %H:%M"),
     }
     (EVIDENCE / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
-    game.say(f"{len(checks.results) - len(failed)} passed, {len(failed)} failed in {summary['seconds']} s")
+    game.say(f"{len(checks.results) - len(failed)} 项通过，{len(failed)} 项失败，用时 {summary['seconds']} 秒")
     return 1 if failed else 0
 
 
