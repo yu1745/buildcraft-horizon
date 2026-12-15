@@ -662,12 +662,24 @@ def chipset_batch(g, fixture=False):
     expected = {'buildcraftsilicon:redstone_chipset/'+k: n for k,n in
                 [('red', 1), ('diamond', 2), ('iron', 1), ('gold', 1)]}
     expected['buildcraftsilicon:redstone_crystal'] = 1
-    for _ in range(14):
-        work_ticks(g, 10000)
-        actual = wp22.counts(g, chest)
-        g.say(f"组装进度 {actual} {g.bc('silicon', 'state', *table)}")
-        if actual == expected:
-            break
+    # 长时间无上限 sprint 会让集成端掉线。限速运行并用游戏刻校验，
+    # 只改变每秒刻数，原料、燃料、配方、能耗和各机每刻上限均不改动。
+    before = int(re.search(r'The game time is (\d+)', g.command('time query gametime')[0])[1])
+    reply = g.command('tick rate 200')
+    assert reply and '200' in reply[0], reply
+    try:
+        deadline = time.monotonic() + 1200
+        while time.monotonic() < deadline:
+            time.sleep(10)
+            actual = wp22.counts(g, chest)
+            now = g.command('time query gametime')
+            g.say(f"组装进度 {now} {actual} {g.bc('silicon', 'state', *table)}")
+            if actual == expected or g.stopped_groups():
+                break
+            if now and int(re.search(r'The game time is (\d+)', now[0])[1]) - before > 140000:
+                break
+    finally:
+        g.command('tick rate 20')
     check('六件组装产物数量精确', actual == expected, actual)
     check('组装台原料耗尽', not wp22.counts(g, table), g.slots(table))
     g.stand(19.5, Y, 12.5)
