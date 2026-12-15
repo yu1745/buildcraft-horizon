@@ -241,7 +241,7 @@ def hud(g):
         g.raw("key shift up")
     engine = (4, 200, 7)
     g.setblock(engine, "buildcraftcore:engine[type=stone]")
-    report(
+    engine_line = report(
         g,
         engine,
         (4.5, 200, 4.5),
@@ -253,6 +253,7 @@ def hud(g):
         "MJ",
         "Mass: 1.50 kpg",
     )
+    assert "mB" not in engine_line, engine_line
     tank = (-3, 200, 6)
     g.setblock(tank, "buildcraftfactory:tank")
     report(g, tank, (-2.5, 200, 3.5), "tank", "0 / 16000 mB", "Mass: 0.50 kpg")

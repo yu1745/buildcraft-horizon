@@ -452,7 +452,7 @@ fn inspect(
                 lines.push(format!("{} × {n}", s.item().id(&*host)));
             }
         }
-        if let Some(spec) = fluid::store::declared(state.block()) {
+        if let Some(spec) = fluid::store::here(&*host, level, pos) {
             for ((fluid, amount), tank) in fluid::store::contents(host, pos, spec)
                 .into_iter()
                 .zip(&spec.tanks)
