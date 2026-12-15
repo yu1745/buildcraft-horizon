@@ -277,11 +277,16 @@ def delivery(g,c):
     g.click()
     slots=g.raw('ui')['widgets']
     stack=next(s for s in slots if (s.get('stack') or {}).get('item')==item)
-    x,y,w,h=stack['bounds']
-    g.raw('click-at',round(x+w/2),round(y+h/2))
+    slot=int(stack['id'].split('-')[1])
+    g.raw('click-slot',slot)
     g.wait(2)
+    carried=g.raw('menu')['carried']
+    c.that('门参数编辑前光标持有三件圆石',carried and carried['item']==item and carried['count']==3,carried)
     g.raw('click-at',356,137)
     g.wait(3)
+    c.that('请求样本不消耗光标物品',carried and g.raw('menu')['carried']==carried,carried)
+    g.raw('click-slot',slot)
+    g.raw('scroll-at',8,8,0)
     g.shot('delivery-request.png')
     g.raw('close')
     saved=g.bc('gate',*home,'south')
