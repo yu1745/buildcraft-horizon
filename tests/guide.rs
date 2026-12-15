@@ -167,3 +167,68 @@ fn registered_recipes() {
             .contains("logic:1b")
     );
 }
+
+#[test]
+fn translated_entries_keep_all_internal_links() {
+    let en = Book::load(false);
+    let zh = Book::load(true);
+    for e in &en.entries {
+        let other = zh.entry(e.id).unwrap();
+        assert_eq!(
+            (e.item, e.listed, e.statement),
+            (other.item, other.listed, other.statement)
+        );
+        let links = |body: &'static str| {
+            body.split("<link ")
+                .skip(1)
+                .map(|s| s.split_once("to=\"").unwrap().1.split_once('"').unwrap().0)
+                .collect::<Vec<_>>()
+        };
+        let targets = links(e.body);
+        assert_eq!(targets, links(other.body), "{}", e.id);
+        for id in targets {
+            assert!(
+                en.entry(id).is_some() && zh.entry(id).is_some(),
+                "{} -> {id}",
+                e.id
+            );
+        }
+    }
+}
+
+#[test]
+fn recipe_catalog_and_book_ingredients() {
+    let b = Book::load(false);
+    assert_eq!(
+        b.recipes.len(),
+        include_str!("../src/guide/recipes.tsv").lines().count()
+    );
+    assert_eq!(
+        b.recipes
+            .iter()
+            .map(|r| r.id)
+            .collect::<BTreeSet<_>>()
+            .len(),
+        b.recipes.len()
+    );
+    let recipe = b
+        .recipes
+        .iter()
+        .find(|r| r.id == "buildcraftlib:guide_book")
+        .unwrap();
+    assert_eq!(recipe.result.id, "buildcraftlib:guide");
+    assert_eq!(
+        recipe
+            .slots
+            .iter()
+            .flatten()
+            .map(|s| (s.id, s.count))
+            .collect::<Vec<_>>(),
+        [
+            ("buildcraftcore:gears/gear_wood", 1),
+            ("minecraft:paper", 1),
+            ("minecraft:paper", 1),
+            ("minecraft:paper", 1)
+        ]
+    );
+}
