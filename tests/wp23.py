@@ -85,9 +85,9 @@ def done(g,c):
 
 
 def grid(g,c,size,want):
-    # blocks 返回非空气坐标表。验收区完全位于 (0,0) 区块，先确认已加载。
+    # simulation blocks 读服务端现场，普通 blocks 读下一刻才广播的客户端副本。验收区完全位于 (0,0) 区块，先确认已加载。
     high=tuple(a+b-1 for a,b in zip(LOW,size))
-    reply=g.raw('blocks',*LOW,*high,timeout=60)
+    reply=g.raw('simulation','blocks',*LOW,*high,timeout=60)
     with (OUT/'grids.jsonl').open('a') as f:
         f.write(json.dumps(reply)+'\n')
     seen={tuple(row[:3]):row[3].split('[')[0] for row in reply['blocks']}
@@ -132,7 +132,7 @@ def mixed(g,c):
     engine(g)
     done(g,c)
     high=tuple(a+b-1 for a,b in zip(LOW,size))
-    reply=g.raw('blocks',*LOW,*high,timeout=60)
+    reply=g.raw('simulation','blocks',*LOW,*high,timeout=60)
     with (OUT/'grids.jsonl').open('a') as f:
         f.write(json.dumps(reply)+'\n')
     c.that('同批次按库存切换三种材料，逐类守恒',
