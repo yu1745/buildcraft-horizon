@@ -1223,6 +1223,18 @@ impl MjHandler for MjFace {
         .clamp(0, micro)
     }
 
+    fn requested(&self, host: &mut dyn ServerHost) -> i64 {
+        let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
+        let now = self.at.level.game_time(host).unwrap_or(0);
+        let mut server = lock();
+        fresh_pipe(host, &mut server, &name, self.at.pos)
+            .and_then(|pipe| match pipe {
+                PowerPipe::Mj(pipe) => Some(pipe.get_power_requested(None, now)),
+                PowerPipe::Fe(_) => None,
+            })
+            .unwrap_or(0)
+    }
+
     fn can_insert(&self) -> bool {
         self.extracts
     }
@@ -1251,10 +1263,15 @@ impl EnergyHandler for FeFace {
 
     fn capacity(&self, host: &mut dyn ServerHost) -> u32 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
+        let now = self.at.level.game_time(host).unwrap_or(0);
         let mut server = lock();
         fresh_pipe(host, &mut server, &name, self.at.pos)
             .map_or(0, |pipe| match pipe {
-                PowerPipe::Fe(pipe) => pipe.capacity().max(0) as u32,
+                PowerPipe::Fe(pipe) => {
+                    // Horizon's engines ask `capacity > amount` where BCCE asks
+                    // `receiveEnergy(m, SIMULATE)`: with no demand the pipe says it has no room.
+                    if pipe.get_power_requested(None, now) > 0 { pipe.capacity().max(0) as u32 } else { pipe.energy_stored(self.at.side.map_or(0, |s| s as usize)).max(0) as u32 }
+                }
                 PowerPipe::Mj(_) => 0,
             })
     }

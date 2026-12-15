@@ -67,6 +67,11 @@ pub trait MjHandler: Send + Sync {
     fn can_insert(&self) -> bool {
         true
     }
+    /// What it could take now (`IMjReceiver.getPowerRequested`): a pipe's answer depends on its
+    /// network's demand, which `capacity - amount` cannot say. Defaults to the free room.
+    fn requested(&self, host: &mut dyn ServerHost) -> i64 {
+        (self.capacity(host) - self.amount(host)).max(0)
+    }
 }
 
 /// The engine types of the block's `type` property, in its order, and the item that places each.
@@ -258,9 +263,11 @@ impl<'a> GameReceiver<'a> {
     }
 
     /// `getPowerToExtract(false) > 0`: a full store is no receiver, so a stroke must not start.
+    /// A power pipe asks its network (its `requested`), not its free room: a pipe with no demand
+    /// must not make an engine burn fuel on strokes that can take nothing.
     fn has_room(&mut self) -> bool {
         if let Some(handler) = &self.mj {
-            return handler.capacity(self.host) > handler.amount(self.host);
+            return handler.requested(self.host) > 0;
         }
         if let Some(handler) = &self.fe {
             return handler.capacity(self.host) > handler.amount(self.host);

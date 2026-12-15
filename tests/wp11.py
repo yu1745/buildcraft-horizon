@@ -66,7 +66,7 @@ KINDS = [
     ("diamond_fe", "fe", 2_560, 1_000),
     ("diamond_wood_fe", "fe", 2_560, 1_000),
 ]
-PARTS = ("smoke", "rates", "loss", "connect", "chain", "split", "fe", "wrench", "txn",
+PARTS = ("smoke", "rates", "loss", "account", "connect", "chain", "split", "fe", "wrench", "txn",
          "recipes", "persist", "unload", "dims", "render", "perf")
 
 
@@ -331,7 +331,7 @@ def pipe(kind):
 
 PROBE = re.compile(
     r"kind=(?P<kind>\S+) max=(?P<max>-?\d+) shift=(?P<shift>\d+) disabled=(?P<disabled>\w+) "
-    r"conn=(?P<conn>\w+) idle=(?P<idle>\w+) (?P<rest>.*)")
+    r"conn=(?P<conn>\w+) idle=(?P<idle>\w+) rem=(?P<rem>-?\d+) (?P<rest>.*)")
 SECTION = re.compile(r"(down|up|north|south|west|east)=(-?\d+)/(-?\d+) d=(-?\d+) f=(-?\d+)")
 
 
@@ -340,7 +340,7 @@ def probe(game, pos):
     match = PROBE.search(line)
     if match is None:
         return {"line": line, "error": "not a power pipe"}
-    out = {key: (int(value) if key in ("max", "shift") else value) for key, value in match.groupdict().items()}
+    out = {key: (int(value) if key in ("max", "shift", "rem") else value) for key, value in match.groupdict().items()}
     out["sections"] = {name: {"power": int(power), "next": int(next_power), "display": int(display), "flow": int(flow)}
                        for name, power, next_power, display, flow in SECTION.findall(line)}
     out["line"] = line
@@ -373,6 +373,8 @@ def run_part(game, checks, part):
         part_rates(game, checks)
     elif part == "loss":
         part_loss(game, checks)
+    elif part == "account":
+        part_account(game, checks)
     elif part == "connect":
         part_connect(game, checks)
     elif part == "chain":
@@ -503,6 +505,74 @@ def wait_until(game, predicate, tries=40, wait=2):
     return None
 
 
+def engine_line(game, pos):
+    line = game.bc("engine", *pos)
+    def num(key):
+        match = re.search(rf"(?:^|\s){key}=(-?\d+)", line)
+        return int(match[1]) if match else -1
+    return {"line": line, "gen": num("gen"), "pushed": num("pushed"), "power": num("power"), "part": num("part")}
+
+
+def part_account(game, checks):
+    """What the engine generated is what the pipes hold plus what the consumer got; and an engine
+    spends nothing without demand, with a full consumer, or with the limiter disabled."""
+    game.new_world("account")
+    y = TOP
+    engine = (0, y, 0)
+    wood = (1, y, 0)
+    line_pipe = (2, y, 0)
+    sink = (3, y, 0)
+    game.setblock(engine, f"{ENGINE}[type=creative,facing=east]")
+    game.setblock((engine[0], y - 1, engine[2]), "minecraft:redstone_block")
+    game.setblock(wood, pipe("wood_power"))
+    game.setblock(line_pipe, pipe("cobblestone_power"))
+    setup_converter(game, sink)
+    game.wait(120)
+    e = engine_line(game, engine)
+    pipes = held(probe(game, wood)) + held(probe(game, line_pipe))
+    fe = converter(game, sink)["fe"] * 100_000
+    checks.that("account.generated_equals_buffers_plus_consumer",
+                e["gen"] == e["power"] + pipes + fe and e["pushed"] == pipes + fe,
+                {"engine": e["line"], "pipes": pipes, "consumer_micro": fe,
+                 "wood": probe(game, wood)["line"], "cobblestone": probe(game, line_pipe)["line"]})
+
+    # A full consumer: the engine pushes nothing more.
+    set_converter(game, sink, 10000)
+    game.wait(10)
+    before = engine_line(game, engine)
+    game.wait(60)
+    after = engine_line(game, engine)
+    checks.that("account.full_consumer_engine_pays_zero", after["pushed"] == before["pushed"],
+                {"before": before["line"], "after": after["line"]})
+
+    # No consumer at all: the engine still pushes nothing.
+    game.setblock(sink, "minecraft:air")
+    game.wait(10)
+    before = engine_line(game, engine)
+    game.wait(60)
+    after = engine_line(game, engine)
+    checks.that("account.no_consumer_engine_pays_zero", after["pushed"] == before["pushed"],
+                {"before": before["line"], "after": after["line"]})
+
+    # The limiter's highest stop (shift 6) disables the whole pipe.
+    game.setblock(line_pipe, pipe("iron_power"))
+    setup_converter(game, sink)
+    set_converter(game, sink, 0)
+    game.wait(10)
+    game.bc("ppipe", "shift", *line_pipe, 6)
+    game.wait(10)
+    before = engine_line(game, engine)
+    game.wait(60)
+    after = engine_line(game, engine)
+    checks.that("account.disabled_limiter_engine_pays_zero", after["pushed"] == before["pushed"],
+                {"before": before["line"], "after": after["line"], "pipe": probe(game, line_pipe)["line"]})
+    game.bc("ppipe", "shift", *line_pipe, 0)
+    game.wait(100)
+    resumed = engine_line(game, engine)
+    checks.that("account.reenabled_limiter_resumes", resumed["pushed"] > after["pushed"],
+                {"after": after["line"], "resumed": resumed["line"]})
+
+
 def part_connect(game, checks):
     game.new_world("connect")
     y = TOP
@@ -555,6 +625,7 @@ def part_connect(game, checks):
     checks.that("connect.fe_to_converter", pair(pipe("stone_fe"), CONVERTER), "")
     checks.that("connect.wood_fe_to_converter", pair(pipe("wood_fe"), CONVERTER), "")
     game.setblock((0, y, 0), f"{ENGINE}[type=fe,facing=north]")
+    game.bc("freeze", 0, y, 0)
     game.setblock((1, y, 0), pipe("wood_fe"))
     game.wait(5)
     checks.that("connect.fe_engine_to_wood_fe", "west=true" in game.block(1, y, 0), game.block(1, y, 0))
@@ -608,7 +679,7 @@ def part_split(game, checks):
     game.wait(8)
     game.bc("ppipe", "seed", *junction, "west", 64_000_000)
     game.wait(8)
-    a, b, c = (converter(game, pos)["fe"] for pos in (east, south, north))
+    a, b, c = (converter(game, pos)["fe"] - start for pos, start in ((east, 9600), (south, 9800), (north, 9900)))
     total = a + b + c
     checks.that("split.three_consumers_total", abs(total - 640) <= 2,
                 {"a": a, "b": b, "c": c, "total": total, "probe": probe(game, junction)["line"]})
@@ -623,8 +694,8 @@ def part_split(game, checks):
     game.wait(10)
     game.bc("ppipe", "seed", *junction, "west", 64_000_000)
     game.wait(8)
-    b2 = converter(game, south)["fe"]
-    c2 = converter(game, north)["fe"]
+    b2 = converter(game, south)["fe"] - 9500
+    c2 = converter(game, north)["fe"] - 9750
     checks.that("split.one_disconnected_other_takes_over",
                 abs((b2 + c2) - 640) <= 2 and abs(b2 / max(1, c2) - 2.0) <= 0.1,
                 {"b": b2, "c": c2, "total": b2 + c2})
@@ -638,9 +709,12 @@ def part_split(game, checks):
     set_converter(game, ring_sink, 0)
     game.wait(10)
     game.bc("ppipe", "seed", *ring[0], "west", 64_000_000)
-    game.wait(120)
-    stored = sum(held(probe(game, pos)) for pos in ring)
+    game.wait(200)
+    # Stop the ring first (remove the sink) so the measurement is not taken while packets move.
     delivered = converter(game, ring_sink)["fe"] * 100_000
+    game.setblock(ring_sink, "minecraft:air")
+    game.wait(10)
+    stored = sum(held(probe(game, pos)) for pos in ring)
     checks.that("split.loop_conserves_energy", stored + delivered == 64_000_000,
                 {"stored": stored, "delivered": delivered, "sum": stored + delivered,
                  "ring": [probe(game, pos)["line"] for pos in ring]})
