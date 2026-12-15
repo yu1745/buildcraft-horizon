@@ -127,16 +127,21 @@ pub fn cells(tool: Tool, from: [i32; 2], to: [i32; 2]) -> Vec<[i32; 2]> {
     let [low_x, low_z] = [from[0].min(to[0]), from[1].min(to[1])];
     let [high_x, high_z] = [from[0].max(to[0]), from[1].max(to[1])];
     if tool == Tool::Pen {
-        return line(from, to);
+        return line(from, to)
+            .into_iter()
+            .flat_map(|[x, z]| {
+                (-1..=1).flat_map(move |dx| (-1..=1).map(move |dz| [x + dx, z + dz]))
+            })
+            .collect();
     }
     let mut cells = Vec::new();
     for x in low_x..=high_x {
         for z in low_z..=high_z {
             let inside = if tool == Tool::Oval {
                 let (span_x, span_z) = (f64::from(high_x - low_x), f64::from(high_z - low_z));
-                let dx = (f64::from(x - low_x) - span_x / 2.0) / (span_x / 2.0).max(0.5);
-                let dz = (f64::from(z - low_z) - span_z / 2.0) / (span_z / 2.0).max(0.5);
-                dx * dx + dz * dz <= 1.0
+                let dx = (f64::from(x - low_x) - span_x / 2.0) / (span_x / 2.0).max(0.71);
+                let dz = (f64::from(z - low_z) - span_z / 2.0) / (span_z / 2.0).max(0.71);
+                dx * dx + dz * dz <= 1.000001
             } else {
                 true
             };
@@ -279,7 +284,7 @@ pub const OVERLAY_ALPHA: u32 = 0x88;
 /// it blended in.
 pub fn pixel(
     tiles: &HashMap<[i32; 2], Tile>,
-    zones: &[(Area, [u8; 3])],
+    zones: &[(&Area, [u8; 3])],
     x: i32,
     z: i32,
 ) -> [u8; 4] {
@@ -360,8 +365,8 @@ mod tests {
         assert_eq!(cells(Tool::Rect, [5, 7], [3, 4]).len(), 12);
         assert_eq!(cells(Tool::Oval, [0, 0], [0, 0]), vec![[0, 0]]);
         assert_eq!(cells(Tool::Oval, [0, 0], [4, 4]).len(), 13);
-        assert_eq!(cells(Tool::Pen, [2, 2], [2, 2]), vec![[2, 2]]);
-        let pen = cells(Tool::Pen, [0, 0], [6, 3]);
+        assert_eq!(cells(Tool::Pen, [2, 2], [2, 2]).len(), 9);
+        let pen = line([0, 0], [6, 3]);
         assert_eq!(
             (pen.len(), pen[0], *pen.last().unwrap()),
             (7, [0, 0], [6, 3])
@@ -451,15 +456,15 @@ mod tests {
         let mut zone = Area::new();
         paint(&mut zone, &cells(Tool::Rect, [-3, -3], [3, 3]), true);
         assert_eq!(
-            pixel(&tiles, &[(zone.clone(), [0xA1, 0x27, 0x22])], 0, 0),
+            pixel(&tiles, &[(&zone, [0xA1, 0x27, 0x22])], 0, 0),
             [130, 65, 62, 255]
         );
         assert_eq!(
-            pixel(&tiles, &[(zone.clone(), [0xA1, 0x27, 0x22])], 3, 3),
+            pixel(&tiles, &[(&zone, [0xA1, 0x27, 0x22])], 3, 3),
             [130, 65, 62, 255]
         );
         assert_eq!(
-            pixel(&tiles, &[(zone, [0xA1, 0x27, 0x22])], 4, 0),
+            pixel(&tiles, &[(&zone, [0xA1, 0x27, 0x22])], 4, 0),
             [96, 96, 96, 255]
         );
     }

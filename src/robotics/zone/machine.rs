@@ -117,7 +117,7 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
         return false;
     }
     let block = l.block(h, c.pos);
-    if block == h.block_key(MENU) {
+    if block == h.block_key(MENU) || block == h.block_key(super::super::requester::ID) {
         if let HostSide::Server(h) = side {
             let _ = menu::open(h, c, l);
         }
@@ -201,7 +201,11 @@ impl BlockEntityPart for Planner {
         Some(Screen {
             width: WIDTH,
             height: HEIGHT,
-            slots: vec![Some([233., 8.]), Some([233., 56.]), Some([88., 128.])],
+            slots: if lock().legacy {
+                vec![Some([233., 9.]), Some([233., 57.]), Some([8., 125.])]
+            } else {
+                vec![Some([233., 8.]), Some([233., 56.]), Some([88., 128.])]
+            },
             inventory_x: 88.,
             inventory_y: 146.,
             own_background: true,

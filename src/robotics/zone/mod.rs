@@ -12,6 +12,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 pub const MENU: &str = "buildcraftrobotics:zone_planner";
 /// The map window's image (BCCE: `buildcraftrobotics:dynamic/zone_planner_map`).
 pub const TEXTURE: &str = "buildcraftrobotics:zone/map";
+const OLD: &str = "buildcraftrobotics:gui/zone_planner_legacy";
 const BACKGROUND: &str = "buildcraftrobotics:gui/zone_planner";
 const BUTTONS: &str = "buildcraftrobotics:gui/zone_planner_buttons";
 /// BCCE's window and its map window (`SIZE_X`, `SIZE_Y`, 213 x 100 at (8, 8)).
@@ -36,15 +37,8 @@ const ASK_EVERY: u32 = 10;
 const ASK_MOST: usize = 24;
 /// A chunk the server had not loaded is asked for again after this.
 const ASK_AGAIN: u32 = 400;
-/// A chunk's colours are dropped and asked for again after this (BCCE revalidates every two
-/// minutes; the spike is quicker so that a test can watch the map follow the world).
-const TILE_TTL: u32 = 200;
 /// No request at all when the view spans more chunks than this.
 const SPAN_MOST: usize = 4096;
-/// Strokes kept for undo (BCCE: 24).
-const HISTORY: usize = 24;
-/// The key the planner's zones are saved under.
-const ZONES: &str = "Zones";
 /// `DyeColor.getTextColor`, the sixteen brushes in BCCE's order.
 const DYES: [[u8; 3]; 16] = [
     [0xF9, 0xFF, 0xFE],
@@ -286,16 +280,16 @@ pub struct Client {
     pub bpp: f64,
     tiles: HashMap<[i32; 2], Tile>,
     /// When each chunk's colours arrived.
-    ages: HashMap<[i32; 2], u32>,
     /// When each chunk was last asked for.
     asked: HashMap<[i32; 2], u32>,
     /// The server named the planner (`Zones` came): its menu data is not looked at any more.
     named: bool,
-    pub zones: Vec<ZoneData>,
+    layers: [Area; 16],
     tool: Tool,
+    erase: bool,
     color: u8,
-    undo: Vec<Vec<ZoneData>>,
-    redo: Vec<Vec<ZoneData>>,
+    history: [map::History; 16],
+    legacy: bool,
     drag: Option<Drag>,
     /// What the stroke under way would paint.
     preview: Area,
@@ -318,14 +312,14 @@ impl Client {
             center: [0.5; 2],
             bpp: 1.0,
             tiles: HashMap::new(),
-            ages: HashMap::new(),
             asked: HashMap::new(),
             named: false,
-            zones: Vec::new(),
+            layers: Default::default(),
+            history: Default::default(),
             tool: Tool::Rect,
+            erase: false,
             color: 0,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            legacy: false,
             drag: None,
             preview: Area::new(),
             made: false,
@@ -344,13 +338,14 @@ impl Client {
             return;
         }
         self.planner = Some(planner);
-        self.ages.clear();
-        self.center = [f64::from(planner[0]) + 0.5, f64::from(planner[2]) + 0.5];
+        self.center = [f64::from(planner[0]), f64::from(planner[2])];
         self.bpp = 1.0;
         self.asked.clear();
         self.drag = None;
-        self.undo.clear();
-        self.redo.clear();
+        self.history = Default::default();
+        self.layers = Default::default();
+        self.erase = false;
+        self.tool = Tool::Rect;
         self.dirty = true;
     }
 
@@ -378,23 +373,14 @@ impl Client {
     /// The map window's pixels: each takes the colour of the block under its centre (`zone_map::pixel`).
     fn build(&mut self) -> Vec<u8> {
         let (width, height) = (MAP[2] as usize, MAP[3] as usize);
-        let zones: Vec<(Area, [u8; 3])> = self
-            .zones
-            .iter()
-            .map(|zone| {
-                (
-                    map::unpack(&zone.chunks),
-                    DYES[usize::from(zone.color % 16)],
-                )
-            })
-            .collect();
+        let i = self.color as usize;
+        let zones = [(&self.layers[i], DYES[i])];
         let mut pixels = vec![0u8; width * height * 4];
         for py in 0..height {
-            let wz = (self.center[1] + (py as f64 + 0.5 - height as f64 / 2.0) * self.bpp).floor()
-                as i32;
+            let wz = (self.center[1] + (py as f64 - height as f64 / 2.0) * self.bpp).floor() as i32;
             for px in 0..width {
-                let wx = (self.center[0] + (px as f64 + 0.5 - width as f64 / 2.0) * self.bpp)
-                    .floor() as i32;
+                let wx =
+                    (self.center[0] + (px as f64 - width as f64 / 2.0) * self.bpp).floor() as i32;
                 pixels[(py * width + px) * 4..(py * width + px) * 4 + 4]
                     .copy_from_slice(&map::pixel(&self.tiles, &zones, wx, wz));
             }
@@ -404,72 +390,36 @@ impl Client {
         pixels
     }
 
-    fn remember(&mut self) {
-        // A copy: the stroke is painted over the zones as they are.
-        self.undo.push(self.zones.clone());
-        if self.undo.len() > HISTORY {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-    }
-
-    /// The zones changed: the image and the server's copy are out of date.
     fn changed(&mut self) {
         self.dirty = true;
         self.saving = true;
     }
-
-    /// Paints `cells` as the tool means it: a brush moves every cell to its colour's zone, the
-    /// eraser takes the cells out of every zone.
-    fn paint(&mut self, cells: Area) {
-        let mut zones: Vec<(u8, Area)> = self
-            .zones
-            .iter()
-            .map(|zone| (zone.color, map::unpack(&zone.chunks)))
-            .collect();
-        if self.tool.adds() && !zones.iter().any(|(color, _)| *color == self.color) {
-            zones.push((self.color, Area::new()));
+    fn paint(&mut self, cells: Area, add: bool) {
+        let i = self.color as usize;
+        if self.history[i].edit(&mut self.layers[i], &cells, add) {
+            self.changed()
         }
-        for cell in map::cells_of(&cells) {
-            for (_, area) in &mut zones {
-                map::set(area, cell, false);
-            }
-            if self.tool.adds()
-                && let Some((_, area)) = zones.iter_mut().find(|(color, _)| *color == self.color)
-            {
-                map::set(area, cell, true);
-            }
-        }
-        self.zones = zones
-            .into_iter()
-            .filter(|(_, area)| map::count(area) > 0)
-            .map(|(color, area)| ZoneData {
-                color,
-                chunks: map::pack(&area),
-            })
-            .collect();
-        self.changed();
     }
-
-    /// The chunks in view that are neither kept nor just asked for, the nearest first.
+    fn step(&mut self, redo: bool) {
+        let i = self.color as usize;
+        if self.history[i].step(&mut self.layers[i], redo) {
+            self.changed()
+        }
+    }
+    fn serialize(&self) -> Vec<ZoneData> {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !a.is_empty())
+            .map(|(i, a)| ZoneData {
+                color: i as u8,
+                chunks: map::pack(a),
+            })
+            .collect()
+    }
     fn wanted(&mut self) -> Option<ChunkRequest> {
         if self.planner.is_none() || self.tick % ASK_EVERY != 0 {
             return None;
-        }
-        // Colours older than their time are dropped, so that they are asked for again.
-        let stale: Vec<[i32; 2]> = self
-            .ages
-            .iter()
-            .filter(|(_, at)| self.tick.wrapping_sub(**at) >= TILE_TTL)
-            .map(|(key, _)| *key)
-            .collect();
-        for key in &stale {
-            self.tiles.remove(key);
-            self.ages.remove(key);
-            self.asked.remove(key);
-        }
-        if !stale.is_empty() {
-            self.dirty = true;
         }
         let (half_w, half_h) = (
             f64::from(MAP[2]) / 2.0 * self.bpp,
@@ -540,7 +490,7 @@ pub fn closed() {
     let mut client = lock();
     client.planner = None;
     client.tiles.clear();
-    client.zones.clear();
+    client.layers = Default::default();
     client.drag = None;
     client.preview = Area::new();
 }
@@ -604,10 +554,6 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
     let [ox, oy] = event.origin;
     let draw = &mut *event.draw;
     let at = [cursor[0] - ox, cursor[1] - oy];
-    let mut client = lock();
-    // The menu's data slots name the planner until the server's `Zones` does: a merge of the
-    // planner's data empties them (the block entity is loaded anew).
-    drop(client);
     let extra = menu::session(host).unwrap_or_default();
     let mut client = lock();
     if extra.len() >= 16 {
@@ -618,16 +564,21 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
             client.opened([i(4), i(8), i(12)]);
         }
     }
+    let legacy = client.legacy;
+    let base = if legacy { OLD } else { BACKGROUND };
     let rect = |[x, y, width, height]: [f32; 4]| [ox + x, oy + y, width, height];
     if !draw.sprite(
-        BACKGROUND,
+        base,
         [0.0, 0.0, WIDTH, HEIGHT],
         rect([0.0, 0.0, WIDTH, HEIGHT]),
         None,
     ) {
         draw.fill(rect([0.0, 0.0, WIDTH, HEIGHT]), 0xFF_C6_C6_C6);
     }
-    let map = rect(MAP);
+    let mut map = rect(MAP);
+    if legacy {
+        map[1] += 1.;
+    }
     // BCCE's `MAP_BACKGROUND_COLOUR` until the image is there.
     draw.fill(map, 0xFF_80_80_80);
     if client.made && !draw.sprite(TEXTURE, [0.0, 0.0, MAP[2], MAP[3]], map, None) {}
@@ -657,36 +608,66 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
     let icon = |draw: &mut dyn DrawContext, sprite: &str, at: [f32; 2], source: [f32; 4]| {
         draw.sprite(sprite, source, rect([at[0], at[1], 16.0, 16.0]), None);
     };
-    let hover = hit(at);
-    for (index, (hit, x)) in [Hit::Undo, Hit::Redo, Hit::Clear]
-        .into_iter()
-        .zip([8.0, 26.0, 62.0])
-        .enumerate()
-    {
-        icon(
-            draw,
-            BUTTONS,
-            [x, HISTORY_Y],
-            [
-                16.0 * index as f32,
-                if hover == Some(hit) { 16.0 } else { 0.0 },
-                16.0,
-                16.0,
-            ],
+    let button = |d: &mut dyn DrawContext, x: f32, y: f32, w: f32, h: f32, t: &str| {
+        d.fill(rect([x, y, w, h]), 0xffa0a0a0);
+        d.fill(rect([x, y, w, 1.]), 0xfff0f0f0);
+        d.fill(rect([x, y, 1., h]), 0xfff0f0f0);
+        d.fill(rect([x, y + h - 1., w, 1.]), 0xff404040);
+        d.fill(rect([x + w - 1., y, 1., h]), 0xff404040);
+        d.text(
+            t,
+            [ox + x + (w - 6. * t.len() as f32) * 0.5, oy + y + 3.],
+            0xff202020,
+            false,
         );
-    }
-    let tools = [Tool::Eraser, Tool::Rect, Tool::Oval, Tool::Pen];
-    let sprites = [
-        "buildcraftrobotics:gui/eraser",
-        "buildcraftrobotics:gui/2d_square",
-        "buildcraftrobotics:gui/2d_circle",
-        "buildcraftrobotics:gui/pen",
-    ];
-    for (index, tool) in tools.into_iter().enumerate() {
-        let at = [8.0 + STEP * index as f32, TOOL_Y];
-        icon(draw, sprites[index], at, [0.0, 0.0, 16.0, 16.0]);
-        if client.tool == tool {
-            icon(draw, BACKGROUND, at, SELECTED);
+    };
+    button(draw, 218., -16., 17., 16., "L");
+    button(draw, 237., -16., 17., 16., "M");
+    let (nx, nw) = if legacy { (28., 156.) } else { (108., 136.) };
+    draw.fill(rect([nx, 129., nw, 12.]), 0xffa0a0a0);
+    draw.fill(rect([nx + 1., 130., nw - 2., 10.]), 0xff000000);
+    if legacy {
+        button(
+            draw,
+            27.,
+            111.,
+            15.,
+            15.,
+            if client.erase { "-" } else { "+" },
+        );
+        button(draw, 44., 111., 20., 15., "FS");
+    } else {
+        let hover = hit(at);
+        for (index, (hit, x)) in [Hit::Undo, Hit::Redo, Hit::Clear]
+            .into_iter()
+            .zip([8.0, 26.0, 62.0])
+            .enumerate()
+        {
+            icon(
+                draw,
+                BUTTONS,
+                [x, HISTORY_Y],
+                [
+                    16.0 * index as f32,
+                    if hover == Some(hit) { 16.0 } else { 0.0 },
+                    16.0,
+                    16.0,
+                ],
+            );
+        }
+        let tools = [Tool::Eraser, Tool::Rect, Tool::Oval, Tool::Pen];
+        let sprites = [
+            "buildcraftrobotics:gui/eraser",
+            "buildcraftrobotics:gui/2d_square",
+            "buildcraftrobotics:gui/2d_circle",
+            "buildcraftrobotics:gui/pen",
+        ];
+        for (index, tool) in tools.into_iter().enumerate() {
+            let at = [8.0 + STEP * index as f32, TOOL_Y];
+            icon(draw, sprites[index], at, [0.0, 0.0, 16.0, 16.0]);
+            if client.tool == tool || tool == Tool::Eraser && client.erase {
+                icon(draw, BACKGROUND, at, SELECTED);
+            }
         }
     }
     for index in 0..16u8 {
@@ -695,15 +676,31 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
             COLOUR[0] + STEP * f32::from(index / 4),
             COLOUR[1] + STEP * f32::from(index % 4),
         ];
-        draw.fill(
-            rect([at[0] + 2.0, at[1] + 2.0, 12.0, 12.0]),
-            dye(DYES[usize::from(index)]),
+        draw.sprite(
+            &format!("buildcraftrobotics:gui/zone_brush_{index}"),
+            [0., 0., 16., 16.],
+            rect([at[0], at[1], 16., 16.]),
+            Some(0xfffcfcfc),
         );
         if client.color == index {
             icon(draw, BACKGROUND, at, SELECTED);
         }
     }
-    // The map's state, where BCCE has the map's name.
+    let progress = event
+        .data
+        .first()
+        .copied()
+        .unwrap_or_default()
+        .clamp(0, 120) as f32;
+    if progress > 0. {
+        let h = (28. * progress / 120.).ceil();
+        draw.sprite(
+            BACKGROUND,
+            [16., 228., 8., h],
+            rect([236., 26., 8., h]),
+            None,
+        );
+    }
 }
 fn stroke_of(tool: Tool, from: [i32; 2], to: [i32; 2]) -> Area {
     map::cells(tool, from, to)
@@ -721,29 +718,41 @@ pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     }
     let at = local(event.screen);
     let mut client = lock();
-    let taken = match (event.button, hit(at)) {
+    if (-16.0..0.).contains(&at[1])
+        && ((218.0..235.).contains(&at[0]) || (237.0..254.).contains(&at[0]))
+    {
+        client.legacy = at[0] < 235.;
+        client.tool = Tool::Rect;
+        client.erase = false;
+        client.drag = None;
+        return true;
+    }
+    if client.legacy && (111.0..126.).contains(&at[1]) && (27.0..42.).contains(&at[0]) {
+        client.erase = !client.erase;
+        return true;
+    }
+    let hit = if client.legacy && at[1] < 146. {
+        None
+    } else {
+        hit(at)
+    };
+    let at = [at[0], at[1] - if client.legacy { 1. } else { 0. }];
+    let taken = match (event.button, hit) {
         (0, Some(Hit::Undo)) => {
-            if let Some(zones) = client.undo.pop() {
-                let old = std::mem::replace(&mut client.zones, zones);
-                client.redo.push(old);
-                client.changed();
-            }
+            client.step(false);
             true
         }
         (0, Some(Hit::Redo)) => {
-            if let Some(zones) = client.redo.pop() {
-                let old = std::mem::replace(&mut client.zones, zones);
-                client.undo.push(old);
-                client.changed();
-            }
+            client.step(true);
             true
         }
         (0, Some(Hit::Clear)) => {
-            if !client.zones.is_empty() {
-                client.remember();
-                client.zones.clear();
-                client.changed();
-            }
+            let cells = client.layers[client.color as usize].clone();
+            client.paint(cells, false);
+            true
+        }
+        (0, Some(Hit::Tool(Tool::Eraser))) => {
+            client.erase = !client.erase;
             true
         }
         (0, Some(Hit::Tool(tool))) => {
@@ -751,8 +760,10 @@ pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
             true
         }
         (0, Some(Hit::Colour(color))) => {
-            client.color = color;
-            client.changed();
+            if client.color != color {
+                client.color = color;
+                client.changed();
+            }
             true
         }
         // A left press on the map starts a stroke.
@@ -789,12 +800,21 @@ pub fn dragged(event: &mut ScreenMouseDraggedPreEvent<'_>) -> bool {
     if !is_planner(event.screen) {
         return false;
     }
-    let at = local(event.screen);
+    let mut at = local(event.screen);
     let mut client = lock();
+    if client.legacy {
+        at[1] -= 1.;
+    }
     client.drag = match client.drag {
-        Some(Drag::Stroke { from, .. }) => {
-            let to = client.cell_at(at);
-            client.preview = stroke_of(client.tool, from, to);
+        Some(Drag::Stroke { from, to: prev }) => {
+            let to = client.cell_at([at[0].clamp(8., 220.), at[1].clamp(8., 107.)]);
+            if client.tool == Tool::Pen {
+                for p in map::cells(Tool::Pen, prev, to) {
+                    map::set(&mut client.preview, p, true)
+                }
+            } else if prev != to {
+                client.preview = stroke_of(client.tool, from, to)
+            }
             client.dirty = true;
             Some(Drag::Stroke { from, to })
         }
@@ -831,8 +851,8 @@ pub fn released(event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> bool {
         Some(Drag::Stroke { .. }) => {
             let cells = std::mem::take(&mut client.preview);
             if map::count(&cells) > 0 {
-                client.remember();
-                client.paint(cells);
+                let add = !client.erase;
+                client.paint(cells, add);
             }
             client.dirty = true;
             true
@@ -909,7 +929,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                 .planner
                 .map(|planner| planner.to_vec())
                 .unwrap_or_default(),
-            zones: client.zones.clone(),
+            zones: client.serialize(),
         });
         (pixels, request, edit)
     };
@@ -923,12 +943,8 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         };
         let mut client = lock();
         match result {
-            Ok(()) => {
-                if std::mem::replace(&mut client.made, true) {
-                } else {
-                }
-            }
-            Err(error) => {
+            Ok(()) => client.made = true,
+            Err(_) => {
                 // Nothing comes of trying again at once.
                 client.cooldown = REFRESH_EVERY;
             }
@@ -955,8 +971,6 @@ pub fn on_colors(colors: ChunkColors, _: &mut dyn IPayloadContext) -> Result<(),
         [colors.x, colors.z],
         Tile::whole(colors.colors, colors.heights).unwrap_or_default(),
     );
-    let tick = client.tick;
-    client.ages.insert([colors.x, colors.z], tick);
     client.dirty = true;
     Ok(())
 }
@@ -972,7 +986,12 @@ pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String>
         client.opened(std::array::from_fn(|axis| at[axis]));
     }
     if !client.saving {
-        client.zones = zones.list;
+        client.layers = Default::default();
+        for z in zones.list {
+            if z.color < 16 {
+                client.layers[z.color as usize] = map::unpack(&z.chunks)
+            }
+        }
     }
     client.dirty = true;
     Ok(())

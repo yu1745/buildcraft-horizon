@@ -54,7 +54,7 @@ def zones(g):
 
 
 def drag(g,start,end):
-    g.raw('drag-at',*(v+o for pair in (start,end) for v,o in zip(pair,(302,121))))
+    g.raw('drag-at',*(v+o for pair in (start,end) for v,o in zip(pair,(303,121))))
     g.wait(4)
 
 
@@ -108,7 +108,235 @@ def chain(g,c):
     g.shot('chain-delivered.png')
 
 
-PARTS={'chain':chain}
+REQ='buildcraftrobotics:requester'
+LIST='buildcraftcore:list'
+
+
+def compare(g,c,name):
+    import subprocess
+    g.raw('scroll-at',8,8,0)
+    shot=g.shot(name+'.png')
+    ref=base.ROOT.parent/'ui-baseline/bcce'/name
+    metrics=OUT/(name+'-metrics.json')
+    rect=[]
+    if name.startswith('zone_planner'):
+        # 动态地形取自不同世界，另列整窗，不把地图像素算入固定控件。
+        y=9 if name.endswith('legacy') else 8
+        rect=['--rect',0,0,256,228,'--rect',0,y+100,256,128-y,'--rect',221,0,35,100+y,
+              '--rect',0,0,221,y,'--rect',0,y,8,100]
+    subprocess.run([base.sys.executable,base.ROOT/'tools/ui-compare',ref/'empty-window.png',shot,
+                    OUT/(name+'-compare.png'),'--baseline-screen',ref,'--metrics',metrics,
+                    '--diff',OUT/(name+'-diff.png'),*map(str,rect)],check=True)
+    data=json.loads(metrics.read_text())['rects']
+    fixed=data[1:] if rect else data
+    pixels=[(r['rect'][2]*r['rect'][3],r['pixel_match']) for r in fixed]
+    score=sum(n*v for n,v in pixels)/sum(n for n,v in pixels)
+    c.that(name+' 控件像素至少 97%',score>=.97,dict(controls=score,whole=data[0]['pixel_match']))
+
+
+def tap(g,x,y):
+    g.raw('click-at',x,y)
+    g.wait(3)
+
+
+def interface(g,c):
+    g.new_world('wp28-ui')
+    g.command('clear')
+    g.set(P,PLAN)
+    open_block(g,c)
+    compare(g,c,'zone_planner')
+    tap(g,418,58)
+    compare(g,c,'zone_planner_legacy')
+    tap(g,436,58)
+    g.raw('close')
+    g.set(P,REQ)
+    open_block(g,c)
+    compare(g,c,'requester')
+    g.raw('close')
+    g.give(LIST,select=True)
+    g.raw('look',0,-65)
+    g.click()
+    g.raw('ui')
+    compare(g,c,'list')
+    g.raw('close')
+
+
+def request(g,c):
+    g.new_world('wp28-request')
+    g.command('clear')
+    home=(3,200,4)
+    source=(8,200,7)
+    origin=(9,200,7)
+    dest=(2,200,4)
+    for station,op in [(home,'provide_machine_request'),(source,'provide_items')]:
+        base.setup_station(g,station)
+        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_quartz')
+        assert '已设置' in g.bc('gate',*station,'south',f'0/buildcraftcore:trigger.true=buildcraft:station.{op}')
+    g.set(origin,'minecraft:barrel')
+    g.set(dest,REQ)
+    item='minecraft:cobblestone'
+    g.command('give @p minecraft:cobblestone 3')
+    g.raw('hotbar',2)
+    open_block(g,c,dest)
+    slot=find(g,item)
+    click(g,slot)
+    tap(g,257,140)
+    click(g,slot)
+    g.raw('ui')
+    g.raw('inventory')
+    g.shot('request-set.png')
+    g.raw('close')
+    g.command('data get entity @p Inventory')
+    c.that('样本三件不消耗',g.inventory().get(item)==3,g.holdings())
+    g.command('data get block 2 200 4')
+    g.raw('container',*origin,item,7)
+    rid=base.spawn(g,(3,201,4),'delivery',100000)
+    g.bc('robot','dock',rid,*home,'up')
+    for _ in range(90):
+        g.wait(3)
+        if count(g,dest,item)==3:
+            break
+    g.shot('request-delivery.png')
+    stocks=g.raw('container',*dest)['slots']
+    c.that('对应第八槽三件，其余空',len(stocks)>7 and
+           [i for i,v in enumerate(stocks) if v]==[7] and stocks[7]['item']==item and stocks[7]['count']==3,stocks)
+    c.that('货源余四且机器人空舱',count(g,origin,item)==4 and 'cobblestone' not in base.cargo_of(g,rid),ai(g,rid))
+    g.wait(45)
+    c.that('满足后停止派送',count(g,origin,item)==4 and count(g,dest,item)==3,g.raw('container',*origin))
+
+
+def editor(g,c):
+    world=g.new_world('wp28-edit')
+    g.command('clear')
+    g.set(P,PLAN)
+    open_block(g,c)
+    def check(title,expected):
+        actual=zones(g)
+        c.that(title,actual==expected,str(actual))
+    def tool(x):
+        tap(g,192+x+7,201)
+    a={(x,z) for x in range(-2,8) for z in range(4,10)}
+    drag(g,(-2,4),(7,9))
+    check('跨零矩形',{0:a})
+    tool(44)
+    drag(g,(3,6),(15,13))
+    b=a|{(x,z) for x in range(3,16) for z in range(6,14) if ((x-9)/6)**2+((z-9.5)/3.5)**2<=1.000001}
+    check('椭圆并集',{0:b})
+    tool(62)
+    drag(g,(14,2),(18,6))
+    d=b|{(x+i,x-12+j) for x in range(14,19) for i in [-1,0,1] for j in [-1,0,1]}
+    check('三格画笔跨块',{0:d})
+    tool(8)
+    tool(26)
+    drag(g,(1,5),(5,8))
+    e=d-{(x,z) for x in range(1,6) for z in range(5,9)}
+    check('矩形橡皮',{0:e})
+    for i,expected in enumerate([d,b,a,set()]):
+        tap(g,208,184)
+        check('撤销'+str(i+1),{0:expected} if expected else {})
+    for i,expected in enumerate([a,b,d,e]):
+        tap(g,226,184)
+        check('重做'+str(i+1),{0:expected})
+    tap(g,244,238)
+    tool(8)
+    drag(g,(4,4),(6,10))
+    f={(x,z) for x in range(4,7) for z in range(4,11)}
+    expected={0:e,9:f}
+    check('层九重叠独立',expected)
+    tap(g,262,184)
+    check('单层清空',{0:e})
+    tap(g,208,184)
+    check('撤销清空',expected)
+    g.shot('editor.png')
+    g.raw('close')
+    open_block(g,c)
+    check('关窗重开',expected)
+    g.raw('close')
+    g.raw('tp',580,220,678)
+    for _ in range(65):
+        g.wait(5)
+        if 'loaded=false' in g.bc('robot','loaded',*P):
+            break
+    c.that('走远确实卸载','loaded=false' in g.bc('robot','loaded',*P))
+    open_block(g,c)
+    check('卸载恢复',expected)
+    g.raw('close')
+    g.quit()
+    g.start()
+    g.open_world(world)
+    open_block(g,c)
+    check('新进程还原全部字',expected)
+    g.raw('close')
+
+
+def lists(g,c):
+    g.new_world('wp28-lists')
+    g.command('clear')
+    g.set(P,REQ)
+    g.give(LIST,select=True)
+    iron='minecraft:iron_ingot'
+    gold='minecraft:gold_ingot'
+    nugget='minecraft:iron_nugget'
+    g.give(iron)
+    for i,(mode,good,bad,buttons) in enumerate([
+        ('普通',iron,gold,[]),('类型',gold,nugget,[1]),('材料',nugget,gold,[1,2]),('同标签',iron,nugget,[1])]):
+        g.select(LIST)
+        g.raw('look',0,-65)
+        g.click()
+        if i==0:
+            src=find(g,iron)
+            click(g,src)
+            tap(g,248,124)
+            click(g,src)
+        for j in buttons:
+            tap(g,374+11*j,139)
+        g.shot(f'list-{i}.png')
+        g.raw('close')
+        g.wait(2)
+        g.raw('hotbar',3)
+        open_block(g,c)
+        item=find(g,LIST)
+        click(g,item)
+        tap(g,239,104)
+        click(g,item)
+        g.shot(f'list-request-{i}.png')
+        g.raw('close')
+        g.wait(3)
+        c.that(mode+' 列表与参考物品仍各一件',g.inventory().get(LIST)==1 and g.inventory().get(iron)==1,g.inventory())
+        g.command('data get block 4 200 3')
+        c.that(mode+' 拒绝前准星在请求器',g.aimed_block().get('pos')==list(P),g.aimed_block())
+        rejected=g.bc('inv','fill',*P,'up',bad,4)
+        c.that(mode+' 拒绝不符物品',not any(g.raw('container',*P)['slots']),rejected)
+        accepted=g.bc('inv','fill',*P,'up',good,4)
+        c.that(mode+' 接受匹配物且只收缺额',count(g,P,good)==1,accepted)
+        g.bc('inv','empty',*P)
+        c.that(mode+' 清点完库存为空',not any(g.raw('container',*P)['slots']))
+
+
+def placement(g,c):
+    g.new_world('wp28-place')
+    for item in (PLAN,REQ):
+        g.command('clear')
+        g.give(item,select=True)
+        g.stand(4.5,200,5.5)
+        g.look_at((4.5,200,3.5))
+        g.wait(2)
+        c.that('准星指向地面',g.aimed_block().get('pos')==[4,199,3],g.aimed_block())
+        g.command('gamemode survival')
+        g.click()
+        g.raw('state')
+        c.that('真实放置 '+item,g.block(P).startswith(item),g.block(P))
+        g.shot('place-'+item.split(':')[1]+'.png')
+        g.command('clear')
+        g.give('minecraft:diamond_pickaxe',select=True)
+        g.command('gamemode survival')
+        g.look_at((4.5,200.5,4))
+        g.wait(2)
+        c.that('挖掘前准星在机器',g.aimed_block().get('pos')==list(P),g.aimed_block())
+        gone=g.mine(lambda:g.block(P)=='minecraft:air')
+        c.that('拆除掉落一件 '+item,gone and g.holdings().get(item)==1,g.holdings())
+        g.command('gamemode creative')
+PARTS={'chain':chain,'editor':editor,'request':request,'ui':interface,'lists':lists,'place':placement}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp28')

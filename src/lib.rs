@@ -46,6 +46,8 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| builders::filler::register(r));
         let ready = ready.and_then(|()| builders::replacer::register(r));
         let ready = ready.and_then(|()| robotics::zone::register(r));
+        let ready = ready.and_then(|()| core::list::register(r));
+        let ready = ready.and_then(|()| robotics::requester::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
@@ -374,6 +376,7 @@ impl Hooks for BuildCraft {
         silicon::server_stopped();
         robotics::server_stopped();
         robotics::zone::reset_server();
+        core::list::reset();
         builders::reset();
         builders::quarry::world::reset();
         builders::filler::planner::reset();
@@ -413,6 +416,7 @@ impl Hooks for BuildCraft {
         transport::menu::closed(host, event);
         silicon::gate::closed(event);
         builders::filler::planner::close(event);
+        core::list::close(event);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
@@ -454,6 +458,7 @@ impl Hooks for BuildCraft {
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
         if robotics::zone::pressed(event) { return Flow::Cancel; }
+        if core::list::click(host,event.screen,event.button){return Flow::Cancel;}
         if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
@@ -512,6 +517,7 @@ impl Hooks for BuildCraft {
     fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
         transport::menu::render_background(host, event.draw, event.screen);
         builders::filler::planner::draw(host, event.draw, event.screen);
+        core::list::draw(host,event.draw,event.screen);
     }
 
     /// Help outlines and ghost slots' highlight, over the host's slot items.
@@ -532,6 +538,7 @@ impl Hooks for BuildCraft {
         factory::pump::render::tick();
         robotics::client_tick(host);
         robotics::zone::client_tick(host);
+        core::list::tick(host);
         builders::client_tick(host);
         builders::filler::planner::tick(host);
     }

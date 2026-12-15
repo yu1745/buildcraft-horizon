@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从物化 BCCE 导入机器人处理器、板、控制器、硬盘和可解析的配方。"""
+"""从物化 BCCE 导入规划器、请求器、列表和处理器配方。"""
 import sys
 sys.dont_write_bytecode = True
 from pathlib import Path
@@ -13,7 +13,6 @@ res = Path(subprocess.check_output([sys.executable,'-B',str(root/'tools/bcce_sou
 ns = 'buildcraftrobotics'
 a = Path('assets')/ns
 d = Path('data')/ns
-panel = 'robot_processor'
 files = {}
 
 
@@ -69,6 +68,32 @@ for lang,table in common['localizations'](res).items():
         if any(s in k for s in ('zone_planner','requester','gui.list.','help.list.','item.buildcraftcore.list')):
             doc.setdefault(k,v)
     put(p,doc)
+core=Path('assets/buildcraftcore')
+for index,dye in enumerate('white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split()):
+    files[a/f'textures/gui/zone_brush_{index}.png']=(root/core/f'textures/item/paintbrush/{dye}.png').read_bytes()
+for name in ['clean','used']:
+    copy(core/f'textures/items/list/{name}.png')
+    copy(core/f'models/item/list_{name}.json')
+put(core/'items/list.json',dict(model=dict(type='minecraft:model',model='buildcraftcore:item/list_clean')))
+put(Path('data/buildcraftcore/horizon/item/list.json'),dict(template='minecraft:paper',max_stack_size=1,
+    components={'minecraft:item_name':{'translate':'item.buildcraftcore.list'}}))
+put(Path('data/buildcraftcore/horizon/menu/list.json'),dict(slots=1,data_slots=0))
+p=Path('data/buildcraftcore/recipe/list.json')
+put(p,recipe(get(res/p)))
+p=Path('data/buildcraftcore/horizon/creative_tab/main.json')
+doc=get(root/p)
+for item in ['buildcraftcore:list',ns+':zone_planner',ns+':requester']:
+    if item not in doc['items']:
+        doc['items'].append(item)
+put(p,doc)
+for form,metals,suffix in [('ingots',['iron','gold','copper','netherite'],'ingot'),('nuggets',['gold','iron'],'nugget')]:
+    for metal in metals:
+        p=Path(f'data/c/tags/item/{form}/{metal}.json')
+        doc=get(root/p) if (root/p).exists() else {'values':[]}
+        item=f'minecraft:{metal}_{suffix}'
+        if item not in doc['values']:
+            doc['values'].append(item)
+        put(p,doc)
 for path,data in sorted(files.items()):
     write(root/path,data)
 write(root/'.bc-generated-wp28.json',json_bytes(sorted(map(str,files))))

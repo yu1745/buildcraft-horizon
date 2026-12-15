@@ -75,3 +75,4 @@ pub fn hand_slot(host: &dyn Host, player: &PlayerRef, hand: Hand) -> Option<u32>
         Hand::Off => Some(40),
     }
 }
+pub mod list;
