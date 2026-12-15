@@ -695,6 +695,7 @@ def sections(g,tag):
     rows=[]
     with (OUT/'client.log').open('rb',buffering=0) as stream:
         stream.seek(0,2)
+        g.command('bc robot renders start')
         assert 'robot_trace 12' in g.bc('robot','perf')
         deadline=time.monotonic()+3
         buf=b''
@@ -714,10 +715,12 @@ def sections(g,tag):
     for (a,prev),(b,label) in zip(rows,rows[1:]):
         if label not in ('begin','level_begin'):
             costs[label]+=b-a
-    data=dict(counts=labels,ms_per_tick={k:v/12e6 for k,v in costs.items()},rows=rows)
+    renders=g.command('bc robot renders stop')
+    g.say(str(renders))
+    data=dict(renders=renders,counts=labels,ms_per_tick={k:v/12e6 for k,v in costs.items()},rows=rows)
     (OUT/f'sections-{tag}.json').write_text(json.dumps(data,indent=2))
     g.say(str((tag,labels,data['ms_per_tick'])))
-    assert labels['level_end']==12 and labels['begin']==labels['end'] and labels['begin']>0,labels
+    assert labels['level_end']==12 and labels['begin']==labels['end'] and (labels['begin']==0 if tag=='idle' else labels['begin']>0),labels
 
 
 def perf(g,c,diagnose=False):

@@ -688,6 +688,11 @@ fn _util_side() -> Option<usize> {
 
 /// 只读本地门编辑所见光标。无方块菜单的服务端库存未必有预测后的手持堆。
 pub fn cursor(host: &mut dyn ClientHost, line: &str) -> bool {
+    if matches!(line, "bc robot renders start" | "bc robot renders stop") {
+        let count = super::render::trace_submits(line.ends_with("start"));
+        let _ = host.chat_line(Text::literal(format!("robot_submits {count:?}")));
+        return true;
+    }
     let Some(seq) = line.strip_prefix("bc robot cursor ").and_then(|v| v.parse::<u32>().ok()) else {
         return false;
     };

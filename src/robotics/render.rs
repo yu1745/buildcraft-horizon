@@ -69,6 +69,14 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
 }
 
+thread_local! {
+    static SUBMITS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn trace_submits(start: bool) -> Option<u32> {
+    SUBMITS.replace(start.then_some(0))
+}
+
 pub struct RobotRenderer;
 
 impl EntityRenderer for RobotRenderer {
@@ -77,6 +85,9 @@ impl EntityRenderer for RobotRenderer {
         entity: &EntityRenderState,
         draw: &mut dyn BlockEntityDrawContext,
     ) -> Result<(), String> {
+        if let Some(count) = SUBMITS.get() {
+            SUBMITS.set(Some(count + 1));
+        }
         let Some(view) = SHOWN
             .lock()
             .ok()
