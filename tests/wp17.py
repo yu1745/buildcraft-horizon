@@ -37,7 +37,7 @@ PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
          "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
          "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "perf",
-         "gui", "advancement", "world_render", "txn")
+         "gui", "advancement", "world_render", "txn", "stop_dimensions")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -1650,6 +1650,59 @@ def txn(game, checks):
     checks.that("txn: the identical committed transfer survives the next save period",
                 moved == 321 and source == ("buildcraftenergy:oil", 418)
                 and target == ("buildcraftenergy:oil", 321, 4000), (moved, source, target))
+
+
+def stop_dimensions(game, checks):
+    """同坐标、不同投料，在一次写回间隔内完成真实生产并正常停服。"""
+    world = game.new_world("stop-dimensions")
+    xyz = "5 64 7"
+    doses = {"minecraft:overworld": (700_000_000, 67, 123),
+             "minecraft:the_nether": (900_000_000, 89, 456)}
+
+    def run(dim, command):
+        return game.command(f"execute in {dim} run {command}")[-1]
+
+    def view(dim):
+        fields = dict(re.findall(r"(\w+)=([^\s]+)", run(dim, f"bc distiller {xyz}")))
+        return {key: int(value) if value.isdecimal() else value for key, value in fields.items()}
+
+    for dim, (battery, _, _) in doses.items():
+        run(dim, "forceload add 0 0 15 15")
+        game.wait(10)
+        run(dim, f"setblock {xyz} {DISTILLER}[facing=west]")
+        run(dim, f"bc distiller energy {xyz} {battery}")
+    game.wait(22)
+    # 只在布置阶段对齐 20 刻周期，开始投料后不再重试。
+    start = view("minecraft:overworld")["time"]
+    game.wait(20 - start % 20)
+    for dim, (_, amount, _) in doses.items():
+        run(dim, f"bc distiller tank {xyz} in oil {amount}")
+    game.wait(6)
+    for dim, (_, _, remainder) in doses.items():
+        run(dim, f"bc distiller energy {xyz} {remainder}")
+    game.wait(1)
+    before = {dim: view(dim) for dim in doses}
+    game.title()
+    game.stop()
+    for dim, (battery, amount, remainder) in doses.items():
+        row = before[dim]
+        batches, extra = divmod(amount - row["input"], 8)
+        checks.that(f"停服前 {dim} 在两次写回间完成配方且三项变更仍未存盘",
+                    row["dimension"] == dim and batches >= 1 and extra == 0
+                    and row["gas"] == batches * 16 and row["liquid"] == batches * 3
+                    and row["battery"] == 0 and row["saved_battery"] == battery
+                    and row["saved_input"] == amount and row["saved_power"] == 0
+                    and 0 < row["distill_power"] < 32_000_000
+                    and (row["distill_power"] + batches * 32_000_000 - remainder) % 6_000_000 == 0, row)
+    game.start()
+    game.open_world(world)
+    game.wait(10)
+    keys = ("dimension", "input", "gas", "liquid", "battery", "distill_power", "recipe", "pending")
+    for dim in doses:
+        after = view(dim)
+        checks.that(f"新进程 {dim} 同位置罐量、电量、进度及配方与停服前一致",
+                    all(after[key] == before[dim][key] for key in keys),
+                    {"before": before[dim], "after": after})
 
 
 def persist(game, checks):
@@ -3771,6 +3824,7 @@ RUN = {
     "hand": hand,
     "drop": drop,
     "persist": persist,
+    "stop_dimensions": stop_dimensions,
     "txn": txn,
     "heat_structure": heat_structure,
     "heat_flows": heat_flows,
