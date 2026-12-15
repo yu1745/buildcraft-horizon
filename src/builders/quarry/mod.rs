@@ -86,6 +86,7 @@ impl MjHandler for Port {
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     construction::register(r)?;
+    let _ = items::CONTROL.set(r.item_key(crate::core::items::REDSTONE_CONTROL_MODULE));
     let b = r.block_key(BLOCK);
     let k = r.block_entity_type("quarry").blocks(&[BLOCK]).build();
     let _ = KEYS.set([b, r.block_key(RAIL)]);
@@ -453,6 +454,17 @@ fn run(
 }
 #[mod_api::horizon_part]
 impl BlockEntityPart for QuarryEntity {
+    fn pre_remove_side_effects(
+        &self,
+        l: &mut dyn LevelRandomHost,
+        e: &mut PreRemoveSideEffectsEvent<'_>,
+    ) {
+        if l.state_property(e.state, "redstone_module") == Some("true")
+            && let Some(key) = items::CONTROL.get()
+        {
+            e.drops.push(ItemStack::of(*key));
+        }
+    }
     fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
         if let HostSide::Server(h) = side
             && let Some(l) = e.entity.level(&*h)
@@ -515,6 +527,8 @@ impl BlockEntityPart for QuarryEntity {
             }
             return;
         }
+        let powered = util::property(h, l, at, "redstone_module").as_deref() != Some("true")
+            || l.has_neighbor_signal(h, at);
         let start = b;
         let mut barriers = match n.remove(&"Barriers".into()) {
             Some(Tag::LongArray(v)) if !repair && v.len() <= 64 => Barriers(v),
@@ -530,18 +544,20 @@ impl BlockEntityPart for QuarryEntity {
         } else {
             Survey::default()
         };
-        run(
-            h,
-            l,
-            at,
-            s,
-            &frames,
-            &mut w,
-            &mut b,
-            items::enchant(n),
-            &mut barriers,
-            &mut survey,
-        );
+        if powered {
+            run(
+                h,
+                l,
+                at,
+                s,
+                &frames,
+                &mut w,
+                &mut b,
+                items::enchant(n),
+                &mut barriers,
+                &mut survey,
+            );
+        }
         if w.phase == CLEAN
             && let Ok(mut map) = SITES.lock()
             && let Some(r) = map.get_mut(&key)

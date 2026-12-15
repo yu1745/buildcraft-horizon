@@ -180,3 +180,70 @@ pub(super) fn achievements(
         }
     }
 }
+
+pub(super) static CONTROL: OnceLock<ItemKey> = OnceLock::new();
+/// 红石控制模块由方块状态独立保存，状态变更同时切换机壳模型。
+pub fn control(side: HostSide<'_>, e: &mut RightClickBlockEvent<'_>) -> Flow {
+    let click = e.click;
+    let Some(stack) = click.stack else {
+        return Flow::Continue;
+    };
+    let h: &dyn Host = match &side {
+        HostSide::Client(c) => &**c,
+        HostSide::Server(s) => &**s,
+    };
+    let install = Some(&stack.item()) == CONTROL.get();
+    if !install && !crate::core::wrench::is_wrench(h, stack) {
+        return Flow::Continue;
+    }
+    let Some(player) = h.player(click.player) else {
+        return Flow::Continue;
+    };
+    if player.is_secondary_use_active(h) == Some(true) {
+        return Flow::Continue;
+    }
+    let Some(l) = h.level(&click.dimension.key().id()) else {
+        return Flow::Continue;
+    };
+    let Some(state) = l.block_state(h, click.pos) else {
+        return Flow::Continue;
+    };
+    if KEYS.get().is_none_or(|k| state.block() != k[0]) {
+        return Flow::Continue;
+    }
+    let installed = state
+        .property(&h.block_states(), "redstone_module")
+        .ok()
+        .flatten()
+        == Some("true");
+    if installed == install {
+        return Flow::Continue;
+    }
+    if let HostSide::Server(server) = side {
+        let Some(slot) = crate::core::hand_slot(server, &player, click.hand) else {
+            return Flow::Continue;
+        };
+        let _ = server.set_block_property(
+            click.pos,
+            "redstone_module",
+            if install { "true" } else { "false" },
+        );
+        if (util::property(server, l, click.pos, "redstone_module").as_deref() == Some("true"))
+            == install
+        {
+            if install {
+                if player.is_creative(server) != Some(true) {
+                    let _ = player.set_inventory_slot(server, slot, stack.clone().shrink(1));
+                }
+            } else if let Some(key) = CONTROL.get() {
+                let [x, y, z] = click.pos.map(|x| x as f64 + 0.5);
+                let _ = l.spawn_item(server, x, y + 0.6, z, ItemStack::of(*key), 10);
+            }
+        }
+    }
+    *e.use_item = TriState::False;
+    *e.use_block = TriState::False;
+    *e.cancellation_result = InteractionResult::Success;
+    e.cancelled = true;
+    Flow::Cancel
+}
