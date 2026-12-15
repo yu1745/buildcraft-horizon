@@ -248,7 +248,11 @@ impl Menu for Panel {
             40.,
             if get(4) != 0 { 48. } else { 32. },
             0.,
-            "Excavate",
+            &ui.tr(if get(4) != 0 {
+                "tip.filler.excavate.on"
+            } else {
+                "tip.filler.excavate.off"
+            }),
         );
         editor::icon(
             ui,
@@ -257,13 +261,19 @@ impl Menu for Panel {
             20.,
             if get(5) != 0 { 16. } else { 0. },
             0.,
-            "Preview",
+            &ui.tr(if get(5) != 0 {
+                "tip.filler.preview.on"
+            } else {
+                "tip.filler.preview.off"
+            }),
         );
         let cooldown = get(7);
         let tip = match cooldown {
-            -1 => "Unavailable".into(),
-            0 => "Refresh".into(),
-            s => format!("Refresh ({s}s)"),
+            -1 => ui.tr("tip.filler.refresh.unavailable"),
+            0 => ui.tr("tip.filler.refresh"),
+            s => ui
+                .tr("tip.filler.refresh.cooldown")
+                .replace("%s", &s.to_string()),
         };
         editor::icon(
             ui,
@@ -274,17 +284,23 @@ impl Menu for Panel {
             32.,
             &tip,
         );
-        let mode = match get(6) {
-            1 => "Off",
-            2 => "Loop",
-            _ => "On",
-        };
+        let mode = ui.tr(match get(6) {
+            1 => "gui.buildcraftbuilders.wp23.off",
+            2 => "gui.buildcraftbuilders.wp23.loop",
+            _ => "gui.buildcraftbuilders.wp23.on",
+        });
         let r = Rect::new(32., 16., 20., 16.);
         ui.hotspot(Id(8), r);
         if get(6) != 0 {
-            ui.label(r, mode, 0xff404040, false);
+            ui.label(r, &mode, 0xff404040, false);
         }
-        ui.tip(r, crate::gui::frame::Tip::text(format!("Mode: {mode}")));
+        ui.tip(
+            r,
+            crate::gui::frame::Tip::text(format!(
+                "{} · {mode}",
+                ui.tr("gui.buildcraftbuilders.wp23.mode")
+            )),
+        );
         if p.kind != 0 || get(8) != 0 || get(9) != 0 || get(10) != 0 {
             let mj = crate::util::long_of(d, 8) as f64 / 1e6;
             ui.text([54., 27.], &format!("{mj:.1} MJ"), 0xff404040, false);
@@ -345,8 +361,7 @@ impl Menu for Panel {
     }
 }
 // 仅缓存稳定注册表键。槽位过滤回调没有 Host。
-static BLOCK_ITEMS: std::sync::OnceLock<Vec<ItemKey>> =
-    std::sync::OnceLock::new();
+static BLOCK_ITEMS: std::sync::OnceLock<Vec<ItemKey>> = std::sync::OnceLock::new();
 fn resource(s: &ItemStack) -> bool {
     BLOCK_ITEMS
         .get()
@@ -483,7 +498,11 @@ impl BlockEntityPart for Entity {
             "ParamA",
             "ParamB",
             "Inverted",
-            "Preview",
+            &ui.tr(if get(5) != 0 {
+                "tip.filler.preview.on"
+            } else {
+                "tip.filler.preview.off"
+            }),
             "Done",
             "ClientBreak",
             "ClientPlace",

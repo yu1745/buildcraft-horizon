@@ -70,7 +70,13 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
             &format!("buildcraftbuilders:gui/wp23/{key}"),
             [0., 0., 16., 16.],
         );
-        ui.tip(r, Tip::text(key.replace('_', " ")));
+        let tip = match key {
+            "filled_inner" => ui.tr("fillerpattern.parameter.filled"),
+            "filled_outer" => ui.tr("fillerpattern.parameter.filled_outer"),
+            "hollow" => ui.tr("fillerpattern.parameter.hollow"),
+            _ => key.replace('_', " "),
+        };
+        ui.tip(r, Tip::text(tip));
     }
     icon(
         ui,
@@ -79,6 +85,10 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
         40.,
         if p.inverted { 16. } else { 0. },
         32.,
-        "Invert",
+        &ui.tr(if p.inverted {
+            "tip.filler.invert.on"
+        } else {
+            "tip.filler.invert.off"
+        }),
     );
 }

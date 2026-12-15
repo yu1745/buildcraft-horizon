@@ -100,3 +100,22 @@ path=Path(f'assets/{ns}/textures/block/filler_planner.png')
 (root/path).parent.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(src/f'assets/{ns}/textures/addons/filler_planner.png',root/path)
 write(f'assets/{ns}/models/item/filler_planner.json',{'parent':'minecraft:block/cube_all','textures':{'all':ns+':block/filler_planner'}})
+# 两种语言都从原文键导入，英语直接读物化源。
+translations={
+    'tip.filler.excavate.off':'禁止挖掘','tip.filler.excavate.on':'允许挖掘',
+    'tip.filler.invert.off':'不反相','tip.filler.invert.on':'反相',
+    'tip.filler.preview.on':'隐藏图案预览','tip.filler.preview.off':'显示图案预览',
+    'tip.filler.refresh':'重新检查工作区','tip.filler.refresh.cooldown':'%s 秒后可重新检查',
+    'tip.filler.refresh.unavailable':'没有可重新检查的填充任务',
+    'fillerpattern.parameter.filled':'内填','fillerpattern.parameter.filled_outer':'外填',
+    'fillerpattern.parameter.hollow':'空心','gui.buildcraftbuilders.replacer.replace':'替换',
+    'gui.buildcraftbuilders.replacer.remove':'移除','gui.buildcraftbuilders.filler.locked':'已锁定',
+}
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for key,v in translations.items():
+        obj.setdefault(key,v if lang=='zh_cn' else en[key])
+    for key,v in {'on':['On','开启'],'off':['Off','关闭'],'loop':['Loop','循环'],'matches':['%s matches','命中 %s 格'],'mode':['Mode','模式']}.items():
+        obj.setdefault('gui.buildcraftbuilders.wp23.'+key,v[int(lang=='zh_cn')])
+    write(path,obj)

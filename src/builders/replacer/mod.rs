@@ -311,9 +311,9 @@ impl Menu for Panel {
             ui.set_field(NAME, &name)
         }
         let mut b = Button::new(if d.get(1) == Some(&1) {
-            "Remove"
+            ui.tr("gui.buildcraftbuilders.replacer.remove")
         } else {
-            "Replace"
+            ui.tr("gui.buildcraftbuilders.replacer.replace")
         });
         if d.first() != Some(&1) {
             b = b.disabled()
@@ -337,7 +337,13 @@ impl Menu for Panel {
             }
         }
         if let Some(&hits) = d.get(2).filter(|&&v| v > 0) {
-            ui.text([11., 100.], &format!("{hits} matches"), 0xffffffff, true);
+            ui.text(
+                [11., 100.],
+                &ui.tr("gui.buildcraftbuilders.wp23.matches")
+                    .replace("%s", &hits.to_string()),
+                0xffffffff,
+                true,
+            );
         }
     }
     fn typed(
