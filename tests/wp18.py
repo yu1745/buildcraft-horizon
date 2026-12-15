@@ -449,6 +449,8 @@ def gel(g):
     g.wait(90)
     assert "gelling_0" in g.block_at((7, 180, 6))
     g.command("gamerule minecraft:random_tick_speed 0")
+    # 凝固阻塞已测完。移除测试水源，防止第二格挖开后水流冲走掉落物。
+    g.put((7, 180, 5), "minecraft:air")
     g.hold("minecraft:diamond_pickaxe")
     g.look(180, 60)
     g.wait(4)
@@ -464,7 +466,15 @@ def gel(g):
     assert not unready["drops"].get("buildcraftfactory:gel"), unready
     assert "water_gel" not in g.block_at((7, 180, 6))
     g.look(180, 60)
-    g.raw("move forward 0.30")
+    # 玩家从池沿落到坑底才能拾取。按落地位置同步，不用固定延时推断碰撞。
+    position = g.raw("move forward 0.40")["position"]
+    while position[1] > 180.01:
+        assert 6 < position[2] < 6.7 and position[1] < 181, position
+        g.wait(1)
+        new = g.status()["player"]["position"]
+        assert new[1] < position[1], (position, new)
+        position = new
+    assert 179.99 <= position[1] <= 180.01, position
     assert g.raw("inventory")["counts"].get("buildcraftfactory:gel") == 1
 
 
