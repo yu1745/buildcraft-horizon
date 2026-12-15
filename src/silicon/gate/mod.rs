@@ -164,6 +164,12 @@ impl Pluggable for Gate {
         plug::render::draw_model(d, h, &self.model, s);
         plug::render::draw_model(d, h, LED[usize::from(util::byte(data, "lit") != 0)], s);
     }
+    fn placed(&self, h: &mut dyn ServerHost, player: PlayerRef, _: bool) {
+        crate::energy::advance::grant_player(h, player, "buildcrafttransport:pipe_logic");
+        if self.variant.args().1 > 0 {
+            crate::energy::advance::grant_player(h, player, "buildcrafttransport:extended_logic");
+        }
+    }
     fn activate(&self, p: &mut Pipe<'_>, data: &mut Compound, player: PlayerRef) -> bool {
         copier::interact(p.host(), player, self.variant, data)
             || menu::open(p, player, self.variant)

@@ -95,6 +95,16 @@ for code,table in tables.items():
     for k in lang['en_us']:
         if k.startswith('chat.gateCopier.') or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
             table.setdefault(k,lang[code].get(k,lang['en_us'][k]))
+for adv in ['plugging_the_gap','pipe_logic','extended_logic']:
+    path=Path(f'data/buildcrafttransport/advancement/{adv}.json')
+    doc=load_json((src.parents[1]/path).read_bytes())
+    if adv=='extended_logic':
+        doc['display']['icon']={'id':ns+'plug/gate/gold_or_diamond'}
+    for part in ('title','description'):
+        key=doc['display'][part]['translate']
+        for code,table in tables.items():
+            table.setdefault(key,lang[code].get(key,lang['en_us'][key]))
+    write(path,doc)
 for rows in (2,4):
     write(d/f'menu/gate_{rows}.json',{'slots':1,'data_slots':8})
 for code,table in tables.items():

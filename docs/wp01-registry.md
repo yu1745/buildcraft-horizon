@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 107 |
+| 物品 | 186 | 114 |
 | 方块 | 66 | 9 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 105 |
+| 配方 | 325 | 110 |
 | 战利品表 | 32 | 8 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -37,7 +37,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 - 多出（BCCE 没有）：无。
 - 共有的部分顺序**与 BCCE 不同**（BCCE 每种材质依次是物品、流体、动力、FE 管）。
 
-本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`。
+本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`、`buildcraftsilicon:plug/gate/gold_and_diamond`、`buildcraftsilicon:plug/gate/gold_and_lapis`、`buildcraftsilicon:plug/gate/gold_and_no_modifier`、`buildcraftsilicon:plug/gate/gold_and_quartz`、`buildcraftsilicon:plug/gate/gold_or_diamond`、`buildcraftsilicon:plug/gate/gold_or_lapis`、`buildcraftsilicon:plug/gate/gold_or_no_modifier`、`buildcraftsilicon:plug/gate/gold_or_quartz`、`buildcraftsilicon:plug/gate/iron_and_diamond`、`buildcraftsilicon:plug/gate/iron_and_lapis`、`buildcraftsilicon:plug/gate/iron_and_no_modifier`、`buildcraftsilicon:plug/gate/iron_and_quartz`、`buildcraftsilicon:plug/gate/iron_or_diamond`、`buildcraftsilicon:plug/gate/iron_or_lapis`、`buildcraftsilicon:plug/gate/iron_or_no_modifier`、`buildcraftsilicon:plug/gate/iron_or_quartz`、`buildcraftsilicon:plug/gate/nether_brick_and_diamond`、`buildcraftsilicon:plug/gate/nether_brick_and_lapis`、`buildcraftsilicon:plug/gate/nether_brick_and_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_and_quartz`、`buildcraftsilicon:plug/gate/nether_brick_or_diamond`、`buildcraftsilicon:plug/gate/nether_brick_or_lapis`、`buildcraftsilicon:plug/gate/nether_brick_or_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_or_quartz`。
 
 ## 按工作包
 
@@ -51,7 +51,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 09 | 18/18 | 1/1 |
 | 10 | 12/12 | — |
 | 11 | 18/18 | — |
-| 12 | — | — |
+| 12 | 7/7 | — |
 | 13 | — | — |
 | 14 | 1/1 | 1/1 |
 | 15 | — | — |
@@ -177,24 +177,24 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:robot_processor` | 27 | 无 |  |
 | `buildcraftrobotics:hard_disk` | 27 | 无 |  |
 | `buildcraftsilicon:redstone_crystal` | 24 | 无 |  |
-| `buildcraftsilicon:plug/gate` | 12 | 无 |  |
+| `buildcraftsilicon:plug/gate` | 12 | 已有（缺贴图） |  |
 | `buildcraftsilicon:plug/facade` | 13 | 无 |  |
 | `buildcraftsilicon:plug/lens` | 13 | 无 |  |
 | `buildcraftsilicon:plug/light_sensor` | 13 | 无 |  |
 | `buildcraftsilicon:plug/timer` | 13 | 无 |  |
 | `buildcraftsilicon:plug/pulsar` | 13 | 无 |  |
-| `buildcraftsilicon:gate_copier` | 12 | 无 |  |
+| `buildcraftsilicon:gate_copier` | 12 | 已有（模型断链） |  |
 | `buildcraftsilicon:laser` | 24 | 无 |  |
 | `buildcraftsilicon:assembly_table` | 24 | 无 |  |
 | `buildcraftsilicon:charging_table` | 25 | 无 |  |
 | `buildcraftsilicon:integration_table` | 25 | 无 |  |
 | `buildcraftsilicon:advanced_crafting_table` | 25 | 无 |  |
 | `buildcraftsilicon:programming_table` | 25 | 无 |  |
-| `buildcraftsilicon:redstone_chipset/red` | 12/24 | 无 | 物品归 12，组装配方归 24 |
-| `buildcraftsilicon:redstone_chipset/iron` | 12/24 | 无 | 物品归 12，组装配方归 24 |
-| `buildcraftsilicon:redstone_chipset/gold` | 12/24 | 无 | 物品归 12，组装配方归 24 |
-| `buildcraftsilicon:redstone_chipset/quartz` | 12/24 | 无 | 物品归 12，组装配方归 24 |
-| `buildcraftsilicon:redstone_chipset/diamond` | 12/24 | 无 | 物品归 12，组装配方归 24 |
+| `buildcraftsilicon:redstone_chipset/red` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
+| `buildcraftsilicon:redstone_chipset/iron` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
+| `buildcraftsilicon:redstone_chipset/gold` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
+| `buildcraftsilicon:redstone_chipset/quartz` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
+| `buildcraftsilicon:redstone_chipset/diamond` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
 | `buildcrafttransport:filtered_buffer` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:waterproof` | 10 | 已有（模型断链） | 流体管的防水剂 |
 | `buildcrafttransport:plug_blocker` | 08 | 已有 |  |
@@ -519,11 +519,11 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fe` | 11 | 已有 | — |
 | `buildcrafttransport:wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
 | `buildcrafttransport:wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
-| `buildcraftsilicon:plug_gate_create/clay_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
-| `buildcraftsilicon:plug_gate_create/iron_lapis` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
-| `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
-| `buildcraftsilicon:plug_gate_create/iron_quartz` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
-| `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
+| `buildcraftsilicon:plug_gate_create/clay_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_lapis` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/iron_quartz` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
+| `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
 | `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 自定义（buildcraftsilicon:gate_logic_change） | — |
 | `buildcraftsilicon:special/facade` | `buildcraftsilicon:facade` | `None` | 13 | 自定义（buildcraftsilicon:facade） | — |
 | `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 自定义（buildcraftsilicon:facade_swap） | — |
@@ -611,33 +611,33 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:filler` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler` | 23 | 等 23 | `buildcraftcore:marker_volume` |
 | `buildcraftbuilders:filler_planner` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler_planner` | 23 | 等 23 | — |
 | `buildcraftbuilders:replacer` | `minecraft:crafting_shaped` | `buildcraftbuilders:replacer` | 23 | 等 23 | — |
-| `buildcraftrobotics:assembly/hard_disk` | `buildcraftsilicon:assembly` | `buildcraftrobotics:hard_disk` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/gold` |
+| `buildcraftrobotics:assembly/hard_disk` | `buildcraftsilicon:assembly` | `buildcraftrobotics:hard_disk` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/diamond_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/diamond` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/and_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/and_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/and_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/and_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/and_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
-| `buildcraftsilicon:assembly/gate/modifier/and_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/and_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/and_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
-| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/and_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
-| `buildcraftsilicon:assembly/gate/modifier/or_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/or_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
-| `buildcraftsilicon:assembly/gate/modifier/or_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/or_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/or_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
-| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/diamond` |
+| `buildcraftsilicon:assembly/gate/modifier/or_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/quartz` |
+| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/or_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/or_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gate/or_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 自定义（buildcraftsilicon:assembly） | `buildcraftsilicon:redstone_chipset/iron` |
+| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/gold_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/gold` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/iron_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/iron` | 24 | 自定义（buildcraftsilicon:assembly） | — |
 | `buildcraftsilicon:assembly/lens/filter/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
@@ -718,12 +718,12 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:programming_table/shepherd` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/shovelman` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/stripes` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | `buildcraftsilicon:redstone_chipset/iron` |
-| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board`、`buildcraftsilicon:redstone_chipset/red` |
-| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/diamond`、`buildcraftsilicon:redstone_crystal` |
-| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | `buildcraftsilicon:redstone_chipset/gold` |
+| `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 等 25 | — |
+| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | — |
+| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | — |
+| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board` |
+| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | — |
 | `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |

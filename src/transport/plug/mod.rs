@@ -100,6 +100,9 @@ pub trait Pluggable: Send + Sync {
     fn can_place(&self, _pipe: &Pipe<'_>, _side: usize) -> bool {
         true
     }
+    /// 仅在玩家放置事务提交后发放成就。
+    fn placed(&self, _host: &mut dyn ServerHost, _player: PlayerRef, _joined: bool) {}
+
     /// A player right-clicks it (`onPluggableActivate`): true when the click was used.
     fn activate(&self, _pipe: &mut Pipe<'_>, _data: &mut Compound, _player: PlayerRef) -> bool {
         false

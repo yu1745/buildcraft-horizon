@@ -333,6 +333,9 @@ fn place(
     let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
     commit(host, level, name, &edit) && {
         after(host, level, name, snapshot.pos, None);
+        if hand.is_some() {
+            definition.placed(host, player, snapshot.here.joined >> side & 1 != 0);
+        }
         true
     }
 }

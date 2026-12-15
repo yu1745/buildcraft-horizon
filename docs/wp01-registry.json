@@ -616,7 +616,7 @@
    "id": "buildcraftsilicon:plug/gate",
    "owner": "12",
    "note": "",
-   "now": "无"
+   "now": "已有（缺贴图）"
   },
   {
    "id": "buildcraftsilicon:plug/facade",
@@ -652,7 +652,7 @@
    "id": "buildcraftsilicon:gate_copier",
    "owner": "12",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:laser",
@@ -694,31 +694,31 @@
    "id": "buildcraftsilicon:redstone_chipset/red",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/iron",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/gold",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/quartz",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftsilicon:redstone_chipset/diamond",
    "owner": "12/24",
    "note": "物品归 12，组装配方归 24",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:filtered_buffer",
@@ -2339,6 +2339,7 @@
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
+    "buildcraftsilicon:gate_copier",
     "buildcraftcore:engine_redstone",
     "buildcraftenergy:engine_stone",
     "buildcraftenergy:engine_iron",
@@ -2375,6 +2376,11 @@
     "buildcraftbuilders:library",
     "buildcraftfactory:tank",
     "buildcrafttransport:filtered_buffer",
+    "buildcraftsilicon:redstone_chipset/red",
+    "buildcraftsilicon:redstone_chipset/iron",
+    "buildcraftsilicon:redstone_chipset/gold",
+    "buildcraftsilicon:redstone_chipset/quartz",
+    "buildcraftsilicon:redstone_chipset/diamond",
     "buildcraftcore:redstone_control_module",
     "buildcraftcore:volume_box"
    ]
@@ -2538,7 +2544,8 @@
     "buildcrafttransport:wire/light_blue",
     "buildcrafttransport:wire/magenta",
     "buildcrafttransport:wire/orange",
-    "buildcrafttransport:wire/white"
+    "buildcrafttransport:wire/white",
+    "buildcraftsilicon:plug/gate"
    ]
   },
   {
@@ -4174,9 +4181,7 @@
     "minecraft:quartz",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/gold"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4472,7 +4477,6 @@
     "minecraft:iron_ingot"
    ],
    "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond",
     "buildcraftsilicon:redstone_crystal"
    ],
    "now": "已有",
@@ -4509,9 +4513,7 @@
     "buildcraftsilicon:redstone_chipset/gold",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/gold"
-   ],
+   "missing": [],
    "now": "已有",
    "simple": true
   },
@@ -4544,9 +4546,7 @@
     "minecraft:crafting_table",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/red"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4608,9 +4608,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4636,9 +4634,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4651,9 +4647,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4679,9 +4673,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4694,9 +4686,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4722,9 +4712,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4737,9 +4725,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4765,9 +4751,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4780,9 +4764,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4808,9 +4790,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4823,9 +4803,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/diamond"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/diamond"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4851,9 +4829,7 @@
    "ingredients": [
     "buildcraftsilicon:redstone_chipset/quartz"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/quartz"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -4902,9 +4878,7 @@
     "buildcraftcore:wrench",
     "buildcraftsilicon:redstone_chipset/iron"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/iron"
-   ],
+   "missing": [],
    "now": "自定义（buildcraftsilicon:assembly）",
    "simple": false
   },
@@ -5727,9 +5701,7 @@
     "minecraft:iron_ingot",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/red"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -5745,9 +5717,7 @@
     "minecraft:gold_ingot",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftsilicon:redstone_chipset/iron"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -5778,7 +5748,7 @@
     "minecraft:brick"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5791,7 +5761,7 @@
     "#c:dyes/blue"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5806,7 +5776,7 @@
     "buildcrafttransport:plug_blocker"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5819,7 +5789,7 @@
     "#c:gems/quartz"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5834,7 +5804,7 @@
     "minecraft:nether_brick"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5850,8 +5820,7 @@
     "minecraft:obsidian"
    ],
    "missing": [
-    "buildcraftrobotics:redstone_board",
-    "buildcraftsilicon:redstone_chipset/red"
+    "buildcraftrobotics:redstone_board"
    ],
    "now": "等",
    "simple": true
@@ -7561,7 +7530,31 @@
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
-   "buildcraftlib:statement_demo"
+   "buildcraftlib:statement_demo",
+   "buildcraftsilicon:plug/gate/gold_and_diamond",
+   "buildcraftsilicon:plug/gate/gold_and_lapis",
+   "buildcraftsilicon:plug/gate/gold_and_no_modifier",
+   "buildcraftsilicon:plug/gate/gold_and_quartz",
+   "buildcraftsilicon:plug/gate/gold_or_diamond",
+   "buildcraftsilicon:plug/gate/gold_or_lapis",
+   "buildcraftsilicon:plug/gate/gold_or_no_modifier",
+   "buildcraftsilicon:plug/gate/gold_or_quartz",
+   "buildcraftsilicon:plug/gate/iron_and_diamond",
+   "buildcraftsilicon:plug/gate/iron_and_lapis",
+   "buildcraftsilicon:plug/gate/iron_and_no_modifier",
+   "buildcraftsilicon:plug/gate/iron_and_quartz",
+   "buildcraftsilicon:plug/gate/iron_or_diamond",
+   "buildcraftsilicon:plug/gate/iron_or_lapis",
+   "buildcraftsilicon:plug/gate/iron_or_no_modifier",
+   "buildcraftsilicon:plug/gate/iron_or_quartz",
+   "buildcraftsilicon:plug/gate/nether_brick_and_diamond",
+   "buildcraftsilicon:plug/gate/nether_brick_and_lapis",
+   "buildcraftsilicon:plug/gate/nether_brick_and_no_modifier",
+   "buildcraftsilicon:plug/gate/nether_brick_and_quartz",
+   "buildcraftsilicon:plug/gate/nether_brick_or_diamond",
+   "buildcraftsilicon:plug/gate/nether_brick_or_lapis",
+   "buildcraftsilicon:plug/gate/nether_brick_or_no_modifier",
+   "buildcraftsilicon:plug/gate/nether_brick_or_quartz"
   ],
   "blocks": [
    "buildcraftcompat:mj_converter",
@@ -7745,6 +7738,37 @@
    "buildcraftlib:statement_demo",
    "buildcraftrobotics:robot",
    "buildcraftrobotics:robot_station",
+   "buildcraftsilicon:gate_copier",
+   "buildcraftsilicon:plug/gate",
+   "buildcraftsilicon:plug/gate/gold_and_diamond",
+   "buildcraftsilicon:plug/gate/gold_and_lapis",
+   "buildcraftsilicon:plug/gate/gold_and_no_modifier",
+   "buildcraftsilicon:plug/gate/gold_and_quartz",
+   "buildcraftsilicon:plug/gate/gold_or_diamond",
+   "buildcraftsilicon:plug/gate/gold_or_lapis",
+   "buildcraftsilicon:plug/gate/gold_or_no_modifier",
+   "buildcraftsilicon:plug/gate/gold_or_quartz",
+   "buildcraftsilicon:plug/gate/iron_and_diamond",
+   "buildcraftsilicon:plug/gate/iron_and_lapis",
+   "buildcraftsilicon:plug/gate/iron_and_no_modifier",
+   "buildcraftsilicon:plug/gate/iron_and_quartz",
+   "buildcraftsilicon:plug/gate/iron_or_diamond",
+   "buildcraftsilicon:plug/gate/iron_or_lapis",
+   "buildcraftsilicon:plug/gate/iron_or_no_modifier",
+   "buildcraftsilicon:plug/gate/iron_or_quartz",
+   "buildcraftsilicon:plug/gate/nether_brick_and_diamond",
+   "buildcraftsilicon:plug/gate/nether_brick_and_lapis",
+   "buildcraftsilicon:plug/gate/nether_brick_and_no_modifier",
+   "buildcraftsilicon:plug/gate/nether_brick_and_quartz",
+   "buildcraftsilicon:plug/gate/nether_brick_or_diamond",
+   "buildcraftsilicon:plug/gate/nether_brick_or_lapis",
+   "buildcraftsilicon:plug/gate/nether_brick_or_no_modifier",
+   "buildcraftsilicon:plug/gate/nether_brick_or_quartz",
+   "buildcraftsilicon:redstone_chipset/diamond",
+   "buildcraftsilicon:redstone_chipset/gold",
+   "buildcraftsilicon:redstone_chipset/iron",
+   "buildcraftsilicon:redstone_chipset/quartz",
+   "buildcraftsilicon:redstone_chipset/red",
    "buildcrafttransport:clay_fluid",
    "buildcrafttransport:clay_item",
    "buildcrafttransport:cobblestone_fe",
@@ -7941,6 +7965,43 @@
     "icon": "buildcraftrobotics:robot",
     "items": []
    },
+   "buildcraftsilicon:gates": {
+    "title": "item.buildcraftsilicon.plug.gate",
+    "icon": "buildcraftsilicon:plug/gate",
+    "items": [
+     "buildcraftsilicon:plug/gate",
+     "buildcraftsilicon:plug/gate/iron_and_no_modifier",
+     "buildcraftsilicon:plug/gate/iron_and_lapis",
+     "buildcraftsilicon:plug/gate/iron_and_quartz",
+     "buildcraftsilicon:plug/gate/iron_and_diamond",
+     "buildcraftsilicon:plug/gate/iron_or_no_modifier",
+     "buildcraftsilicon:plug/gate/iron_or_lapis",
+     "buildcraftsilicon:plug/gate/iron_or_quartz",
+     "buildcraftsilicon:plug/gate/iron_or_diamond",
+     "buildcraftsilicon:plug/gate/nether_brick_and_no_modifier",
+     "buildcraftsilicon:plug/gate/nether_brick_and_lapis",
+     "buildcraftsilicon:plug/gate/nether_brick_and_quartz",
+     "buildcraftsilicon:plug/gate/nether_brick_and_diamond",
+     "buildcraftsilicon:plug/gate/nether_brick_or_no_modifier",
+     "buildcraftsilicon:plug/gate/nether_brick_or_lapis",
+     "buildcraftsilicon:plug/gate/nether_brick_or_quartz",
+     "buildcraftsilicon:plug/gate/nether_brick_or_diamond",
+     "buildcraftsilicon:plug/gate/gold_and_no_modifier",
+     "buildcraftsilicon:plug/gate/gold_and_lapis",
+     "buildcraftsilicon:plug/gate/gold_and_quartz",
+     "buildcraftsilicon:plug/gate/gold_and_diamond",
+     "buildcraftsilicon:plug/gate/gold_or_no_modifier",
+     "buildcraftsilicon:plug/gate/gold_or_lapis",
+     "buildcraftsilicon:plug/gate/gold_or_quartz",
+     "buildcraftsilicon:plug/gate/gold_or_diamond",
+     "buildcraftsilicon:gate_copier",
+     "buildcraftsilicon:redstone_chipset/red",
+     "buildcraftsilicon:redstone_chipset/iron",
+     "buildcraftsilicon:redstone_chipset/gold",
+     "buildcraftsilicon:redstone_chipset/quartz",
+     "buildcraftsilicon:redstone_chipset/diamond"
+    ]
+   },
    "buildcrafttransport:plugs": {
     "title": "itemGroup.buildcraft.plugs",
     "icon": "buildcrafttransport:plug_blocker",
@@ -8008,6 +8069,35 @@
    "buildcraftfactory:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
+   "buildcraftsilicon:clay_brick_no_modifier",
+   "buildcraftsilicon:gold_and_diamond",
+   "buildcraftsilicon:gold_and_lapis",
+   "buildcraftsilicon:gold_and_no_modifier",
+   "buildcraftsilicon:gold_and_quartz",
+   "buildcraftsilicon:gold_or_diamond",
+   "buildcraftsilicon:gold_or_lapis",
+   "buildcraftsilicon:gold_or_no_modifier",
+   "buildcraftsilicon:gold_or_quartz",
+   "buildcraftsilicon:iron_and_diamond",
+   "buildcraftsilicon:iron_and_lapis",
+   "buildcraftsilicon:iron_and_no_modifier",
+   "buildcraftsilicon:iron_and_quartz",
+   "buildcraftsilicon:iron_lapis",
+   "buildcraftsilicon:iron_no_modifier",
+   "buildcraftsilicon:iron_or_diamond",
+   "buildcraftsilicon:iron_or_lapis",
+   "buildcraftsilicon:iron_or_no_modifier",
+   "buildcraftsilicon:iron_or_quartz",
+   "buildcraftsilicon:iron_quartz",
+   "buildcraftsilicon:nether_brick_and_diamond",
+   "buildcraftsilicon:nether_brick_and_lapis",
+   "buildcraftsilicon:nether_brick_and_no_modifier",
+   "buildcraftsilicon:nether_brick_and_quartz",
+   "buildcraftsilicon:nether_brick_no_modifier",
+   "buildcraftsilicon:nether_brick_or_diamond",
+   "buildcraftsilicon:nether_brick_or_lapis",
+   "buildcraftsilicon:nether_brick_or_no_modifier",
+   "buildcraftsilicon:nether_brick_or_quartz",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",

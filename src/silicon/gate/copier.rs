@@ -59,16 +59,22 @@ pub fn interact(
                 && let Tag::Compound(next) = host::to_tag(&candidate.write())
             {
                 *data = next;
+                let _ = player.tell(h, Text::translate("chat.gateCopier.gatePasted", vec![]));
+            } else {
+                let _ = player.tell(h, Text::translate("chat.gateCopier.warning.load", vec![]));
             }
             return true;
         }
         let config = read(v, data).write();
         if config.as_compound().is_none_or(|m| m.is_empty()) {
+            let _ = player.tell(h, Text::translate("chat.gateCopier.noInformation", vec![]));
             continue;
         }
         custom.insert(KEY.into(), host::to_tag(&config));
         if let Some(next) = stack_with_data(h, &stack, custom, None) {
-            let _ = living.set_hand_item(h, hand, Some(next));
+            if living.set_hand_item(h, hand, Some(next)).is_ok() {
+                let _ = player.tell(h, Text::translate("chat.gateCopier.gateCopied", vec![]));
+            }
         }
         return true;
     }

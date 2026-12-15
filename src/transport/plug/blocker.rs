@@ -36,6 +36,12 @@ impl Pluggable for Blocker {
         geom::side_box(side, [4; 3], [12; 3], 2, 4)
     }
 
+    fn placed(&self, host: &mut dyn ServerHost, player: PlayerRef, joined: bool) {
+        if joined {
+            crate::energy::advance::grant_player(host, player, "buildcrafttransport:plugging_the_gap");
+        }
+    }
+
     fn blocking(&self) -> bool {
         true
     }
