@@ -210,7 +210,105 @@ def hold(g,c):
     g.wait(20)
     c.that('移除后完整清理框架与强制',g.block(18,Y+4,2)=='minecraft:air' and g.block(0,Y,0)=='minecraft:air' and 'chunks=[]' in g.bc('chunk','list'))
 
-PARTS={'probe':probe,'bounds':bounds,'order':order,'hold':hold}
+
+
+def drops(g,c):
+    for silk in (True,False):
+        world(g,'silk' if silk else 'fortune')
+        mark(g,c,8,7)
+        g.command(f'fill 1 {Y-2} 1 6 {Y-2} 5 minecraft:bedrock')
+        g.command(f'fill 1 {Y-1} 1 6 {Y-1} 5 minecraft:diamond_ore')
+        g.set(3,Y-1,4,'minecraft:bedrock')
+        g.set(3,Y-2,4,'minecraft:gold_block')
+        g.set(5,Y-1,2,'minecraft:lava')
+        g.set(5,Y-2,2,'minecraft:iron_block')
+        g.set(2,Y-1,1,'minecraft:water')
+        g.set(2,Y-2,1,'minecraft:diamond_ore')
+        g.set(2,Y-3,1,'minecraft:bedrock')
+        enchant={'minecraft:efficiency':5,('minecraft:silk_touch' if silk else 'minecraft:fortune'):1 if silk else 3}
+        machine(g,c,enchant)
+        g.set(-2,Y,-1,'minecraft:chest')
+        g.set(*BOX,'buildcrafttransport:pipe_holder[kind=stone_item]')
+        power(g,6)
+        start=wait_state(g,lambda v:v.get('phase')==2 and v['kind']==1)
+        c.that('效率 V 将钻石矿能耗降至 32 MJ',start['efficiency']==5 and start['target']==32000000,start)
+        end=wait_state(g,lambda v:v.get('phase')==3)
+        c.that('基岩与岩浆挡住下方，水下矿石可采',g.block(3,Y-2,4)=='minecraft:gold_block' and g.block(5,Y-2,2)=='minecraft:iron_block' and air(g,(2,Y-2,1)) and end['mined']==28,end)
+        g.wait(30)
+        got=counts(g,(-2,Y,-1))
+        if silk:
+            c.that('精准采集矿石经石管全数入箱',got=={'minecraft:diamond_ore':28},got)
+        else:
+            c.that('时运 III 经石管输出额外钻石',set(got)=={'minecraft:diamond'} and 28<got['minecraft:diamond']<=112,got)
+
+def dimensions(g,c):
+    world(g,'dimensions')
+    machine(g,c)
+    original=state(g)
+    g.command('execute in minecraft:the_nether run tp @p 0.5 100 -1.5')
+    base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:the_nether')
+    g.command(f'execute in minecraft:the_nether run setblock 0 {Y} -1 {Q}[facing=east]')
+    g.wait(10)
+    other=state(g)
+    c.that('下界同坐标使用独立边界',other.get('lo')==[-11,Y,-6] and other.get('floor')==0,other)
+    g.command(f'execute in minecraft:overworld run tp @p 0.5 {Y} -3.5')
+    base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:overworld')
+    c.that('主世界未被同坐标覆盖',state(g)==original and original.get('lo')==[-5,Y,0],(original,state(g)))
+
+def window(g):
+    cost=base.server_tick_cost(base.perf_session(g,80))
+    if cost['running'] or not cost['ticks'] or not cost['hooks']: raise AssertionError(cost)
+    return cost['ms_per_tick']
+
+def perf(g,c):
+    world(g,'perf')
+    g.raw('options-set','inactivityFpsLimit','minimized')
+    g.command('gamerule minecraft:advance_weather false')
+    g.command('weather clear')
+    g.command(f'fill 0 {Y-1} 0 63 {Y-1} 63 minecraft:stone')
+    g.command(f'fill 0 {Y-5} 0 63 {Y-2} 63 minecraft:stone')
+    for y in [Y,Y+5]:
+        g.command(f'fill 0 {y} 0 63 {y+4} 63 minecraft:air')
+    g.stand(.5,Y,-3.5)
+    eye=(-14,Y+35,-18);target=(30,Y,30)
+    base.camera_pose(g,eye,target)
+    g.steady()
+    empty=[window(g) for _ in range(3)]
+    g.raw('camera','off')
+    mark(g,c,64,64)
+    machine(g,c)
+    c.that('围成 64×64',state(g)['hi']==[63,Y+4,63],state(g))
+    wait_state(g,lambda v:v.get('kind')==2)
+    base.camera_pose(g,eye,target)
+    idle=[window(g) for _ in range(3)]
+    g.set(*BOX,'minecraft:chest')
+    power(g)
+    g.set(0,Y,-2,'buildcraftcore:engine[type=creative,facing=south]')
+    g.command(f'data merge block 0 {Y} -2 {{CurrentOutputIndex:8}}')
+    g.set(-1,Y,-2,'minecraft:redstone_block')
+    v=wait_state(g,lambda a:a.get('phase')==2 and a['mined']>4 and a['battery']>=12000000000,limit=900)
+    g.shot('gantry.png')
+    g.steady()
+    before=base.profile_start(g)
+    full=[];frames=[]
+    for i in range(3):
+        start=state(g)
+        full.append(window(g))
+        frames.append(g.bench(4)['frame_p95_ms'])
+        end=state(g)
+        c.that(f'满速窗口 {i+1} 实际挖掘',min(start['battery'],end['battery'])>=12000000000 and end['mined']>start['mined'] and end['phase']==2,(start,end))
+    profile=base.profile_stop(g,'profile.json',before)
+    peak=max(v['peak_ms'] for v in profile['hooks'].values())
+    delta=[a-b for a,b in zip(idle,empty)]
+    summary=dict(empty=empty,idle=idle,delta=delta,full=full,p95=frames,peak=peak)
+    (E/'perf.json').write_text(json.dumps(summary,indent=2))
+    c.that('满速总量 ≤2 ms/tick',statistics.median(full)<=2,summary)
+    c.that('断电增量 ≤0.1 ms/tick',statistics.median(delta)<=.1,summary)
+    c.that('龙门帧 p95 ≤5 ms',statistics.median(frames)<=5,summary)
+    c.that('单回调峰值 <50 ms',peak<50 and profile['dropped']==0,summary)
+    g.raw('camera','off')
+
+PARTS={'probe':probe,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'perf':perf}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp22')
