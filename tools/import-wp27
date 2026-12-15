@@ -45,10 +45,13 @@ for sprite in sorted((root/a/'textures/entity').glob('*.png')):
         element['light_emission']=15
     put(a/f'models/entity/{name}.json',dict(textures=dict(all=f'{ns}:entity/{name}'),elements=[element]))
 
-for folder in ['models/item/board','textures/items/board','textures/blocks/robot_processor','textures/triggers']:
+for folder in ['models/item/board','textures/items/board','textures/blocks/robot_processor']:
     for path in sorted((res/a/folder).glob('*')):
         if path.is_file():
             copy(path.relative_to(res))
+# Horizon 在 GUI 图集中解析门语句的精灵，与 WP04、WP12 使用同一路径。
+for path in sorted((res/a/'textures/triggers').glob('*.png')):
+    files[a/'textures/gui/triggers'/path.name] = path.read_bytes()
 for name in ['controller','hard_disk','redstone_board',panel]:
     key = ('block' if name==panel else 'item')+'.'+ns+'.'+name
     if name=='redstone_board':
