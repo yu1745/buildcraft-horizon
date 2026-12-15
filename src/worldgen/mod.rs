@@ -4,7 +4,7 @@ pub mod spring;
 use mod_api::*;
 
 pub fn register(r: &mut dyn Registrar) {
-    crate::fluid::declare::register_contact(r);
+    crate::fluid::declare::register_contact(r, false);
     let block = r.block_key(gel::ID);
     r.block_part(block, gel::Gel);
     let item = r.item_key(gel::ID);

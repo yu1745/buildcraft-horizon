@@ -1369,3 +1369,43 @@ fn cross_chunk_slices_are_disjoint_and_complete() {
         assert_eq!(points.len(), count(&shape, -64, 319) as usize);
     }
 }
+
+#[test]
+fn fixed_seed_crosses_both_chunk_edges() {
+    // 1.21.1-neoforge 的 MAGIC 尾字节是 CF。改成 spike 早期的 FC 后两个坐标都会错。
+    for (cx, cz, x, z, kind) in [
+        (22, 17, 368, 287, Kind::Large),
+        (-4, 17, -46, 286, Kind::Medium),
+    ] {
+        let mut rng = chunk_random(25890, cx, cz, MAGIC);
+        assert_eq!(
+            (
+                cx * 16 + 8 + rng.next_int(16),
+                cz * 16 + 8 + rng.next_int(16)
+            ),
+            (x, z)
+        );
+        let settings = Settings::default();
+        assert_eq!(decide(&settings, || rng.next_double(), 0.3), Some(kind));
+        if kind == Kind::Large {
+            let layout = well(kind, x, z, &mut rng, 63, -64, 319, &settings, |_, _| 72);
+            assert_eq!(layout.oil, 4629);
+            assert_eq!(
+                layout.shapes[1],
+                Shape::Sphere {
+                    center: [368, -41, 287],
+                    radius: 9
+                }
+            );
+            assert_eq!(
+                layout.shapes[2],
+                Shape::Spout {
+                    start: [368, -41, 287],
+                    radius: 1,
+                    height: 16,
+                    top: 71
+                }
+            );
+        }
+    }
+}

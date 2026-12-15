@@ -165,3 +165,25 @@ pub fn on_pump_oil(
     }
     Some(count)
 }
+
+/// 只读，不会唤醒区块。供核对自然泉生成量、区块卸载和重载相位。
+pub fn info(host: &dyn ServerHost, pos: util::Pos) -> Result<String, String> {
+    let level = host.level(host.dimension()).ok_or("当前维度不可用")?;
+    if !level.is_loaded(host, pos) {
+        return Ok("loaded=false".into());
+    }
+    let state = level.block_state(host, pos).ok_or("读取方块失败")?;
+    if state.block() != host.block_key(BLOCK).ok_or("未注册泉")? {
+        return Ok("loaded=true spring=false".into());
+    }
+    let data = host
+        .block_entity(level, pos)
+        .and_then(|e| e.data(host))
+        .ok_or("泉实体不可用")?;
+    let time = level.game_time(host).ok_or("无法读取游戏时间")?;
+    Ok(format!(
+        "loaded=true total={} next={} time={time}",
+        util::int(&data, "totalSources"),
+        util::long(&data, "nextSpringTick")
+    ))
+}

@@ -121,6 +121,38 @@ def survey(g):
     dump("普查",dict(report,每区块毫秒=ms))
 
 
+def persist(g):
+    g.world("Wp18Persist")
+    g.visit(X,Z)
+    blocks=g.scan(X,-64,Z,X,-48,Z)
+    spring,=[p for p,v in blocks.items() if v.startswith("buildcraftcore:spring[type=oil")]
+    command="bc spring %d %d %d" % spring
+    def read():
+        info=g.command(command)[-1]
+        match=re.search(r"loaded=true total=(\d+) next=(\d+) time=(\d+)",info)
+        assert match,info
+        total,due,now=map(int,match.groups())
+        # 井心地表 71，纯几何总量等于海面基准加 9 层十字截面。
+        assert total==4584+9*5 and 0<due-now<=6000,info
+        return total,due
+    initial=read()
+    g.visit(X+1536,Z-912)
+    for _ in range(60):
+        info=g.command(command)[-1]
+        if "loaded=false" in info:
+            break
+        g.wait(10)
+    assert "loaded=false" in info,info
+    g.visit(X,Z)
+    assert read()==initial
+    g.raw("save")
+    g.quit()
+    g.start()
+    g.world("Wp18Persist")
+    g.visit(X,Z)
+    assert read()==initial
+
+
 def picture(g, name, x, z, y):
     g.raw("camera pose",x+22,y+17,z+31,145,27)
     g.wait(10)
@@ -424,7 +456,7 @@ def fluids(g):
         g.raw("fill",1,180,1,16,180,16,"minecraft:air")
 
 
-PARTS = {"fire":fire,"fluids":fluids,"gel":gel,"spring":springs,"idle":idle,"chain":chain,"survey":survey,"order":order,"lake":lake,"perf":performance}
+PARTS = {"persist":persist,"fire":fire,"fluids":fluids,"gel":gel,"spring":springs,"idle":idle,"chain":chain,"survey":survey,"order":order,"lake":lake,"perf":performance}
 
 def main():
     parser = argparse.ArgumentParser()
