@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import zipfile
 
 import bcce_source
 
@@ -63,10 +64,18 @@ def main():
     for logic in ("and", "or"):
         sources["gate_" + logic] = bcce_png("buildcraftsilicon:gates/gate_" + logic)
     # WP31 所用 Forestry 3.0.0-alpha9（tools/import-wp31 校验整包）的独立原图哈希。
-    refs = {"buildcraftcompat:propolis": {
-        "source": "forestry/textures/item/propolis.0.png",
-        "sha256": "a859f35dbc1ad07ca91dc02a7f84a3446901327efc0023b7c5ee22c931846443",
-    }}
+    refs = {}
+    if "buildcraftcompat:propolis" in port_items():
+        src = "forestry/textures/item/propolis.0.png"
+        digest = "a859f35dbc1ad07ca91dc02a7f84a3446901327efc0023b7c5ee22c931846443"
+        jar = Path(__file__).resolve().parents[1] / ".build-test/f.jar"
+        if jar.exists():
+            if hashlib.sha256(jar.read_bytes()).hexdigest() != "ca8ff93615afc4b2c087c72f07e4996ac7fc59768c6a44f80a366f79dba0d11f":
+                raise ValueError("Forestry 3.0.0-alpha9 整包散列不符")
+            with zipfile.ZipFile(jar) as bundle:
+                if hashlib.sha256(bundle.read("assets/" + src)).hexdigest() != digest:
+                    raise ValueError("Forestry 蜂胶原图散列不符")
+        refs["buildcraftcompat:propolis"] = {"source": src, "sha256": digest}
     for key, path in sources.items():
         if not path:
             raise ValueError(f"No BCCE source texture for {key}")
