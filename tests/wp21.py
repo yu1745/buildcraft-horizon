@@ -1908,27 +1908,10 @@ def diff_ratio(first, second):
     return changed / total
 
 
-SERVER_HOOKS = {
-    "block_changed",
-    "block_drops",
-    "level_tick_post",
-    "level_load",
-    "level_save",
-    "chunk_sent",
-    "chunk_unload",
-    "level_unload",
-    "server_stopping",
-    "server_stopped",
-    "player_advancement_progress",
-    "menu_extra_data",
-    "menu_closed",
-    "player_container_open",
-    "player_container_close",
-    "block_entity_tick",
-    "block_entity_update_tag",
-    "run_mod_command",
-    "use_item_on_block",
-    "right_click_block",
+CLIENT_HOOKS = {
+    "block_entity_client_tick", "block_entity_render_bounding_box", "block_entity_submit",
+    "block_entity_data_received", "client_tick_post", "render_level_stage",
+    "submit_custom_geometry", "block_highlight", "client_chunk_unload",
 }
 
 
@@ -2027,12 +2010,15 @@ def parse_perf_report(report):
 
 def server_tick_cost(report):
     ticks, running, hooks = parse_perf_report(report)
-    server = {hook: row for hook, row in hooks.items() if hook in SERVER_HOOKS}
+    server = {hook: row for hook, row in hooks.items() if hook not in CLIENT_HOOKS}
     total = sum(row["total_ms"] for row in server.values())
+    machines = sum(row["total_ms"] for hook, row in server.items()
+                   if not hook.startswith(("entity_", "mob_")))
     return {
         "ticks": ticks,
         "running": running,
         "ms_per_tick": total / max(1, ticks),
+        "non_entity_ms_per_tick": machines / max(1, ticks),
         "hooks": server,
         "all_hooks": hooks,
     }
