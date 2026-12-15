@@ -1,52 +1,192 @@
-//! 指南书是非暂停的客户端屏幕，WP03 在客户端 tick 转交打开请求。
-use mod_api::*;
+//! 指南书为非暂停屏幕。WP03 转交打开请求，点击只使用上次绘制的命中区域。
+pub mod book;
+mod render;
+mod wire;
 use crate::gui::{guide, pos::Rect};
+use book::*;
+use mod_api::*;
 use std::sync::Mutex;
-
+const ITEM: &str = "buildcraftlib:guide";
 struct Guide;
 pub fn register(r: &mut dyn Registrar) {
-    let key = r.item_key("buildcraftlib:guide");
+    let key = r.item_key(ITEM);
     r.item_part(key, Guide);
     guide::register(open);
+    wire::register(r);
 }
-
 #[mod_api::horizon_part]
 impl ItemPart for Guide {
-    fn use_item(&self, host: HostSide<'_>, _: &mut UseItemEvent<'_>) -> Option<InteractionResult> {
-        if let HostSide::Client(_) = host { guide::show("buildcraft:contents"); }
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        if let HostSide::Client(_) = host {
+            *PENDING.lock().unwrap() = Some((event.hand, wire::read(event.stack)));
+            guide::show("buildcraft:contents");
+        }
         Some(InteractionResult::Success)
     }
 }
-
-static PAGE: Mutex<usize> = Mutex::new(0);
-fn open(host: &mut dyn ClientHost, page: &str) -> bool {
-    page == "buildcraft:contents" && host.mod_screen_open("buildcraft")
+static PENDING: Mutex<Option<(Hand, Bookmark)>> = Mutex::new(None);
+static CURRENT: Mutex<Option<ScreenState>> = Mutex::new(None);
+struct ScreenState {
+    reader: Reader,
+    hand: Option<Hand>,
+    saved: Bookmark,
+    tick: usize,
+    hits: Vec<(Rect, Action)>,
+    report: Option<String>,
+    close: bool,
 }
-
-fn origin([w,h]: [f32;2]) -> [f32;2] { [(w/2.-193.).floor(),(h/2.-124.).floor()] }
-
-pub fn click(host: &dyn ClientHost, screen: &ScreenView<'_>, button:i32) -> bool {
-    if screen.id!="mod" || host.mod_screen()!=Some("buildcraft") || button!=0 {return false;}
-    let [_,_,w,h]=screen.rect;
-    let [x,y]=origin([w,h]);
-    let mut page=PAGE.lock().unwrap();
-    let area=if *page==0 {Rect::new(23.,25.,168.,20.)}else{Rect::new(344.,211.,24.,18.)};
-    if area.offset(x,y).contains(screen.mouse){*page+=1;}
+fn open(host: &mut dyn ClientHost, page: &str) -> bool {
+    let zh = host.client_session().client_language().as_deref() == Some("zh_cn");
+    let book = Book::load(zh);
+    let (hand, mark) = if page == "buildcraft:contents" {
+        PENDING
+            .lock()
+            .unwrap()
+            .take()
+            .map(|(h, m)| (Some(h), m))
+            .unwrap_or_default()
+    } else if let Some(id) = book.target(page) {
+        (
+            None,
+            Bookmark {
+                id,
+                ..Bookmark::default()
+            },
+        )
+    } else {
+        return false;
+    };
+    if !host.mod_screen_open("buildcraft") {
+        return false;
+    }
+    *CURRENT.lock().unwrap() = Some(ScreenState {
+        reader: Reader::new(book, mark.clone()),
+        hand,
+        saved: mark,
+        tick: 0,
+        hits: vec![],
+        report: None,
+        close: false,
+    });
     true
 }
+pub fn reset() {
+    *CURRENT.lock().unwrap() = None;
+    *PENDING.lock().unwrap() = None;
+}
+pub fn tick(host: &mut dyn ClientHost) {
+    let (save, report, close) = {
+        let mut current = CURRENT.lock().unwrap();
+        let Some(s) = current.as_mut() else { return };
+        s.tick = s.tick.wrapping_add(1);
+        let save = if s.reader.mark != s.saved {
+            let mark = s.reader.saved();
+            if mark != s.saved {
+                s.saved = mark.clone();
+                s.hand.map(|h| (h, mark))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        (save, s.report.take(), s.close)
+    };
+    if let Some((hand, mark)) = save {
+        wire::send(host, hand, mark);
+    }
+    if let Some(report) = report {
+        let _ = host.chat_line(Text::literal(report));
+    }
+    if close {
+        host.mod_screen_close("buildcraft");
+    }
+    if host.mod_screen() != Some("buildcraft") {
+        reset();
+    }
+}
+fn input(screen: &ScreenView<'_>, f: impl FnOnce(&mut ScreenState) -> bool) -> bool {
+    screen.id == "mod" && CURRENT.lock().unwrap().as_mut().is_some_and(f)
+}
+pub fn click(screen: &ScreenView<'_>, button: i32) -> bool {
+    input(screen, |s| {
+        s.reader.focus = false;
+        if let Some((_, a)) = s
+            .hits
+            .iter()
+            .rev()
+            .find(|(rect, _)| rect.contains(screen.mouse))
+        {
+            if button == 0 {
+                s.reader.act(a.clone());
+            } else if button == 1 && *a == Action::Search {
+                s.reader.query.clear();
+                s.reader.filter(None);
+            }
+        }
+        true
+    })
+}
+pub fn scroll(screen: &ScreenView<'_>, dy: f64) -> bool {
+    dy != 0.
+        && input(screen, |s| {
+            s.reader.act(Action::Turn(if dy < 0. { 1 } else { -1 }));
+            true
+        })
+}
+pub fn character(screen: &ScreenView<'_>, c: char) -> bool {
+    input(screen, |s| {
+        if s.reader.focus {
+            s.reader.filter(Some(c));
+            true
+        } else {
+            false
+        }
+    })
+}
+pub fn key(screen: &ScreenView<'_>, key: &str) -> bool {
+    input(screen, |s| {
+        let r = &mut s.reader;
+        match key.trim_start_matches("key.keyboard.") {
+            "escape" => return false,
+            "f4" => s.report = Some(render::describe(r)),
+            "backspace" if r.focus => r.filter(None),
+            "enter" if r.focus => r.focus = false,
+            _ if r.focus => return true,
+            "backspace" if r.doc.is_some() => r.act(Action::Back),
+            "left" => r.act(Action::Turn(-1)),
+            "right" => r.act(Action::Turn(1)),
+            "e" => s.close = true,
+            _ => return false,
+        }
+        true
+    })
+}
+pub fn draw(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
+    if e.screen.id != "mod" || host.mod_screen() != Some("buildcraft") {
+        return;
+    }
+    let Some(mut s) = CURRENT.lock().unwrap().take() else {
+        return;
+    };
+    render::paint(host, e.draw, e.screen.mouse, &mut s);
+    *CURRENT.lock().unwrap() = Some(s);
+}
 
-pub fn draw(host:&dyn ClientHost,e:&mut ScreenRenderPostEvent<'_>){
-    if e.screen.id!="mod" || host.mod_screen()!=Some("buildcraft"){return;}
-    let d=&mut *e.draw;
-    let [x,y]=origin(d.size());
-    let page=*PAGE.lock().unwrap();
-    for (i,name) in ["left_page_first","right_page"].iter().enumerate(){
-        d.sprite(&format!("buildcraftlib:gui/guide/{name}"),[0.,0.,193.,248.],[x+193.*i as f32,y,193.,248.],None);
+/// 取本次短窗口内每种回调的最大耗时。取满表示窗口不完整，验收必须拒绝。
+pub fn peak(host: &mut dyn ServerHost) -> Result<String, String> {
+    let entries = host.event_trace_take();
+    host.event_trace_stop();
+    let mut peaks = std::collections::BTreeMap::<String, u64>::new();
+    for e in &entries {
+        if e.mod_id == "buildcraft" {
+            let p = peaks.entry(e.hook_name.clone()).or_default();
+            *p = (*p).max(e.nanos);
+        }
     }
-    d.text(if page==0 {"Contents"} else {"Gate"},[x+23.,y+10.],0xff8f6d43,false);
-    if page==0 { d.text("Gate",[x+23.,y+25.],0xff30251d,false);return; }
-    for (i,s) in include_str!("gate.txt").lines().flat_map(|l| l.as_bytes().chunks(26)).skip((page-1)*36).take(36).enumerate(){
-        d.text(&String::from_utf8_lossy(s),[x+23.+174.*(i/18) as f32,y+25.+10.*(i%18) as f32],0xff30251d,false);
-    }
-    d.sprite("buildcraftlib:gui/guide/icons",[0.,139.,18.,10.],[x+347.,y+215.,18.,10.],None);
+    Ok(format!("samples={} ns={peaks:?}", entries.len()))
 }

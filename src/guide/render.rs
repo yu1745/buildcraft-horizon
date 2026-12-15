@@ -1,0 +1,447 @@
+use mod_api::client::hud_layout::PoseOp;
+use super::book::Recipe;
+use super::*;
+use std::fmt::Write;
+const INK: u32 = 0xff30251d;
+const LINK: u32 = 0xff315e86;
+const ICONS: &str = "buildcraftlib:gui/guide/icons";
+
+/// F4 本地诊断，读取当前跨页的绘制元素，不向服务端发送正文。
+pub fn describe(r: &Reader) -> String {
+    let l = r.layout();
+    let mut out = format!(
+        "WP29 {} {} {}/{} {} |",
+        if r.book.zh { "zh_cn" } else { "en_us" },
+        if r.doc.is_none() {
+            "contents"
+        } else {
+            &r.mark.id
+        },
+        r.mark.spread,
+        l.pages.len(),
+        l.title
+    );
+    for line in l.pages.iter().skip(r.mark.spread * 2).take(2).flatten() {
+        let _ = write!(out, "{}|", line.text);
+        if let Kind::Recipe(i) = line.kind
+            && let Some(recipe) = r.book.recipes.get(i)
+        {
+            for s in &recipe.slots {
+                if let Some(s) = s {
+                    let _ = write!(out, "{}*{}", s.id, s.count);
+                }
+                out.push(',');
+            }
+            let _ = write!(
+                out,
+                "->{}*{}@{}|",
+                recipe.result.id, recipe.result.count, recipe.energy
+            );
+        }
+    }
+    out
+}
+struct Canvas<'a> {
+    host: &'a dyn ClientHost,
+    d: &'a mut dyn DrawContext,
+    mouse: [f32; 2],
+    origin: [f32; 2],
+    hits: &'a mut Vec<(Rect, Action)>,
+    tip: Option<String>,
+    tick: usize,
+}
+impl Canvas<'_> {
+    fn area(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect::new(
+            self.origin[0] + x as f32,
+            self.origin[1] + y as f32,
+            w as f32,
+            h as f32,
+        )
+    }
+    fn hit(&mut self, x: i32, y: i32, w: i32, h: i32, a: Action) -> bool {
+        let rect = self.area(x, y, w, h);
+        self.hits.push((rect, a));
+        rect.contains(self.mouse)
+    }
+    fn icon(&mut self, x: i32, y: i32, u: i32, v: i32, w: i32, h: i32) {
+        self.d.sprite(
+            ICONS,
+            [u as f32, v as f32, w as f32, h as f32],
+            self.area(x, y, w, h).array(),
+            None,
+        );
+    }
+    fn bar(&mut self, x: i32, y: i32, w: i32, c: u32, tab: bool) {
+        let right = if tab { 0 } else { 8 };
+        for (u, s, x, w) in [
+            (0, 8, x, 8),
+            (8, 16, x + 8, w - 8 - right),
+            (24, 8, x + w - right, right),
+        ] {
+            if w <= 0 {
+                continue;
+            }
+            for (v, y) in [(56, y), (80, y + 8)] {
+                self.d.sprite(
+                    ICONS,
+                    [u as f32, v as f32, s as f32, 8.],
+                    self.area(x, y, w, 8).array(),
+                    Some(c),
+                );
+            }
+        }
+    }
+    fn text(&mut self, x: i32, y: i32, w: i32, s: &str, c: u32, underline: bool) {
+        let width = self.d.text_width(s) as i32;
+        let over = (width - w).max(0);
+        let clipped = over > 0 && self.d.push_clip(self.area(x, y - 1, w, 12).array()).is_ok();
+        let phase = self.tick as i32 % (40 + 2 * (over * 5 / 2).max(40));
+        let shift = (phase.min(40 + 2 * (over * 5 / 2).max(40) - phase) - 20).max(0) * over
+            / (over * 5 / 2).max(40);
+        let rect = self.area(x - shift, y, width, 9);
+        self.d.text(s, [rect.x, rect.y], c, false);
+        if underline {
+            self.d
+                .fill(self.area(x - shift - 1, y + 8, width + 1, 1).array(), c);
+        }
+        if clipped {
+            let _ = self.d.pop_clip();
+        }
+    }
+    fn center(&mut self, x: i32, y: i32, w: i32, s: &str, c: u32) {
+        let shift = ((w - self.d.text_width(s) as i32) / 2).max(0);
+        self.text(x + shift, y, w - shift, s, c, false);
+    }
+    fn scaled(&mut self, y: i32, s: &str, scale: f32) {
+        let w = self.d.text_width(s);
+        let scale = scale.min(168. / w.max(1.));
+        let _ = self.d.gui_paint(&[
+            GuiDraw::Push(vec![
+                PoseOp::Translate(
+                    self.origin[0] + 107. - w * scale / 2.,
+                    self.origin[1] + y as f32,
+                ),
+                PoseOp::Scale(scale, scale),
+            ]),
+            GuiDraw::Text {
+                text: Text::literal(s.to_owned()),
+                x: 0,
+                y: 0,
+                color: 0xff17120e,
+                shadow: false,
+            },
+            GuiDraw::Pop,
+        ]);
+    }
+    fn item(&mut self, x: i32, y: i32, id: &str, count: u32, link: bool) {
+        let area = self.area(x, y, 16, 16);
+        if let Some(key) = Identifier::parse(id)
+            .ok()
+            .and_then(|id| self.host.item_key(&id))
+            && let Some(stack) = ItemStack::new(key, count)
+        {
+            let label = (count > 1).then(|| count.to_string());
+            self.d
+                .gui_draw_item_with(&stack, [area.x, area.y], label.as_deref());
+        } else {
+            self.d.fill(area.grow(-2.).array(), 0xff9dd5c0);
+            self.d.fill(area.grow(-4.).array(), 0xff202020);
+        }
+        if area.contains(self.mouse) {
+            self.tip = Some(id.into());
+        }
+        if link && !id.is_empty() {
+            self.hits.push((area, Action::Link(id.into())));
+        }
+    }
+    fn recipe(&mut self, x: i32, y: i32, r: &Recipe) {
+        let (w, v, cols) = if r.assembly {
+            (98, 108, 2)
+        } else {
+            (116, 0, 3)
+        };
+        let x = x + (168 - w) / 2;
+        self.icon(x, y, 119, v, w, 54);
+        for (i, slot) in r.slots.iter().take(3 * cols).enumerate() {
+            if let Some(s) = slot {
+                let ids = s.choices();
+                if let Some(id) = ids.get((self.tick / 30 + i) % ids.len().max(1)) {
+                    self.item(
+                        x + 1 + (i % cols) as i32 * 18,
+                        y + 1 + (i / cols) as i32 * 18,
+                        id,
+                        s.count,
+                        true,
+                    );
+                }
+            }
+        }
+        self.item(x + w - 21, y + 19, r.result.id, r.result.count, true);
+        if r.assembly && self.area(x + 50, y + 4, 6, 46).contains(self.mouse) {
+            self.tip = Some(format!("{} MJ", r.energy as f64 / 1e6));
+        }
+    }
+    fn intro(&mut self, r: &Reader) {
+        let b = &r.book;
+        self.scaled(25, "BuildCraft", 3.);
+        self.scaled(52, "Guide Book", 3.);
+        self.center(23, 79, 168, b.label("contents.community_edition"), INK);
+        self.scaled(135, b.label("contents.options"), 2.);
+        for (i, key) in [
+            "contents.show_lore",
+            "contents.show_hints",
+            "contents.remember_page",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = 163 + 14 * i as i32;
+            let hover = self.hit(23, y, 168, 11, Action::Toggle(1 << i));
+            let t = format!(
+                "{} [{}]",
+                b.label(key),
+                if r.mark.flags & (1 << i) != 0 {
+                    "x"
+                } else {
+                    " "
+                }
+            );
+            self.center(23, y, 168, &t, if hover { LINK } else { INK });
+        }
+        self.center(
+            197,
+            108,
+            168,
+            b.label("contents.loaded_modules"),
+            0xff17120e,
+        );
+        self.center(197, 120, 168, "BuildCraft", INK);
+    }
+    fn line(&mut self, b: &Book, base: i32, l: &Line) {
+        let x = base + l.x;
+        let y = 25 + l.y;
+        let mut color = INK;
+        let mut underline = false;
+        match l.kind {
+            Kind::Heading(c) => {
+                self.bar(
+                    base + 7 + (l.x - 16).max(0),
+                    y - 4,
+                    144 - (l.x - 16).max(0),
+                    c,
+                    false,
+                );
+                underline = true;
+            }
+            Kind::Sub => underline = true,
+            Kind::Entry(id) => {
+                if self.area(base + 12, y - 5, 156, 18).contains(self.mouse) {
+                    self.d
+                        .fill(self.area(x - 2, y - 2, 136, 14).array(), 0xffd3ad6c);
+                }
+                if let Some(e) = b.entry(id) {
+                    let rect = self.area(base + 14, y - 5, 16, 16);
+                    if let Some(st) = crate::statement::core::find_statement(e.statement) {
+                        self.d
+                            .sprite(st.icon(), [0., 0., 16., 16.], rect.array(), None);
+                    } else {
+                        self.item(base + 14, y - 5, e.item, 1, false);
+                    }
+                }
+            }
+            Kind::Recipe(i) => {
+                if let Some(r) = b.recipes.get(i) {
+                    self.recipe(base, y, r);
+                }
+                return;
+            }
+            Kind::Link(id) => {
+                if self.area(base, y, 168, 19).contains(self.mouse) {
+                    self.d.fill(self.area(base, y, 168, 19).array(), 0xffd3ad6c);
+                    color = LINK;
+                }
+                if !id.is_empty() {
+                    self.item(base + 1, y + 1, id, 1, false);
+                }
+            }
+            Kind::Code => {
+                self.d
+                    .fill(self.area(base, y - 1, 168, 11).array(), 0x356a5a49);
+                color = 0xff716355;
+            }
+            Kind::Error => color = 0xffaa2222,
+            Kind::Text => {
+                if l.action.is_some() {
+                    color = LINK;
+                    underline = true;
+                }
+            }
+        }
+        if let Some(a) = &l.action {
+            let area = match l.kind {
+                Kind::Entry(_) => self.area(base + 12, y - 5, 156, 18),
+                Kind::Link(_) => self.area(base, y, 168, 19),
+                _ => self.area(base, y, 168, 10),
+            };
+            self.hits.push((area, a.clone()));
+        }
+        self.text(
+            x,
+            y + if matches!(l.kind, Kind::Link(_)) {
+                5
+            } else {
+                0
+            },
+            168 - l.x,
+            &l.text,
+            color,
+            underline,
+        );
+    }
+}
+pub(super) fn paint(
+    host: &dyn ClientHost,
+    d: &mut dyn DrawContext,
+    mouse: [f32; 2],
+    s: &mut ScreenState,
+) {
+    let [w, h] = d.size();
+    let origin = [(w / 2. - 193.).floor(), (h / 2. - 124.).floor()];
+    s.hits.clear();
+    let mut c = Canvas {
+        host,
+        d,
+        mouse,
+        origin,
+        hits: &mut s.hits,
+        tip: None,
+        tick: s.tick,
+    };
+    let r = &s.reader;
+    let layout = r.layout();
+    let first = r.mark.spread * 2;
+    let count = layout.pages.len();
+    let doc = r.doc.is_some();
+    let left = if first == 0 {
+        "left_page_first"
+    } else {
+        "left_page"
+    };
+    let right = if first + 1 >= count {
+        "right_page_back"
+    } else if first + 2 == count {
+        "right_page_last"
+    } else {
+        "right_page"
+    };
+    for (x, name) in [(0, left), (193, right)] {
+        c.d.sprite(
+            &format!("buildcraftlib:gui/guide/{name}"),
+            [0., 0., 193., 248.],
+            c.area(x, 0, 193, 248).array(),
+            None,
+        );
+    }
+    if doc {
+        c.center(23, 10, 339, &layout.title, 0xff8f6d43);
+    } else if first == 0 {
+        c.intro(r);
+    }
+    for (i, page) in layout.pages.iter().skip(first).take(2).enumerate() {
+        let base = 23 + 174 * i as i32;
+        for l in page {
+            c.line(&r.book, base, l);
+        }
+        c.center(
+            base,
+            221,
+            168,
+            &format!("{} / {}", first + i + 1, count),
+            0xff90816a,
+        );
+    }
+    if !doc {
+        if r.focus || !r.query.is_empty() {
+            c.icon(21, 3, 40, 209, 106, 14);
+            c.icon(31, 7, 26, 196, 12, 12);
+            c.text(
+                46,
+                9,
+                80,
+                &format!("{}{}", r.query, if r.focus { "_" } else { "" }),
+                INK,
+                false,
+            );
+        } else {
+            c.icon(31, 5, 58, 196, 14, 6);
+            c.icon(31, 6, 26, 196, 12, 12);
+        }
+        c.hit(21, 3, 106, 16, Action::Search);
+        if first != 0 {
+            for i in 0..3 {
+                let y = 15 + i * 14;
+                let hover = c.hit(13, y, 14, 14, Action::Sort(i as u8));
+                c.icon(
+                    13,
+                    y,
+                    i * 14,
+                    14 * i32::from(i == r.mark.sort as i32) + 28 * i32::from(hover),
+                    14,
+                    14,
+                );
+            }
+        }
+    }
+    let limit = 12 - usize::from(doc);
+    let anchor = layout
+        .tabs
+        .partition_point(|t| t.2 <= first + 1)
+        .saturating_sub(1);
+    let start = anchor
+        .saturating_sub(limit / 2)
+        .min(layout.tabs.len().saturating_sub(limit));
+    let home = doc.then(|| {
+        (
+            r.book.label("chapter.contents"),
+            COLORS[0],
+            Action::Contents,
+        )
+    });
+    for (i, (label, color, a)) in home
+        .into_iter()
+        .chain(
+            layout
+                .tabs
+                .iter()
+                .skip(start)
+                .take(limit)
+                .map(|(s, c, p)| (s.as_str(), *c, Action::Jump(*p))),
+        )
+        .enumerate()
+    {
+        let w = (c.d.text_width(label) as i32).min((origin[0] as i32 - 26).max(48));
+        let y = 17 * (i as i32 + 1);
+        let ext = if c.hit(-w - 5, y - 4, w + 16, 16, a) {
+            5
+        } else {
+            0
+        };
+        c.bar(-w - ext - 1, y - 4, w + 12 + ext, color, true);
+        c.text(-w - ext + 5, y, w, label, INK, true);
+    }
+    for (x, u, dir, enabled) in [(23, 23, -1, first > 0), (347, 0, 1, first + 2 < count)] {
+        if enabled {
+            let hover = c.hit(x - 3, 211, 24, 18, Action::Turn(dir));
+            c.icon(x, 215, u, if hover { 152 } else { 139 }, 18, 10);
+        }
+    }
+    if doc {
+        let hover = c.hit(182, 235, 21, 13, Action::Back);
+        c.icon(184, 237, 48, if hover { 152 } else { 139 }, 17, 9);
+    }
+    if let Some(tip) = c.tip.filter(|s| !s.is_empty()) {
+        let text = r.book.entry(&tip).map_or(tip.as_str(), |e| e.title);
+        let _ = c.d.gui_tooltip(&[Text::literal(text.to_owned())], mouse);
+    }
+}

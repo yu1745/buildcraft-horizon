@@ -38,5 +38,95 @@ for lang in ['en_us','zh_cn']:
     pack = read((local if lang=='zh_cn' else src/'assets/buildcraft')/f'lang/{lang}.json')
     texts.setdefault('item.buildcraft.guide', pack['item.buildcraft.guide'])
     write(path,texts)
-text=read(guide/'text/en_us.json')['pages']['buildcraftsilicon/item/plug_gate']
-(root/'src/guide/gate.txt').write_text('\n'.join(text))
+layouts = read(guide/'page_layouts.json')['pages']
+entries = read(guide/'original_manifest.json')['entries']
+english = read(guide/'text/en_us.json')['pages']
+base = read(src/'assets/buildcraft/lang/en_us.json')
+
+def title(e, tr):
+    item = e.get('stack','').replace(':','.').replace('/','.')
+    if 'stack' in e:
+        ns, path = e['stack'].split(':',1)
+        file = root/f'data/{ns}/horizon/item/{path}.json'
+        if file.exists():
+            name=read(file).get('components',{}).get('minecraft:item_name',{})
+            if isinstance(name,dict) and name.get('translate') in tr:
+                return tr[name['translate']]
+    statement = e.get('statement','').removeprefix('buildcraft:')
+    kind = e['type']
+    key = {'redstone.output':'redstone.signal','robot.work_filter':'robot.filter',
+           'robot.work_filter_tool':'robot.filter_tool'}.get(statement,statement)
+    for prefix,label in [('pipe.dir.','pipe.direction'),('pipe.wire.output.','pipe.wire'),
+                         ('pipe.color.','pipe.item.color'),('extraction.preset.','extraction')]:
+        if statement.startswith(prefix):
+            arg = statement[len(prefix):]
+            word = tr.get('color.minecraft.'+arg, tr.get('direction.'+arg,arg.title()))
+            if lang=='zh_cn': word={'red':'红色','black':'黑色'}.get(arg,word)
+            return tr.get('gate.'+kind+'.'+label,label).replace('%s',word)
+    for k in ['item.'+item,'block.'+item,'gate.'+kind+'.'+key,'buildcraft.guide.page.'+e['name']]:
+        if k in tr and '%s' not in tr[k]:
+            return tr[k]
+    return e['name'].replace('_',' ').title()
+
+def content(e, pack, tr):
+    key = e['page']
+    template = layouts[key]['template']
+    def fill(m):
+        i = int(m[1])
+        words = pack.get(key,[])
+        return words[i] if i<len(words) and isinstance(words[i],str) else english[key][i]
+    text = re.sub(r'\{\{bc_text:(\d+)\}\}',fill,template)
+    return re.sub(r'<chapter name="([^"]+)"',lambda m:'<chapter name="'+tr.get(m[1],m[1])+'"',text)
+
+def table(file, rows):
+    def field(s):
+        return str(s).replace('\t','    ').replace('\r','').replace('\n',r'\n')
+    (root/'src/guide'/file).write_text(''.join('\t'.join(map(field,row))+'\n' for row in rows))
+
+for lang in ['en_us','zh_cn']:
+    pack = read(local/'guide/text/zh_cn.json')['pages'] if lang=='zh_cn' else english
+    tr = base | (read(local/'lang/zh_cn.json') if lang=='zh_cn' else {})
+    tr.update(read(root/f'assets/buildcraft/lang/{lang}.json'))
+    rows=[]
+    for e in entries:
+        if e.get('requires_mod'):
+            continue
+        try:
+            body=content(e,pack,tr)
+        except (IndexError,KeyError,TypeError):
+            body='<invalid/>'
+        rows.append((e['id'],e['type'],e['subtype'],int(e['listed'] and e['book']=='buildcraftcore:main'),
+                     e.get('stack',''),e.get('statement',''),title(e,tr),body))
+    table(lang+'.tsv',rows)
+    table(lang+'-labels.tsv',[(k[17:],v) for k,v in sorted(tr.items()) if k.startswith('buildcraft.guide.')])
+def stack(value, count=1):
+    if not value:
+        return ''
+    nbt = ''
+    if isinstance(value,dict):
+        count=value.get('count',count)
+        nbt=value.get('nbt','')
+        value=value.get('id') or value['item']
+    if isinstance(value,list):
+        value='|'.join(value)
+    return f'{value}*{count}*{nbt}'
+
+def recipes():
+    for path in sorted((root/'data').glob('*/recipe/**/*.json')):
+        ns,_,*tail=path.relative_to(root/'data').with_suffix('').parts
+        rid=ns+':'+ '/'.join(tail)
+        try:
+            r=read(path)
+            kind=r['type']
+            if kind=='minecraft:crafting_shaped':
+                slots=[r['key'][key] if key!=' ' else '' for row in r['pattern'] for key in row.ljust(3)]
+            elif kind in ('minecraft:crafting_shapeless','buildcraftsilicon:assembly'):
+                slots=r['ingredients']
+            else:
+                continue
+            counts=r.get('ingredient_counts',[])
+            cells=[stack(v,counts[i] if i<len(counts) else 1) for i,v in enumerate(slots)]
+            yield [rid,kind,r.get('MJ',0),stack(r['result']),*cells]
+        except (ValueError,KeyError,TypeError) as error:
+            print('跳过配方',rid,error)
+table('recipes.tsv',sorted(recipes()))

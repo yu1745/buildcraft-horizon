@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|gate|robotics|bake|wp17
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|gate|robotics|bake|guide|wp17
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,6 +33,10 @@ fluidpipe() {
 powerpipe() {
     rustc "$rustc" --edition 2024 --test "$root/tests/powerpipe.rs" -o "$out/powerpipe-tests"
     "$out/powerpipe-tests"
+}
+guide() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/guide.rs" -o "$out/guide-tests"
+    "$out/guide-tests"
 }
 gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
@@ -118,7 +122,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp17) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|guide|wp17) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -144,4 +148,5 @@ else
     builders
     bake
     wp17
+    guide
 fi
