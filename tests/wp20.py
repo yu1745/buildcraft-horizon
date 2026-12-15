@@ -204,11 +204,14 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
         self.worlds.append(name)
+        # 跨世界后服务端可能仍在上一格。先实际切格，再给第一件物品。
+        self.raw("select", 9, timeout=30)
         for text in ("gamerule minecraft:spawn_mobs false", "gamerule minecraft:doMobSpawning false",
                      f"fill -16 {TOP - 1} -16 24 {TOP - 1} 24 minecraft:stone",
                      f"fill -16 {TOP} -16 24 {TOP + 12} 24 minecraft:air"):
             self.command(text)
         self.wait(10)
+        self.raw("select", 1, timeout=30)
         self.stand(8.5, TOP, 12.5)
         return name
 
@@ -218,6 +221,7 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
         self.wait(10)
+        self.raw("select", 1, timeout=30)
         self.stand(8.5, TOP, 12.5)
 
     def wait(self, ticks):
@@ -408,11 +412,18 @@ def make_architect(game, pos):
     game.give(ARCHITECT)
     game.stand(pos[0] + 0.5, pos[1], pos[2] + 2.5)
     hit = game.aim((pos[0], pos[1] - 1, pos[2]), "up")
-    if "block" not in hit:
-        raise SystemExit(f"could not aim at the floor under {pos}")
+    held = game.command("data get entity @s SelectedItem")
+    print("建筑师桌首击", pos, hit, held, flush=True)
+    if hit.get("pos") != [pos[0], pos[1] - 1, pos[2]] or hit.get("face") != "up" or ARCHITECT not in str(held):
+        game.shot("architect-hand.png")
+        raise AssertionError((pos, hit, held))
     game.click()
     game.wait(4)
-    return game.block(*pos)
+    placed = game.block(*pos)
+    if ARCHITECT not in placed:
+        game.shot("architect-placement.png")
+        raise AssertionError((pos, hit, held, placed, game.status()))
+    return placed
 
 
 def placement(game, checks):
