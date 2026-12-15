@@ -1633,7 +1633,7 @@ impl BlockPart for ToolSupply {
 #[derive(Clone, Copy)]
 enum ParkedVisibility {
     Pending,
-    Sleeping,
+    Sleeping(i32),
     Checked,
 }
 
@@ -1643,14 +1643,20 @@ pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, 
     let mut verify = Vec::new();
     let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
         if hot.parked == 0 || hot.dimension != dimension { return None; }
-        // 整组休眠的下一次原生更新会消费初始 effects_dirty，按药水状态
-        // 重置 invisible。只在该次更新结束后复核，避免空模型逐帧进入 WASM。
+        // 整组休眠期间，首次原生更新会消费 effects_dirty。以实体年龄的
+        // 实际变化为准，区块暂停、其它实体唤醒时不推断它已经 tick。
         if sleeping && hot.view.is_some_and(|view| view.docked) {
             match hot.visibility {
-                ParkedVisibility::Pending => hot.visibility = ParkedVisibility::Sleeping,
-                ParkedVisibility::Sleeping => {
-                    verify.push(hot.entity);
-                    hot.visibility = ParkedVisibility::Checked;
+                ParkedVisibility::Pending => {
+                    if let Some(age) = hot.entity.tick_count(&*host) {
+                        hot.visibility = ParkedVisibility::Sleeping(age);
+                    }
+                }
+                ParkedVisibility::Sleeping(age) => {
+                    if hot.entity.tick_count(&*host).is_some_and(|now| now != age) {
+                        verify.push(hot.entity);
+                        hot.visibility = ParkedVisibility::Checked;
+                    }
                 }
                 ParkedVisibility::Checked => {}
             }

@@ -368,7 +368,16 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let argument = |name: &str| event.command.argument(name);
     let answer: Answer = match what {
-        "perf" => { super::profile::start(); Ok("robot_trace 12".into()) },
+        "perf" => {
+            let dimension = host.dimension().to_owned();
+            let states: Vec<_> = entity::robots_snapshot_in(host, &dimension).into_iter()
+                .map(|(e, _, _)| (e.id(), e.tick_count(&*host), e.is_invisible(&*host)))
+                .collect();
+            let _ = host.messages().console_log("buildcraft", ConsoleLevel::Info,
+                &format!("robot_visibility {states:?}"));
+            super::profile::start();
+            Ok("robot_trace 12".into())
+        },
         "area" => (|| {
             let e = entity_for(host, integer(argument("id"))?)?;
             let area = [block_pos(argument("low"))?,block_pos(argument("high"))?];
