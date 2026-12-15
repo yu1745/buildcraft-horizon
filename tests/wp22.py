@@ -396,10 +396,14 @@ def dimensions(g, c):
 
 
 def window(g, name):
-    report = base.perf_session(g, 80)
+    start = g.bc("perf", 80)
+    if start != "profiling 80 ticks":
+        raise AssertionError(start)
+    g.wait(84)
+    report = g.bc("perf")
     (E / (name + ".txt")).write_text(report + "\n")
     cost = base.server_tick_cost(report)
-    if cost["running"] or not cost["ticks"] or not cost["hooks"]:
+    if cost["running"] or cost["ticks"] != 80 or not cost["hooks"]:
         raise AssertionError(cost)
     return cost["ms_per_tick"]
 
@@ -410,6 +414,9 @@ def perf(g, c):
     g.raw("options-set", "maxFps", "260")
     g.command("gamerule minecraft:advance_weather false")
     g.command("weather clear")
+    g.raw("options-set", "renderDistance", 8)
+    # 测试世界初次生成时带有自然生物，统一在第一对空场前清场。
+    g.command("kill @e[type=!minecraft:player]")
     g.command(f"fill 0 {Y-1} 0 63 {Y-1} 66 minecraft:stone")
     g.command(f"fill 0 {Y-5} 0 63 {Y-2} 63 minecraft:stone")
     for y in [Y, Y + 5]:
@@ -451,7 +458,7 @@ def perf(g, c):
     )
     g.shot("gantry.png")
     g.steady()
-    before = base.profile_start(g)
+    profiles = []
     full = []
     frames = []
     for i in range(3):
@@ -466,15 +473,19 @@ def perf(g, c):
             and end["phase"] == 2,
             (start, end),
         )
-    profile = base.profile_stop(g, "profile.json", before)
-    peak = max(v["peak_ms"] for v in profile["hooks"].values())
+        # 两种计时共用宿主 profiler，按窗口串行启停。短窗防止采样环覆盖。
+        before = base.profile_start(g)
+        g.wait(30)
+        profiles.append(base.profile_stop(g, f"profile-{i+1}.json", before))
+    peak = max(v["peak_ms"] for profile in profiles for v in profile["hooks"].values())
+    dropped = sum(profile["dropped"] for profile in profiles)
     delta = [a - b for a, b in zip(idle, empty)]
-    summary = dict(empty=empty, idle=idle, delta=delta, full=full, p95=frames, peak=peak)
+    summary = dict(empty=empty, idle=idle, delta=delta, full=full, p95=frames, peak=peak, dropped=dropped)
     (E / "perf.json").write_text(json.dumps(summary, indent=2))
     c.that("满速总量 ≤2 ms/tick", statistics.median(full) <= 2, summary)
     c.that("断电增量 ≤0.1 ms/tick", statistics.median(delta) <= 0.1, summary)
     c.that("龙门帧 p95 ≤5 ms", statistics.median(frames) <= 5, summary)
-    c.that("单回调峰值 <50 ms", peak < 50 and profile["dropped"] == 0, summary)
+    c.that("单回调峰值 <50 ms", peak < 50 and dropped == 0, summary)
     g.raw("camera", "off")
 
 
@@ -623,15 +634,21 @@ def missing(g, c):
         c.that("四个矿区区块各有一个所有者", held.count("owners=1") == 4 and "[3,0]" in held, held)
         probe = (5, Y, -4)
         g.set(*probe, PROBE)
-        g.command("forceload remove 0 0 63 0")
+        g.command("forceload remove 0 -16 63 0")
+        c.that(
+            "探针和矿场强制均由管理员暂时撤销",
+            "force loaded chunks were found" not in " ".join(g.command("forceload query")),
+        )
         g.raw("options-set", "renderDistance", 2)
-        g.raw("options-set", "simulationDistance", 5)
+        g.raw("options-set", "simulationDistance", 6)
         power(g)
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
         initial = ticks()
+        if not gone:
+            raise AssertionError("远端仍然加载")
         paused = wait_state(
             g, lambda v: v.get("battery") == 24000000000 and v["phase"] == 1 and v["kind"] == 0
         )
