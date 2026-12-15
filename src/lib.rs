@@ -198,6 +198,7 @@ impl Hooks for BuildCraft {
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         transport::stopping(host);
         energy::save_all(host);
+        silicon::save_all(host);
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {

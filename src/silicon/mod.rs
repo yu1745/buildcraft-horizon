@@ -13,7 +13,8 @@ pub mod table_base;
 pub mod gui;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
 
@@ -91,6 +92,7 @@ struct LaserRuntime {
     targets: Vec<Pos>,
     average: AverageLong,
     render_power: i64,
+    facing: usize,
     last_scan_time: i64,
     last_scan_side: usize,
     level_has_updated: bool,
@@ -99,7 +101,9 @@ struct LaserRuntime {
     last_sent_active: bool,
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
-    last_saved_average: Vec<i32>,
+    average_save_timer: u8,
+    save_timer: u8,
+    last_saved_average_nonzero: bool,
     last_saved_render: i64,
 }
 
@@ -111,6 +115,7 @@ impl LaserRuntime {
             targets: Vec::new(),
             average: AverageLong::new(laser::AVERAGE_WINDOW),
             render_power: 0,
+            facing: 0,
             last_scan_time: i64::MIN,
             last_scan_side: 0,
             level_has_updated: true,
@@ -119,27 +124,32 @@ impl LaserRuntime {
             last_sent_active: false,
             last_saved_battery: -1,
             last_saved_target: None,
-            last_saved_average: Vec::new(),
+            average_save_timer: 0,
+            save_timer: 0,
+            last_saved_average_nonzero: false,
             last_saved_render: -1,
         }
     }
 
     fn from_nbt(nbt: &Compound) -> Self {
         let mut runtime = Self::new();
-        let battery = match nbt.get(&"battery".into()).or_else(|| nbt.get(&"mj_battery".into())) {
-            Some(Tag::Compound(compound)) => util::long(compound, "stored"),
-            _ => 0,
-        };
-        runtime.battery = battery.clamp(0, laser::BATTERY_CAPACITY);
+        runtime.battery = battery_from_nbt(nbt).clamp(0, laser::BATTERY_CAPACITY);
         runtime.target = read_pos(nbt.get(&"target_pos".into()));
         if let Some(Tag::IntArray(values)) = nbt.get(&"average_power".into()) {
             runtime.average.read_from_ints(values);
         }
         runtime.last_saved_battery = runtime.battery;
         runtime.last_saved_target = runtime.target;
-        runtime.last_saved_average = runtime.average.write_to_ints();
-        runtime.last_saved_render = 0;
+        runtime.last_saved_average_nonzero = !runtime.average.is_zero();
+        runtime.last_saved_render = util::long(nbt, "render_power");
         runtime
+    }
+}
+
+fn battery_from_nbt(nbt: &Compound) -> i64 {
+    match nbt.get(&"battery".into()).or_else(|| nbt.get(&"mj_battery".into())) {
+        Some(Tag::Compound(compound)) => util::long(compound, "stored"),
+        _ => 0,
     }
 }
 
@@ -149,8 +159,10 @@ impl LaserRuntime {
 struct TableRuntime {
     base: LaserTableBase,
     state: TableState,
-    last_items: Vec<Option<ItemStack>>,
-    last_check_time: i64,
+    items: Vec<Option<ItemStack>>,
+    inventory_dirty: bool,
+    check_timer: u8,
+    gui_timer: u8,
     states_dirty: bool,
     advancement_owner: Option<String>,
     page: usize,
@@ -158,6 +170,10 @@ struct TableRuntime {
     last_gui_target: i64,
     nbt_power_dirty: bool,
     nbt_states_dirty: bool,
+    nbt_force: bool,
+    nbt_write_timer: u8,
+    loaded_power: i64,
+    writes: u32,
 }
 
 impl TableRuntime {
@@ -165,8 +181,10 @@ impl TableRuntime {
         Self {
             base: LaserTableBase::new(),
             state: TableState::new(),
-            last_items: Vec::new(),
-            last_check_time: i64::MIN,
+            items: vec![None; INPUT_SLOTS],
+            inventory_dirty: false,
+            check_timer: 20,
+            gui_timer: 0,
             states_dirty: true,
             advancement_owner: None,
             page: 0,
@@ -174,12 +192,29 @@ impl TableRuntime {
             last_gui_target: i64::MIN,
             nbt_power_dirty: false,
             nbt_states_dirty: true,
+            nbt_force: false,
+            nbt_write_timer: 0,
+            loaded_power: 0,
+            writes: 0,
         }
     }
 
-    fn from_nbt(host: &mut dyn ServerHost, nbt: &Compound, recipes: &[RecipeDef]) -> Self {
+    fn from_nbt(
+        host: &mut dyn ServerHost,
+        nbt: &Compound,
+        recipes: &[RecipeDef],
+        items: Vec<Option<ItemStack>>,
+    ) -> Self {
         let mut runtime = Self::new();
-        runtime.base = LaserTableBase::from_power(util::long(nbt, "power"));
+        runtime.items = if items.len() == INPUT_SLOTS {
+            items
+        } else {
+            let mut padded = items;
+            padded.resize(INPUT_SLOTS, None);
+            padded
+        };
+        runtime.loaded_power = util::long(nbt, "power");
+        runtime.base = LaserTableBase::from_power(runtime.loaded_power);
         if let Some(Tag::List(entries)) = nbt.get(&"recipes_states".into()) {
             for entry in entries {
                 let Tag::Compound(entry) = entry else { continue };
@@ -214,14 +249,28 @@ impl TableRuntime {
         }
         runtime.state.entries.sort_by(|a, b| table::instruction_key(&a.recipe).cmp(&table::instruction_key(&b.recipe)));
         runtime.base.set_target(runtime.state.target());
-        runtime.nbt_states_dirty = true;
+        runtime.nbt_states_dirty = false;
         runtime
     }
 }
 
-static LASERS: LazyLock<Mutex<BTreeMap<(String, Pos), LaserRuntime>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-static TABLES: LazyLock<Mutex<BTreeMap<(String, Pos), TableRuntime>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-static RECIPES: LazyLock<Mutex<Option<Vec<RecipeDef>>>> = LazyLock::new(|| Mutex::new(None));
+type LaserLevels = BTreeMap<String, BTreeMap<Pos, LaserRuntime>>;
+
+#[derive(Default)]
+struct TableLevel {
+    tables: BTreeMap<Pos, TableRuntime>,
+    active: BTreeSet<Pos>,
+}
+
+type TableLevels = BTreeMap<String, TableLevel>;
+
+static LASERS: LazyLock<Mutex<LaserLevels>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static TABLES: LazyLock<Mutex<TableLevels>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static LEVELS: LazyLock<Mutex<BTreeMap<String, LevelRef>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static PENDING_TABLES: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static TABLE_SAVING: AtomicBool = AtomicBool::new(false);
+static RECIPES: LazyLock<Mutex<Option<Arc<Vec<RecipeDef>>>>> = LazyLock::new(|| Mutex::new(None));
 static PENDING_CHANGES: LazyLock<Mutex<BTreeSet<(String, Pos)>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 static LASER_KEY: OnceLock<BlockKey> = OnceLock::new();
 static TABLE_KEY: OnceLock<BlockKey> = OnceLock::new();
@@ -383,9 +432,9 @@ fn resolve_recipe(host: &mut dyn ServerHost, recipe: &mut RecipeDef) {
     }
 }
 
-fn load_recipes(host: &mut dyn ServerHost) -> Vec<RecipeDef> {
+fn load_recipes(host: &mut dyn ServerHost) -> Arc<Vec<RecipeDef>> {
     if let Some(recipes) = RECIPES.lock().unwrap().as_ref() {
-        return recipes.clone();
+        return Arc::clone(recipes);
     }
     let raw = host.recipes_of_type(RECIPE_TYPE);
     let mut parsed = Vec::new();
@@ -398,12 +447,13 @@ fn load_recipes(host: &mut dyn ServerHost) -> Vec<RecipeDef> {
     }
     let mut guard = RECIPES.lock().unwrap();
     if let Some(recipes) = guard.as_ref() {
-        return recipes.clone();
+        return Arc::clone(recipes);
     }
-    if !parsed.is_empty() {
-        *guard = Some(parsed.clone());
+    let recipes = Arc::new(parsed);
+    if !recipes.is_empty() {
+        *guard = Some(Arc::clone(&recipes));
     }
-    parsed
+    recipes
 }
 
 /// The SNBT text of a facade item's custom data, as BCCE's `FacadeInstance.writeToNbt` writes it.
@@ -571,39 +621,138 @@ fn consume_items(
     true
 }
 
-fn machine_key(name: &str, pos: Pos) -> (String, Pos) {
-    (name.to_owned(), pos)
-}
-
 fn ensure_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<LaserRuntime> {
     let name = level.dimension().id(host)?;
-    let key = machine_key(&name, pos);
-    if let Some(runtime) = LASERS.lock().unwrap().get(&key).cloned() {
+    if let Some(runtime) = LASERS.lock().unwrap().get(&name).and_then(|map| map.get(&pos)).cloned() {
         return Some(runtime);
     }
     let nbt = host.block_entity(level, pos)?.data(host)?;
     let runtime = LaserRuntime::from_nbt(&nbt);
-    LASERS.lock().unwrap().insert(key, runtime.clone());
+    LASERS.lock().unwrap().entry(name).or_default().insert(pos, runtime.clone());
     Some(runtime)
+}
+
+fn read_table_items(host: &mut dyn ServerHost, entity: BlockEntityRef) -> Vec<Option<ItemStack>> {
+    (0..INPUT_SLOTS as u32)
+        .map(|slot| entity.item_slot(&*host, slot).ok().flatten())
+        .collect()
+}
+
+fn write_table_items(
+    host: &mut dyn ServerHost,
+    entity: BlockEntityRef,
+    before: &[Option<ItemStack>],
+    after: &[Option<ItemStack>],
+) -> bool {
+    let changed: Vec<(u32, Option<ItemStack>)> = before
+        .iter()
+        .zip(after)
+        .enumerate()
+        .filter(|(_, (old, new))| old != new)
+        .map(|(index, (_, new))| (index as u32, new.clone()))
+        .collect();
+    if changed.is_empty() {
+        return true;
+    }
+    host.transaction(|host, tx| {
+        for (slot, stack) in &changed {
+            if entity.set_item_slot(host, tx, *slot, stack.clone()).is_err() {
+                return Err(());
+            }
+        }
+        Ok::<(), ()>(())
+    })
+    .is_ok()
+}
+
+/// A menu opened on a trimmed item list would have fewer slots than the table declares. Growing
+/// it here, before `player.open_menu`, keeps all twelve input slots addressable.
+fn ensure_table_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> bool {
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let last = (INPUT_SLOTS - 1) as u32;
+    if matches!(entity.item_slot(&*host, last), Ok(Some(_))) {
+        return true;
+    }
+    let Some(filler) = Identifier::parse("minecraft:stone").ok().and_then(|id| host.item_key(&id)) else {
+        return false;
+    };
+    host.transaction(|host, tx| {
+        entity.set_item_slot(host, tx, last, ItemStack::new(filler, 1)).map_err(|_| ())?;
+        entity.set_item_slot(host, tx, last, None).map_err(|_| ())?;
+        Ok::<(), ()>(())
+    })
+    .is_ok()
+}
+
+fn load_table_runtime(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<TableRuntime> {
+    let entity = host.block_entity(level, pos)?;
+    let nbt = entity.data(&*host)?;
+    let recipes = load_recipes(host);
+    let items = read_table_items(host, entity);
+    Some(TableRuntime::from_nbt(host, &nbt, &recipes[..], items))
 }
 
 fn ensure_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<TableRuntime> {
     let name = level.dimension().id(host)?;
-    let key = machine_key(&name, pos);
-    if let Some(runtime) = TABLES.lock().unwrap().get(&key).cloned() {
+    if let Some(runtime) = TABLES.lock().unwrap().get(&name).and_then(|level| level.tables.get(&pos)).cloned() {
         return Some(runtime);
     }
-    let nbt = host.block_entity(level, pos)?.data(host)?;
-    let recipes = load_recipes(host);
-    let runtime = TableRuntime::from_nbt(host, &nbt, &recipes);
-    TABLES.lock().unwrap().insert(key, runtime.clone());
+    let runtime = load_table_runtime(host, level, pos)?;
+    TABLES.lock().unwrap().entry(name).or_default().tables.insert(pos, runtime.clone());
     Some(runtime)
 }
 
-fn facing_of(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> Option<usize> {
-    let states = host.block_states();
-    let state = level.block_state(host, pos)?;
-    state.property(&states, "facing").ok().flatten().and_then(util::direction)
+fn mark_table_inventory(name: &str, pos: Pos) {
+    {
+        let mut all = TABLES.lock().unwrap();
+        if let Some(level) = all.get_mut(name)
+            && let Some(runtime) = level.tables.get_mut(&pos)
+        {
+            runtime.inventory_dirty = true;
+            level.active.insert(pos);
+            return;
+        }
+    }
+    PENDING_TABLES.lock().unwrap().entry(name.to_owned()).or_default().insert(pos);
+}
+
+fn activate_table(name: &str, pos: Pos) {
+    {
+        let mut all = TABLES.lock().unwrap();
+        if let Some(level) = all.get_mut(name)
+            && level.tables.contains_key(&pos)
+        {
+            level.active.insert(pos);
+            return;
+        }
+    }
+    PENDING_TABLES.lock().unwrap().entry(name.to_owned()).or_default().insert(pos);
+}
+
+fn laser_battery_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
+    let Some(name) = level.dimension().id(host) else { return 0 };
+    if let Some(battery) = LASERS.lock().unwrap().get(&name).and_then(|map| map.get(&pos)).map(|runtime| runtime.battery) {
+        return battery;
+    }
+    host.block_entity(level, pos)
+        .and_then(|entity| entity.data(host))
+        .map(|nbt| battery_from_nbt(&nbt))
+        .unwrap_or(0)
+}
+
+fn table_energy_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<(i64, i64)> {
+    let name = level.dimension().id(host)?;
+    if let Some((power, capacity)) = TABLES
+        .lock()
+        .unwrap()
+        .get(&name)
+        .and_then(|level| level.tables.get(&pos))
+        .map(|runtime| (runtime.base.power, runtime.base.capacity()))
+    {
+        return Some((power, capacity));
+    }
+    let runtime = ensure_table(host, level, pos)?;
+    Some((runtime.base.power, runtime.base.capacity()))
 }
 
 fn target_accepts(host: &mut dyn ServerHost, level: LevelRef, target: Pos, side: usize) -> bool {
@@ -673,13 +822,28 @@ fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing: us
     targets
 }
 
-fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime) {
-    let average = runtime.average.write_to_ints();
-    if runtime.battery == runtime.last_saved_battery
-        && runtime.target == runtime.last_saved_target
-        && average == runtime.last_saved_average
-        && runtime.render_power == runtime.last_saved_render
-    {
+const AVERAGE_SAVE_TICKS: u8 = 10;
+const LASER_SAVE_TICKS: u8 = 10;
+
+fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, force: bool) {
+    runtime.average_save_timer = runtime.average_save_timer.saturating_add(1);
+    runtime.save_timer = runtime.save_timer.saturating_add(1);
+    let battery_changed = runtime.battery != runtime.last_saved_battery;
+    let target_changed = runtime.target != runtime.last_saved_target;
+    let render_changed = runtime.render_power != runtime.last_saved_render;
+    let average_due = if runtime.average.is_zero() {
+        runtime.last_saved_average_nonzero
+    } else {
+        force || runtime.average_save_timer >= AVERAGE_SAVE_TICKS
+    };
+    if !battery_changed && !target_changed && !render_changed && !average_due {
+        return;
+    }
+    let due = force
+        || target_changed
+        || (battery_changed && runtime.battery == 0)
+        || runtime.save_timer >= LASER_SAVE_TICKS;
+    if !due {
         return;
     }
     let Some(entity) = host.block_entity(level, pos) else { return };
@@ -700,34 +864,44 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
         Tag::IntArray(runtime.target.map(|target| target.to_vec()).unwrap_or_default()),
     );
     util::put(&mut data, "render_power", Tag::Long(runtime.render_power));
-    util::put(&mut data, "average_power", Tag::IntArray(average.clone()));
-    if entity.merge_data(host, data).unwrap_or(false) {
+    let average = (average_due || force).then(|| runtime.average.write_to_ints());
+    if let Some(words) = &average {
+        util::put(&mut data, "average_power", Tag::IntArray(words.clone()));
+    }
+    if entity.merge_data(host, data).is_ok() {
         runtime.last_saved_battery = runtime.battery;
         runtime.last_saved_target = runtime.target;
-        runtime.last_saved_average = average;
         runtime.last_saved_render = runtime.render_power;
+        runtime.save_timer = 0;
+        if average.is_some() {
+            runtime.average_save_timer = 0;
+            runtime.last_saved_average_nonzero = !runtime.average.is_zero();
+        }
     }
 }
 
-fn tick_one_laser(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    name: &str,
-    pos: Pos,
-    mut runtime: LaserRuntime,
-) {
-    let Some(laser_key) = LASER_KEY.get().copied().or_else(|| host.block_key(LASER_BLOCK)) else { return };
-    if level.block_state(&*host, pos).map(|state| state.block()) != Some(laser_key) {
-        return;
+fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, now: i64) -> bool {
+    let Some(laser_key) = LASER_KEY.get().copied().or_else(|| host.block_key(LASER_BLOCK)) else { return false };
+    if runtime.last_scan_time == i64::MIN || runtime.level_has_updated {
+        let Some(state) = level.block_state(&*host, pos) else { return false };
+        if state.block() != laser_key {
+            return false;
+        }
+        let states = host.block_states();
+        runtime.facing = state.property(&states, "facing").ok().flatten().and_then(util::direction).unwrap_or(0);
     }
-    let facing = facing_of(&*host, level, pos).unwrap_or(0);
+    if runtime.battery <= 0 && runtime.target.is_none() && !runtime.level_has_updated && runtime.average.is_zero() {
+        return true;
+    }
+    let facing = runtime.facing;
     let side = facing ^ 1;
-    let now = level.game_time(&*host).unwrap_or(0);
     let random = |host: &mut dyn ServerHost, bound: i32| -> u64 {
         level.with_random(host, |rng| rng.next_int_bound(bound.max(1)).unwrap_or(0) as u64).unwrap_or(0)
     };
 
-    runtime.average.tick();
+    if !runtime.average.is_zero() {
+        runtime.average.tick();
+    }
 
     let previous_target = runtime.target;
     if laser::should_rescan(runtime.last_scan_time, runtime.last_scan_side, runtime.level_has_updated, now, side, pos) {
@@ -750,17 +924,21 @@ fn tick_one_laser(
 
     let fallback_random = (now as u64).wrapping_mul(6364136223846793005).wrapping_add(pos[0] as u64);
     if runtime.move_tracker.mark_time_if_delay(now, fallback_random) || runtime.target.is_none() {
-        let mut needy = Vec::new();
-        for target in runtime.targets.clone() {
-            if target_available(host, level, pos, target, side, runtime.level_has_updated) {
-                needy.push(target);
-            }
-        }
-        if needy.is_empty() {
+        if runtime.targets.is_empty() {
             runtime.target = None;
         } else {
-            let at = random(host, needy.len() as i32) as usize % needy.len();
-            runtime.target = Some(needy[at]);
+            let mut needy = Vec::new();
+            for target in runtime.targets.clone() {
+                if target_available(host, level, pos, target, side, runtime.level_has_updated) {
+                    needy.push(target);
+                }
+            }
+            if needy.is_empty() {
+                runtime.target = None;
+            } else {
+                let at = random(host, needy.len() as i32) as usize % needy.len();
+                runtime.target = Some(needy[at]);
+            }
         }
     }
 
@@ -786,7 +964,7 @@ fn tick_one_laser(
             transferred = accepted;
             runtime.average.push(transferred);
         }
-    } else {
+    } else if !runtime.average.is_zero() {
         runtime.average.clear();
     }
 
@@ -796,27 +974,38 @@ fn tick_one_laser(
     let beam_changed = beam_active != runtime.last_sent_active;
     let sync_random = fallback_random.rotate_left(13);
     let periodic = beam_active && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
-    save_laser(host, level, pos, &mut runtime);
+    save_laser(host, level, pos, runtime, target_changed || beam_changed);
     if target_changed || beam_changed || periodic {
         runtime.last_sent_active = beam_active;
         host.block_entity_sync(pos);
     }
-    LASERS.lock().unwrap().insert(machine_key(name, pos), runtime);
+    true
 }
 
 fn tick_lasers(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    let positions: Vec<Pos> = LASERS
-        .lock()
-        .unwrap()
-        .keys()
-        .filter(|(level_name, _)| level_name == name)
-        .map(|(_, pos)| *pos)
-        .collect();
-    for pos in positions {
-        let runtime = LASERS.lock().unwrap().remove(&machine_key(name, pos));
-        if let Some(runtime) = runtime {
-            tick_one_laser(host, level, name, pos, runtime);
+    let any_awake = {
+        let map = LASERS.lock().unwrap();
+        let Some(levels) = map.get(name) else { return };
+        levels.values().any(|runtime| {
+            !(runtime.battery <= 0
+                && runtime.target.is_none()
+                && !runtime.level_has_updated
+                && runtime.average.is_zero())
+        })
+    };
+    if !any_awake {
+        return;
+    }
+    let now = level.game_time(&*host).unwrap_or(0);
+    let Some(taken) = LASERS.lock().unwrap().remove(name) else { return };
+    let mut alive = BTreeMap::new();
+    for (pos, mut runtime) in taken {
+        if tick_one_laser(host, level, pos, &mut runtime, now) {
+            alive.insert(pos, runtime);
         }
+    }
+    if !alive.is_empty() {
+        LASERS.lock().unwrap().entry(name.to_owned()).or_default().extend(alive);
     }
 }
 
@@ -901,6 +1090,7 @@ fn build_menu_data(host: &mut dyn ServerHost, runtime: &TableRuntime, owner: &st
 
 fn prepare_menu_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     let Some(runtime) = ensure_table(host, level, pos) else { return };
+    let _ = ensure_table_slots(host, level, pos);
     let Some(entity) = host.block_entity(level, pos) else { return };
     let Some(nbt) = entity.data(&*host) else { return };
     let owner = util::text(&nbt, "Owner").unwrap_or_default();
@@ -956,6 +1146,7 @@ pub(crate) fn menu_press(
             };
             runtime.states_dirty = true;
             runtime.nbt_states_dirty = true;
+            runtime.nbt_force = true;
             runtime.menu_force = true;
             changed = true;
         }
@@ -963,21 +1154,30 @@ pub(crate) fn menu_press(
     }
     if changed {
         runtime.base.set_target(runtime.state.target());
-        TABLES.lock().unwrap().insert(machine_key(&name, pos), runtime);
+        let mut all = TABLES.lock().unwrap();
+        let level_tables = all.entry(name).or_default();
+        level_tables.tables.insert(pos, runtime);
+        level_tables.active.insert(pos);
     }
     changed
 }
 
-fn write_table_nbt(host: &mut dyn ServerHost, nbt: &mut Compound, runtime: &mut TableRuntime) -> bool {
-    let mut changed = false;
-    if runtime.nbt_power_dirty {
-        if util::long(nbt, "power") != runtime.base.power {
-            util::put(nbt, "power", Tag::Long(runtime.base.power));
-            changed = true;
-        }
-        runtime.nbt_power_dirty = false;
+const NBT_SAVE_TICKS: u8 = 10;
+
+/// Writes the table's dirty saved keys through `merge_data`. Returns whether the saved data
+/// actually changed; on success the dirty flags are cleared even when the host saw no change.
+fn write_table_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut TableRuntime) -> bool {
+    let power_dirty = runtime.nbt_power_dirty;
+    let states_dirty = runtime.nbt_states_dirty;
+    if !power_dirty && !states_dirty {
+        return false;
     }
-    if runtime.nbt_states_dirty {
+    let Some(entity) = host.block_entity(level, pos) else { return false };
+    let mut data = Compound::new();
+    if power_dirty {
+        util::put(&mut data, "power", Tag::Long(runtime.base.power));
+    }
+    if states_dirty {
         let mut list = Vec::new();
         for entry in &runtime.state.entries {
             let mut item = Compound::new();
@@ -990,129 +1190,240 @@ fn write_table_nbt(host: &mut dyn ServerHost, nbt: &mut Compound, runtime: &mut 
             util::put(&mut item, "state", Tag::Int(entry.state as i32));
             list.push(Tag::Compound(item));
         }
-        let next = Tag::List(list);
-        if nbt.get(&"recipes_states".into()) != Some(&next) {
-            util::put(nbt, "recipes_states", next);
-            changed = true;
-        }
-        runtime.nbt_states_dirty = false;
+        util::put(&mut data, "recipes_states", Tag::List(list));
     }
+    TABLE_SAVING.store(true, Ordering::Relaxed);
+    let written = entity.merge_data(host, data);
+    TABLE_SAVING.store(false, Ordering::Relaxed);
+    let Ok(changed) = written else { return false };
+    runtime.writes = runtime.writes.saturating_add(1);
+    runtime.nbt_power_dirty = false;
+    runtime.nbt_states_dirty = false;
+    runtime.nbt_force = false;
+    runtime.nbt_write_timer = 0;
     changed
 }
 
-fn tick_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, event: &mut BlockEntityTickEvent<'_>) {
-    let name = level.dimension().id(&*host).unwrap_or_else(|| host.dimension().to_owned());
-    let key = machine_key(&name, pos);
-    if event.entity.items.len() < INPUT_SLOTS {
-        event.entity.items.resize(INPUT_SLOTS, None);
-    }
-    let recipes = load_recipes(host);
-    let mut runtime = TABLES
-        .lock()
-        .unwrap()
-        .remove(&key)
-        .unwrap_or_else(|| TableRuntime::from_nbt(host, &event.entity.nbt, &recipes));
-    runtime.base.tick();
+enum TableOutcome {
+    Active,
+    Idle,
+    Gone,
+}
+
+fn tick_table(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    runtime: &mut TableRuntime,
+    open_positions: &BTreeSet<Pos>,
+) -> TableOutcome {
     let power_at_start = runtime.base.power;
-    let now = level.game_time(&*host).unwrap_or(0);
-    let inventory_changed = runtime.last_items != event.entity.items;
-    if inventory_changed {
-        runtime.last_items = event.entity.items.clone();
-        runtime.states_dirty = true;
+    let mut inventory_changed = false;
+    if runtime.inventory_dirty {
+        let Some(entity) = host.block_entity(level, pos) else { return TableOutcome::Gone };
+        let items = read_table_items(host, entity);
+        inventory_changed = items != runtime.items;
+        runtime.items = items;
+        runtime.inventory_dirty = false;
+        if inventory_changed {
+            runtime.states_dirty = true;
+            runtime.menu_force = true;
+        }
     }
-    let check_due = runtime.last_check_time == i64::MIN
-        || now < runtime.last_check_time
-        || now.wrapping_sub(runtime.last_check_time) >= 20;
+    runtime.base.tick();
+    runtime.check_timer = runtime.check_timer.saturating_add(1);
+    runtime.gui_timer = runtime.gui_timer.wrapping_add(1);
+    let check_due = runtime.check_timer >= 20;
     let check_all = runtime.states_dirty || check_due || inventory_changed;
     let has_facade = runtime.state.entries.iter().any(|entry| entry.recipe.id == FACADE_RECIPE);
     let mut states_changed = false;
     if check_all {
-        let slots = slots_view(&*host, &event.entity.items);
-        let mut all = recipes;
-        all.extend(dynamic_facade_recipes(host, &slots));
-        states_changed |= runtime.state.discover(&all, &slots);
+        let slots = slots_view(&*host, &runtime.items);
+        let recipes = load_recipes(host);
+        let dynamic = dynamic_facade_recipes(host, &slots);
+        if dynamic.is_empty() {
+            states_changed |= runtime.state.discover(&recipes, &slots);
+        } else {
+            let mut all = (*recipes).clone();
+            all.extend(dynamic);
+            states_changed |= runtime.state.discover(&all, &slots);
+        }
         states_changed |= runtime.state.refresh(&slots, true);
-        runtime.last_check_time = now;
+        runtime.check_timer = 0;
         runtime.states_dirty = false;
     } else if has_facade {
         // Addon/dynamic recipes re-evaluate their inputs every update.
-        let slots = slots_view(&*host, &event.entity.items);
+        let slots = slots_view(&*host, &runtime.items);
         states_changed |= runtime.state.refresh(&slots, true);
     }
-    let target = runtime.state.target();
+    let mut target = runtime.state.target();
     runtime.base.set_target(target);
     if target <= 0 {
         runtime.base.power = 0;
-        runtime.base.average.clear();
-    }
-    if target > 0 {
-        let owner = util::text(&event.entity.nbt, "Owner").unwrap_or_default();
-        if !owner.is_empty()
-            && runtime.advancement_owner.as_deref() != Some(owner.as_str())
-            && crate::energy::advance::grant(host, &owner, "buildcraftsilicon:precision_crafting")
-        {
-            runtime.advancement_owner = Some(owner);
+        if !runtime.base.average.is_zero() {
+            runtime.base.average.clear();
         }
     }
     let mut items_changed = false;
     if target > 0 && runtime.base.power >= target {
         if let Some(active) = runtime.state.active().cloned() {
-            if consume_items(&*host, &active.recipe, &mut event.entity.items, false, false) {
-                items_changed = true;
-                if let Some(stack) = build_result(host, &active.recipe.result) {
-                    deliver_output(host, level, pos, stack);
+            let mut working = runtime.items.clone();
+            if consume_items(&*host, &active.recipe, &mut working, false, false) {
+                let Some(entity) = host.block_entity(level, pos) else { return TableOutcome::Gone };
+                if write_table_items(host, entity, &runtime.items, &working) {
+                    runtime.items = working;
+                    items_changed = true;
+                    runtime.menu_force = true;
+                    if let Some(stack) = build_result(host, &active.recipe.result) {
+                        deliver_output(host, level, pos, stack);
+                    }
+                    let owner = host
+                        .block_entity(level, pos)
+                        .and_then(|entity| entity.data(&*host))
+                        .and_then(|nbt| util::text(&nbt, "Owner"))
+                        .unwrap_or_default();
+                    if !owner.is_empty()
+                        && runtime.advancement_owner.as_deref() != Some(owner.as_str())
+                        && crate::energy::advance::grant(host, &owner, "buildcraftsilicon:precision_crafting")
+                    {
+                        runtime.advancement_owner = Some(owner);
+                    }
+                    runtime.base.power -= target;
+                    runtime.state.activate_next();
+                    let after_slots = slots_view(&*host, &runtime.items);
+                    runtime.state.refresh(&after_slots, true);
+                    runtime.base.set_target(runtime.state.target());
+                    if runtime.base.target <= 0 {
+                        runtime.base.power = 0;
+                        if !runtime.base.average.is_zero() {
+                            runtime.base.average.clear();
+                        }
+                    }
+                    runtime.states_dirty = true;
+                    runtime.nbt_power_dirty = true;
+                    runtime.nbt_states_dirty = true;
+                    runtime.nbt_force = true;
+                    states_changed = true;
                 }
-                runtime.base.power -= target;
-                runtime.state.activate_next();
-                let after_slots = slots_view(&*host, &event.entity.items);
-                runtime.state.refresh(&after_slots, true);
-                runtime.last_items = event.entity.items.clone();
-                runtime.base.set_target(runtime.state.target());
-                if runtime.base.target <= 0 {
-                    runtime.base.power = 0;
-                    runtime.base.average.clear();
-                }
+            } else {
                 runtime.states_dirty = true;
-                runtime.nbt_power_dirty = true;
-                runtime.nbt_states_dirty = true;
-                states_changed = true;
             }
         }
     }
     if runtime.base.power != power_at_start {
         runtime.nbt_power_dirty = true;
     }
-    if states_changed {
+    if states_changed || runtime.states_dirty {
         runtime.nbt_states_dirty = true;
+        runtime.nbt_force = true;
     }
-    let nbt_changed = write_table_nbt(host, &mut event.entity.nbt, &mut runtime);
+    let mut nbt_changed = false;
+    if runtime.nbt_power_dirty || runtime.nbt_states_dirty {
+        runtime.nbt_write_timer = runtime.nbt_write_timer.saturating_add(1);
+        let going_idle = runtime.base.target <= 0;
+        if runtime.nbt_force || going_idle || runtime.nbt_write_timer >= NBT_SAVE_TICKS {
+            nbt_changed = write_table_nbt(host, level, pos, runtime);
+            if nbt_changed {
+                runtime.menu_force = true;
+            }
+        }
+    }
     runtime.base.set_target(runtime.state.target());
-    let open = crate::gui::menu::open_positions().contains(&pos);
     let target = runtime.base.target;
+    let open = open_positions.contains(&pos);
     let menu_due = open
         && (runtime.menu_force
             || states_changed
             || items_changed
+            || nbt_changed
             || target != runtime.last_gui_target
-            || (target > 0 && now % 4 == 0));
-    let mut data_changed = false;
+            || (target > 0 && runtime.gui_timer % 4 == 0));
     if menu_due {
-        let owner = util::text(&event.entity.nbt, "Owner").unwrap_or_default();
-        let data = build_menu_data(host, &runtime, &owner);
-        if event.entity.data != data {
-            event.entity.data = data;
-            data_changed = true;
+        if let Some(entity) = host.block_entity(level, pos) {
+            let owner = entity.data(&*host).and_then(|nbt| util::text(&nbt, "Owner")).unwrap_or_default();
+            let data = build_menu_data(host, runtime, &owner);
+            let _ = entity.set_data_slots(host, data);
         }
         runtime.last_gui_target = target;
         runtime.menu_force = false;
     }
-    TABLES.lock().unwrap().insert(key, runtime);
-    if states_changed || items_changed || nbt_changed || data_changed {
-        *event.reply = BlockEntityTickReply::Changed;
-    } else {
-        *event.reply = BlockEntityTickReply::Unchanged;
+    if runtime.nbt_power_dirty || runtime.nbt_states_dirty {
+        if host.block_entity(level, pos).is_none() {
+            return TableOutcome::Gone;
+        }
+        return TableOutcome::Active;
     }
-    crate::gui::menu::grown(host, event);
+    if target > 0 || runtime.states_dirty || runtime.inventory_dirty {
+        TableOutcome::Active
+    } else {
+        TableOutcome::Idle
+    }
+}
+
+fn tick_tables(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    let pending: Vec<Pos> = PENDING_TABLES
+        .lock()
+        .unwrap()
+        .remove(name)
+        .map(|set| set.into_iter().collect())
+        .unwrap_or_default();
+    if !pending.is_empty() {
+        let mut missing = Vec::new();
+        {
+            let mut all = TABLES.lock().unwrap();
+            let entry = all.entry(name.to_owned()).or_default();
+            for pos in &pending {
+                match entry.tables.get_mut(pos) {
+                    Some(runtime) => {
+                        runtime.inventory_dirty = true;
+                        runtime.states_dirty = true;
+                    }
+                    None => missing.push(*pos),
+                }
+                entry.active.insert(*pos);
+            }
+        }
+        for pos in missing {
+            if let Some(runtime) = load_table_runtime(host, level, pos) {
+                let mut all = TABLES.lock().unwrap();
+                let entry = all.entry(name.to_owned()).or_default();
+                entry.tables.entry(pos).or_insert(runtime);
+                entry.active.insert(pos);
+            }
+        }
+    }
+    let active: Vec<Pos> = {
+        let mut all = TABLES.lock().unwrap();
+        let Some(entry) = all.get_mut(name) else { return };
+        if entry.active.is_empty() {
+            return;
+        }
+        std::mem::take(&mut entry.active).into_iter().collect()
+    };
+    let open_positions = crate::gui::menu::open_positions();
+    let mut keep_active = Vec::new();
+    let mut resting = Vec::new();
+    for pos in active {
+        let runtime = {
+            let mut all = TABLES.lock().unwrap();
+            all.get_mut(name).and_then(|entry| entry.tables.remove(&pos))
+        };
+        let Some(mut runtime) = runtime else { continue };
+        match tick_table(host, level, pos, &mut runtime, &open_positions) {
+            TableOutcome::Gone => {}
+            TableOutcome::Active => keep_active.push((pos, runtime)),
+            TableOutcome::Idle => resting.push((pos, runtime)),
+        }
+    }
+    let mut all = TABLES.lock().unwrap();
+    let entry = all.entry(name.to_owned()).or_default();
+    for (pos, runtime) in resting {
+        entry.tables.insert(pos, runtime);
+    }
+    for (pos, runtime) in keep_active {
+        entry.tables.insert(pos, runtime);
+        entry.active.insert(pos);
+    }
 }
 
 pub struct LaserPort {
@@ -1121,7 +1432,7 @@ pub struct LaserPort {
 
 impl MjHandler for LaserPort {
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
-        ensure_laser(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.battery)
+        laser_battery_at(host, self.at.level, self.at.pos)
     }
 
     fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
@@ -1129,15 +1440,41 @@ impl MjHandler for LaserPort {
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
-        ensure_laser(host, self.at.level, self.at.pos);
-        let Some(key) = self.at.level.dimension().id(host).map(|name| machine_key(&name, self.at.pos)) else {
+        let Some(name) = self.at.level.dimension().id(host) else {
             return 0;
         };
+        let missing = !LASERS
+            .lock()
+            .unwrap()
+            .get(&name)
+            .is_some_and(|levels| levels.contains_key(&self.at.pos));
+        if missing
+            && let Some(nbt) = host.block_entity(self.at.level, self.at.pos).and_then(|entity| entity.data(host))
+        {
+            let runtime = LaserRuntime::from_nbt(&nbt);
+            LASERS
+                .lock()
+                .unwrap()
+                .entry(name.clone())
+                .or_default()
+                .entry(self.at.pos)
+                .or_insert(runtime);
+        }
         let mut map = LASERS.lock().unwrap();
-        let Some(runtime) = map.get_mut(&key) else { return 0 };
+        let Some(runtime) = map.get_mut(&name).and_then(|levels| levels.get_mut(&self.at.pos)) else {
+            return 0;
+        };
         let room = (laser::BATTERY_CAPACITY - runtime.battery).max(0);
         let accepted = micro.max(0).min(room);
+        let was_idle = runtime.battery <= 0
+            && runtime.target.is_none()
+            && !runtime.level_has_updated
+            && runtime.average.is_zero();
         runtime.battery += accepted;
+        if accepted > 0 && was_idle {
+            runtime.last_scan_time = i64::MIN;
+            runtime.level_has_updated = true;
+        }
         accepted
     }
 
@@ -1152,30 +1489,40 @@ pub struct TablePort {
 
 impl MjHandler for TablePort {
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
-        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.power)
+        table_energy_at(host, self.at.level, self.at.pos).map_or(0, |(power, _)| power)
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> i64 {
-        ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.capacity())
+        table_energy_at(host, self.at.level, self.at.pos).map_or(0, |(_, capacity)| capacity)
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
         let Some(name) = self.at.level.dimension().id(host) else { return 0 };
-        let key = machine_key(&name, self.at.pos);
-        let known = TABLES.lock().unwrap().get(&key).map(|runtime| runtime.base.target);
-        let target = match known {
-            Some(target) => target,
-            None => ensure_table(host, self.at.level, self.at.pos).map_or(0, |runtime| runtime.base.target),
+        let known = {
+            let map = TABLES.lock().unwrap();
+            map.get(&name)
+                .and_then(|level| level.tables.get(&self.at.pos))
+                .map(|runtime| runtime.base.target)
         };
-        if target <= 0 {
+        if known.is_none() && ensure_table(host, self.at.level, self.at.pos).is_none() {
             return 0;
         }
         let mut map = TABLES.lock().unwrap();
-        let Some(runtime) = map.get_mut(&key) else { return 0 };
-        runtime.base.set_target(target);
-        let accepted = runtime.base.receive(micro);
+        let Some(level) = map.get_mut(&name) else { return 0 };
+        let accepted = {
+            let Some(runtime) = level.tables.get_mut(&self.at.pos) else { return 0 };
+            if runtime.base.target <= 0 {
+                return 0;
+            }
+            let accepted = runtime.base.receive(micro);
+            if accepted > 0 {
+                runtime.nbt_power_dirty = true;
+                runtime.menu_force = true;
+            }
+            accepted
+        };
         if accepted > 0 {
-            runtime.nbt_power_dirty = true;
+            level.active.insert(self.at.pos);
         }
         accepted
     }
@@ -1195,6 +1542,16 @@ pub struct TableWorkAt {
 
 impl Work for TableWorkAt {
     fn has_work(&self, host: &mut dyn ServerHost) -> bool {
+        if let Some(name) = self.at.level.dimension().id(host)
+            && let Some(target) = TABLES
+                .lock()
+                .unwrap()
+                .get(&name)
+                .and_then(|level| level.tables.get(&self.at.pos))
+                .map(|runtime| runtime.base.target)
+        {
+            return target > 0;
+        }
         ensure_table(host, self.at.level, self.at.pos).is_some_and(|runtime| runtime.base.target > 0)
     }
 }
@@ -1261,7 +1618,7 @@ impl BlockEntityPart for LaserEntity {
         let Some(name) = level.dimension().id(&*host) else { return };
         let Some(nbt) = event.entity.data(&*host) else { return };
         let runtime = LaserRuntime::from_nbt(&nbt);
-        LASERS.lock().unwrap().insert(machine_key(&name, pos), runtime);
+        LASERS.lock().unwrap().entry(name).or_default().insert(pos, runtime);
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
@@ -1374,29 +1731,37 @@ impl ItemPart for TableItem {
 pub struct TableEntity;
 
 #[mod_api::horizon_part]
-impl BlockPart for TableEntity {}
+impl BlockPart for TableEntity {
+    /// Any write to the table's inventory (pipe, hopper, player menu, or `/data merge`) marks
+    /// the cached item list stale and puts the table back in the active set. Our own raw item
+    /// writes synthesize no notice and our `merge_data` writes are guarded by `TABLE_SAVING`.
+    fn contents_changed(&self, host: &mut dyn ServerHost, event: &mut ContentsChangedEvent) {
+        if TABLE_SAVING.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(key) = TABLE_KEY.get().copied().or_else(|| host.block_key(TABLE_BLOCK)) else { return };
+        if event.state.block() != key {
+            return;
+        }
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        mark_table_inventory(host.dimension(), pos);
+    }
+}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for TableEntity {
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_on_load(&self, mut side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
-        crate::gui::menu::on_load(side.reborrow(), event);
+    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
         let HostSide::Server(host) = side else { return };
         let (Some(level), Some(pos)) = (event.entity.level(&*host), event.entity.position(&*host)) else { return };
         let Some(name) = level.dimension().id(&*host) else { return };
         let recipes = load_recipes(host);
         let Some(nbt) = event.entity.data(&*host) else { return };
-        let runtime = TableRuntime::from_nbt(host, &nbt, &recipes);
-        TABLES.lock().unwrap().insert(machine_key(&name, pos), runtime);
-    }
-
-    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        let name = host.dimension().to_owned();
-        let Some(level) = host.level(&name) else { return };
-        tick_table(host, level, event.pos, event);
+        let items = read_table_items(host, event.entity);
+        let runtime = TableRuntime::from_nbt(host, &nbt, &recipes[..], items);
+        let mut all = TABLES.lock().unwrap();
+        let level_tables = all.entry(name).or_default();
+        level_tables.tables.insert(pos, runtime);
+        level_tables.active.insert(pos);
     }
 
     fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
@@ -1453,6 +1818,12 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
 }
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    {
+        let mut levels = LEVELS.lock().unwrap();
+        if levels.get(name).copied() != Some(level) {
+            levels.insert(name.to_owned(), level);
+        }
+    }
     let pending: Vec<Pos> = {
         let mut set = PENDING_CHANGES.lock().unwrap();
         let mine: Vec<Pos> = set.iter().filter(|(level_name, _)| level_name == name).map(|(_, pos)| *pos).collect();
@@ -1463,44 +1834,118 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     };
     if !pending.is_empty() {
         let mut map = LASERS.lock().unwrap();
-        for pos in pending {
-            for ((level_name, laser_pos), runtime) in map.iter_mut() {
-                if level_name == name
-                    && (0..3).all(|axis| (laser_pos[axis] - pos[axis]).abs() <= laser::TARGET_RANGE)
-                {
-                    runtime.level_has_updated = true;
+        if let Some(lasers) = map.get_mut(name) {
+            for pos in pending {
+                for (laser_pos, runtime) in lasers.iter_mut() {
+                    if (0..3).all(|axis| (laser_pos[axis] - pos[axis]).abs() <= laser::TARGET_RANGE) {
+                        runtime.level_has_updated = true;
+                    }
                 }
             }
         }
     }
     tick_lasers(host, level, name);
+    tick_tables(host, level, name);
 }
 
-pub fn block_changed(name: &str, pos: Pos, _old: BlockState, _new: BlockState) {
+pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
+    if let Some(table) = TABLE_KEY.get().copied()
+        && old.block() == table
+        && new.block() != table
+    {
+        if let Some(level) = TABLES.lock().unwrap().get_mut(name) {
+            level.tables.remove(&pos);
+            level.active.remove(&pos);
+        }
+        if let Some(pending) = PENDING_TABLES.lock().unwrap().get_mut(name) {
+            pending.remove(&pos);
+        }
+    }
     PENDING_CHANGES.lock().unwrap().insert((name.to_owned(), pos));
 }
 
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
-    LASERS.lock().unwrap().retain(|(level, pos), _| !(level == name && pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
-    TABLES.lock().unwrap().retain(|(level, pos), _| !(level == name && pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+    if let Some(lasers) = LASERS.lock().unwrap().get_mut(name) {
+        lasers.retain(|pos, _| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+    }
+    if let Some(tables) = TABLES.lock().unwrap().get_mut(name) {
+        tables.tables.retain(|pos, _| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+        tables.active.retain(|pos| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+    }
+    if let Some(pending) = PENDING_TABLES.lock().unwrap().get_mut(name) {
+        pending.retain(|pos| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
+    }
 }
 
 pub fn level_unloaded(name: &str) {
-    LASERS.lock().unwrap().retain(|(level, _), _| level != name);
-    TABLES.lock().unwrap().retain(|(level, _), _| level != name);
+    LASERS.lock().unwrap().remove(name);
+    TABLES.lock().unwrap().remove(name);
+    PENDING_TABLES.lock().unwrap().remove(name);
+    LEVELS.lock().unwrap().remove(name);
 }
 
 pub fn server_stopped() {
     LASERS.lock().unwrap().clear();
     TABLES.lock().unwrap().clear();
+    PENDING_TABLES.lock().unwrap().clear();
+    LEVELS.lock().unwrap().clear();
     *RECIPES.lock().unwrap() = None;
+}
+
+/// The server is about to stop: flush every loaded table's power and recipe states into its
+/// block entity before the world's last save.
+pub fn save_all(host: &mut dyn ServerHost) {
+    let names: Vec<String> = TABLES.lock().unwrap().keys().cloned().collect();
+    for name in names {
+        let Some(level) = host.level(&name) else { continue };
+        let tables = {
+            let mut all = TABLES.lock().unwrap();
+            all.get_mut(&name).map(|entry| std::mem::take(&mut entry.tables)).unwrap_or_default()
+        };
+        let mut saved = BTreeMap::new();
+        for (pos, mut runtime) in tables {
+            runtime.nbt_power_dirty = true;
+            runtime.nbt_states_dirty = true;
+            runtime.nbt_force = true;
+            let _ = write_table_nbt(host, level, pos, &mut runtime);
+            saved.insert(pos, runtime);
+        }
+        let mut all = TABLES.lock().unwrap();
+        let entry = all.entry(name).or_default();
+        for (pos, runtime) in saved {
+            entry.tables.insert(pos, runtime);
+        }
+    }
+    let names: Vec<String> = LASERS.lock().unwrap().keys().cloned().collect();
+    for name in names {
+        let Some(level) = host.level(&name) else { continue };
+        let lasers = {
+            let mut all = LASERS.lock().unwrap();
+            all.get_mut(&name).map(std::mem::take).unwrap_or_default()
+        };
+        let mut saved = BTreeMap::new();
+        for (pos, mut runtime) in lasers {
+            save_laser(host, level, pos, &mut runtime, true);
+            saved.insert(pos, runtime);
+        }
+        let mut all = LASERS.lock().unwrap();
+        let entry = all.entry(name).or_default();
+        for (pos, runtime) in saved {
+            entry.insert(pos, runtime);
+        }
+    }
 }
 
 /// Data or tags reloaded: rebuild the recipe cache and let loaded tables load their saved states
 /// again against the new recipe table.
 pub fn tags_updated() {
     *RECIPES.lock().unwrap() = None;
-    TABLES.lock().unwrap().clear();
+    let old = std::mem::take(&mut *TABLES.lock().unwrap());
+    let mut pending = PENDING_TABLES.lock().unwrap();
+    for (name, level) in old {
+        let set = pending.entry(name).or_default();
+        set.extend(level.tables.keys().copied());
+    }
 }
 
 fn command_pos(event: &RunModCommandEvent<'_>) -> Result<Pos, String> {
@@ -1531,23 +1976,30 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
                     .map(|entry| format!("{}:{}", entry.recipe.id, entry.state as i32))
                     .collect();
                 Ok(format!(
-                    "table pos={pos:?} power={} target={} entries=[{}]",
+                    "table pos={pos:?} power={} target={} loaded_power={} writes={} entries=[{}]",
                     runtime.base.power,
                     runtime.base.target,
+                    runtime.loaded_power,
+                    runtime.writes,
                     entries.join(",")
                 ))
             }
             Some("save") => {
                 let recipe_id = command_text(event, "recipe")?;
                 let name = host.dimension().to_owned();
-                let key = machine_key(&name, pos);
                 let mut map = TABLES.lock().unwrap();
-                let runtime = map.get_mut(&key).ok_or("no assembly table there")?;
+                let level_tables = map
+                    .get_mut(&name)
+                    .ok_or("no assembly table there")?;
+                let runtime = level_tables.tables.get_mut(&pos).ok_or("no assembly table there")?;
                 let Some(entry) = runtime.state.entries.iter_mut().find(|entry| entry.recipe.id == recipe_id) else {
                     return Err("recipe is not discovered at that table".into());
                 };
                 entry.state = RecipeState::Saved;
                 runtime.states_dirty = true;
+                runtime.nbt_states_dirty = true;
+                runtime.nbt_force = true;
+                level_tables.active.insert(pos);
                 Ok(format!("saved {recipe_id} at {pos:?}"))
             }
             Some("laser") => {

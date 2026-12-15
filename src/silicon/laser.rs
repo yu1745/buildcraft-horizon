@@ -133,6 +133,10 @@ impl AverageLong {
         self.average_raw / self.precise as i64
     }
 
+    pub fn is_zero(&self) -> bool {
+        self.average_raw == 0 && self.tick_value == 0
+    }
+
     pub fn tick_value(&mut self, value: i64) {
         self.internal_tick(self.tick_value.wrapping_add(value));
         self.tick_value = 0;

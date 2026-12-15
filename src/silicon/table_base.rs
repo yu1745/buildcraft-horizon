@@ -58,11 +58,14 @@ impl LaserTableBase {
 
     /// `TileLaserTableBase.update`: advance the ring, then clear while there is no target.
     pub fn tick(&mut self) {
-        self.average.tick();
         if self.target <= 0 {
             self.power = 0;
-            self.average.clear();
+            if !self.average.is_zero() {
+                self.average.clear();
+            }
+            return;
         }
+        self.average.tick();
     }
 
     pub fn set_target(&mut self, target: i64) {
