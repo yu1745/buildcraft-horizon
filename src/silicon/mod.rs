@@ -100,6 +100,7 @@ struct LaserRuntime {
     sync_tracker: SafeTimeTracker,
     endpoint_tracker: SafeTimeTracker,
     jitter: i64,
+    pending_jitter: i64,
     last_sent_band: Option<usize>,
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
@@ -125,6 +126,7 @@ impl LaserRuntime {
             sync_tracker: SafeTimeTracker::new(laser::SERVER_RENDER_SYNC_INTERVAL),
             endpoint_tracker: SafeTimeTracker::with_random(laser::CLIENT_MOVE_DELAY, laser::CLIENT_MOVE_RANDOM),
             jitter: 0,
+            pending_jitter: 0,
             last_sent_band: None,
             last_saved_battery: -1,
             last_saved_target: None,
@@ -201,7 +203,6 @@ struct TableRuntime {
     state: TableState,
     items: Vec<Option<ItemStack>>,
     inventory_dirty: bool,
-    check_timer: u8,
     gui_timer: u8,
     states_dirty: bool,
     recipes_dirty: bool,
@@ -222,7 +223,6 @@ impl TableRuntime {
             state: TableState::new(),
             items: vec![None; INPUT_SLOTS],
             inventory_dirty: false,
-            check_timer: 20,
             gui_timer: 0,
             states_dirty: true,
             recipes_dirty: false,
@@ -1065,19 +1065,20 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     let band = laser::power_index(runtime.render_power, laser::MAX_OUTPUT_PER_TICK);
     let target_changed = runtime.target != previous_target;
     let beam_changed = band.is_some() != runtime.last_sent_band.is_some();
-    let sync_random = fallback_random.rotate_left(13);
-    let band_changed = band != runtime.last_sent_band && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
     let seed = (now as u64 ^ laser::block_pos_long(pos) as u64).wrapping_mul(0x9e3779b97f4a7c15);
     let jitter = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     let moved = band.is_some() && runtime.endpoint_tracker.mark_time_if_delay(now, jitter);
-    if moved || target_changed {
-        runtime.jitter = jitter as i64;
+    if moved || target_changed || beam_changed {
+        runtime.pending_jitter = jitter as i64;
     }
-    let sync = target_changed || beam_changed || band_changed || moved;
-    save_laser(host, level, pos, runtime, target_changed || beam_changed, sync);
+    let periodic = band.is_some() && runtime.sync_tracker.mark_time_if_delay(now, 0);
+    let sync = target_changed || beam_changed
+        || (periodic && (band != runtime.last_sent_band || runtime.pending_jitter != runtime.jitter));
     if sync {
+        runtime.jitter = runtime.pending_jitter;
         runtime.last_sent_band = band;
     }
+    save_laser(host, level, pos, runtime, target_changed || beam_changed, sync);
     true
 }
 
@@ -1329,10 +1330,8 @@ fn tick_table(
         }
     }
     runtime.base.tick();
-    runtime.check_timer = runtime.check_timer.saturating_add(1);
     runtime.gui_timer = runtime.gui_timer.wrapping_add(1);
-    let check_due = runtime.check_timer >= 20;
-    let check_all = runtime.states_dirty || check_due || inventory_changed;
+    let check_all = runtime.states_dirty || runtime.recipes_dirty || inventory_changed;
     let has_facade = runtime.state.entries.iter().any(|entry| entry.recipe.id == FACADE_RECIPE);
     let mut states_changed = false;
     if check_all {
@@ -1346,7 +1345,6 @@ fn tick_table(
         states_changed |= runtime.state.discover(&recipes, &slots);
         states_changed |= runtime.state.discover(&dynamic, &slots);
         states_changed |= runtime.state.refresh(&slots, true);
-        runtime.check_timer = 0;
         runtime.states_dirty = false;
     } else if has_facade {
         // Addon/dynamic recipes re-evaluate their inputs every update.
@@ -1445,9 +1443,6 @@ fn tick_table(
         runtime.menu_force = false;
     }
     if runtime.nbt_power_dirty || runtime.nbt_states_dirty {
-        if host.block_entity(level, pos).is_none() {
-            return TableOutcome::Gone;
-        }
         return TableOutcome::Active;
     }
     if target > 0 || runtime.states_dirty || runtime.inventory_dirty {
