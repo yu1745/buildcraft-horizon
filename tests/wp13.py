@@ -358,7 +358,10 @@ def sections(g):
             continue
         key={"pull":"pulses","pulled":"extract"}.get(label,label)
         elapsed[key]+=b-a
-    ticks=sum(label=="end" for _,label in rows)
+    labels=Counter(label for _,label in rows)
+    ticks=labels["end"]
+    if any(labels[name]!=40 for name in ("start","pulses","prepare","transport","schedule","save","pack","end")) or labels["pull"]!=labels["pulled"] or not labels["pull"]:
+        raise RuntimeError(f"分段标记不完整 {labels}")
     data=dict(ticks=ticks,ms_per_tick={k:v/1e6/max(ticks,1) for k,v in elapsed.items()},rows=rows)
     (E/"sections.json").write_text(json.dumps(data,indent=2)+"\n")
     g.say(str(data["ms_per_tick"]))
@@ -449,6 +452,17 @@ def perf(g,c,diagnose=False):
             (E/"diagnose.json").write_text(json.dumps(dict(baseline=base,idle=idle,full=full,
                 sky=sky,entities=entities,start=start,end=end,sinks=sinks),indent=2)+"\n")
             return
+        # 计时已结束。先停下每组，再取两端库存，不能直接清除仍有在途物品的管道。
+        for pos in active:
+            g.bc("plug",*pos,"up","none")
+        left=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
+        right=[count(g,(x+1,y,z),"minecraft:stone") for x,y,z in active]
+        drained=census(g)
+        entities["drained"]=drained
+        c.that("停机后逐组守恒且在途归零",all(a+b==64 and b>=8 for a,b in zip(left,right))
+               and " items=0 " in drained["stats"] and " dropped=0 " in drained["stats"],
+               [left,right,drained])
+        c.that("拆下插件后活动批次清空","moving=0 visible=0 rejected=0"==g.bc("pipe_draw"))
         runs.append({"entities":entities,"sinks":sinks,"baseline":base,"idle":idle,"full":full,"delta":idle["ms_per_tick"]-base["ms_per_tick"]})
         (E/"perf.json").write_text(json.dumps(runs,indent=2)+"\n")
     for title,values,limit in [
