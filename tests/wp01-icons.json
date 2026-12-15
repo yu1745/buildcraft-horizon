@@ -1,0 +1,526 @@
+{
+ "buildcraftbuilders:architect": {
+  "sha256": "4707011a654f5745ba0500d6a1a1b5c8f5ff63ce4c1e2a94a34c9ec77ef8b0d3",
+  "source": "buildcraftbuilders/textures/blocks/architect/back.png"
+ },
+ "buildcraftbuilders:blueprint": {
+  "sha256": "545291462d5ee4b1acee6dac183be8db7e08b7fa248a74e6d53589e5e52ba995",
+  "source": "buildcraftbuilders/textures/items/blueprint/used.png"
+ },
+ "buildcraftbuilders:builder": {
+  "sha256": "be140f43218349917858b4096350fb0f793af90f5beb7e1972069413d69e9c5f",
+  "source": "buildcraftbuilders/textures/blocks/builder/side.png"
+ },
+ "buildcraftbuilders:library": {
+  "sha256": "2cdadba9c2163aba42784bc6e2bfb94327b93bbc924dc204eb295777ed28bdd2",
+  "source": "buildcraftbuilders/textures/blocks/library/back.png"
+ },
+ "buildcraftbuilders:schematic_single": {
+  "sha256": "aea99cc3f4b84d4ddfc3d507b3060fcff251bbbe13f8a2dc643bf15121c849d1",
+  "source": "buildcraftbuilders/textures/items/schematic_single/used.png"
+ },
+ "buildcraftbuilders:template": {
+  "sha256": "64611b3f60e9bc181b8f95a281f8a05b753a6560c2de1ab7f638ec0c1990b1b9",
+  "source": "buildcraftbuilders/textures/items/template/used.png"
+ },
+ "buildcraftcore:engine_creative": {
+  "sha256": "4e66a82a43cf78d3fea7ccae45e6e7dc572db64616e5d98d19e8d7b4101a13a2",
+  "source": "buildcraftcore/textures/blocks/engine/creative/back.png"
+ },
+ "buildcraftcore:engine_redstone": {
+  "sha256": "a6b9247f81034b0852c4cc27753b04fb9e60ae177d7bf2b98d2bee12f9346a15",
+  "source": "buildcraftcore/textures/blocks/engine/wood/back.png"
+ },
+ "buildcraftcore:fragile_fluid_shard": {
+  "sha256": "70a5d160a934aa0cbd3badcef05cae110e5f0d4a1ba2bc2d93eaf4f31e8fd495",
+  "source": "buildcraftcore/textures/items/fragile_fluid_shard_base.png"
+ },
+ "buildcraftcore:gears/gear_diamond": {
+  "sha256": "240d071a25647ce15825cffeca3e000deb2fc4ab08bc451d7102ef9301449147",
+  "source": "buildcraftcore/textures/items/gear/gear_diamond.png"
+ },
+ "buildcraftcore:gears/gear_gold": {
+  "sha256": "9f6e2364bca32438434d4fb21ad74293c78de94e3a373ce3e4ed1c6372c1a180",
+  "source": "buildcraftcore/textures/items/gear/gear_gold.png"
+ },
+ "buildcraftcore:gears/gear_iron": {
+  "sha256": "78aa530bc936187c632900690c28b65c2cf6a919f45e48abf23064e914ffb16b",
+  "source": "buildcraftcore/textures/items/gear/gear_iron.png"
+ },
+ "buildcraftcore:gears/gear_stone": {
+  "sha256": "6cbbd04a4f8bfc9e9cd200ea407f7b4f8ba94faa4708423494bebab6af804c8c",
+  "source": "buildcraftcore/textures/items/gear/gear_stone.png"
+ },
+ "buildcraftcore:gears/gear_wood": {
+  "sha256": "cc3ec631c86fc662a3ee6a2184900a80a45df5afeb65f9bdf21a71f06bcc057f",
+  "source": "buildcraftcore/textures/items/gear/gear_wood.png"
+ },
+ "buildcraftcore:map_location": {
+  "sha256": "6151427bb804e0fefa990719a02d71f50a86ea3eb21f0a303eab4b4e4a9bb87e",
+  "source": "buildcraftcore/textures/items/map/path_repeating.png"
+ },
+ "buildcraftcore:marker_connector": {
+  "sha256": "e6e1168e7d887e4d1da049aea1e170b4369e295c7a60856ca7073a198429bd82",
+  "source": "buildcraftcore/textures/items/marker_connector.png"
+ },
+ "buildcraftcore:paintbrush/black": {
+  "sha256": "306e1eab20200e7d7705d2c36542160451399f0fabceeb3cf5718caaa86cbb8c",
+  "source": "buildcraftcore/textures/items/paintbrush/black.png"
+ },
+ "buildcraftcore:paintbrush/blue": {
+  "sha256": "30e938452c5ea5833146505ffdff8f4460dfecdb2ec341e4c0e5052d9ec16735",
+  "source": "buildcraftcore/textures/items/paintbrush/blue.png"
+ },
+ "buildcraftcore:paintbrush/brown": {
+  "sha256": "b4c333c75e00b8f345a3f127e8c8a5732ad85b21bc99f5fc05830fa960a12d3a",
+  "source": "buildcraftcore/textures/items/paintbrush/brown.png"
+ },
+ "buildcraftcore:paintbrush/clean": {
+  "sha256": "65e7b47b9811b52cbd7b757366d2b51a392b7124ace6a18dd00f5111dc1274ed",
+  "source": "buildcraftcore/textures/items/paintbrush/clean.png"
+ },
+ "buildcraftcore:paintbrush/cyan": {
+  "sha256": "49025a30fd02007a8309f54b74a08ec3250edc87ed8d1a8508334db9b5e7e000",
+  "source": "buildcraftcore/textures/items/paintbrush/cyan.png"
+ },
+ "buildcraftcore:paintbrush/gray": {
+  "sha256": "a49d89c8889f20b9d900b240d3b2f38dd93ec6b73c1a7f07a43eeee4cb3a8574",
+  "source": "buildcraftcore/textures/items/paintbrush/gray.png"
+ },
+ "buildcraftcore:paintbrush/green": {
+  "sha256": "bdf05d80249c655bdd2c8bb44f0335fe738752278cfd32ae47853cdb1e46fa0c",
+  "source": "buildcraftcore/textures/items/paintbrush/green.png"
+ },
+ "buildcraftcore:paintbrush/light_blue": {
+  "sha256": "94c179da6a3a38af50794fc7df7e08b21b679a5ba536bdecde7e3a82415c1634",
+  "source": "buildcraftcore/textures/items/paintbrush/light_blue.png"
+ },
+ "buildcraftcore:paintbrush/light_gray": {
+  "sha256": "63453b1bb04f3a024a51433f637fc9f86a0640f8323a11a77d0fa921d23e040a",
+  "source": "buildcraftcore/textures/items/paintbrush/light_gray.png"
+ },
+ "buildcraftcore:paintbrush/lime": {
+  "sha256": "feb6176698a3d639de93b3ee9828e3f053166da3a4ffeeb064d332bb1203ba6c",
+  "source": "buildcraftcore/textures/items/paintbrush/lime.png"
+ },
+ "buildcraftcore:paintbrush/magenta": {
+  "sha256": "49f644558c61187df4e2cc4a3b6f9cdfbad473856feb309050880a3191082fa9",
+  "source": "buildcraftcore/textures/items/paintbrush/magenta.png"
+ },
+ "buildcraftcore:paintbrush/orange": {
+  "sha256": "4eefaf8c511e6a0c5b9e3afeca2aaa814f5046f8af142337c8d61cdcb2fea499",
+  "source": "buildcraftcore/textures/items/paintbrush/orange.png"
+ },
+ "buildcraftcore:paintbrush/pink": {
+  "sha256": "ab02c43dcfe2587440f3e25868966c27858cd84774bffe54a5cf944feb012bce",
+  "source": "buildcraftcore/textures/items/paintbrush/pink.png"
+ },
+ "buildcraftcore:paintbrush/purple": {
+  "sha256": "7e7ba29bc2b0df65d9656dda9dbd88cdb138f721864529642874d4d8ab4f24a9",
+  "source": "buildcraftcore/textures/items/paintbrush/purple.png"
+ },
+ "buildcraftcore:paintbrush/red": {
+  "sha256": "f45039e8a52096831d9deab635ca4d855090b721a6a64973eac9de3846842d82",
+  "source": "buildcraftcore/textures/items/paintbrush/red.png"
+ },
+ "buildcraftcore:paintbrush/white": {
+  "sha256": "c7d41025c1a0d68b1dc9f434ef43214ce0295513e657cea44df5621318447586",
+  "source": "buildcraftcore/textures/items/paintbrush/white.png"
+ },
+ "buildcraftcore:paintbrush/yellow": {
+  "sha256": "e3ba2e8c5d7c1ce311a781e2696604bbe472ed8e87ca736962ee43e2bd177ae4",
+  "source": "buildcraftcore/textures/items/paintbrush/yellow.png"
+ },
+ "buildcraftcore:redstone_control_module": {
+  "sha256": "6527d057f1c5aaa8211fad19a9fdde17caef55c6a5144235fcb8cf28b07f0f14",
+  "source": "buildcraftcore/textures/item/redstone_control_module.png"
+ },
+ "buildcraftcore:volume_box": {
+  "sha256": "cf27d611814796d46c35c7e217b1bf300f41a7cbeeffd370a5e9b1acdfb11d5c",
+  "source": "buildcraftcore/textures/lasers/marker_volume_connected.png"
+ },
+ "buildcraftcore:wrench": {
+  "sha256": "a46c23ad839fd18b28ab70cedc9f74384d40bbdf3ecfa042a70ec7e7cd36de99",
+  "source": "buildcraftcore/textures/items/wrench.png"
+ },
+ "buildcraftenergy:engine_fe": {
+  "sha256": "ea7d1415241c9b1002ca55e3de97005deac8cfa3afd5afc99f10c29b83934d43",
+  "source": "buildcraftenergy/textures/blocks/engine/fe/back.png"
+ },
+ "buildcraftenergy:engine_iron": {
+  "sha256": "e45d89107caa330918798026a9dd04114cccc47ce9b47486726eb61256f47b14",
+  "source": "buildcraftenergy/textures/blocks/engine/iron/back.png"
+ },
+ "buildcraftenergy:engine_stone": {
+  "sha256": "6910e3f52202198e2b887fef898b840030347660d149b810612703e0c303472c",
+  "source": "buildcraftenergy/textures/blocks/engine/stone/back.png"
+ },
+ "buildcraftenergy:mj_dynamo": {
+  "sha256": "ce23aec89499dcb7b5c2f19b334c555bb659d7c883e7a73a0b52cb94aded6343",
+  "source": "buildcraftenergy/textures/blocks/mj_dynamo/back.png"
+ },
+ "buildcraftfactory:distiller": {
+  "sha256": "243f5ea3023a260a67bfcbe6fdf89e7149eb8732c6891705d9025a8995ad63b4",
+  "source": "buildcraftfactory/textures/blocks/distiller/tank_sprite_a.png"
+ },
+ "buildcraftfactory:heat_exchange": {
+  "sha256": "c5f5eb3c73a9312d27a57a7a416a65c66c6666104f2a94fe074fc8dca04885df",
+  "source": "buildcraftfactory/textures/block/heat_exchange/cap.png"
+ },
+ "buildcraftfactory:tank": {
+  "sha256": "7edb5a33a0cf16c535586fb364151fdfe5fa43c2f3067bd0f8dc4cc29c0b6d97",
+  "source": "buildcraftfactory/textures/blocks/tank/side.png"
+ },
+ "buildcraftrobotics:hard_disk": {
+  "sha256": "ae0f3e5c0df8167aade12857a3d9a5fb10deb8b131ca22923878ccf71b2d1295",
+  "source": "buildcraftrobotics/textures/items/hard_disk.png"
+ },
+ "buildcraftrobotics:robot": {
+  "sha256": "ede06eca1267422f9c5977b0c6d79863ca625ea889681f9afcad2321c6aa96d5",
+  "source": "buildcraftrobotics/textures/entities/robot_base.png"
+ },
+ "buildcraftrobotics:robot_station": {
+  "sha256": "016295673f2f436985bebdfda11d285fe627ded7268e79d7738f7ff138a80398",
+  "source": "buildcraftrobotics/textures/station/robot_station.png"
+ },
+ "buildcraftsilicon:advanced_crafting_table": {
+  "sha256": "7340ea4aaa4502f545b8d6a234105fff9e1e78d3ca8748b87cb67681ef1de07e",
+  "source": "buildcraftsilicon/textures/blocks/table/advanced_crafting/top.png"
+ },
+ "buildcraftsilicon:assembly_table": {
+  "sha256": "86ddbde2b102c60e828aedfb29bafe2f8b033b0ca77215b65c9f51d3c14f5205",
+  "source": "buildcraftsilicon/textures/blocks/table/assembly/top.png"
+ },
+ "buildcraftsilicon:charging_table": {
+  "sha256": "a5913e8862db6b80d4989e836a5deaf8027153db84d5317296c4b4550bb1321d",
+  "source": "buildcraftsilicon/textures/blocks/table/charging/top.png"
+ },
+ "buildcraftsilicon:gate_copier": {
+  "sha256": "9d924b1004df67a3891c1cd653e0e19c2077cd826e80faa3603790c5a3a0263e",
+  "source": "buildcraftsilicon/textures/items/gatecopier/empty.png"
+ },
+ "buildcraftsilicon:integration_table": {
+  "sha256": "e3e49d6ccef83d61a8c13501ead89921e155b6a2f6f8186b66ad756cd1854b61",
+  "source": "buildcraftsilicon/textures/blocks/table/integration/top.png"
+ },
+ "buildcraftsilicon:laser": {
+  "sha256": "51d31279b7d5e6c20dd07a14ec4deb3f3ac472ee12ebfa608db289116af4af6f",
+  "source": "buildcraftsilicon/textures/blocks/laser/bottom.png"
+ },
+ "buildcraftsilicon:plug/gate": {
+  "sha256": "962345581243ca50ce1ee3c72c4353bb349fc960c90c303fb5d0b5e98f2927d2",
+  "source": "buildcraftsilicon/textures/gates/gate_and.png"
+ },
+ "buildcraftsilicon:plug/lens": {
+  "sha256": "3a4b816aad2068a98ee46dc0958feb6edc37e8ec5cd6a8742d1e4f40d37bbe09",
+  "source": "buildcraftsilicon/textures/plugs/lens.png"
+ },
+ "buildcraftsilicon:plug/light_sensor": {
+  "sha256": "77d121b04f3e22e1f51926694cd271301f0049f76e46a0c81c30869ab439f4d0",
+  "source": "buildcraftsilicon/textures/plugs/daylight_sensor.png"
+ },
+ "buildcraftsilicon:plug/pulsar": {
+  "sha256": "2728d7ca70d7e5d559e9b4db30966111b3751fcc9d8a870752eded51304f6f6b",
+  "source": "buildcraftsilicon/textures/plugs/pulsar_static.png"
+ },
+ "buildcraftsilicon:plug/timer": {
+  "sha256": "0db883bdeca1c2aec7eb4f2e875124925399a606f8e30f13c46e536e5a34f805",
+  "source": "buildcraftsilicon/textures/plugs/timer.png"
+ },
+ "buildcraftsilicon:programming_table": {
+  "sha256": "6f2fbf44d1cd79bc1841caf4f08dfade562a68cfc211c23c412d7afa114da163",
+  "source": "buildcraftsilicon/textures/blocks/table/programming/top.png"
+ },
+ "buildcraftsilicon:redstone_chipset/diamond": {
+  "sha256": "690830f0528775b50bc438c7fd0df9db4580c85eb1292c7aa4f8329c583f25a5",
+  "source": "buildcraftsilicon/textures/items/redstone_chipset/diamond.png"
+ },
+ "buildcraftsilicon:redstone_chipset/gold": {
+  "sha256": "cfbbe96e989f48de66d87e56969779d08255c6faa67ea1a43c8f556bac9da433",
+  "source": "buildcraftsilicon/textures/items/redstone_chipset/gold.png"
+ },
+ "buildcraftsilicon:redstone_chipset/iron": {
+  "sha256": "0a00b660d55135eb8b70a15866a826838d41af7bc03b162adf8247d0269cf50b",
+  "source": "buildcraftsilicon/textures/items/redstone_chipset/iron.png"
+ },
+ "buildcraftsilicon:redstone_chipset/quartz": {
+  "sha256": "44f6df8b117d05ddad99cb1a2d558d2b5a0628a8d76a891d2229d2d61a1dce17",
+  "source": "buildcraftsilicon/textures/items/redstone_chipset/quartz.png"
+ },
+ "buildcraftsilicon:redstone_chipset/red": {
+  "sha256": "dbeae0545f2c1a96e76a12610febeb3875a5d6e42514bb43b21989fc947cd151",
+  "source": "buildcraftsilicon/textures/items/redstone_chipset/red.png"
+ },
+ "buildcraftsilicon:redstone_crystal": {
+  "sha256": "c9458ecce9f4af5086db35a1c8141f2066a483c4f63a802c12001893de876d2b",
+  "source": "buildcraftsilicon/textures/items/redstone_crystal.png"
+ },
+ "buildcrafttransport:clay_fluid": {
+  "sha256": "65332f0784ab12138dc686f79048d8e8a08858c934603d9a41716a65502fbe78",
+  "source": "buildcrafttransport/textures/pipes/clay_fluid.png"
+ },
+ "buildcrafttransport:clay_item": {
+  "sha256": "c62db6adb419d74f332978015766d463b3955df1746fc302f9aa7d669a45319d",
+  "source": "buildcrafttransport/textures/pipes/clay_item.png"
+ },
+ "buildcrafttransport:cobblestone_fe": {
+  "sha256": "cee3287ad47c44e91be0a0860c443ca8482b5c04075cafd994881bebf5ecd8b5",
+  "source": "buildcrafttransport/textures/pipes/cobblestone_fe.png"
+ },
+ "buildcrafttransport:cobblestone_fluid": {
+  "sha256": "8e45a95967507d15439f0d10d7b61e3e45e76ac613c4d24d4a2172ae06aa37a8",
+  "source": "buildcrafttransport/textures/pipes/cobblestone_fluid.png"
+ },
+ "buildcrafttransport:cobblestone_item": {
+  "sha256": "75272b1ed970fc8e617fb0df4e60c445e30ca1014f4906f069ff4b4ad942f732",
+  "source": "buildcrafttransport/textures/pipes/cobblestone_item.png"
+ },
+ "buildcrafttransport:cobblestone_power": {
+  "sha256": "fde7702b8744a2d3754dd62d3f28d54a6e68d5171cb217409330f75f40cada28",
+  "source": "buildcrafttransport/textures/pipes/cobblestone_power.png"
+ },
+ "buildcrafttransport:daizuli_item": {
+  "sha256": "68ecafbc0a88f85dadf7e777ab9ae08f09884b18f068e4247f33f722bcd368b2",
+  "source": "buildcrafttransport/textures/pipes/daizuli_item_white.png"
+ },
+ "buildcrafttransport:diamond_fe": {
+  "sha256": "7f2ed811fa4cb725b0997b66bca26e47464796b47e4316857a9cf20f7941e371",
+  "source": "buildcrafttransport/textures/pipes/diamond_fe_m0.png"
+ },
+ "buildcrafttransport:diamond_fluid": {
+  "sha256": "3c42842e2bafd4b37fae2f22e4d927e51f289b669a31e64117c8e31b8b9683ca",
+  "source": "buildcrafttransport/textures/pipes/diamond_fluid.png"
+ },
+ "buildcrafttransport:diamond_item": {
+  "sha256": "6bcd813756e9d26f7626b9d299ff38640853ae49200a80c4edfafc18ff36a5c7",
+  "source": "buildcrafttransport/textures/pipes/diamond_item.png"
+ },
+ "buildcrafttransport:diamond_power": {
+  "sha256": "d5519c52364de8084135a4f019a94c4362e225530d585a7d1d4cc476c745c083",
+  "source": "buildcrafttransport/textures/pipes/diamond_power_m0.png"
+ },
+ "buildcrafttransport:diamond_wood_fe": {
+  "sha256": "e6f33450d2077e66db7c05b713a6c876aee30be1648041352c47175bbc3ab043",
+  "source": "buildcrafttransport/textures/pipes/diamond_wood_fe_clear.png"
+ },
+ "buildcrafttransport:diamond_wood_fluid": {
+  "sha256": "c1039c02f63e2f55bc21d9faa05aff4fe4f2f110128558538663396c9c395f66",
+  "source": "buildcrafttransport/textures/pipes/diamond_wood_fluid_clear.png"
+ },
+ "buildcrafttransport:diamond_wood_item": {
+  "sha256": "347c8d0192c83f2af3cd5147e4fd7189ba2eddd22d253da22818516a71f7507e",
+  "source": "buildcrafttransport/textures/pipes/diamond_wood_item_clear.png"
+ },
+ "buildcrafttransport:diamond_wood_power": {
+  "sha256": "80acb9fb96e729ae2f1f248ead8a26aaf9ef224c904a0cb8b0af2b36a9300fe5",
+  "source": "buildcrafttransport/textures/pipes/diamond_wood_power_clear.png"
+ },
+ "buildcrafttransport:emzuli_item": {
+  "sha256": "561f410f76c967767e2965ee6e8319c744eaef3cedd5e1f8878096f9fddc8d46",
+  "source": "buildcrafttransport/textures/pipes/emzuli_item_clear.png"
+ },
+ "buildcrafttransport:filtered_buffer": {
+  "sha256": "08110ad6d8bbe66b1666b7630fd27f6aec3e801b3f7013357d0ceb9ebf826a98",
+  "source": "buildcrafttransport/textures/blocks/filtered_buffer/default.png"
+ },
+ "buildcrafttransport:gold_fe": {
+  "sha256": "4644752f91f7a4f0936ebe668e0120e9be58f1bdbe77013ecabbfd9c8127d4c2",
+  "source": "buildcrafttransport/textures/pipes/gold_fe.png"
+ },
+ "buildcrafttransport:gold_fluid": {
+  "sha256": "2c481b2ca1759ff3bc4605b6ef4546124a175c61ea1b9ecf4b441e8ca6772a0a",
+  "source": "buildcrafttransport/textures/pipes/gold_fluid.png"
+ },
+ "buildcrafttransport:gold_item": {
+  "sha256": "39ce9e00806d04c7343416178837c8dd551613e8f891aa0076ff4d6bdd17712b",
+  "source": "buildcrafttransport/textures/pipes/gold_item.png"
+ },
+ "buildcrafttransport:gold_power": {
+  "sha256": "7e87537ab3238e5da1d80c00d00be48465fe01c2f14d68a33dea084e50928494",
+  "source": "buildcrafttransport/textures/pipes/gold_power.png"
+ },
+ "buildcrafttransport:iron_fe": {
+  "sha256": "1cfa7943ae1df12af39644f40acf946f9568e6bf4b1a297cdb6b60c33d1d3485",
+  "source": "buildcrafttransport/textures/pipes/iron_fe_m0.png"
+ },
+ "buildcrafttransport:iron_fluid": {
+  "sha256": "31498ef2c69f25762a63bfa3471f91e77a5e6a1f3c0ffaa3c68629030b5f6c4a",
+  "source": "buildcrafttransport/textures/pipes/iron_fluid_clear.png"
+ },
+ "buildcrafttransport:iron_item": {
+  "sha256": "6838ed3ae0a70e4cfde32e60bdb2ba884781161abc5a610836685089d4308d10",
+  "source": "buildcrafttransport/textures/pipes/iron_item_clear.png"
+ },
+ "buildcrafttransport:iron_power": {
+  "sha256": "c3a332a7490b09af21606989d136a98ce12689f448871b5e4ec3a6feb8f410d0",
+  "source": "buildcrafttransport/textures/pipes/iron_power_m0.png"
+ },
+ "buildcrafttransport:lapis_item": {
+  "sha256": "1feb5a8e6a8b24c4985808484b247a92cfda28f8e33ade2a0440f23c9926f8b1",
+  "source": "buildcrafttransport/textures/pipes/lapis_item_white.png"
+ },
+ "buildcrafttransport:obsidian_item": {
+  "sha256": "f5a7e7752f81ff48e954326e9bf147071390b4b0ace3ad06e9450eb4de775059",
+  "source": "buildcrafttransport/textures/pipes/obsidian_item.png"
+ },
+ "buildcrafttransport:plug_blocker": {
+  "sha256": "95a563677eea1eb723065dfcf27647ab63617712c092da46b104acb62563b4ed",
+  "source": "buildcrafttransport/textures/pipes/plug.png"
+ },
+ "buildcrafttransport:quartz_fe": {
+  "sha256": "1ac2a318da5b9237e7806b2e8ba8f16a4ec176f93347cf8c2d6579213db65a98",
+  "source": "buildcrafttransport/textures/pipes/quartz_fe.png"
+ },
+ "buildcrafttransport:quartz_fluid": {
+  "sha256": "94179639ba5fe4874a5f202d4d49a56fe7fec39ee2065ec18ca5526ac6dce39f",
+  "source": "buildcrafttransport/textures/pipes/quartz_fluid.png"
+ },
+ "buildcrafttransport:quartz_item": {
+  "sha256": "7822d3f8de11259cffc6e4d2661bbcafc4b47d6f4e0f2967342a71941b86756c",
+  "source": "buildcrafttransport/textures/pipes/quartz_item.png"
+ },
+ "buildcrafttransport:quartz_power": {
+  "sha256": "bb9410dbc936596b254a0329fb8cd05162e5dcfe841d7e54730ecc664673266c",
+  "source": "buildcrafttransport/textures/pipes/quartz_power.png"
+ },
+ "buildcrafttransport:sandstone_fe": {
+  "sha256": "337d99a484bf4df5b1130fc2061c1ea3843fc0257b8c0d007d723ea8c04a25d3",
+  "source": "buildcrafttransport/textures/pipes/sandstone_fe.png"
+ },
+ "buildcrafttransport:sandstone_fluid": {
+  "sha256": "f61d2a3841001cadfc138d8ea1d87a77e62650ce8a1840dc9cd1252474eeebc4",
+  "source": "buildcrafttransport/textures/pipes/sandstone_fluid.png"
+ },
+ "buildcrafttransport:sandstone_item": {
+  "sha256": "0449b45d75e9dc89f16b23baeacb3c5b096f68e2c1f611f65db2a4618893618c",
+  "source": "buildcrafttransport/textures/pipes/sandstone_item.png"
+ },
+ "buildcrafttransport:sandstone_power": {
+  "sha256": "b0a45dda5b3b6194492443d99f1bcfa37af929e48818d9ae5c2dc44bf61ee3bd",
+  "source": "buildcrafttransport/textures/pipes/sandstone_power.png"
+ },
+ "buildcrafttransport:stone_fe": {
+  "sha256": "d3272c5215bab5e1cf8ea68640683fcb7b87921e784e115ebe5d79ca85dd46df",
+  "source": "buildcrafttransport/textures/pipes/stone_fe.png"
+ },
+ "buildcrafttransport:stone_fluid": {
+  "sha256": "911c886db8a7dfd0adad808c5f76534ccd7b108747492c636c3f20d1d4682646",
+  "source": "buildcrafttransport/textures/pipes/stone_fluid.png"
+ },
+ "buildcrafttransport:stone_item": {
+  "sha256": "45e015cc7163132faf38395dc2d37145a42069a0b13215dd0762bef333ee0eb2",
+  "source": "buildcrafttransport/textures/pipes/stone_item.png"
+ },
+ "buildcrafttransport:stone_power": {
+  "sha256": "280910a6190ec39bd288b45202a62a0727cd4948c925eb23ce3f972a820f3f4d",
+  "source": "buildcrafttransport/textures/pipes/stone_power.png"
+ },
+ "buildcrafttransport:stripes_item": {
+  "sha256": "c586331db4158d8b2c33ee78f7aa80a2d32e517fc0aac5a44d0eebc5661fca71",
+  "source": "buildcrafttransport/textures/pipes/stripes_item.png"
+ },
+ "buildcrafttransport:structure": {
+  "sha256": "69f1c264060ce995f048213498c54587aa8aa4634971e270597bc032e9f6c7dd",
+  "source": "buildcrafttransport/textures/pipes/structure.png"
+ },
+ "buildcrafttransport:void_fluid": {
+  "sha256": "dc02e61098b3ce193e0f960f1652d83c53b42dfc2296a2d14f4755ea269dd299",
+  "source": "buildcrafttransport/textures/pipes/void_fluid.png"
+ },
+ "buildcrafttransport:void_item": {
+  "sha256": "47584bb04b1fa4af5f58ea674d273e752bcf4272337f6cbc622c6b8f1de4e773",
+  "source": "buildcrafttransport/textures/pipes/void_item.png"
+ },
+ "buildcrafttransport:waterproof": {
+  "sha256": "38f9b157423e1a4d3d3b7013e1905956c86d049ca75a7ceabc4a20cb7eb9f3ad",
+  "source": "buildcrafttransport/textures/items/pipewaterproof.png"
+ },
+ "buildcrafttransport:wire/black": {
+  "sha256": "3f96bdce5cb83145f136035b80f9ef8fedb3e34000f03e34eda1302457745581",
+  "source": "buildcrafttransport/textures/items/wire/black.png"
+ },
+ "buildcrafttransport:wire/blue": {
+  "sha256": "e40a68d311e432e57ef11e36476fa8ba993eef0aec65101621fcd66d1d5c1497",
+  "source": "buildcrafttransport/textures/items/wire/blue.png"
+ },
+ "buildcrafttransport:wire/brown": {
+  "sha256": "f57534bce9e288ffa0cbf9430228fc3daf5f5019b2bf70e32e04e14194329882",
+  "source": "buildcrafttransport/textures/items/wire/brown.png"
+ },
+ "buildcrafttransport:wire/cyan": {
+  "sha256": "1b5bd5cd49d51cefdba2c07bf0879f1045175aa1b72fb8b002219d6d9ef0688d",
+  "source": "buildcrafttransport/textures/items/wire/cyan.png"
+ },
+ "buildcrafttransport:wire/gray": {
+  "sha256": "4b96fe914e0c494b76117ae5e74ae2774d4aec80eae6cef90bfd4ce6f1e19972",
+  "source": "buildcrafttransport/textures/items/wire/gray.png"
+ },
+ "buildcrafttransport:wire/green": {
+  "sha256": "b12c2ab9481d8fdb096f077889a60f6887179b9001ce7e69a78004a65464ccd1",
+  "source": "buildcrafttransport/textures/items/wire/green.png"
+ },
+ "buildcrafttransport:wire/light_blue": {
+  "sha256": "02d13b295189063ee5a67398d826e9726f2237ff786196fc6d655b5a9edb13d5",
+  "source": "buildcrafttransport/textures/items/wire/light_blue.png"
+ },
+ "buildcrafttransport:wire/light_gray": {
+  "sha256": "d4c62628f09065185b2c5a950c6e5f48cd7b6d054ee6a86d99136f25f5e88dd3",
+  "source": "buildcrafttransport/textures/items/wire/light_gray.png"
+ },
+ "buildcrafttransport:wire/lime": {
+  "sha256": "945d9a3d5c2f61fd2c32bb443b3d6fb8f61416e3ffbe054d5caa168de501bd2e",
+  "source": "buildcrafttransport/textures/items/wire/lime.png"
+ },
+ "buildcrafttransport:wire/magenta": {
+  "sha256": "5486258871866b2a01389a259cccf70ded563e95fd64aee746b4057b1d24a8e3",
+  "source": "buildcrafttransport/textures/items/wire/magenta.png"
+ },
+ "buildcrafttransport:wire/orange": {
+  "sha256": "e5e2cb6d23d0c8f9d1bd4f66261d62520af1a8168ed203052048ec98942f831f",
+  "source": "buildcrafttransport/textures/items/wire/orange.png"
+ },
+ "buildcrafttransport:wire/pink": {
+  "sha256": "e1a8c0a94a2520cdf829e7369f353b2af03c97da7a55f357a0befedcba8fad64",
+  "source": "buildcrafttransport/textures/items/wire/pink.png"
+ },
+ "buildcrafttransport:wire/purple": {
+  "sha256": "faa1fc1c631396671eb03dff95814077823c4f021db4b532ee18ac805735949d",
+  "source": "buildcrafttransport/textures/items/wire/purple.png"
+ },
+ "buildcrafttransport:wire/red": {
+  "sha256": "396b2c3ae92dd804e440c1b7d12ee0f09ed20953beb4d0a25d78d29a00de704c",
+  "source": "buildcrafttransport/textures/items/wire/red.png"
+ },
+ "buildcrafttransport:wire/white": {
+  "sha256": "899d2df959addfffc8d7207a7e86ac715aab6a58a210e46eb04cf689662092fa",
+  "source": "buildcrafttransport/textures/items/wire/white.png"
+ },
+ "buildcrafttransport:wire/yellow": {
+  "sha256": "2e2515b4f8f663da8b360258fe375d842c9f4d94155dadba4090e3769f8a259d",
+  "source": "buildcrafttransport/textures/items/wire/yellow.png"
+ },
+ "buildcrafttransport:wood_fe": {
+  "sha256": "230e3a73178a43fb08c478c672ea104f6d69ebc51b9ec23c1a584599d09df38c",
+  "source": "buildcrafttransport/textures/pipes/wood_fe_clear.png"
+ },
+ "buildcrafttransport:wood_fluid": {
+  "sha256": "d68b31f79b43a8fcebc23e0e4d87d9f8aa9831602f4b49f691714d77ecf7905e",
+  "source": "buildcrafttransport/textures/pipes/wood_fluid_clear.png"
+ },
+ "buildcrafttransport:wood_item": {
+  "sha256": "8f1e387a9081a4b1977e0d371f75d06b957f1d2210e3da5a555a0b5837185828",
+  "source": "buildcrafttransport/textures/pipes/wood_item_clear.png"
+ },
+ "buildcrafttransport:wood_power": {
+  "sha256": "a84dbc44319e1033acbfe03a9200ee9675e8559d68241fd9c841828c1d0b43d5",
+  "source": "buildcrafttransport/textures/pipes/wood_power_clear.png"
+ },
+ "gate_and": {
+  "sha256": "962345581243ca50ce1ee3c72c4353bb349fc960c90c303fb5d0b5e98f2927d2",
+  "source": "buildcraftsilicon/textures/gates/gate_and.png"
+ },
+ "gate_or": {
+  "sha256": "298be656898cc3b33069a7b3a59f7844a10370a69f04569e8d7b9e3b365b55b1",
+  "source": "buildcraftsilicon/textures/gates/gate_or.png"
+ }
+}
