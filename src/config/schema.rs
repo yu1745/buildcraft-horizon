@@ -52,7 +52,7 @@ pub static DEFS:&[Def]=&[
     Def::new("buildcrafttransport:general/pipes/baseFluidRate", Int(1, 40), "10", World, "Pipes"),
     Def::new("buildcrafttransport:general/pipes/baseFeRate", Int(10, 4000), "40", World, "Pipes"),
     Def::new("buildcrafttransport:general/pipes/energyLossEnabled", Bool, "false", World, "Energy"),
-    Def::new("buildcrafttransport:display/pipes/fluidColourIsBorder", Bool, "true", Restart, "Rendering/Pipes"),
+    Def::new("buildcrafttransport:display/pipes/fluidColourIsBorder", Bool, "true", Restart, "Interface"),
     Def::new("buildcraftsilicon:facades/enable", Bool, "true", World, "Operating Modes/Facades"),
     Def::new("buildcraftrobotics:general/robotPanelEnabled", Bool, "true", World, "Operating Modes/Robotics"),
     Def::new("buildcraft:balance/machine/use_config", Bool, "false", World, "Machines/General"),

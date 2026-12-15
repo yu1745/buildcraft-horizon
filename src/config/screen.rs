@@ -36,6 +36,7 @@ thread_local! {
  static OPEN:Cell<Option<Page>>=const{Cell::new(None)};
  static CLOSE:Cell<bool>=const{Cell::new(false)};
  static UI:Cell<Option<Editor>>=const{Cell::new(None)};
+ static ENTERED:Cell<bool>=const{Cell::new(false)};
  static SHOWN:Cell<bool>=const{Cell::new(false)};
 }
 pub fn command(msg: &str) -> bool {
@@ -83,11 +84,18 @@ fn release(host: &dyn ClientHost) -> Option<[String; 3]> {
     }
     Some(info)
 }
-pub fn entering(host: &dyn ClientHost) {
-    let v = snapshot();
-    if !SHOWN.get() && v[AUTO] == "true" && v[NOTIFY] == "true" && release(host).is_some() {
-        OPEN.set(Some(Page::Warning))
+pub fn entering() {
+    ENTERED.set(!SHOWN.get());
+}
+/// 加载画面有遮罩，宿主不允许打开模组屏幕。只在第一帧世界内容出现后请求一次。
+pub fn world_frame() {
+    if ENTERED.replace(false) {
+        OPEN.set(Some(Page::Warning));
     }
+}
+fn automatic(host: &dyn ClientHost) -> bool {
+    let v = snapshot();
+    !SHOWN.get() && v[AUTO] == "true" && v[NOTIFY] == "true" && release(host).is_some()
 }
 pub fn tick(host: &mut dyn ClientHost) {
     if CLOSE.replace(false) {
@@ -95,10 +103,10 @@ pub fn tick(host: &mut dyn ClientHost) {
         UI.set(None)
     }
     let Some(page) = OPEN.take() else { return };
-    let info = release(host);
-    if page == Page::Warning && (info.is_none() || snapshot()[NOTIFY] != "true") {
+    if page == Page::Warning && !automatic(host) {
         return;
     }
+    let info = release(host);
     if !host.mod_screen_open(MOD) {
         return;
     }
@@ -487,7 +495,7 @@ pub fn draw(host: &dyn ClientHost, d: &mut dyn DrawContext, s: &ScreenView<'_>) 
             return;
         }
         host.apply_screen_blur();
-        d.fill_gradient([0., 0., w, h], 0xc0101010, 0xd0101010);
+
         if e.page == Page::Updates {
             let bw = 360f32.min(w - 40.);
             center(d, &tr(host, "u.settings.title"), x, y - 82., WHITE);

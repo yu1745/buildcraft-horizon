@@ -356,7 +356,7 @@ impl Hooks for BuildCraft {
 
     fn client_level_load(&self, host: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         config::load(host);
-        config::entering(host);
+        config::entering();
         transport::client::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
@@ -567,6 +567,7 @@ impl Hooks for BuildCraft {
     /// Volume boxes after translucent terrain: their outline and mounted add-on handles.
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         if event.stage == RenderLevelStage::AfterOpaqueBlocks {
+            config::world_frame();
             factory::distiller::render::draw_bars(event.draw);
         }
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {

@@ -72,7 +72,10 @@ def functional(g):
     g.start()
     world = g.new_world("functional")
     g.shot("entry.png")
-    assert g.raw("scroll-at", 320, 180, 0)["screen"] == "mod"
+    auto_opened = g.raw("scroll-at", 320, 180, 0)["screen"] == "mod"
+    g.say(f"自动提醒={auto_opened} 文件={list(cfg.glob('*'))}")
+    if not auto_opened:
+        show(g, "warning")
     g.shot("update_warning.png")
     click(g, 450, 200)
     g.shot("update_settings.png")
@@ -145,6 +148,7 @@ def functional(g):
     state(g)
     g.quit()
     assert server.read_bytes() == b"\xff\xfe=broken"
+    assert auto_opened
 
 
 def compare(g):
@@ -152,7 +156,7 @@ def compare(g):
     import subprocess
     failures = []
     for page, controls in {
-        "configuration": [(8, 47, 624, 18), (8, 335, 152, 20)],
+        "configuration": [(8, 47, 624, 18), (8, 335, 116, 20)],
         "update_settings": [(140, 148 + 26 * i, 360, 20) for i in range(4)],
         "update_warning": [(x, y, 296, 20) for y in (190, 216) for x in (20, 324)],
     }.items():
