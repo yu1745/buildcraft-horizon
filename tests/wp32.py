@@ -448,7 +448,13 @@ def use_face(g, pos, item, side):
     z_offset = 2 if side == 'south' else -2
     g.stand(pos[0] + .5, pos[1], pos[2] + .5 + z_offset)
     select(g, item)
-    hit = g.aim(pos, side)
+    if side == 'south' and g.block(*pos) in (PROGRAM, INTEGRATE):
+        # 编程台、集成台不到一格高。直接瞄准南侧面，仍核对实际面和方块。
+        g.look_at((pos[0] + .5, pos[1] + .375, pos[2] + 1))
+        g.wait(2)
+        hit = (g.status().get('looking_at') or {}).get('block') or {}
+    else:
+        hit = g.aim(pos, side)
     check('交互准星', hit.get('pos') == list(pos) and hit['face'] == side, hit)
     g.click()
     g.wait(4)
