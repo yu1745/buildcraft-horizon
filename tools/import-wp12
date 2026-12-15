@@ -98,3 +98,5 @@ for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob('tr
 for pattern in ('trigger_pipecontents_containsitems','trigger_pipecontents_containsfluids','trigger_pipecontents_requestsenergy','trigger_limiter_m*','trigger_fe_limiter_m*'):
     for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob(pattern+'.png')):
         copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
+special=Path('data/buildcraftsilicon/recipe/special/gate_logic_change.json')
+copy(src.parents[1]/special,special)

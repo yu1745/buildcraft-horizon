@@ -4,6 +4,7 @@ mod inspect;
 pub use inspect::command;
 mod menu;
 mod program;
+mod recipe;
 mod signals;
 mod transport;
 use crate::{

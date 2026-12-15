@@ -608,6 +608,25 @@ def assembly(g,c):
     before=wp24.give_produced(g,chest,ITEM)
     c.that("组装台产物带门变体","gate:{logic:0b,material:1b,modifier:0b}" in wp24.flat_snbt(dump)
            and "gate" in str(before.get("components")),before)
+    g.raw("setblock",3,TOP,3,"minecraft:crafting_table")
+    g.stand(3.5,TOP,5.5)
+    for logic in [1,0]:
+        g.look_at((3.5,TOP+0.5,3.5))
+        g.click()
+        g.wait(4)
+        screen=g.raw("screen")
+        c.that("工作台打开 "+str(logic),screen.get("craft_size")==3,screen.get("screen"))
+        inv=g.raw("inventory")
+        slot=next(s["slot"] for s in inv["hotbar"]+inv["main"] if s.get("item")==ITEM)
+        for cell in [slot,104,200,slot]:
+            g.raw("click-slot",cell)
+            g.wait(3)
+        g.raw("close")
+        g.wait(3)
+        output=g.raw("inventory").get("held") or {}
+        components=wp24.flat_snbt(output.get("components") or "")
+        c.that("工作台翻转组装台门到 "+str(logic),output.get("item")==ITEM
+               and f"logic:{logic}b" in components and "material:1b" in components and "modifier:0b" in components,output)
     g.stand(0.5,TOP,5.5)
     g.look_at(face_point(pos,"south"))
     g.click()

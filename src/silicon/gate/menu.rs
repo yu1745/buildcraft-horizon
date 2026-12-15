@@ -21,6 +21,7 @@ pub fn screen(id: &str) -> Option<&'static dyn Menu> {
 }
 pub fn register(r: &mut dyn Registrar) {
     copier::register(r);
+    r.register_crafting_recipe_serializer("buildcraftsilicon:gate_logic_change", recipe::Change);
     for p in &PANELS {
         r.menu_part(p.0, crate::transport::menu::ScreenPart::new(p));
     }

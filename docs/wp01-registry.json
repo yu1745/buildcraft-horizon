@@ -5866,7 +5866,7 @@
    "owner": "12",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:gate_logic_change）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -8148,6 +8148,7 @@
    "buildcraftsilicon:gate/or_iron_no_modifier",
    "buildcraftsilicon:gate/or_nether_brick_no_modifier",
    "buildcraftsilicon:gate_copier",
+   "buildcraftsilicon:gate_logic_change",
    "buildcraftsilicon:gold_and_diamond",
    "buildcraftsilicon:gold_and_lapis",
    "buildcraftsilicon:gold_and_no_modifier",

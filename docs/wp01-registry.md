@@ -12,7 +12,7 @@
 | 物品 | 186 | 128 |
 | 方块 | 66 | 16 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 201 |
+| 配方 | 325 | 202 |
 | 战利品表 | 32 | 15 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -524,7 +524,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
 | `buildcraftsilicon:plug_gate_create/iron_quartz` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
 | `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
-| `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 自定义（buildcraftsilicon:gate_logic_change） | — |
+| `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 已有 | — |
 | `buildcraftsilicon:special/facade` | `buildcraftsilicon:facade` | `None` | 13 | 自定义（buildcraftsilicon:facade） | — |
 | `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 自定义（buildcraftsilicon:facade_swap） | — |
 | `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 等 13 | — |
