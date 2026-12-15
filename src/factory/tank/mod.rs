@@ -173,7 +173,7 @@ fn slots(host: &mut dyn ServerHost, positions: &[Pos]) -> Vec<column::Slot<store
     positions
         .iter()
         .map(|pos| {
-            let (fluid, amount, capacity) = local(host, *pos).unwrap_or((None, 0, u64::from(CAPACITY)));
+            let (fluid, amount, capacity) = local(host, *pos).unwrap_or((None, 0, u64::from(crate::config::get().tank_capacity)));
             column::Slot::new(fluid, amount, capacity.max(1))
         })
         .collect()
@@ -324,7 +324,7 @@ fn refresh(host: &mut dyn ServerHost, pos: Pos) {
     let Some(level) = host.level(&dimension) else { return };
     let Some(entity) = host.block_entity(level, pos) else { return };
     let Some((fluid, amount, _)) = local(host, pos) else { return };
-    let signal = column::comparator(amount, u64::from(CAPACITY));
+    let signal = column::comparator(amount, u64::from(crate::config::get().tank_capacity));
     {
         let mut table = lock(&SIGNAL);
         let key = (dimension, pos);
@@ -560,7 +560,7 @@ impl BlockEntityPart for Entity {
                 return false;
             }
             let face = if table::is_gas(&neighbour.0) { face ^ 1 } else { face };
-            neighbour.1 >= f64::from(CAPACITY) || face == 1
+            neighbour.1 >= f64::from(crate::config::get().tank_capacity) || face == 1
         };
         let down = connected(0);
         let up = connected(1);
@@ -575,7 +575,7 @@ impl BlockEntityPart for Entity {
         let max = if up { MAX_CONNECTED } else { MAX };
         let light = event.draw.light();
         event.draw.set_light(light | 0xf000);
-        crate::fluid::render::tank(&mut *event.draw, event.pos, 0, CAPACITY, min, max, hidden);
+        crate::fluid::render::tank(&mut *event.draw, event.pos, 0, crate::config::get().tank_capacity, min, max, hidden);
         event.draw.set_light(light);
     }
 
@@ -830,7 +830,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         r,
         kind,
         block,
-        store::MachineSpec::new(vec![store::TankSpec::new("tank", CAPACITY)]),
+        store::MachineSpec::new(vec![store::TankSpec::new("tank", CAPACITY).configured(|| crate::config::get().tank_capacity)]),
     );
     let item = r.item_key("buildcraftfactory:tank");
     r.item_part(item, TankItem);

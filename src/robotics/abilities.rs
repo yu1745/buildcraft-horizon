@@ -7,10 +7,9 @@
 
 use mod_api::*;
 
-use super::core::{robot_energy_to_micro_mj, CARGO_SLOTS, CARGO_STACK_LIMIT, FLUID_CAPACITY};
+use super::core::{robot_energy_to_micro_mj, CARGO_SLOTS};
 use super::entity::{self, RobotState};
 use crate::energy::MjHandler;
-use crate::mj::MICRO_PER_FE;
 
 const MAX_FE: i64 = 1_000_000_000;
 
@@ -27,7 +26,7 @@ fn write(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
 }
 
 fn stack_limit(host: &dyn Host, stack: &ItemStack) -> u32 {
-    host.max_stack_size(stack.item()).unwrap_or(CARGO_STACK_LIMIT).min(CARGO_STACK_LIMIT)
+    host.max_stack_size(stack.item()).unwrap_or(crate::config::get().robot_stack).min(crate::config::get().robot_stack)
 }
 
 pub struct RobotItems {
@@ -164,10 +163,10 @@ impl ResourceHandler<FluidResource> for RobotFluids {
         }
         let state = read(host, self.entity);
         match &state.fluid {
-            None => FLUID_CAPACITY,
+            None => crate::config::get().robot_tank,
             Some(tank) => {
                 if fluid_id(host, resource).as_deref() == Some(tank.fluid.as_str()) {
-                    FLUID_CAPACITY
+                    crate::config::get().robot_tank
                 } else {
                     0
                 }
@@ -196,14 +195,14 @@ impl ResourceHandler<FluidResource> for RobotFluids {
         let mut state = read(host, self.entity);
         let put = match &mut state.fluid {
             Some(tank) if tank.fluid == id => {
-                let room = FLUID_CAPACITY.saturating_sub(tank.amount);
+                let room = crate::config::get().robot_tank.saturating_sub(tank.amount);
                 let put = room.min(amount);
                 tank.amount += put;
                 put
             }
             Some(_) => 0,
             None => {
-                let put = FLUID_CAPACITY.min(amount);
+                let put = crate::config::get().robot_tank.min(amount);
                 if put > 0 {
                     state.fluid = Some(entity::FluidStack { fluid: id, amount: put });
                 }
@@ -254,13 +253,13 @@ pub struct RobotEnergy {
 }
 
 fn to_fe(micro: i64) -> u32 {
-    let fe = (micro.max(0) / MICRO_PER_FE).min(MAX_FE);
+    let fe = (micro.max(0) / crate::mj::micro_per_fe()).min(MAX_FE);
     u32::try_from(fe).unwrap_or(u32::MAX)
 }
 
 impl EnergyHandler for RobotEnergy {
     fn amount(&self, host: &mut dyn ServerHost) -> u32 {
-        to_fe(robot_energy_to_micro_mj(read(host, self.entity).battery.stored))
+        to_fe(read(host, self.entity).battery.stored_micro())
     }
 
     fn capacity(&self, host: &mut dyn ServerHost) -> u32 {
@@ -271,29 +270,24 @@ impl EnergyHandler for RobotEnergy {
         if amount == 0 {
             return 0;
         }
-        let micro = i64::from(amount).saturating_mul(MICRO_PER_FE);
         let mut state = read(host, self.entity);
-        let remaining = state.battery.receive_power(micro, true);
-        let accepted = (micro - remaining).max(0);
+        let accepted = state.battery.insert_fe(amount, crate::mj::micro_per_fe());
         if accepted > 0 {
             write(host, self.entity, &state);
         }
-        u32::try_from(accepted / MICRO_PER_FE).unwrap_or(0).min(amount)
+        accepted
     }
 
     fn extract(&self, host: &mut dyn ServerHost, _tx: &Transaction, amount: u32) -> u32 {
         if amount == 0 {
             return 0;
         }
-        let want_units = i64::from(amount).saturating_mul(MICRO_PER_FE / 10_000);
         let mut state = read(host, self.entity);
-        let take = state.battery.stored.min(want_units);
-        if take <= 0 {
-            return 0;
+        let taken = state.battery.extract_fe(amount, crate::mj::micro_per_fe());
+        if taken > 0 {
+            write(host, self.entity, &state);
         }
-        state.battery.stored -= take;
-        write(host, self.entity, &state);
-        u32::try_from(take / (MICRO_PER_FE / 10_000)).unwrap_or(0).min(amount)
+        taken
     }
 }
 

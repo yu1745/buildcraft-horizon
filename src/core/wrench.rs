@@ -27,10 +27,14 @@ use mod_api::*;
 use super::items;
 use super::rotate::{self, Outcome};
 
-/// Whether `stack` is BCCE's wrench.
+/// BCCE 自带扳手始终可用。宿主的通用注册表查询可在 WASM 的点击阶段使用。
 pub fn is_wrench(host: &dyn Host, stack: &ItemStack) -> bool {
     let Some(key) = items::WRENCH_KEY.get() else { return false };
-    stack.item() == *key || stack.item().id(host) == items::WRENCH
+    if stack.item() == *key { return true; }
+    let id = stack.item().id(host);
+    id == items::WRENCH || (crate::config::get().wrench
+        && host.registry_entry("minecraft:item", &id)
+            .and_then(|item| host.registry_entry_in_tag(&item, "c:tools/wrench")) == Some(true))
 }
 
 /// The wrench's part: one right click, one turn.

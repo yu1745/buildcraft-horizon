@@ -24,7 +24,7 @@ use crate::util::{self, Pos};
 
 use logic::{
     Face, HeatRecipeView, HeatStartState, HeatTileState, HeatTransfer, Neighbor, ProgressState,
-    SectionKind, StructurePlan, TankView, ExchangeView, DEFAULT_WARMUP, TANK_CAPACITY, THROUGHPUT,
+    SectionKind, StructurePlan, TankView, ExchangeView, TANK_CAPACITY,
     AUTO_OUTPUT_LIMIT,
 };
 
@@ -52,8 +52,8 @@ fn spec_start_storage() -> &'static MachineSpec {
     SPEC.get_or_init(|| {
         Box::leak(Box::new(
             MachineSpec::new(vec![
-                TankSpec::new("input", TANK_CAPACITY).io(true, true),
-                TankSpec::new("output", TANK_CAPACITY).io(false, true),
+                TankSpec::new("input", TANK_CAPACITY).configured(|| crate::config::get().heat_capacity).io(true, true),
+                TankSpec::new("output", TANK_CAPACITY).configured(|| crate::config::get().heat_capacity).io(false, true),
             ])
             .faces([TankFace::Closed; 6]),
         ))
@@ -65,8 +65,8 @@ fn spec_end_storage() -> &'static MachineSpec {
     SPEC.get_or_init(|| {
         Box::leak(Box::new(
             MachineSpec::new(vec![
-                TankSpec::new("input", TANK_CAPACITY).io(true, true),
-                TankSpec::new("output", TANK_CAPACITY).io(false, true),
+                TankSpec::new("input", TANK_CAPACITY).configured(|| crate::config::get().heat_capacity).io(true, true),
+                TankSpec::new("output", TANK_CAPACITY).configured(|| crate::config::get().heat_capacity).io(false, true),
             ])
             .faces([TankFace::Closed; 6]),
         ))
@@ -213,7 +213,7 @@ fn decode_visible(data: &Compound) -> Result<Visible, AttachmentError> {
         middle_count: util::int(data, "middle_count").clamp(0, 3) as u8,
         end,
         state: util::int(data, "state").clamp(0, 3) as u8,
-        progress: util::int(data, "progress").clamp(0, DEFAULT_WARMUP),
+        progress: util::int(data, "progress").clamp(0, crate::config::get().heat_warmup),
         owner: util::text(data, "owner").unwrap_or_default(),
     })
 }
@@ -265,10 +265,10 @@ fn tank_view(stack: Option<&GameStack>) -> TankView<'_> {
         Some(stack) if stack.amount > 0 => TankView {
             fluid: Some(stack.fluid.0.as_str()),
             amount: u32::try_from(stack.amount).unwrap_or(u32::MAX),
-            capacity: TANK_CAPACITY,
+            capacity: crate::config::get().heat_capacity,
             components: stack.components.is_some(),
         },
-        _ => TankView { fluid: None, amount: 0, capacity: TANK_CAPACITY, components: false },
+        _ => TankView { fluid: None, amount: 0, capacity: crate::config::get().heat_capacity, components: false },
     }
 }
 
@@ -392,7 +392,7 @@ fn write_section(host: &mut dyn ServerHost, pos: Pos, kind: SectionKind, input: 
                 None
             };
             if let Some(stack) = fluid.as_mut() {
-                stack.amount = stack.amount.min(u64::from(TANK_CAPACITY));
+                stack.amount = stack.amount.min(u64::from(crate::config::get().heat_capacity));
             }
             if let Some(tank) = tanks.get_mut(index) {
                 tank.set_fluid(fluid);
@@ -533,9 +533,9 @@ fn menu_data(host: &mut dyn ServerHost, level: LevelRef, start: Pos) -> Option<V
             }
             _ => (0, 0),
         };
-        push_tank_data(&mut data, fluid, amount, TANK_CAPACITY);
+        push_tank_data(&mut data, fluid, amount, crate::config::get().heat_capacity);
     }
-    let packed = logic::packed_progress(&state.tile.start, DEFAULT_WARMUP);
+    let packed = logic::packed_progress(&state.tile.start, crate::config::get().heat_warmup);
     data.push(packed);
     Some(data)
 }
@@ -657,8 +657,8 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                     retained_start = states[index].tile.start.clone();
                     retained_owner = states[index].owner.clone();
                 } else {
-                    merge_tank(&mut start_input, &mut input, TANK_CAPACITY, &mut overflow, pos);
-                    merge_tank(&mut start_output, &mut output, TANK_CAPACITY, &mut overflow, pos);
+                    merge_tank(&mut start_input, &mut input, crate::config::get().heat_capacity, &mut overflow, pos);
+                    merge_tank(&mut start_output, &mut output, crate::config::get().heat_capacity, &mut overflow, pos);
                 }
             }
             for (order, &index) in end_sources.iter().enumerate() {
@@ -670,8 +670,8 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                     end_input = input.take();
                     end_output = output.take();
                 } else {
-                    merge_tank(&mut end_input, &mut input, TANK_CAPACITY, &mut overflow, pos);
-                    merge_tank(&mut end_output, &mut output, TANK_CAPACITY, &mut overflow, pos);
+                    merge_tank(&mut end_input, &mut input, crate::config::get().heat_capacity, &mut overflow, pos);
+                    merge_tank(&mut end_output, &mut output, crate::config::get().heat_capacity, &mut overflow, pos);
                 }
             }
             for (index, pos) in chain.iter().enumerate() {
@@ -1035,7 +1035,7 @@ pub fn debug_set_tank(host: &mut dyn ServerHost, pos: Pos, which: &str, fluid: &
                 tank.set_fluid(Some(GameStack {
                     fluid: store::FluidId::new(&id),
                     components: None,
-                    amount: amount.min(u64::from(TANK_CAPACITY)),
+                    amount: amount.min(u64::from(crate::config::get().heat_capacity)),
                 }));
             }
         })?;
@@ -1060,7 +1060,7 @@ pub fn debug_set_progress(host: &mut dyn ServerHost, pos: Pos, progress: i32, st
     if state.kind() != Some(SectionKind::Start) {
         return None;
     }
-    state.tile.start.progress = progress.clamp(0, DEFAULT_WARMUP);
+    state.tile.start.progress = progress.clamp(0, crate::config::get().heat_warmup);
     state.tile.start.progress_state = ProgressState::from_ordinal_i32(state_ordinal);
     save_state(host, pos, &state);
     wake(host.dimension(), pos);
@@ -1361,7 +1361,7 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     };
     let previous = state.tile.start.clone();
     let previous_end = state.tile.start.middle_count;
-    let transfer = logic::tick(&mut state.tile.start, &view, end.is_some(), DEFAULT_WARMUP, THROUGHPUT);
+    let transfer = logic::tick(&mut state.tile.start, &view, end.is_some(), crate::config::get().heat_warmup, crate::config::get().throughput);
     if state.tile.start != previous {
         save_state(host, pos, &state);
     }
@@ -1802,8 +1802,8 @@ impl ResourceHandler<FluidResource> for FaceTanks {
         let components = store::components_of(resource);
         match held {
             Some(stack) if stack.fluid != fluid || stack.components != components => 0,
-            Some(stack) => u32::try_from(u64::from(TANK_CAPACITY).saturating_sub(stack.amount)).unwrap_or(0),
-            None => TANK_CAPACITY,
+            Some(stack) => u32::try_from(u64::from(crate::config::get().heat_capacity).saturating_sub(stack.amount)).unwrap_or(0),
+            None => crate::config::get().heat_capacity,
         }
     }
 

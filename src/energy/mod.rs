@@ -243,7 +243,7 @@ impl<'a> GameReceiver<'a> {
             return true;
         }
         if let Some(handler) = level.capability(self.host, &ENERGY, at, side) {
-            self.room = i64::from(u32::MAX) * crate::mj::MICRO_PER_FE;
+            self.room = i64::from(u32::MAX) * crate::mj::micro_per_fe();
             self.takes_hint = true;
             self.fe = Some(handler);
             return true;
@@ -306,9 +306,9 @@ impl Receiver for GameReceiver<'_> {
             (Some(handler), None) => host.transaction(|host, tx| Ok::<i64, ()>(handler.insert(host, tx, accepted))).unwrap_or(0),
             (None, Some(handler)) => {
                 // MicroMJ to whole FE, down: what is under a tenth of an MJ stays in the engine.
-                let amount = (accepted / crate::mj::MICRO_PER_FE) as u32;
+                let amount = (accepted / crate::mj::micro_per_fe()) as u32;
                 i64::from(host.transaction(|host, tx| Ok::<u32, ()>(handler.insert(host, tx, amount))).unwrap_or(0))
-                    * crate::mj::MICRO_PER_FE
+                    * crate::mj::micro_per_fe()
             }
             _ => 0,
         }
@@ -553,6 +553,7 @@ fn iron_spec() -> &'static store::MachineSpec {
 
 fn load_engine(nbt: &Compound, kind: Kind) -> Engine {
     let mut engine = Engine::new(kind);
+    engine.stirling_explodes = crate::config::get().stirling_explodes;
     engine.heat = util::double(nbt, "Heat").unwrap_or(engine::MIN_HEAT);
     engine.power = util::long(nbt, "Power");
     engine.progress = util::float(nbt, "Progress");
@@ -1726,7 +1727,7 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
             ExplosionInteraction::Block,
             ExplosionSettings {
                 calculator: Some(ExplosionCalculator {
-                    explodes_blocks: true,
+                    explodes_blocks: crate::config::get().block_damage,
                     damages_entities: true,
                     knockback_multiplier: None,
                     immune_blocks: None,

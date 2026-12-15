@@ -19,8 +19,8 @@ use crate::statement::Work;
 use crate::util::Pos;
 
 use logic::{
-    DistillJob, DistillerState, SavedFields, SavedFieldsMut, TankView, BATTERY_CAPACITY,
-    FULL_POWER_BUFFER_FRACTION, MAX_MJ_PER_TICK, TANK_CAPACITY,
+    DistillJob, DistillerState, SavedFields, SavedFieldsMut, TankView,
+    TANK_CAPACITY,
 };
 
 pub const BLOCK: &str = "buildcraftfactory:distiller";
@@ -35,9 +35,9 @@ fn spec_storage() -> &'static MachineSpec {
     static SPEC: OnceLock<&'static MachineSpec> = OnceLock::new();
     SPEC.get_or_init(|| {
         Box::leak(Box::new(MachineSpec::new(vec![
-            TankSpec::new("in", TANK_CAPACITY).io(true, false),
-            TankSpec::new("gasOut", TANK_CAPACITY).io(false, true),
-            TankSpec::new("liquidOut", TANK_CAPACITY).io(false, true),
+            TankSpec::new("in", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[0]).io(true, false),
+            TankSpec::new("gasOut", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[1]).io(false, true),
+            TankSpec::new("liquidOut", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[2]).io(false, true),
         ])))
     })
 }
@@ -57,7 +57,7 @@ pub struct Visible {
 
 impl Default for Visible {
     fn default() -> Self {
-        Self { active: false, power_average: 0, power_max: (MAX_MJ_PER_TICK / 1_000_000) as i32 }
+        Self { active: false, power_average: 0, power_max: (crate::config::get().distiller_work / 1_000_000) as i32 }
     }
 }
 
@@ -163,7 +163,7 @@ fn decode_visible(data: &Compound) -> Result<Visible, AttachmentError> {
         power_average: crate::util::int(data, "power_average"),
         power_max: {
             let max = crate::util::int(data, "power_max");
-            if max > 0 { max } else { (MAX_MJ_PER_TICK / 1_000_000) as i32 }
+            if max > 0 { max } else { (crate::config::get().distiller_work / 1_000_000) as i32 }
         },
     })
 }
@@ -228,7 +228,7 @@ pub fn debug_set_tank(host: &mut dyn ServerHost, pos: Pos, tank: &str, fluid: &s
     if amount > 0 {
         let id = debug_fluid_id(fluid);
         host.fluid_key(&id)?;
-        let capacity = u64::from(spec.tanks[index].capacity);
+        let capacity = u64::from(spec.tanks[index].limit());
         store::edit(host, pos, spec, |tanks| {
             if let Some(tank) = tanks.get_mut(index) {
                 tank.set_fluid(Some(GameStack {
@@ -254,7 +254,7 @@ pub fn debug_set_energy(host: &mut dyn ServerHost, pos: Pos, micro: i64) -> Opti
         return None;
     }
     let mut state = load_state(host, pos);
-    state.battery = micro.clamp(0, BATTERY_CAPACITY);
+    state.battery = micro.clamp(0, crate::config::get().distiller_battery);
     save_state(host, pos, &state);
     wake(host.dimension(), pos);
     Some(())
@@ -273,15 +273,15 @@ fn stored_stack<'a>(stored: &'a store::Stored, name: &str) -> Option<&'a GameSta
     stored.tanks.iter().find(|(tank, _)| tank == name).and_then(|(_, fluid)| fluid.as_ref())
 }
 
-fn tank_view<'a>(stack: Option<&'a GameStack>) -> TankView<'a> {
+fn tank_view<'a>(stack: Option<&'a GameStack>, index: usize) -> TankView<'a> {
     match stack {
         Some(stack) if stack.amount > 0 && !stack.fluid.0.is_empty() => TankView {
             fluid: Some(stack.fluid.0.as_str()),
             amount: u32::try_from(stack.amount).unwrap_or(u32::MAX),
-            capacity: TANK_CAPACITY,
+            capacity: crate::config::get().distiller_tanks[index],
             components: stack.components.is_some(),
         },
-        _ => TankView { fluid: None, amount: 0, capacity: TANK_CAPACITY, components: false },
+        _ => TankView { fluid: None, amount: 0, capacity: crate::config::get().distiller_tanks[index], components: false },
     }
 }
 
@@ -293,7 +293,7 @@ fn visible_of(state: &DistillerState, result: &logic::DistillerResult) -> Visibl
     Visible {
         active: result.active,
         power_average,
-        power_max: (MAX_MJ_PER_TICK / 1_000_000) as i32,
+        power_max: (crate::config::get().distiller_work / 1_000_000) as i32,
     }
 }
 
@@ -318,9 +318,9 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
 /// One server tick of `TileDistiller_BC8.update`.
 fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i64) -> bool {
     let stored = super::hot::TANKS.read(host, pos);
-    let input = tank_view(stored_stack(&stored, "in"));
-    let gas = tank_view(stored_stack(&stored, "gasOut"));
-    let liquid = tank_view(stored_stack(&stored, "liquidOut"));
+    let input = tank_view(stored_stack(&stored, "in"), 0);
+    let gas = tank_view(stored_stack(&stored, "gasOut"), 1);
+    let liquid = tank_view(stored_stack(&stored, "liquidOut"), 2);
 
     let previous = super::hot::STILLS.read(host, pos);
     let mut state = (*previous).clone();
@@ -343,10 +343,10 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
                 gas,
                 liquid,
                 Some(&job),
-                BATTERY_CAPACITY,
-                MAX_MJ_PER_TICK,
-                FULL_POWER_BUFFER_FRACTION,
-                1.0,
+                crate::config::get().distiller_battery,
+                crate::config::get().distiller_work,
+                crate::config::get().distiller_fraction,
+                crate::config::get().distiller_cost,
             )
         }
         None => logic::tick(
@@ -355,10 +355,10 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
             gas,
             liquid,
             None,
-            BATTERY_CAPACITY,
-            MAX_MJ_PER_TICK,
-            FULL_POWER_BUFFER_FRACTION,
-            1.0,
+            crate::config::get().distiller_battery,
+            crate::config::get().distiller_work,
+            crate::config::get().distiller_fraction,
+            crate::config::get().distiller_cost,
         ),
     };
 
@@ -402,9 +402,9 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
 fn has_work_now(host: &mut dyn ServerHost, pos: Pos) -> bool {
     let set = recipe_host::recipes(host);
     let stored = super::hot::TANKS.read(host, pos);
-    let input = tank_view(stored_stack(&stored, "in"));
-    let gas = tank_view(stored_stack(&stored, "gasOut"));
-    let liquid = tank_view(stored_stack(&stored, "liquidOut"));
+    let input = tank_view(stored_stack(&stored, "in"), 0);
+    let gas = tank_view(stored_stack(&stored, "gasOut"), 1);
+    let liquid = tank_view(stored_stack(&stored, "liquidOut"), 2);
     let Some(fluid) = input.fluid else { return false };
     let Some(recipe) = set.find_distill(fluid) else { return false };
     if input.amount < recipe.input.mb {
@@ -434,7 +434,7 @@ impl MjHandler for DistillerMji {
     }
 
     fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
-        BATTERY_CAPACITY
+        crate::config::get().distiller_battery
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
@@ -442,7 +442,7 @@ impl MjHandler for DistillerMji {
             return 0;
         }
         let mut state = load_state(host, self.pos);
-        let free = (BATTERY_CAPACITY - state.battery).max(0);
+        let free = (crate::config::get().distiller_battery - state.battery).max(0);
         let accepted = micro.min(free);
         if accepted > 0 {
             state.battery += accepted;
@@ -521,9 +521,9 @@ impl ResourceHandler<FluidResource> for FaceTanks {
         let components = store::components_of(resource);
         match held {
             Some(stack) if stack.fluid != fluid || stack.components != components => 0,
-            Some(stack) => u32::try_from(u64::from(spec().tanks[tank].capacity).saturating_sub(stack.amount))
+            Some(stack) => u32::try_from(u64::from(spec().tanks[tank].limit()).saturating_sub(stack.amount))
                 .unwrap_or(0),
-            None => spec().tanks[tank].capacity,
+            None => spec().tanks[tank].limit(),
         }
     }
 
@@ -874,9 +874,9 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         block,
         |_, _, _| true,
         MachineSpec::new(vec![
-            TankSpec::new("in", TANK_CAPACITY).io(true, false),
-            TankSpec::new("gasOut", TANK_CAPACITY).io(false, true),
-            TankSpec::new("liquidOut", TANK_CAPACITY).io(false, true),
+            TankSpec::new("in", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[0]).io(true, false),
+            TankSpec::new("gasOut", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[1]).io(false, true),
+            TankSpec::new("liquidOut", TANK_CAPACITY).configured(|| crate::config::get().distiller_tanks[2]).io(false, true),
         ])
         .faces([Face::Closed; 6]),
     );

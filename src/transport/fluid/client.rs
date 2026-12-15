@@ -177,9 +177,9 @@ pub fn for_render(pos: Pos, partial: f32) -> Option<Render> {
         amounts: std::array::from_fn(|index| {
             f64::from(known.last[index]) * (1.0 - p) + f64::from(known.this[index]) * p
         }),
-        offsets: std::array::from_fn(|index| {
+        offsets: if !crate::config::get().fluid_animation { [[0.; 3]; 7] } else { std::array::from_fn(|index| {
             std::array::from_fn(|axis| known.offset_last[index][axis] * (1.0 - p) + known.offset[index][axis] * p)
-        }),
+        }) },
     })
 }
 

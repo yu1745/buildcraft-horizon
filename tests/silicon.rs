@@ -240,3 +240,19 @@ mod machines;
 
 #[path = "../src/silicon/json.rs"]
 mod json;
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
+
+#[test]
+fn configured_assembly_cost_scales_once_after_recipe_selection() {
+    config::apply("buildcraft:balance/machine/use_config=true\n\
+        buildcraft:balance/machine/buildcraftsilicon/assembly_table/energy_cost_multiplier=1.5");
+    let mut table = TableState::new();
+    let slots = [stack("glass", 3)];
+    table.discover(&[recipe("lens", 501, &[("glass", 1)], "white", 1)], &slots);
+    assert!(table.toggle_saved("lens"));
+    table.refresh(&slots, true);
+    assert_eq!(table.target(), 752);
+    assert_eq!(table.active().unwrap().recipe.energy, 501);
+}

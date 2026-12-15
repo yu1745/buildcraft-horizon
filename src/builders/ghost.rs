@@ -568,7 +568,7 @@ fn build_work_geometry(
         (break_tasks, &laser::POWER_LOW, 0xffff_4545),
         (place_tasks, &laser::POWER_HIGH, 0xff52_ff70),
     ] {
-        for task in tasks.iter().take(task::MAX_QUEUED_TASKS) {
+        for task in tasks.iter().take(crate::config::get().builder_tasks) {
             for beam in box_beams(task.pos, task.pos, kind, false, BOX_SCALE) {
                 geometry.highlights.push(WorldLine::new(
                     beam.start.map(f64::from), beam.end.map(f64::from), color, 2.0, WorldDepth::Tested,
@@ -578,7 +578,7 @@ fn build_work_geometry(
     }
     let mut sum = [0.0f64; 3];
     let mut counted = 0;
-    for task in break_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+    for task in break_tasks.iter().take(crate::config::get().builder_tasks) {
         for axis in 0..3 {
             sum[axis] += f64::from(task.pos[axis]) + 0.5;
         }
@@ -618,7 +618,7 @@ fn build_work_geometry(
             geometry.robot.push_beam(beam, at);
         }
         geometry.break_beams.reserve(counted);
-        for task in break_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+        for task in break_tasks.iter().take(crate::config::get().builder_tasks) {
             let mut batch = QuadBatch::new(laser::POWER_FULL.sprite);
             let from = [robot[0] as f32, (robot[1] - 0.27) as f32, robot[2] as f32];
             let to = [

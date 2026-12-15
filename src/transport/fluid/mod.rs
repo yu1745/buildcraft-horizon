@@ -941,14 +941,14 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 pipe.force_send = false;
                 pipe.send_pending = false;
                 pipe.mark_sent();
-                pipe.send_in = 10 + (pipe.rng.rotate_left(7) % 4) as i32;
+                pipe.send_in = crate::config::get().update_factor + (pipe.rng.rotate_left(7) % 4) as i32;
                 let mut entry = wire::Entry::of(pos, &pipe);
                 entry.reset = true;
                 entries.push(entry);
             } else if (step.changed || pipe.send_pending) && pipe.send_in <= 0 {
                 pipe.send_pending = false;
                 pipe.mark_sent();
-                pipe.send_in = 10 + (pipe.rng.rotate_left(7) % 4) as i32;
+                pipe.send_in = crate::config::get().update_factor + (pipe.rng.rotate_left(7) % 4) as i32;
                 entries.push(wire::Entry::of(pos, &pipe));
             } else if pipe.send_in > 0 {
                 if step.changed {
@@ -1249,7 +1249,7 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
         }
         (pipe.dir as u8, pipe.params, pipe.pull_room(pipe.dir as u8))
     };
-    let want = (micro / MJ_PER_MB).min(i64::from(room)) as u32;
+    let want = (micro / crate::config::get().extraction_mb).min(i64::from(room)) as u32;
     if want == 0 {
         return 0;
     }
@@ -1286,7 +1286,7 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     }
     let Some((fluid, amount)) = extracted else { return 0 };
     if !execute {
-        return (amount as i64) * MJ_PER_MB;
+        return (amount as i64) * crate::config::get().extraction_mb;
     }
     let mut server = lock();
     let next = probe.current;
@@ -1306,7 +1306,7 @@ pub fn spend_mj(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64
     {
         let _ = handler.insert_any(&mut *host, tx, &resource, amount - accepted);
     }
-    (accepted as i64) * MJ_PER_MB
+    (accepted as i64) * crate::config::get().extraction_mb
 }
 
 fn target_state_is_pipe(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {

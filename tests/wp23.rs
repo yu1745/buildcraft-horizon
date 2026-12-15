@@ -49,6 +49,10 @@ mod map;
 #[allow(dead_code)]
 #[path = "../src/builders/task.rs"]
 mod task;
+// task.rs reads the builder rates from WP30's config (as tests/builders.rs does).
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
 #[test]
 fn frame_orders_use_the_builder_scheduler() {
     // 世界坐标。上层两个棱点和两个面内点，中层一棱一面，底层两棱。

@@ -371,7 +371,7 @@ impl Menu for BuilderMenu {
             let rect = tank_at(index);
             let amount = data.get(D_FLUID + index * 2).copied().unwrap_or(0).max(0) as f32;
             let fluid = fluid_of(data, index);
-            ui.tank(rect, fluid.as_deref(), amount / task::FLUID_TANK_CAPACITY_MB as f32);
+            ui.tank(rect, fluid.as_deref(), amount / crate::config::get().builder_tank as f32);
             ui.sprite(rect, BLUEPRINT_SHEET, [0.0, 54.0, 16.0, 47.0]);
             let name = match fluid.as_deref() {
                 Some("minecraft:water") => ui.tr("block.minecraft.water"),

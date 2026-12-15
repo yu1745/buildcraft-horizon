@@ -22,7 +22,6 @@ use mod_api::*;
 use crate::energy::mj::MjToFeAutoConverter;
 use crate::energy::{MjHandler, MJ};
 use mod_api::{EnergyHandler, ENERGY};
-use crate::mj::MICRO_PER_FE;
 use crate::transport::{kind_of_state, plug, sim as items_sim};
 use crate::util::Pos;
 
@@ -979,7 +978,7 @@ fn poll_local_consumers(
                             } else {
                                 i64::from(handler.capacity(host).saturating_sub(handler.amount(host)))
                             };
-                            fe.saturating_mul(MICRO_PER_FE)
+                            fe.saturating_mul(crate::mj::micro_per_fe())
                         }
                         None => 0,
                     }
@@ -1326,7 +1325,7 @@ pub fn wrench(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, _side: Optio
     store_limit(host, level, pos, shift);
     let value = match params.medium {
         sim::Medium::Mj => (params.base_rate >> shift.min(sim::MAX_SHIFT)) / sim::MICRO,
-        sim::Medium::Fe => params.base_rate >> shift.min(sim::MAX_SHIFT),
+        sim::Medium::Fe => (params.base_rate / 40 * crate::config::get().fe_rate) >> shift.min(sim::MAX_SHIFT),
     };
     let key = match params.medium {
         sim::Medium::Mj => "chat.pipe.power.iron.mode",

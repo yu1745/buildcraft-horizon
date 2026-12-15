@@ -11,3 +11,7 @@ mod fluid;
 #[cfg(test)]
 #[path = "fluid/tests.rs"]
 mod tests;
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;

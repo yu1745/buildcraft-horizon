@@ -93,7 +93,7 @@ pub fn loaded(host: &mut dyn ServerHost, dimension: &str) {
                 registry,
                 force: VecDeque::new(),
                 preload: Vec::new(),
-                reconcile_at: Some(now + RECONCILE_AFTER_TICKS),
+                reconcile_at: Some(if crate::config::allow_ticket(true) { now + RECONCILE_AFTER_TICKS } else { now }),
             },
         );
     }
@@ -118,6 +118,7 @@ pub fn reset() {
 /// A machine's current demand. Idempotent: the same call every tick costs a map lookup and no
 /// host writes once the chunks are forced.
 pub fn request(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, owner: Pos, wanted: Vec<Chunk>) {
+    if !crate::config::allow_ticket(true) { return; }
     let wanted: BTreeSet<Chunk> = wanted.into_iter().collect();
     let owner = core::owner_of(owner);
     {

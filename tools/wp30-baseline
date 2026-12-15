@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# 从工作包起点导出同一套构建输入。只在本工作树编译，不改当前配置、游戏或 Git 分支。
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/env.sh" wp30
+tmp=$(mktemp -d "$root/.build-test-wp30.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/source" "$tmp/game"
+ln -s "$horizon/horizon-client" "$tmp/game/horizon-client"
+git -C "$root" archive ab5f66b -- Cargo.toml horizon-mod.toml scripts src assets data | tar -xf - -C "$tmp/source"
+if git -C "$root" cat-file -e ab5f66b:Cargo.lock 2>/dev/null; then
+    git -C "$root" show ab5f66b:Cargo.lock >"$tmp/source/Cargo.lock"
+fi
+BC_SDK_DIR="$vendor" BC_HORIZON_HOME="$tmp/game" CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR="$root/target" \
+    "$tmp/source/scripts/build.sh" wp30
+cp "$tmp/game/bc-dev-wp30/horizon-mods/buildcraft.hmod" "$root/wp30-base.hmod"
+sha256sum "$root/wp30-base.hmod"

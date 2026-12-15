@@ -163,10 +163,12 @@ pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos, animated: bool) {
         return;
     };
     let partial = draw.partial();
-    for segment in segments {
+    let settings = crate::config::get();
+    for segment in segments.iter().take(settings.pipe_items) {
         draw.push();
         draw.translate(segment.at(now, partial));
         let direction = if segment.to_center { segment.side ^ 1 } else { segment.side };
+        let direction = if settings.rotation == 0 || (settings.rotation == 1 && direction < 2) { 5 } else { direction };
         let (yaw, roll) = match direction {
             2 => (90.0, 0.0),  // north
             3 => (-90.0, 0.0), // south

@@ -8,6 +8,7 @@ pub mod commands;
 pub mod builders;
 pub mod chunkload;
 pub mod compat;
+pub mod config;
 pub mod core;
 pub mod energy;
 pub mod factory;
@@ -31,6 +32,7 @@ struct BuildCraft;
 #[mod_api::horizon_mod]
 impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        config::register(r);
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| silicon::register(r));
@@ -364,6 +366,30 @@ impl Hooks for BuildCraft {
         robotics::level_unloaded(&event.dimension);
     }
 
+    fn register_configs(&self, side: HostSide<'_>, event: &mut RegisterConfigsEvent<'_>) {
+        config::register_world(side, event);
+    }
+
+    fn config_loading(&self, _: HostSide<'_>, event: &mut ConfigLoadingEvent<'_>) {
+        config::world_loaded(event.config);
+    }
+
+    fn server_about_to_start(&self, host: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
+        config::start(host);
+    }
+
+    fn setting_changed(&self, host: &mut dyn ClientHost, _: &mut SettingChangedEvent<'_>) {
+        config::load(host);
+    }
+
+    fn key_mapping_pre(&self, _: &mut dyn ClientHost, event: &mut KeyMappingPreEvent<'_>) -> Flow {
+        if event.pressed && event.mapping == "buildcraft:open_configuration" {
+            config::command("bc config");
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
@@ -402,7 +428,9 @@ impl Hooks for BuildCraft {
         core::marker::record_advancement(event.advancement, event.criterion, event.progress_type == ProgressType::Grant);
     }
 
-    fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
+    fn client_level_load(&self, host: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
+        config::load(host);
+        config::entering();
         compat::hud::reset();
         transport::client::reset();
         transport::fluid::client::reset();
@@ -474,6 +502,7 @@ impl Hooks for BuildCraft {
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
         if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
         if guide::click(event.screen, event.button) { return Flow::Cancel; }
+        if config::click(host, event.screen) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -502,18 +531,21 @@ impl Hooks for BuildCraft {
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
         if guide::scroll(event.screen, event.scroll[1]) { return Flow::Cancel; }
+        if config::scroll(host, event.screen, event.scroll[1]) { return Flow::Cancel; }
         if gui::scrolled(host, event.screen, event.scroll, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
         if compat::screen::key(event.screen, event.key) { return Flow::Cancel; }
         if guide::key(event.screen, event.key) { return Flow::Cancel; }
+        if config::key(host, event.screen, event.key) { return Flow::Cancel; }
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
         if compat::screen::character(event.screen, event.c) { return Flow::Cancel; }
         if guide::character(event.screen, event.c) { return Flow::Cancel; }
+        if config::typed(host, event.screen, event.c) { return Flow::Cancel; }
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -542,6 +574,7 @@ impl Hooks for BuildCraft {
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         compat::screen::overlay(host, event);
         guide::draw(host, event);
+        config::draw(host, event.draw, event.screen);
     }
 
     fn gui_render_post(&self, host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
@@ -550,6 +583,7 @@ impl Hooks for BuildCraft {
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         compat::hud::client_tick(host);
+        config::tick(host);
         core::marker::client::refresh(host);
         transport::client::tick();
         transport::client::batch::expire(host);
@@ -630,6 +664,7 @@ impl Hooks for BuildCraft {
     /// is answered here, since how a fluid surface is drawn is the client's own choice.
     /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
     fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if config::command(event.command) { return Flow::Cancel; }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;
         }
@@ -639,6 +674,7 @@ impl Hooks for BuildCraft {
     /// Volume boxes after translucent terrain: their outline and mounted add-on handles.
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         if event.stage == RenderLevelStage::AfterOpaqueBlocks {
+            config::world_frame();
             factory::distiller::render::draw_bars(event.draw);
         }
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {
@@ -650,7 +686,7 @@ impl Hooks for BuildCraft {
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
     /// the items in pipes are drawn.
     fn client_chat(&self, _: &mut dyn ClientHost, event: &mut ClientChatEvent<'_>) -> Flow {
-        let lag = event.message.trim().strip_prefix("/bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
+        let lag = event.message.trim().strip_prefix("bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
         match lag {
             Some(lag) => {
                 transport::client::set_lag(lag);

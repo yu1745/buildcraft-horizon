@@ -312,3 +312,30 @@ fn draw_input_has_only_body_and_overlays_never_cargo_or_wearables() {
         }
     }
 }
+
+#[test]
+fn configured_fe_uses_the_same_fraction_as_robot_charging() {
+    for ratio in [100, 9900, 10100, 100000, 200000] {
+        let mut b = Battery::new(37);
+        let count = 370000 / ratio;
+        assert_eq!(b.insert_fe(u32::MAX, ratio), count as u32);
+        assert_eq!(b.stored_micro(), count * ratio);
+        assert_eq!(b.extract_fe(1, ratio), 1);
+        assert_eq!(b.stored_micro(), (count - 1) * ratio);
+        assert_eq!(b.extract_fe(u32::MAX, ratio), (count - 1) as u32);
+        assert_eq!(b, Battery::new(37));
+    }
+}
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;
+
+#[test]
+fn robot_balance_changes_new_batteries_and_damage() {
+    config::apply("buildcraft:balance/robot/use_config=true\n\
+        buildcraft:balance/robot/general/battery_capacity_mj=200\n\
+        buildcraft:balance/robot/general/damage_mj_per_hit_point=5");
+    assert_eq!(Battery::default().capacity, 20_000);
+    assert_eq!(damage_units(1.5, []), 750);
+}

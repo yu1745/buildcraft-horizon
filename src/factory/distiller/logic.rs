@@ -331,7 +331,7 @@ pub fn load_state(fields: &dyn SavedFields) -> DistillerState {
         .unwrap_or_default();
     average.pos = fields.i64("powerAvgPos").unwrap_or(0).rem_euclid(AVERAGE_LENGTH as i64) as usize;
     average.tick_value = fields.i64("powerAvgPending").unwrap_or(0).max(0);
-    let capacity = BATTERY_CAPACITY;
+    let capacity = crate::config::get().distiller_battery;
     DistillerState {
         battery: fields
             .i64(BATTERY_KEY)

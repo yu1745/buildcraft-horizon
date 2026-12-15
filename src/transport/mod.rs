@@ -911,7 +911,7 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
         }
     }
     // BCCE's idle draw: a push with nothing to suck still takes one MJ.
-    accepted.unwrap_or_else(|| micro.min(sim::MJ_PER_ITEM))
+    accepted.unwrap_or_else(|| micro.min(crate::config::get().extraction_item))
 }
 
 /// The test's `bc pipe power`: the same MJ entry an engine's push uses. Answers the power left.
@@ -1326,6 +1326,11 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+        // WP30: BCCE's pipe render distance (`pipe_distance`, 64 = vanilla's own culling).
+        let distance = crate::config::get().pipe_distance;
+        if distance != 64 && host.camera().is_some_and(|camera| {
+            (0..3).map(|i| (f64::from(event.pos[i]) + 0.5 - camera.position[i]).powi(2)).sum::<f64>() > f64::from(distance * distance)
+        }) { return }
         let animated = plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         let name = body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
@@ -1424,13 +1429,17 @@ impl ItemPart for PipeItem {
                 Text::translate(tip, vec![]),
                 u32::MAX,
             ));
+            if crate::config::get().hide_power {
+                event.lines.push((Text::translate("buildcraft.value.hidden", vec![]), u32::MAX));
+                return;
+            }
             let key = match params.medium {
                 power::sim::Medium::Mj => "buildcraft.mj.flow.short",
                 power::sim::Medium::Fe => "buildcraft.fe.flow.short",
             };
             let amount = match params.medium {
                 power::sim::Medium::Mj => crate::mj::format_micro(params.base_rate),
-                power::sim::Medium::Fe => params.base_rate.to_string(),
+                power::sim::Medium::Fe => (params.base_rate / 40 * crate::config::get().fe_rate).to_string(),
             };
             event.lines.push((
                 Text::translate(key, vec![Text::literal(amount)]),
@@ -1450,13 +1459,14 @@ impl ItemPart for PipeItem {
         if params.transfer == 0 {
             return;
         }
-        event.lines.push((
-            Text::translate(
-                "buildcraft.fluid.flow.milli.long",
-                vec![Text::literal(params.transfer.to_string())],
-            ),
-            u32::MAX,
-        ));
+        let settings = crate::config::get();
+        let text = if settings.hide_fluid {
+            Text::translate("buildcraft.value.hidden", vec![])
+        } else {
+            let rate = params.transfer / 10 * settings.fluid_rate * if settings.seconds { 20 } else { 1 };
+            Text::translate(&settings.fluid_key("flow"), vec![Text::literal(settings.fluid_number(rate.into()))])
+        };
+        event.lines.push((text, u32::MAX));
     }
 }
 

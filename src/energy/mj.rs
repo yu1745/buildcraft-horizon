@@ -13,7 +13,7 @@
 use mod_api::*;
 
 use crate::energy::MjHandler;
-use crate::mj::{self, MjBattery, MICRO_PER_FE};
+use crate::mj::{self, MjBattery};
 use crate::util::{self, Pos};
 
 pub use crate::mj::format_micro;
@@ -142,7 +142,7 @@ impl EnergyHandler for MjReceiverEnergyStorage {
             return 0;
         }
         let accepted = self.mj.insert(host, tx, mj::fe_to_micro(i64::from(amount))).max(0);
-        u32::try_from(accepted / MICRO_PER_FE).unwrap_or(u32::MAX).min(amount)
+        u32::try_from(accepted / crate::mj::micro_per_fe()).unwrap_or(u32::MAX).min(amount)
     }
 
     fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: u32) -> u32 {
@@ -178,7 +178,7 @@ impl MjHandler for MjToFeAutoConverter {
             return 0;
         }
         let offered = u32::try_from(fe).unwrap_or(u32::MAX);
-        i64::from(self.fe.insert(host, tx, offered).min(offered)) * MICRO_PER_FE
+        i64::from(self.fe.insert(host, tx, offered).min(offered)) * crate::mj::micro_per_fe()
     }
 
     fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, micro: i64) -> i64 {
@@ -187,7 +187,7 @@ impl MjHandler for MjToFeAutoConverter {
             return 0;
         }
         let offered = u32::try_from(fe).unwrap_or(u32::MAX);
-        i64::from(self.fe.extract(host, tx, offered).min(offered)) * MICRO_PER_FE
+        i64::from(self.fe.extract(host, tx, offered).min(offered)) * crate::mj::micro_per_fe()
     }
 
     fn can_insert(&self) -> bool {

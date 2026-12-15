@@ -1,0 +1,253 @@
+//! 一次性将已校验的字符串编译为供模拟和绘制使用的数值。
+use super::model::*;
+use std::cell::Cell;
+#[derive(Clone, Copy)]
+pub struct Runtime {
+    pub builder_capacity: i64,
+    pub builder_work: i64,
+    pub builder_tank: u32,
+    pub builder_checks: usize,
+    pub builder_initial: usize,
+    pub builder_tasks: usize,
+    pub builder_progress: i64,
+    pub builder_place: i64,
+    pub builder_break: f64,
+    pub laser_range: i32,
+    pub laser_capacity: i64,
+    pub laser_output: i64,
+    pub laser_fraction: f64,
+    pub assembly_cost: f64,
+    pub robot_capacity: i64,
+    pub robot_charge: i64,
+    pub robot_speed: f64,
+    pub robot_damage: f64,
+    pub robot_multiplier: f64,
+    pub robot_tank: u32,
+    pub robot_stack: u32,
+    pub chunk_rule: u8,
+    pub hard_tickets: bool,
+    pub soft_tickets: bool,
+    pub logging: u8,
+    pub robot_trace: bool,
+    pub stirling_explodes: bool,
+    pub block_damage: bool,
+    pub distiller_battery: i64,
+    pub distiller_work: i64,
+    pub distiller_fraction: f64,
+    pub distiller_cost: f64,
+    pub pipe_items: usize,
+    pub rotation: u8,
+    pub pipe_distance: i32,
+    pub fluid_animation: bool,
+    pub fe_rate: i64,
+    pub fluid_rate: u32,
+    pub extraction_item: i64,
+    pub extraction_mb: i64,
+    pub hide_power: bool,
+    pub hide_fluid: bool,
+    pub buckets: bool,
+    pub seconds: bool,
+    pub long_names: bool,
+    pub micro_per_fe: i64,
+    pub update_factor: i32,
+    pub shards: bool,
+    pub wrench: bool,
+    pub tank_capacity: u32,
+    pub heat_capacity: u32,
+    pub distiller_tanks: [u32; 3],
+    pub numbers: u8,
+    pub temperature: u8,
+    pub heat_warmup: i32,
+    pub throughput: [u32; 3],
+    pub marker_range: i32,
+}
+impl Runtime {
+    fn from(v: &Values) -> Self {
+        let s = |k: &str| v.get(k).map(String::as_str).unwrap_or_default();
+        let b = |k: &str| s(k) == "true";
+        let n = |k: &str| s(k).parse::<f64>().unwrap_or_default();
+        let dist = |k: &str| {
+            n(&format!(
+                "buildcraft:balance/machine/buildcraftfactory/distiller/{k}"
+            ))
+        };
+        let heat = |k: &str| {
+            n(&format!(
+                "buildcraft:balance/machine/buildcraftfactory/heat_exchanger/{k}"
+            ))
+        };
+        Self {
+            builder_capacity: (n("buildcraft:balance/machine/buildcraftbuilders/builder/battery_capacity_mj") * 1000000.0).round() as i64,
+            builder_work: (n("buildcraft:balance/machine/buildcraftbuilders/builder/max_work_mj_per_tick") * 1000000.0).round() as i64,
+            builder_tank: n("buildcraft:balance/machine/buildcraftbuilders/builder/fluid_tank_capacity_mb") as u32,
+            builder_checks: n("buildcraft:balance/machine/buildcraftbuilders/builder/checks_per_tick") as usize,
+            builder_initial: n("buildcraft:balance/machine/buildcraftbuilders/builder/initial_checks_per_tick") as usize,
+            builder_tasks: n("buildcraft:balance/machine/buildcraftbuilders/builder/max_queued_tasks") as usize,
+            builder_progress: n("buildcraft:balance/machine/buildcraftbuilders/builder/progress_per_mj") as i64,
+            builder_place: (n("buildcraft:balance/machine/buildcraftbuilders/builder/placement_energy_mj_per_block") * 1000000.0).round() as i64,
+            builder_break: n("buildcraft:balance/machine/buildcraftbuilders/builder/breaking_energy_multiplier"),
+            laser_range: n("buildcraft:balance/machine/buildcraftsilicon/laser/target_range_blocks") as i32,
+            laser_capacity: (n("buildcraft:balance/machine/buildcraftsilicon/laser/battery_capacity_mj") * 1000000.0).round() as i64,
+            laser_output: (n("buildcraft:balance/machine/buildcraftsilicon/laser/max_output_mj_per_tick") * 1000000.0).round() as i64,
+            laser_fraction: n("buildcraft:balance/machine/buildcraftsilicon/laser/full_power_buffer_fraction"),
+            assembly_cost: n("buildcraft:balance/machine/buildcraftsilicon/assembly_table/energy_cost_multiplier"),
+            robot_capacity: (n("buildcraft:balance/robot/general/battery_capacity_mj") * 100.0).round() as i64,
+            robot_charge: (n("buildcraft:balance/robot/general/max_charge_mj_per_tick") * 1000000.0).round() as i64,
+            robot_speed: n("buildcraft:balance/robot/general/movement_blocks_per_tick"),
+            robot_damage: n("buildcraft:balance/robot/general/damage_mj_per_hit_point"),
+            robot_multiplier: n("buildcraft:balance/robot/general/unarmored_equipment_damage_multiplier"),
+            robot_tank: n("buildcraft:balance/robot/general/fluid_capacity_mb") as u32,
+            robot_stack: n("buildcraft:balance/robot/general/cargo_stack_limit") as u32,
+            chunk_rule: match s("buildcraftcore:general/chunkLoading") { "OFF"=>0, "ON"=>2, _=>1 },
+            hard_tickets: s("buildcraftcore:general/chunkLoadLevel") != "NONE",
+            soft_tickets: s("buildcraftcore:general/chunkLoadLevel") == "SELF_TILES",
+            logging: match s("buildcraftcore:debug/loggingProfile") {
+                "DEBUG" => 1,
+                "HARD_DEBUGGING" => 2,
+                "VERBOSE" => 3,
+                _ => 0,
+            },
+            robot_trace: b("buildcraftcore:debug/verboseRobotLogging"),
+            stirling_explodes: b("buildcraftenergy:engines/stirlingExplosion"),
+            block_damage: b("buildcraftenergy:engines/engineExplosionBlockDamage"),
+            distiller_battery: (dist("battery_capacity_mj") * 1e6).round() as i64,
+            distiller_work: (dist("max_work_mj_per_tick") * 1e6).round() as i64,
+            distiller_fraction: dist("full_power_buffer_fraction"),
+            distiller_cost: dist("energy_cost_multiplier"),
+            tank_capacity: n("buildcraft:balance/machine/buildcraftfactory/tank/tank_capacity_mb")
+                as u32,
+            heat_capacity: heat("tank_capacity_mb") as u32,
+            distiller_tanks: ["input", "gas", "liquid"]
+                .map(|k| dist(&format!("{k}_tank_capacity_mb")) as u32),
+            numbers: match s("buildcraftcore:display/numberFormat") {
+                "PLAIN" => 0,
+                "COMPACT" => 2,
+                _ => 1,
+            },
+            temperature: match s("buildcraftcore:display/temperatureUnit") {
+                "KELVIN" => 1,
+                "FAHRENHEIT" => 2,
+                _ => 0,
+            },
+            heat_warmup: heat("warmup_ticks") as i32,
+            throughput: [1, 2, 3]
+                .map(|i| heat(&format!("throughput_{i}_sections_mb_per_tick")) as u32),
+            pipe_items: match s("buildcraftcore:display/pipes/itemDisplay") {
+                "DISABLED" => 0,
+                "SIMPLIFIED" => 1,
+                _ => n("buildcraftcore:display/pipes/maxRenderedItems") as usize,
+            },
+            rotation: match s("buildcraftcore:display/itemRenderRotation") {
+                "DISABLED" => 0,
+                "HORIZONTALS_ONLY" => 1,
+                _ => 2,
+            },
+            pipe_distance: n("buildcraftcore:display/pipes/contentRenderDistance") as i32,
+            fluid_animation: b("buildcraftcore:display/pipes/fluidAnimation"),
+            fe_rate: n("buildcrafttransport:general/pipes/baseFeRate") as i64,
+            fluid_rate: n("buildcrafttransport:general/pipes/baseFluidRate") as u32,
+            extraction_item: n("buildcrafttransport:general/pipes/mjPerItem") as i64,
+            extraction_mb: n("buildcrafttransport:general/pipes/mjPerMillibucket") as i64,
+            hide_power: b("buildcraftcore:display/hidePowerValues"),
+            hide_fluid: b("buildcraftcore:display/hideFluidValues"),
+            buckets: s("buildcraftcore:display/fluidVolumeUnit") == "BUCKETS",
+            seconds: s("buildcraftcore:display/timeGap") == "SECONDS",
+            long_names: b("buildcraftcore:display/useLongLocalizedName"),
+            micro_per_fe: (n("buildcraftcore:power/mjPerFe") * 1e4).round() as i64 * 100,
+            update_factor: n("buildcraftcore:general/updateFactor") as i32,
+            shards: b("buildcraftcore:general/enableFragileFluidShards"),
+            wrench: b("buildcraftcore:general/useWrenchTag"),
+            marker_range: n("buildcraft:balance/machine/markers/max_distance_blocks") as i32,
+        }
+    }
+}
+thread_local! {static ACTIVE:Cell<Runtime>=Cell::new(Runtime::from(&defaults()));}
+pub fn get() -> Runtime {
+    ACTIVE.get()
+}
+pub(super) fn publish(v: &Values) {
+    ACTIVE.set(Runtime::from(v));
+}
+
+impl Runtime {
+    pub fn tickets(&self, hard: bool, integrated: bool) -> bool {
+        (self.chunk_rule == 2 || (self.chunk_rule == 1 && integrated))
+            && if hard {
+                self.hard_tickets
+            } else {
+                self.soft_tickets
+            }
+    }
+    /// 仅供面板和提示使用，所有剂量用整数毫桶传入。
+    pub fn fluid_number(&self, mb: u64) -> String {
+        let mut scale: u128 = if self.buckets { 1000 } else { 1 };
+        let raw = u128::from(mb);
+        if self.numbers == 2 && raw >= 1000 * scale {
+            let suffix = ["", "K", "M", "B", "T", "P", "E"];
+            let mut i = 0;
+            while i < 6 && raw >= scale * 1000 {
+                scale *= 1000;
+                i += 1;
+            }
+            let mut cents = (raw * 100 + scale / 2) / scale;
+            if cents >= 100000 && i < 6 {
+                cents = (cents + 500) / 1000;
+                i += 1;
+            }
+            return format!("{}{}", decimal(cents, 100, false), suffix[i]);
+        }
+        decimal(raw, scale, self.numbers == 1)
+    }
+    pub fn fluid_key(&self, form: &str) -> String {
+        let unit = match (self.buckets, form == "flow", self.seconds) {
+            (true, true, false) => "bucket.ticks",
+            (true, _, _) => "bucket",
+            (false, true, true) => "milli.seconds",
+            _ => "milli",
+        };
+        let length = if self.long_names { "long" } else { "short" };
+        format!("buildcraft.fluid.{form}.{unit}.{length}")
+    }
+    pub fn fluid_amount(&self, amount: i64, capacity: i64, tr: &dyn Fn(&str) -> String) -> String {
+        if self.hide_fluid {
+            return tr("buildcraft.value.hidden");
+        }
+        let cap = self.fluid_number(capacity.max(0) as u64);
+        if amount <= 0 {
+            return if capacity > 0 {
+                tr(&self.fluid_key("empty")).replacen("%s", &cap, 1)
+            } else {
+                tr("buildcraft.fluid.empty")
+            };
+        }
+        let form = if amount == capacity {
+            "full"
+        } else if capacity > 0 {
+            "static.cap"
+        } else {
+            "static"
+        };
+        let number = self.fluid_number(amount as u64);
+        tr(&self.fluid_key(form))
+            .replace("%1$s", &number)
+            .replacen("%s", &number, 1)
+            .replacen("%s", &cap, 1)
+    }
+}
+
+fn decimal(raw: u128, scale: u128, grouped: bool) -> String {
+    let digits = (raw / scale).to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if grouped && i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if raw % scale != 0 {
+        let tail = (scale + raw % scale).to_string();
+        out.push('.');
+        out.push_str(tail[1..].trim_end_matches('0'));
+    }
+    out
+}

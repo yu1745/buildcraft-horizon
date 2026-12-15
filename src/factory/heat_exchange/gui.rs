@@ -15,7 +15,7 @@ use crate::gui::ledger::Ledger;
 use crate::gui::pos::Rect;
 use crate::gui::widget::Id;
 use crate::util::Pos;
-use crate::factory::heat_exchange::logic::{SectionKind, DEFAULT_WARMUP, TANK_CAPACITY};
+use crate::factory::heat_exchange::logic::{SectionKind};
 
 const PANEL: &str = "buildcraftfactory:gui/heat_exchanger";
 const SIZE: [f32; 2] = [176.0, 171.0];
@@ -80,16 +80,19 @@ impl Menu for HeatMenu {
                 0.0
             };
             ui.tank(rect, fluid.as_deref(), share);
-            let text = if *amount <= 0 {
-                let capacity_text = tr(ui, "buildcraft.fluid.static.milli.long")
-                    .replacen("%s", &group(*capacity as u64), 1);
+            let settings = crate::config::get();
+            let text = if settings.hide_fluid {
+                tr(ui, "buildcraft.value.hidden")
+            } else if *amount <= 0 {
+                let capacity_text = tr(ui, &settings.fluid_key("static"))
+                    .replacen("%s", &settings.fluid_number(*capacity as u64), 1);
                 tr(ui, "buildcraft.tank.empty").replacen("%s", &capacity_text, 1)
             } else {
                 let name = fluid
                     .as_deref()
                     .map(|id| tr(ui, &table::name_key_of(id)))
                     .unwrap_or_default();
-                let amount_line = static_amount(*amount, *capacity, &|key| tr(ui, key));
+                let amount_line = settings.fluid_amount(*amount, *capacity, &|key| tr(ui, key));
                 if name.is_empty() {
                     amount_line
                 } else {
@@ -115,7 +118,7 @@ impl Menu for HeatMenu {
         let state = packed >> 7;
         if (1..=3).contains(&state) {
             let frames = (packed & 127).clamp(0, 120);
-            let progress = (frames as f32 / DEFAULT_WARMUP as f32).clamp(0.0, 1.0);
+            let progress = (frames as f32 / crate::config::get().heat_warmup as f32).clamp(0.0, 1.0);
             let left = if state == 3 {
                 ((1.0 - progress) * WIPE_WIDTH).round()
             } else {
@@ -215,33 +218,6 @@ fn tr(ui: &Ui<'_>, key: &str) -> String {
     ui.tr(key)
 }
 
-fn group(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, character) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
-            out.push(' ');
-        }
-        out.push(character);
-    }
-    out
-}
-
-fn static_amount(amount: i64, capacity: i64, tr: &dyn Fn(&str) -> String) -> String {
-    let amount = group(amount.max(0) as u64);
-    let capacity = group(capacity.max(0) as u64);
-    if amount == capacity {
-        return tr("buildcraft.fluid.full.milli.long").replacen("%s", &amount, 1);
-    }
-    if capacity.is_empty() || capacity == "0" {
-        tr("buildcraft.fluid.static.milli.long").replacen("%s", &amount, 1)
-    } else {
-        tr("buildcraft.fluid.static.cap.milli.long")
-            .replacen("%s", &amount, 1)
-            .replacen("%s", &capacity, 1)
-    }
-}
-
 /// One container transfer between the cursor stack and one tank, as `Tank.transferStackToTank`.
 fn transfer_carried(
     host: &mut dyn ServerHost,
@@ -287,10 +263,10 @@ fn tank_room(host: &mut dyn ServerHost, pos: Pos, kind: SectionKind, tank_index:
     let held = stored_fluid(&stored, name);
     let room = match held {
         Some(stack) if stack.fluid == *fluid && stack.components == *components => {
-            u64::from(TANK_CAPACITY).saturating_sub(stack.amount)
+            u64::from(crate::config::get().heat_capacity).saturating_sub(stack.amount)
         }
         Some(_) => 0,
-        None => u64::from(TANK_CAPACITY),
+        None => u64::from(crate::config::get().heat_capacity),
     };
     room
 }

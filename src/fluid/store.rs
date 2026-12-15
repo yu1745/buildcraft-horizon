@@ -94,6 +94,7 @@ pub struct TankSpec {
     pub name: &'static str,
     /// In millibuckets.
     pub capacity: u32,
+    configured: Option<fn() -> u32>,
     pub fill: bool,
     pub drain: bool,
     pub filter: Option<Box<dyn FluidFilter<GameStack> + Send + Sync>>,
@@ -109,7 +110,7 @@ pub struct TankSpec {
 impl TankSpec {
     /// A tank that may be filled and drained and takes any fluid.
     pub fn new(name: &'static str, capacity: u32) -> Self {
-        Self { name, capacity, fill: true, drain: true, filter: None, per_call: None, total_capacity: false }
+        Self { name, capacity, configured: None, fill: true, drain: true, filter: None, per_call: None, total_capacity: false }
     }
 
     /// `setCanFill` and `setCanDrain`: input-only is `io(true, false)`, output-only `io(false, true)`.
@@ -143,8 +144,18 @@ impl TankSpec {
         self.filter(crate::fluid::tank::Validator(rule))
     }
 
+    /// 注册期还没有开世界。创建槽位时才读取本次世界生效的容量。
+    pub fn configured(mut self, capacity: fn() -> u32) -> Self {
+        self.configured = Some(capacity);
+        self
+    }
+
+    pub fn limit(&self) -> u32 {
+        self.configured.map_or(self.capacity, |read| read())
+    }
+
     fn tank(&'static self) -> Tank<'static, FluidId, Data> {
-        let tank = Tank::new(self.name, u64::from(self.capacity), compat()).io(self.fill, self.drain);
+        let tank = Tank::new(self.name, u64::from(self.limit()), compat()).io(self.fill, self.drain);
         match &self.filter {
             Some(filter) => tank.filtered(SharedFilter(filter.as_ref())),
             None => tank.filtered(AnyFluid),
@@ -697,7 +708,7 @@ impl ResourceHandler<FluidResource> for Machine {
             match tanks.get(tank) {
                 Some(found) if found.can_fill() && found.is_fluid_valid(&fluid) => {
                     if self.spec.tanks[tank].total_capacity {
-                        u64::from(self.spec.tanks[tank].capacity)
+                        u64::from(self.spec.tanks[tank].limit())
                     } else {
                         found.capacity().saturating_sub(found.amount())
                     }

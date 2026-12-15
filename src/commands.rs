@@ -371,7 +371,7 @@ fn dynamo_line(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Answer {
         energy::dynamo_block::mj_stored(host, level, pos).unwrap_or(0),
         util::int(&nbt, "currentFE"),
         util::long(&nbt, "Rate"),
-        util::long(&nbt, "Rate") / crate::mj::MICRO_PER_FE,
+        util::long(&nbt, "Rate") / crate::mj::micro_per_fe(),
         util::double(&nbt, "heat").unwrap_or(0.0),
         energy::dynamo_block::stage_at(host, level, pos),
         util::long(&nbt, "Output"),
@@ -400,7 +400,7 @@ fn mj_store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, what: &str, am
             Compound::from([("currentFE".into(), Tag::Int(amount.clamp(0, i64::from(energy::dynamo::MAX_FE)) as i32))])
         }
         (crate::compat::BLOCK, "mj") => {
-            let fe = amount.max(0).div_euclid(crate::mj::MICRO_PER_FE);
+            let fe = amount.max(0).div_euclid(crate::mj::micro_per_fe());
             Compound::from([("energy".into(), Tag::Int(fe.clamp(0, i64::from(crate::compat::CAPACITY_FE)) as i32))])
         }
         (crate::compat::BLOCK, "fe") => {
@@ -468,6 +468,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let answer: Answer = match what {
         "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
+        "configstate" => match argument("index") {
+            Some(index) => integer(Some(index)).and_then(crate::config::setting_at),
+            None => Ok(crate::config::status()),
+        },
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "pipe_draw" => Ok(transport::client::batch::stats()),
         "pipe_trace" => { transport::profile::start(); Ok("pipe_trace 40".into()) },
@@ -1197,6 +1201,8 @@ fn command_answer(host: &mut dyn ServerHost, what: &str, answer: Answer) -> Flow
 /// Registers every usage (`Hooks::register_commands`). Operators only: they are a test's tools.
 pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
+        "bc configstate",
+        "bc configstate <index:integer>",
         "bc stats",
         "bc pipe_draw",
         "bc pipe_trace",

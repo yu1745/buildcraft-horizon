@@ -7,7 +7,7 @@ use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
-use crate::factory::heat_exchange::logic::{Face, DEFAULT_WARMUP, TANK_CAPACITY};
+use crate::factory::heat_exchange::logic::{Face};
 use crate::factory::heat_exchange::{block, read_visible};
 use crate::fluid::render;
 use crate::util::Pos;
@@ -81,11 +81,11 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
         }
         match entry.state {
             1 | 2 => {
-                if entry.progress < DEFAULT_WARMUP {
+                if entry.progress < crate::config::get().heat_warmup {
                     entry.progress += 1;
                 }
-                if entry.progress >= DEFAULT_WARMUP {
-                    entry.progress = DEFAULT_WARMUP;
+                if entry.progress >= crate::config::get().heat_warmup {
+                    entry.progress = crate::config::get().heat_warmup;
                     entry.state = 2;
                 }
             }
@@ -207,7 +207,7 @@ fn draw_tank_at(
     steps: usize,
 ) -> bool {
     let (min, max) = rotate_box(min, max, steps);
-    render::tank(draw, pos, index, TANK_CAPACITY, min, max, 0)
+    render::tank(draw, pos, index, crate::config::get().heat_capacity, min, max, 0)
 }
 
 fn draw_strip(
@@ -265,7 +265,7 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
             } else {
                 anim.end
             };
-            let progress = (anim.progress as f64 / f64::from(DEFAULT_WARMUP)).clamp(0.0, 1.0);
+            let progress = (anim.progress as f64 / f64::from(crate::config::get().heat_warmup)).clamp(0.0, 1.0);
             let p0 = 0.135;
             let p1 = f64::from(anim.middle_count) + 1.855;
             let total = p1 - p0;

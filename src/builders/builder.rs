@@ -280,7 +280,7 @@ fn read_battery(nbt: &Compound) -> MjBattery {
         Some(Tag::Compound(compound)) => long(compound, "stored"),
         _ => 0,
     };
-    MjBattery::with_stored(task::BATTERY_CAPACITY, stored)
+    MjBattery::with_stored(crate::config::get().builder_capacity, stored)
 }
 
 /// Power the saved builder state says was withdrawn from the battery for active (or refund-pending)
@@ -1466,7 +1466,7 @@ fn add_break_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
         &active,
     );
     runtime.break_cursor = cursor;
-    let space = task::MAX_QUEUED_TASKS.saturating_sub(runtime.break_tasks.len());
+    let space = crate::config::get().builder_tasks.saturating_sub(runtime.break_tasks.len());
     for index in found.into_iter().take(space) {
         let Some(pos) = runtime.world_of(index) else { continue };
         if !level.is_loaded(&*host, pos) {
@@ -1496,7 +1496,7 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
         &active,
     );
     runtime.place_cursor = cursor;
-    let space = task::MAX_QUEUED_TASKS.saturating_sub(runtime.place_tasks.len());
+    let space = crate::config::get().builder_tasks.saturating_sub(runtime.place_tasks.len());
     let mut added = 0usize;
     let found_count = found.len();
     let mut skipped = String::new();
@@ -2212,12 +2212,12 @@ fn refresh_display(
 
 fn client_break_tag(host: &dyn ServerHost, level: LevelRef, runtime: &Runtime) -> Tag {
     let mut entries = Vec::new();
-    for task in runtime.break_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+    for task in runtime.break_tasks.iter().take(crate::config::get().builder_tasks) {
         let target = level
             .block_state(host, task.pos)
             .and_then(|world| host.block_states().destroy_speed(world))
             .map_or(0, |hardness| {
-                task::break_target(hardness, 1.0, task::BREAKING_ENERGY_MULTIPLIER)
+                task::break_target(hardness, 1.0, crate::config::get().builder_break)
             });
         let mut item = Compound::new();
         put_position(&mut item, "p", task.pos);
@@ -2230,7 +2230,7 @@ fn client_break_tag(host: &dyn ServerHost, level: LevelRef, runtime: &Runtime) -
 
 fn client_place_tag(runtime: &Runtime) -> Tag {
     let mut entries = Vec::new();
-    for task in runtime.place_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+    for task in runtime.place_tasks.iter().take(crate::config::get().builder_tasks) {
         let mut item = Compound::new();
         put_position(&mut item, "p", task.task.pos);
         put_long(&mut item, "w", task.task.power);
@@ -2707,7 +2707,7 @@ fn tick_builder(
     } else {
         put_flag(nbt, PAUSED, false);
         runtime.ticks = runtime.ticks.saturating_add(1);
-        if runtime.battery.stored() > task::BATTERY_CAPACITY * 2 {
+        if runtime.battery.stored() > crate::config::get().builder_capacity * 2 {
             let _ = runtime.battery.tick_loss();
         }
         if runtime.battery.stored() > 0 && !runtime.done {
@@ -2717,7 +2717,7 @@ fn tick_builder(
             if runtime.orders_ready {
                 runtime.flush_power_refund();
                 if !runtime.recheck.is_empty() {
-                    let take = runtime.recheck.len().min(task::INITIAL_CHECKS_PER_TICK);
+                    let take = runtime.recheck.len().min(crate::config::get().builder_initial);
                     let batch: Vec<usize> = runtime.recheck.drain(..take).collect();
                     for index in &batch {
                         runtime.recheck_set.remove(index);
@@ -2727,9 +2727,9 @@ fn tick_builder(
                     }
                 }
                 let checks = if runtime.unknown > 0 {
-                    task::INITIAL_CHECKS_PER_TICK
+                    crate::config::get().builder_initial
                 } else {
-                    task::CHECKS_PER_TICK
+                    crate::config::get().builder_checks
                 };
                 let order_len = runtime.orders.as_ref().map(|orders| orders.check_order.len()).unwrap_or(0);
                 if order_len > 0 {
@@ -2743,7 +2743,7 @@ fn tick_builder(
                 remove_correct_tasks(runtime);
                 add_break_tasks(host, level, runtime);
                 add_place_tasks(host, level, runtime, items);
-                let max = task::max_work_power(runtime.battery.stored(), task::BATTERY_CAPACITY);
+                let max = task::max_work_power(runtime.battery.stored(), crate::config::get().builder_capacity);
                 if !runtime.break_tasks.is_empty() {
                     let share = max / runtime.break_tasks.len() as i64;
                     let mut done_breaks = Vec::new();
@@ -2755,7 +2755,7 @@ fn tick_builder(
                         let target = {
                             let Some(world) = level.block_state(&*host, task.pos) else { continue };
                             let hardness = host.block_states().destroy_speed(world).unwrap_or(0.0);
-                            task::break_target(hardness, 1.0, task::BREAKING_ENERGY_MULTIPLIER)
+                            task::break_target(hardness, 1.0, crate::config::get().builder_break)
                         };
                         if runtime.break_tasks[index].advance(target, share, |wanted| runtime.battery.extract_between(0, wanted)) {
                             done_breaks.push(index);
@@ -3271,15 +3271,15 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         kind,
         block,
         MachineSpec::new(vec![
-            TankSpec::new("tank1", task::FLUID_TANK_CAPACITY_MB),
-            TankSpec::new("tank2", task::FLUID_TANK_CAPACITY_MB),
-            TankSpec::new("tank3", task::FLUID_TANK_CAPACITY_MB),
-            TankSpec::new("tank4", task::FLUID_TANK_CAPACITY_MB),
+            TankSpec::new("tank1", task::FLUID_TANK_CAPACITY_MB).configured(|| crate::config::get().builder_tank),
+            TankSpec::new("tank2", task::FLUID_TANK_CAPACITY_MB).configured(|| crate::config::get().builder_tank),
+            TankSpec::new("tank3", task::FLUID_TANK_CAPACITY_MB).configured(|| crate::config::get().builder_tank),
+            TankSpec::new("tank4", task::FLUID_TANK_CAPACITY_MB).configured(|| crate::config::get().builder_tank),
         ]),
     );
     let _ = TANK_SPEC.set(spec);
     r.block_capability(&crate::energy::MJ, &block, |_host, at, _state, _| {
-        Some(Box::new(BatteryHandler { at, capacity: task::BATTERY_CAPACITY }) as Box<dyn MjHandler>)
+        Some(Box::new(BatteryHandler { at, capacity: crate::config::get().builder_capacity }) as Box<dyn MjHandler>)
     });
     Ok(())
 }
@@ -3386,7 +3386,7 @@ pub fn debug_charge(host: &mut dyn ServerHost, at: Pos, mj: i64) -> Result<Strin
     let dimension = host.dimension().to_owned();
     let level = host.level(&dimension).ok_or("no level")?;
     let entity = host.block_entity(level, at).ok_or("no builder there")?;
-    let micro = mj.max(0).saturating_mul(1_000_000).min(task::BATTERY_CAPACITY);
+    let micro = mj.max(0).saturating_mul(1_000_000).min(crate::config::get().builder_capacity);
     let data = Compound::from([(
         BATTERY.into(),
         Tag::Compound(Compound::from([("stored".into(), Tag::Long(micro))])),
@@ -3396,7 +3396,7 @@ pub fn debug_charge(host: &mut dyn ServerHost, at: Pos, mj: i64) -> Result<Strin
     if let Ok(mut runtimes) = RUNTIMES.lock()
         && let Some(runtime) = runtimes.get_mut(&(dimension, at))
     {
-        runtime.battery = MjBattery::with_stored(task::BATTERY_CAPACITY, micro);
+        runtime.battery = MjBattery::with_stored(crate::config::get().builder_capacity, micro);
     }
     Ok(format!("charged {micro} microMJ at {at:?}"))
 }

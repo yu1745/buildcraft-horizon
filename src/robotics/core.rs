@@ -131,7 +131,7 @@ pub struct Battery {
 
 impl Default for Battery {
     fn default() -> Self {
-        Self::new(DEFAULT_CAPACITY)
+        Self::new(crate::config::get().robot_capacity)
     }
 }
 
@@ -206,6 +206,29 @@ impl Battery {
         max_receive - self.receive_power(max_receive, execute)
     }
 
+    /// FE 可能小于一个机器人储能单位。与 MJ 充电共用余数，只转移整 FE。
+    pub fn stored_micro(&self) -> i64 {
+        robot_energy_to_micro_mj(self.stored).saturating_add(self.charge_remainder / ENERGY_UNITS_PER_MJ)
+    }
+
+    pub fn insert_fe(&mut self, amount: u32, ratio: i64) -> u32 {
+        let count = i64::from(amount).min(self.requested_micro() / ratio);
+        self.accept_micro(count * ratio, true);
+        count as u32
+    }
+
+    pub fn extract_fe(&mut self, amount: u32, ratio: i64) -> u32 {
+        let micro = self.stored_micro();
+        let count = i64::from(amount).min(micro / ratio);
+        if count > 0 {
+            let left = micro - count * ratio;
+            let unit = MICRO_MJ_PER_MJ / ENERGY_UNITS_PER_MJ;
+            self.stored = left / unit;
+            self.charge_remainder = (left % unit) * ENERGY_UNITS_PER_MJ;
+        }
+        count as u32
+    }
+
     /// `MjBattery.tick`'s legacy overfill loss.
     pub fn tick_loss(&mut self) -> i64 {
         let limit = if self.capacity > i64::MAX / 2 { i64::MAX } else { self.capacity * 2 };
@@ -247,14 +270,14 @@ pub fn robot_energy_to_micro_mj(units: i64) -> i64 {
 
 /// `EntityRobot` damage: `mul` starts at `round(26 * 100)` and each wearable scales it.
 pub fn damage_units(amount: f32, wearables: impl IntoIterator<Item = Wearable>) -> i64 {
-    let mut mul = (DAMAGE_MJ_PER_HIT_POINT * 100.0).round() as i64;
+    let mut mul = (crate::config::get().robot_damage * 100.0).round() as i64;
     for wearable in wearables {
         match wearable {
             Wearable::Armor(defense) => {
                 mul = mul * 2 / (2 + i64::from(defense)).max(2);
             }
             Wearable::Other => {
-                mul = (mul as f32 * UNARMORED_DAMAGE_MULTIPLIER as f32).round() as i64;
+                mul = (mul as f32 * crate::config::get().robot_multiplier as f32).round() as i64;
             }
         }
     }
@@ -376,7 +399,7 @@ pub struct RobotItemData {
 
 impl RobotItemData {
     pub fn new(board: &Board, energy: i32) -> Self {
-        let capacity = DEFAULT_CAPACITY as i32;
+        let capacity = crate::config::get().robot_capacity as i32;
         Self {
             board_id: board.id.to_owned(),
             energy: energy.clamp(0, capacity),
@@ -418,7 +441,7 @@ impl RobotItemData {
         let energy_capacity = if raw_capacity > 0 && raw_capacity <= 100_000_000 {
             raw_capacity
         } else {
-            DEFAULT_CAPACITY as i32
+            crate::config::get().robot_capacity as i32
         };
         let energy = data.int("energy", 0).clamp(0, energy_capacity);
         let robot_key = data.string("robot_key", board.key);
@@ -1188,7 +1211,7 @@ impl Default for RobotView {
         Self {
             board_index: 0,
             energy: 0,
-            capacity: DEFAULT_CAPACITY,
+            capacity: crate::config::get().robot_capacity,
             asleep: false,
             docked: false,
             dock_pos: [0; 3],

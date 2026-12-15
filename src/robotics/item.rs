@@ -8,8 +8,8 @@ use mod_api::*;
 use mod_api::text::TextStyle;
 
 use super::core::{
-    board_by_id, Board, Data, PackedRobot, RobotItemData, StationKey, BOARDS, DEFAULT_CAPACITY,
-    EMPTY_BOARD, MOVE_SPEED, NULL_ROBOT_ID,
+    board_by_id, Board, Data, PackedRobot, RobotItemData, StationKey, BOARDS,
+    EMPTY_BOARD, NULL_ROBOT_ID,
 };
 use super::entity::{self, RobotState};
 use crate::transport::plug::Pipe;
@@ -324,7 +324,7 @@ pub fn place_on_station(
         state.main_station_released_manually = false;
         state.target = None;
         state.stalled_ticks = 0;
-        state.speed = MOVE_SPEED;
+        state.speed = crate::config::get().robot_speed;
         if let Some(saved) = &saved {
             state.item_in_use = saved.item_in_use.clone();
             state.cargo = saved.cargo.clone();
@@ -392,7 +392,7 @@ pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativ
         if let Some(stack) = create_stack(&*host, board.key, 0, None) {
             event.items.push(stack);
         }
-        if let Some(stack) = create_stack(&*host, board.key, DEFAULT_CAPACITY, None) {
+        if let Some(stack) = create_stack(&*host, board.key, crate::config::get().robot_capacity, None) {
             event.items.push(stack);
         }
     }

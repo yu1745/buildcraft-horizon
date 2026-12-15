@@ -412,3 +412,7 @@ fn clip_finds_where_a_ray_enters_a_box() {
     assert_eq!(volume::clip([0.5, 0.5, 0.5], [2.0, 0.5, 0.5], bounds), Some([0.5, 0.5, 0.5]),
                "a start inside is no enter point");
 }
+
+#[allow(dead_code)]
+#[path = "config_runtime.rs"]
+mod config;

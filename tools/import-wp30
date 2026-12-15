@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""按项目钉住的 BCCE 版本追加语言。三个 Screen 均用原版 widget/button 和 fill，无独立模组图集。"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("--output", type=Path, default=root)
+args = parser.parse_args()
+source = Path(subprocess.check_output(["python3", "-B", root / "tools/bcce_source.py"], text=True).strip())
+local = root / ".build-localizations"
+commit = (root.parent / "ui-baseline/bcce/localizations-commit.txt").read_text().strip()
+if not (local / ".git").exists():
+    subprocess.run(["git", "init", "-q", local], check=True)
+if subprocess.run(["git", "-C", local, "cat-file", "-e", commit], stderr=subprocess.DEVNULL).returncode:
+    subprocess.run(["git", "-C", local, "fetch", "-q", "--depth=1",
+                    "https://github.com/BCCE-team/Localizations.git", commit], check=True)
+for locale in ("en_us", "zh_cn"):
+    path = Path(f"buildcraft/lang/{locale}.json")
+    source_text = ((source / "src/main/resources/assets" / path).read_text() if locale == "en_us" else
+                   subprocess.check_output(["git", "-C", local, "show", f"{commit}:{path}"], text=True))
+    dest = args.output / "assets" / path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads(dest.read_text()) if dest.exists() else {}
+    for key, value in json.loads(source_text).items():
+        if key.startswith(("config.buildcraft", "gui.buildcraft.configuration.", "gui.buildcraftlib.update.",
+                           "key.buildcraft.open_configuration", "buildcraft.mj.", "buildcraft.fluid.", "buildcraft.value.hidden")):
+            data.setdefault(key, value)
+    data["gui.buildcraft.configuration.offline"] = (
+        "离线模式，未找到可显示的本地更新。" if locale == "zh_cn" else "Offline. No local update available.")
+    dest.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
