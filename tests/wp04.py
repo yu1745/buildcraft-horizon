@@ -402,15 +402,34 @@ class Checks:
         self.that(name, state["on"] == int(expected), detail or state)
 
 
+# WP13's pluggable statements (PluggableTimer, PluggableLightSensor, PluggablePulsar, the stripes
+# pipe's ActionPipeDirection).
+LATER_STATEMENTS = [
+    "buildcraft:timer_short", "buildcraft:timer_medium", "buildcraft:timer_long",
+    "buildcraft:light_dark", "buildcraft:light_bright",
+    "buildcraft:pulsar.constant", "buildcraft:pulsar.single",
+    "buildcraft:pipe.dir.down", "buildcraft:pipe.dir.up", "buildcraft:pipe.dir.north",
+    "buildcraft:pipe.dir.south", "buildcraft:pipe.dir.west", "buildcraft:pipe.dir.east",
+]
+
+
 def registry(game, checks):
     line = game.bc("statement", "list")
     found = {}
     for body in re.findall(r"(\S+?)\[([TA]);(\d+)-(\d+)\]", line):
         found[body[0]] = (body[1], int(body[2]), int(body[3]))
+    # Later packages register their own statements into the same registry (each checked by its own
+    # suite); they must be exactly the ones listed here, and the 30 core ones keep BCCE's order.
+    core = [key for key in found if key in EXPECTED]
+    extra = sorted(set(found) - set(EXPECTED))
     checks.that("registry: the core set is the 30 BCCE statements in BCCE order",
-                list(found) == list(EXPECTED), {"found": len(found), "line": line[:500]})
+                core == list(EXPECTED), {"found": len(found), "line": line[:500]})
+    checks.that("registry: statements beyond the core are exactly the later packages' own",
+                extra == sorted(LATER_STATEMENTS), {"unexpected": sorted(set(extra) - set(LATER_STATEMENTS)),
+                                                    "missing": sorted(set(LATER_STATEMENTS) - set(extra))})
     checks.that("registry: every class, minimum and maximum parameter count matches",
-                found == EXPECTED, {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
+                all(found.get(key) == want for key, want in EXPECTED.items()),
+                {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
     english = json.loads((ROOT / "assets/buildcraft/lang/en_us.json").read_text())
     chinese = json.loads((ROOT / "assets/buildcraft/lang/zh_cn.json").read_text())
     icons = {
@@ -453,9 +472,10 @@ def registry(game, checks):
     checks.that("registry: every statement has its imported BCCE icon", not missing, missing)
     # The registry's description keys are checked against the files by the host test; here the
     # import's own count and a sample are what the game sees.
-    checks.that("registry: gate names exist in English and Chinese (109 keys, both files)",
-                sum(key.startswith("gate.") for key in english) == 109
-                and sum(key.startswith("gate.") for key in chinese) == 109
+    # 109 from this package's import, 9 more from WP13 (three timers, six pipe-direction actions).
+    checks.that("registry: gate names exist in English and Chinese (118 keys, both files)",
+                sum(key.startswith("gate.") for key in english) == 118
+                and sum(key.startswith("gate.") for key in chinese) == 118
                 and english.get("gate.trigger.true") == "Always On"
                 and chinese.get("gate.trigger.true") == "始终开启",
                 (english.get("gate.trigger.true"), chinese.get("gate.trigger.true")))
