@@ -618,8 +618,13 @@ def run_machines(g, ticks, ready):
 
 def wait_output(g, pos, slot, item, ticks):
     def ready():
-        stack = g.slots(pos)[slot] or {}
-        return stack.get('item') == item and stack.get('count') == 1
+        # 原版 container 对模组菜单仅返回非空栈。按服务端能力的真实槽号取出。
+        data = g.bc('inv', 'dump', *pos)
+        raw = data.split(f' {slot}:', 1)[1]
+        if not raw.startswith('{'):
+            return False
+        stack, _ = json.JSONDecoder().raw_decode(raw)
+        return stack.get('id') == item and stack.get('count') == 1
     run_machines(g, ticks, ready)
     check('加工完成 ' + item, ready(), [g.slots(pos), g.bc('silicon', 'state', *pos)])
 
@@ -1059,6 +1064,88 @@ def perf(g, only=None):
         raise AssertionError(errors)
 
 
+def awards(g):
+    import wp08
+    g.new_world('wp32-awards')
+    g.command('gamemode survival')
+    g.wait(5)
+    prefix = 'buildcrafttransport:'
+    oil = 'buildcraftenergy:oil'
+    results = {}
+
+    def expect(ident, expected=True):
+        text = '\n'.join(g.command('bc advancement'))
+        found = '"' + ident + '"' in text
+        results[ident] = found
+        check(('已触发 ' if expected else '尚未触发 ') + ident, found == expected, text)
+
+    # 先看水平边界外一格，再进到 12 格内。最后本人进入油中。
+    g.stand(0.5, Y, 0.5)
+    g.raw('fill', 12, Y, -1, 14, Y, 1, 'minecraft:stone')
+    g.set(13, Y, 0, oil)
+    g.set(13, Y+1, 0, 'minecraft:stone')
+    g.wait(210)
+    expect('buildcraftenergy:fine_riches', False)
+    g.stand(1.5, Y, .5)
+    g.wait(210)
+    expect('buildcraftenergy:fine_riches')
+    expect('buildcraftenergy:sticky_dipping', False)
+    g.set(13, Y+1, 0, 'minecraft:air')
+    g.stand(13.5, Y, .5)
+    g.wait(5)
+    expect('buildcraftenergy:sticky_dipping')
+
+    for item, name in [('buildcraftcore:list', 'list'), ('buildcraftlib:guide', 'guide')]:
+        g.give(item)
+        held(g, item)
+        g.raw('look', 0, -60)
+        g.click()
+        g.wait(5)
+        expect('buildcraftcore:' + name)
+        g.raw('key', 'escape', 'tap')
+        g.wait(4)
+    g.command('clear')
+    g.wait(4)
+    diamond = prefix + 'diamond_item'
+    g.give(diamond)
+    pos = (5, Y, 6)
+    place(g, pos, diamond, 'kind=diamond_item')
+    g.give('minecraft:iron_ingot')
+    g.stand(5.5, Y, 8.5)
+    point(g, pos, (5.5, Y+.5, 6.5))
+    g.click()
+    g.wait(5)
+    src, _ = base.slot_with_item(g, 'minecraft:iron_ingot')
+    base.click_widget(g, src)
+    for i in range(7):
+        base.click_at(g, 232+16+i*18, 67+26)
+        if i == 5:
+            expect(prefix + 'too_many_pipe_filters', False)
+    g.shot('filters.png')
+    expect(prefix + 'too_many_pipe_filters')
+    base.click_widget(g, src)
+    base.close_menu(g)
+    g.command('clear')
+    g.wait(4)
+    pos = (12, Y, 4)
+    g.set(*pos, STONE_PIPE)
+    g.give(wp08.RED_WIRE, 3)
+    for i, z in enumerate((.7, .3)):
+        g.stand(12.9, Y, 7.5 if i == 0 else 1.5)
+        held(g, wp08.RED_WIRE)
+        point(g, pos, wp08.top_point(pos, .7, z))
+        g.click()
+        g.wait(6)
+        expect(prefix + 'logic_transportation', i == 1)
+    definition = ROOT/'data/buildcrafttransport/advancement/colorful_electricial.json'
+    items = json.loads(definition.read_text())['criteria']['has_all_wire_colors']['conditions']['items']
+    for row in items:
+        if row['items'] != wp08.RED_WIRE:
+            g.give(row['items'], select=False)
+    expect(prefix + 'colorful_electricial')
+    check('七项新增进度全部完成', len(results) == 7 and all(results.values()), results)
+
+
 def quarry_profile(g):
     import wp22
     target = E / 'quarry_profile'
@@ -1087,7 +1174,7 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'awards': awards, 'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board', 'chips') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
