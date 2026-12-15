@@ -55,3 +55,35 @@ impl Destination for Receiver<'_> {
         0
     }
 }
+
+/// 供 WP28 的请求器注册。返回邻接机器当前最高优先级请求及实际所需堆数。
+/// 数量放在 ItemStack.count 中，回调只查询，交付仍走库存事务。
+pub type Provider = fn(&mut dyn ServerHost, LevelRef, Pos) -> Option<(i32, ItemStack)>;
+static PROVIDERS: std::sync::Mutex<Vec<Provider>> = std::sync::Mutex::new(Vec::new());
+pub fn register_provider(provider: Provider) {
+    let mut list = PROVIDERS.lock().unwrap();
+    if !list.iter().any(|&p| std::ptr::fn_addr_eq(p, provider)) {
+        list.push(provider);
+    }
+}
+pub fn machine(h: &mut dyn ServerHost, l: LevelRef, pos: Pos) -> Option<(Pos, ItemStack)> {
+    let providers = PROVIDERS.lock().unwrap().clone();
+    if providers.is_empty() {
+        return None;
+    }
+    let mut best = None;
+    for d in crate::util::NORMAL {
+        let p = std::array::from_fn(|i| pos[i] + d[i]);
+        if !l.is_loaded(&*h, p) {
+            continue;
+        }
+        for provider in &providers {
+            if let Some((priority, stack)) = provider(h, l, p)
+                && best.as_ref().is_none_or(|(v, _, _)| priority > *v)
+            {
+                best = Some((priority, p, stack));
+            }
+        }
+    }
+    best.map(|(_, p, s)| (p, s))
+}

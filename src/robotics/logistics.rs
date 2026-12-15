@@ -24,8 +24,10 @@ pub const WORK: &str = "buildcraft:robot.work_filter";
 pub const AREA: &str = "buildcraft:robot.work_in_area";
 pub const LOAD_AREA: &str = "buildcraft:robot.load_unload_area";
 pub const GOTO: &str = "buildcraft:robot.goto_station";
-const OPS: [&str; 12] = [
+pub const MACHINE: &str = "buildcraft:station.provide_machine_request";
+const OPS: [&str; 13] = [
     PROVIDE, ACCEPT, FILL, DRAIN, REQUEST, TOOL, FORBID, FORCE, WORK, AREA, LOAD_AREA, GOTO,
+    MACHINE,
 ];
 
 #[derive(Default)]
@@ -175,9 +177,17 @@ pub fn transfer(
     } else {
         (Filters::default(), Filters::default())
     };
+    let machine = if delivery && !load && signal(dim, now as i64, pos, MACHINE).is_some() {
+        let Some((p, _)) = super::requests::machine(h, l, pos) else {
+            return;
+        };
+        Some(p)
+    } else {
+        None
+    };
     for (side, d) in NORMAL.into_iter().enumerate() {
         let other = std::array::from_fn(|i| pos[i] + d[i]);
-        if !l.is_loaded(&*h, other) {
+        if machine.is_some_and(|p| p != other) || !l.is_loaded(&*h, other) {
             continue;
         }
         let face = Some(Direction::ALL[side ^ 1]);
@@ -323,4 +333,23 @@ pub fn area(h: &dyn Host, dim: &str, now: i64, p: Pos, loading: bool) -> Option<
     (0..3)
         .all(|i| lo[i] <= hi[i] && lo[i].abs_diff(hi[i]) < 256)
         .then_some([lo, hi])
+}
+
+pub fn point(h: &dyn Host, args: &[StackParam]) -> Option<super::core::StationKey> {
+    use crate::core::{data, map_location};
+    let f = args.first()?;
+    if f.id() != Some("buildcraftcore:map_location") {
+        return None;
+    }
+    let item = stack_of_shared(h, f)?;
+    if map_location::kind(&item) != map_location::Kind::Spot {
+        return None;
+    }
+    let n = data::custom_data(&item);
+    let pos = ["x", "y", "z"].map(|k| data::int(&n, k));
+    let side = match n.get(&"side".into()) {
+        Some(Tag::Byte(v)) if (0..6).contains(v) => *v,
+        _ => 1,
+    };
+    Some(super::core::StationKey { pos, side })
 }

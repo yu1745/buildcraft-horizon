@@ -544,14 +544,31 @@ pub fn tick(
     }
     let l = h.level(dim)?;
     let now = l.game_time(&*h)? as i64;
-    let station = super::charging::destination(h, l, dim, s, now, dirty)?;
-    let docked = s.current_station == Some(station);
+    let mut station = super::charging::destination(h, l, dim, s, now, dirty)?;
+    let mut docked = s.current_station == Some(station);
     let carrier = matches!(board, "carrier" | "delivery" | "fluid_carrier");
     let fluid = board == "fluid_carrier";
     let delivery = board == "delivery";
     if s.charger.is_none()
-        && super::logistics::signal(dim, now, station.pos, super::logistics::GOTO).is_some()
+        && let Some(args) = super::logistics::signal(dim, now, station.pos, super::logistics::GOTO)
     {
+        if let Some(key) = super::logistics::point(h, &args)
+            && key != station
+            && l.is_loaded(&*h, key.pos)
+            && super::entity::station_owner(dim, key).is_some()
+            && !super::logistics::forbidden(h, dim, now, key.pos, s)
+            && super::entity::with_book_in(h, dim, |b| b.take_as_main(key, s.robot_id))
+        {
+            s.linked_station = Some(key);
+            s.last_main_station = Some(key);
+            s.current_station = None;
+            s.target = None;
+            s.asleep = false;
+            station = key;
+            docked = false;
+            forget(dim, id);
+            *dirty = true;
+        }
         if docked {
             return None;
         }

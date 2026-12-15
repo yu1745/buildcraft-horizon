@@ -3,7 +3,7 @@ use crate::statement::core::*;
 use crate::transport::plug::Fittings;
 use mod_api::ServerHost;
 struct Robot(&'static str, &'static str, &'static str);
-static ALL: [&dyn Statement; 17] = [
+static ALL: [&dyn Statement; 18] = [
     &Robot(
         "buildcraft:robot.in.station",
         "gate.trigger.robot.inStation",
@@ -89,6 +89,11 @@ static ALL: [&dyn Statement; 17] = [
         "gate.action.robot.gotoStation",
         "buildcraftrobotics:triggers/action_robot_goto_station",
     ),
+    &Robot(
+        MACHINE,
+        "gate.action.station.machineRequest",
+        "buildcraftrobotics:triggers/action_station_machine_request",
+    ),
 ];
 pub fn register() {
     for s in ALL {
@@ -146,13 +151,14 @@ impl Statement for Robot {
             WORK => &ALL[13..14],
             AREA | LOAD_AREA => &ALL[14..16],
             GOTO => &ALL[16..17],
+            MACHINE => &ALL[17..18],
             _ => &ALL[2..4],
         }
     }
     fn min_parameters(&self) -> usize {
         usize::from(
             self.class() == StatementClass::Action
-                && !matches!(self.0, GOTO | "buildcraft:robot.wakeup"),
+                && !matches!(self.0, MACHINE | GOTO | "buildcraft:robot.wakeup"),
         )
     }
     fn max_parameters(&self) -> usize {
@@ -197,6 +203,20 @@ pub fn evaluate(
     else {
         return false;
     };
+    if op == MACHINE {
+        let Some(l) = host.level(dim) else {
+            return false;
+        };
+        let Some(now) = l.game_time(&*host) else {
+            return false;
+        };
+        let Some((_, item)) = super::requests::machine(host, l, pos) else {
+            return false;
+        };
+        let param = Parameter::StackExact(crate::statement::host::stack_param(&*host, &item));
+        publish(dim, pos, now as i64, MACHINE, &[]);
+        return publish(dim, pos, now as i64, REQUEST, &[Some(param)]);
+    }
     if op.starts_with("buildcraft:station.") || matches!(op, TOOL | WORK | AREA | LOAD_AREA | GOTO)
     {
         return host
