@@ -376,7 +376,7 @@ class SurvivalGame(base.Game):
         assert math.dist(actual, [x, y, z]) < .6, actual
 
 
-def chain(g, start_at_oil=False):
+def chain(g, start_at_oil=False, start_at_board=False):
     import wp22
     base.EVIDENCE = E / 'chain'
     g.raw('open', 'Wp32-chain-' + str(os.getpid()), 0, 'survival', timeout=120)
@@ -389,6 +389,8 @@ def chain(g, start_at_oil=False):
     g.raw('fill', -16, Y, -16, 40, Y + 8, 40, 'minecraft:air')
     g.raw('select', 1)
     g.set(*TABLE, 'minecraft:crafting_table')
+    if start_at_board:
+        return board_job(g, fixture=True)
     if start_at_oil:
         return refinery(g)
     for item in (STIRLING, WOOD, STONE):
@@ -543,6 +545,145 @@ def refinery(g):
     rule = g.bc('gate', *p, 'south')
     check('安装一扇砖门', count(g, GATE) == 0 and 'plug=true' in g.block(*p) and rule.startswith('clay_brick_and_no_modifier '), rule)
     g.shot('gate.png')
+
+
+BOARD = 'buildcraftrobotics:redstone_board'
+ROBOT = 'buildcraftrobotics:robot'
+PROGRAM = 'buildcraftsilicon:programming_table'
+INTEGRATE = 'buildcraftsilicon:integration_table'
+LASER = 'buildcraftsilicon:laser'
+POWER = 'buildcrafttransport:wood_power'
+
+
+def machine_input(g, item, dst):
+    import wp28
+    source = wp28.find(g, item)
+    check('入槽数量 ' + item, source['stack']['count'] == 1, source)
+    wp28.click(g, source)
+    base.click_widget(g, 'slot-' + str(dst))
+    stack = g.ui()['slot-' + str(dst)].get('stack') or {}
+    check('机器收到 ' + item, stack.get('item') == item and stack['count'] == 1, stack)
+
+
+def machine_output(g, src, item):
+    widget = 'slot-' + str(src)
+    stack = g.ui()[widget].get('stack') or {}
+    check('机器产出 ' + item, stack.get('item') == item and stack['count'] == 1, stack)
+    g.raw('key', 'shift', 'down')
+    base.click_widget(g, widget)
+    g.raw('key', 'shift', 'up')
+    check('实际取出 ' + item, not g.ui()[widget].get('stack'), g.ui()[widget])
+    base.close_menu(g)
+    check('背包收到 ' + item, count(g, item) == 1, g.raw('inventory')['counts'])
+
+
+def work_ticks(g, ticks):
+    import wp18
+    wp18.sprint(g, ticks)
+    g.wait(5)
+
+
+def board_job(g, fixture=False):
+    import wp26 as r
+    import wp28 as z
+    import wp22
+    base.EVIDENCE = E / 'chain'
+    programmer, integration = (16, Y, 10), (17, Y, 10)
+    planner, station = (4, Y, 19), (1, Y, 18)
+    ray, engine = (17, Y, 7), (17, Y, 6)
+    if fixture:
+        # 专项只检查装板后的流程，正式 chain 必须逐件合成。
+        for item in (PROGRAM, INTEGRATE, ROBOT, r.STATION_ITEM, z.PLAN, LASER, POWER, BOARD, z.MAP):
+            g.give(item, select=False)
+        g.give(STIRLING, 2, select=False)
+        place(g, ray, LASER, 'facing=south')
+        place(g, engine, STIRLING, 'facing=south', -1)
+        coal(g, engine, 8)
+    else:
+        for item in (PROGRAM, INTEGRATE, ROBOT, r.STATION_ITEM, z.PLAN, POWER, BOARD, z.MAP, STIRLING):
+            craft(g, item)
+    for pos, item in [(programmer, PROGRAM), (integration, INTEGRATE), (planner, z.PLAN)]:
+        place(g, pos, item, item)
+    use_face(g, programmer, BOARD, 'south')
+    machine_input(g, BOARD, 300)
+    # 按能耗、键名排序的编程台第十个选项是伐木板。
+    x, y, _, _ = g.ui()['slot-300']['bounds']
+    base.click_at(g, x + 43 + 3*18, y + 18 + 8)
+    state = g.bc('silicon', 'state', *programmer)
+    check('伐木板编程需求 3200 MJ', 'recipe=lumberjack' in state and 'target=3200000000' in state, state)
+    g.shot('program.png')
+    base.close_menu(g)
+    g.set(17, Y, 5, 'minecraft:redstone_block')
+    work_ticks(g, 3450)
+    use_face(g, programmer, ROBOT, 'south')
+    machine_output(g, 301, BOARD)
+    use_face(g, integration, ROBOT, 'south')
+    machine_input(g, ROBOT, 300)
+    machine_input(g, BOARD, 304)
+    state = g.bc('silicon', 'state', *integration)
+    check('机器人装板需求 5000 MJ', 'target=5000000000' in state, state)
+    base.close_menu(g)
+    work_ticks(g, 5300)
+    use_face(g, integration, z.MAP, 'south')
+    g.shot('integrated.png')
+    machine_output(g, 309, ROBOT)
+    select(g, ROBOT)
+    hand = r.held_item(g)
+    check('伐木机器人初始电量', hand.get('board') == 'lumberjack' and hand.get('energy') == '20000', hand)
+
+    use_face(g, planner, z.MAP, 'south')
+    z.drag(g, (5, 4), (9, 6))
+    zones = z.zones(g, 1, planner)
+    check('规划器选中十五格', zones == {0: {(x, zz) for x in range(5, 10) for zz in range(20, 23)}}, str(zones))
+    machine_input(g, z.MAP, 300)
+    g.wait(122)
+    g.shot('zone.png')
+    machine_output(g, 301, z.MAP)
+    select(g, z.MAP)
+    result = g.bc('map')
+    check('制成区域地图', 'zone' in result, result)
+    place(g, station, POWER, 'kind=wood_power')
+    motor = (1, Y, 17)
+    place(g, motor, STIRLING, 'facing=south', -1)
+    coal(g, motor, 1)
+    chest = (0, Y, 18)
+    g.set(*chest, 'minecraft:chest')
+    g.raw('container', *chest, 'minecraft:iron_axe', 1)
+    for item in (r.STATION_ITEM, ROBOT, z.MAP):
+        g.stand(3.5, Y, 18.5)
+        select(g, item)
+        point(g, station, r.station_click_point(station) if item != z.MAP else (1.5, Y+.5, 18.5))
+        g.click()
+        g.wait(5)
+        if item == r.STATION_ITEM:
+            status = r.station_info(g, station)
+            check('安装停靠站', not count(g, item) and status['state'] == 'available', status)
+        if item == ROBOT:
+            robots_here = r.robot_list(g)
+            check('停靠一台伐木机器人', not count(g, item) and len(robots_here) == 1 and
+                  robots_here[0]['board'] == 'lumberjack' and robots_here[0]['dock'] != 'none', robots_here)
+            rid = int(robots_here[0]['id'])
+    job = z.ai(g, rid)
+    check('站点写入工作范围', job.get('area') == f'5,{Y-7},20:9,{Y+9},22', job)
+    g.set(1, Y, 16, 'minecraft:redstone_block')
+    for _ in range(90):
+        g.wait(10)
+        unit = r.robot_by_id(g, rid)
+        if unit['energy'] > 25000:
+            break
+    check('动力管和站点充电', unit['energy'] > 25000, unit)
+    outside, inside = (3, Y+1, 19), (8, Y+1, 21)
+    log = 'minecraft:oak_log'
+    for pos in (outside, inside):
+        g.set(*pos, log)
+    for _ in range(100):
+        g.wait(4)
+        contents = wp22.counts(g, chest)
+        if contents.get(log):
+            break
+    check('区外原木保留，区内砍伐并交货一件', g.block(*outside).startswith(log) and
+          g.block(*inside) == 'minecraft:air' and contents.get(log) == 1, [contents, z.ai(g, rid)])
+    g.shot('job.png')
 
 
 class Strict:
@@ -811,8 +952,8 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
-        target = base.EVIDENCE = E / ('chain' if part == 'refinery' else part)
+        action = {'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
@@ -825,7 +966,9 @@ def main():
                 g = (SurvivalGame if action == chain else base.Game)(args.task, log)
             try:
                 g.start()
-                if part == 'refinery':
+                if part == 'board':
+                    chain(g, start_at_board=True)
+                elif part == 'refinery':
                     chain(g, start_at_oil=True)
                 elif action == perf and args.scenes:
                     perf(g, args.scenes.split(','))
