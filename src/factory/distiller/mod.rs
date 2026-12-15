@@ -249,6 +249,7 @@ pub fn debug_set_energy(host: &mut dyn ServerHost, pos: Pos, micro: i64) -> Opti
     let mut state = load_state(host, pos);
     state.battery = micro.clamp(0, BATTERY_CAPACITY);
     save_state(host, pos, &state);
+    wake(host.dimension(), pos);
     Some(())
 }
 
@@ -310,8 +311,7 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
 }
 
 /// One server tick of `TileDistiller_BC8.update`.
-fn tick_one(host: &mut dyn ServerHost, pos: Pos) {
-    let set = recipe_host::recipes(host);
+fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i64) -> bool {
     let stored = store::TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
     let input = tank_view(stored_stack(&stored, "in"));
     let gas = tank_view(stored_stack(&stored, "gasOut"));
@@ -399,28 +399,18 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos) {
         });
     }
 
-    let time = host.level(&host.dimension()).and_then(|level| level.game_time(host)).unwrap_or(0);
     let core_changed = previous.battery != state.battery
         || previous.distill_power != state.distill_power
         || previous.recipe_key != state.recipe_key
         || previous.pending_refund != state.pending_refund;
     let average_changed = previous.average != state.average;
-    if core_changed || (average_changed && (time % 20 == 0 || state.average.average_long() == 0)) {
+    if core_changed || (average_changed && !previous.average.is_empty()) {
         save_state(host, pos, &state);
     }
 
     update_visible(host, pos, visible_of(&state, &result), time);
 
-    let told = crate::fluid::store::TOLD.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
-    let changed = lock(&LAST_TOLD)
-        .insert((host.dimension().to_owned(), pos), told.clone())
-        .is_some_and(|old| old != told);
-    if changed && !result.active {
-        let dimension = host.dimension();
-        if let Some(level) = host.level(&dimension) {
-            crate::factory::bump_visual(host, level, pos);
-        }
-    }
+    result.active || core_changed || !state.average.is_empty()
 }
 
 fn has_work_now(host: &mut dyn ServerHost, pos: Pos) -> bool {
@@ -471,6 +461,7 @@ impl MjHandler for DistillerMji {
         if accepted > 0 {
             state.battery += accepted;
             save_state(host, self.pos, &state);
+            wake(host.dimension(), self.pos);
         }
         accepted
     }
@@ -645,38 +636,49 @@ fn provider(host: &mut dyn ServerHost, at: BlockSide) -> Option<Box<dyn Resource
 static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
-static LAST_TOLD: LazyLock<Mutex<BTreeMap<(String, Pos), store::Stored>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static SLEEPING: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(crate) fn wake(dimension: &str, pos: Pos) {
+    if let Some(set) = lock(&SLEEPING).get_mut(dimension) {
+        set.remove(&pos);
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn loaded_add(dimension: &str, pos: Pos) {
+    wake(dimension, pos);
     lock(&LOADED).entry(dimension.to_owned()).or_default().insert(pos);
 }
 
 fn loaded_remove(dimension: &str, pos: Pos) {
     lock(&LOADED).entry(dimension.to_owned()).or_default().remove(&pos);
-    lock(&LAST_TOLD).remove(&(dimension.to_owned(), pos));
+    wake(dimension, pos);
 }
 
 /// `Hooks::level_tick_post`.
-pub fn tick(host: &mut dyn ServerHost, _level: LevelRef, name: &str) {
+pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let positions: Vec<Pos> = {
-        let mut all = lock(&LOADED);
-        match all.get_mut(name) {
-            Some(set) if !set.is_empty() => set.iter().copied().collect(),
-            _ => return,
-        }
+        let all = lock(&LOADED);
+        let Some(set) = all.get(name) else { return };
+        let mut sleeping = lock(&SLEEPING);
+        set.difference(sleeping.entry(name.to_owned()).or_default()).copied().collect()
     };
+    if positions.is_empty() {
+        return;
+    }
+    let time = level.game_time(host).unwrap_or(0);
+    let recipes = recipe_host::recipes(host);
     for pos in positions {
-        let dimension = host.dimension();
-        let Some(level) = host.level(&dimension) else { return };
         if level.block(&*host, pos) != Some(block()) {
             loaded_remove(name, pos);
             continue;
         }
-        tick_one(host, pos);
+        if !tick_one(host, pos, &recipes, time) {
+            lock(&SLEEPING).entry(name.to_owned()).or_default().insert(pos);
+        }
     }
 }
 
@@ -695,9 +697,9 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(set) = lock(&LOADED).get_mut(dimension) {
         set.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
-    lock(&LAST_TOLD).retain(|(name, pos), _| {
-        name != dimension || (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1])
-    });
+    if let Some(set) = lock(&SLEEPING).get_mut(dimension) {
+        set.retain(|pos| [pos[0] >> 4, pos[2] >> 4] != chunk);
+    }
     *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
 }
 
@@ -717,11 +719,11 @@ pub fn unloaded(dimension: Option<&str>) {
     match dimension {
         Some(name) => {
             all.remove(name);
-            lock(&LAST_TOLD).retain(|(known, _), _| known != name);
+            lock(&SLEEPING).remove(name);
         }
         None => {
             all.clear();
-            lock(&LAST_TOLD).clear();
+            lock(&SLEEPING).clear();
         }
     }
     drop(all);

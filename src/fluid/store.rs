@@ -462,6 +462,8 @@ fn level_of(host: &dyn ServerHost) -> String {
 
 /// The tanks of the machine at `pos` changed: its clients have to be told.
 fn dirty(host: &dyn ServerHost, pos: Pos) {
+    crate::factory::distiller::wake(host.dimension(), pos);
+    crate::factory::heat_exchange::wake(host.dimension(), pos);
     lock(&DUE).dirty.insert((level_of(host), pos));
 }
 
@@ -472,7 +474,13 @@ fn tell(host: &mut dyn ServerHost, pos: Pos) {
     if told == stored {
         return;
     }
-    let _ = TOLD.set(host, holder(pos), stored);
+    if TOLD.set(host, holder(pos), stored).is_ok()
+        && let Some(level) = host.level(host.dimension())
+        && let Some(block) = level.block(host, pos)
+        && (block == crate::factory::distiller::block() || block == crate::factory::heat_exchange::block())
+    {
+        crate::factory::bump_visual(host, level, pos);
+    }
 }
 
 /// Read the attachment of the machine at `pos` into what the clients are told. A machine calls it

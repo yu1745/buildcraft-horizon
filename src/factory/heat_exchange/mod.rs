@@ -453,7 +453,21 @@ static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(
 static PENDING: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
-static LAST_TOLD: LazyLock<Mutex<BTreeMap<(String, Pos), Stored>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+#[derive(Default)]
+struct Controllers {
+    endpoints: BTreeMap<Pos, Pos>,
+    active: BTreeSet<Pos>,
+}
+
+static CONTROLLERS: LazyLock<Mutex<BTreeMap<String, Controllers>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(crate) fn wake(dimension: &str, pos: Pos) {
+    if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension)
+        && let Some(start) = controllers.endpoints.get(&pos)
+    {
+        controllers.active.insert(*start);
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -465,7 +479,10 @@ fn loaded_add(dimension: &str, pos: Pos) {
 
 fn loaded_remove(dimension: &str, pos: Pos) {
     lock(&LOADED).entry(dimension.to_owned()).or_default().remove(&pos);
-    lock(&LAST_TOLD).remove(&(dimension.to_owned(), pos));
+    if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension) {
+        controllers.endpoints.retain(|at, start| *at != pos && *start != pos);
+        controllers.active.remove(&pos);
+    }
 }
 
 pub fn enqueue(dimension: &str, pos: Pos) {
@@ -574,6 +591,14 @@ fn can_accept_input(host: &mut dyn ServerHost, kind: SectionKind, tank: usize, f
 }
 
 fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
+    {
+        let mut all = lock(&CONTROLLERS);
+        let controllers = all.entry(host.dimension().to_owned()).or_default();
+        for at in chain {
+            controllers.endpoints.remove(at);
+            controllers.active.remove(at);
+        }
+    }
     let states: Vec<TileState> = chain.iter().map(|pos| load_state(host, *pos)).collect();
     let kinds: Vec<Option<SectionKind>> = states.iter().map(TileState::kind).collect();
     match logic::plan_structure(&kinds) {
@@ -647,6 +672,13 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
             }
             let start_pos = chain[start_dest];
             let end_pos = chain[end_dest];
+            {
+                let mut all = lock(&CONTROLLERS);
+                let controllers = all.entry(host.dimension().to_owned()).or_default();
+                controllers.endpoints.insert(start_pos, start_pos);
+                controllers.endpoints.insert(end_pos, start_pos);
+                controllers.active.insert(start_pos);
+            }
             let moved = host
                 .transaction(|host, _| -> Result<(), ()> {
                     for pos in chain {
@@ -779,14 +811,10 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         }
     }
 
-    let loaded: Vec<Pos> = {
-        let mut all = lock(&LOADED);
-        match all.get_mut(name) {
-            Some(set) if !set.is_empty() => set.iter().copied().collect(),
-            _ => return,
-        }
-    };
-    for pos in loaded {
+    let active = lock(&CONTROLLERS).get_mut(name)
+        .map(|controllers| std::mem::take(&mut controllers.active))
+        .unwrap_or_default();
+    for pos in active {
         let Some(state) = level.block_state(&*host, pos) else {
             loaded_remove(name, pos);
             continue;
@@ -796,8 +824,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             continue;
         }
         let tile_state = load_state(host, pos);
-        if tile_state.kind() == Some(SectionKind::Start) {
-            tick_start(host, level, pos, tile_state);
+        if tile_state.kind() == Some(SectionKind::Start) && tick_start(host, level, pos, tile_state) {
+            wake(name, pos);
         }
     }
     update_open_menus(host, level, name);
@@ -851,9 +879,10 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(set) = lock(&PENDING).get_mut(dimension) {
         set.retain(|pos| !inside(pos));
     }
-    lock(&LAST_TOLD).retain(|(name, pos), _| {
-        name != dimension || (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1])
-    });
+    if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension) {
+        controllers.endpoints.retain(|at, start| !inside(at) && !inside(start));
+        controllers.active.retain(|pos| !inside(pos));
+    }
     *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
     render::forget_chunk(chunk);
 }
@@ -865,12 +894,12 @@ pub fn unloaded(dimension: Option<&str>) {
         Some(name) => {
             loaded.remove(name);
             pending.remove(name);
-            lock(&LAST_TOLD).retain(|(known, _), _| known != name);
+            lock(&CONTROLLERS).remove(name);
         }
         None => {
             loaded.clear();
             pending.clear();
-            lock(&LAST_TOLD).clear();
+            lock(&CONTROLLERS).clear();
         }
     }
     drop(loaded);
@@ -1001,6 +1030,7 @@ pub fn debug_set_progress(host: &mut dyn ServerHost, pos: Pos, progress: i32, st
     state.tile.start.progress = progress.clamp(0, DEFAULT_WARMUP);
     state.tile.start.progress_state = ProgressState::from_ordinal_i32(state_ordinal);
     save_state(host, pos, &state);
+    wake(host.dimension(), pos);
     let end = end_position(host, level, pos, &state);
     update_visible(
         host,
@@ -1282,7 +1312,7 @@ fn end_position(host: &mut dyn ServerHost, level: LevelRef, start: Pos, state: &
 }
 
 /// `TileHeatExchange.update` on the server for one Start section.
-fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: TileState) {
+fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: TileState) -> bool {
     let facing = facing_of(&*host, level, pos).unwrap_or(Face::North);
     let end = end_position(host, level, pos, &state);
     let start_tanks = read_tanks(host, pos);
@@ -1333,24 +1363,9 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     }
     push_outputs(host, level, pos, end, facing);
     process_container_slots(host, level, pos, end);
-    let mut touched = vec![pos];
-    if let Some(end) = end {
-        touched.push(end);
-    }
-    let dimension = host.dimension().to_owned();
-    for at in touched {
-        let told = store::TOLD.get_existing(host, holder(at)).ok().flatten().unwrap_or_default();
-        let changed = {
-            let mut last = lock(&LAST_TOLD);
-            let key = (dimension.clone(), at);
-            let changed = last.get(&key).is_some_and(|old| *old != told);
-            last.insert(key, told);
-            changed
-        };
-        if changed {
-            crate::factory::bump_visual(host, level, at);
-        }
-    }
+    state.tile.start.progress > 0
+        || matches!(state.tile.start.progress_state, ProgressState::Preparing | ProgressState::Running)
+        || c_out.is_some() || h_out.is_some()
 }
 
 /// The controller Start of the chain containing `pos`, as `TileHeatExchange.findStart`.
@@ -1602,6 +1617,9 @@ impl BlockEntityPart for Entity {
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         crate::gui::menu::grown(host, event);
+        if event.entity.items.iter().any(Option::is_some) {
+            wake(host.dimension(), event.pos);
+        }
     }
 
     fn block_entity_on_load(&self, mut side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {

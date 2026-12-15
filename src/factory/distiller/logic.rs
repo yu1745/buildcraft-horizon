@@ -68,6 +68,10 @@ impl Default for AverageLong {
 }
 
 impl AverageLong {
+    pub fn is_empty(&self) -> bool {
+        self.average_raw == 0 && self.tick_value == 0
+    }
+
     pub fn tick(&mut self) {
         self.pos = (self.pos + 1) % self.data.len();
         let old = self.data[self.pos];
@@ -293,6 +297,11 @@ pub fn tick(
 }
 
 pub fn load_state(fields: &dyn SavedFields) -> DistillerState {
+    let mut average = fields.i32_array(POWER_AVERAGE_KEY)
+        .map(|words| AverageLong::from_i32s(&words))
+        .unwrap_or_default();
+    average.pos = fields.i64("powerAvgPos").unwrap_or(0).rem_euclid(AVERAGE_LENGTH as i64) as usize;
+    average.tick_value = fields.i64("powerAvgPending").unwrap_or(0).max(0);
     let capacity = BATTERY_CAPACITY;
     DistillerState {
         battery: fields
@@ -302,10 +311,7 @@ pub fn load_state(fields: &dyn SavedFields) -> DistillerState {
         distill_power: fields.i64(DISTILL_POWER_KEY).unwrap_or(0).max(0),
         recipe_key: from_saved(&fields.string(RECIPE_KEY).unwrap_or_default()),
         pending_refund: fields.i64(PENDING_REFUND_KEY).unwrap_or(0).max(0),
-        average: fields
-            .i32_array(POWER_AVERAGE_KEY)
-            .map(|words| AverageLong::from_i32s(&words))
-            .unwrap_or_default(),
+        average,
     }
 }
 
@@ -315,6 +321,8 @@ pub fn save_state(state: &DistillerState, fields: &mut dyn SavedFieldsMut) {
     fields.set_string(RECIPE_KEY, &state.recipe_key);
     fields.set_i64(PENDING_REFUND_KEY, state.pending_refund);
     fields.set_i32_array(POWER_AVERAGE_KEY, &state.average.to_i32s());
+    fields.set_i64("powerAvgPos", state.average.pos as i64);
+    fields.set_i64("powerAvgPending", state.average.tick_value);
 }
 
 pub fn from_saved(identity: &str) -> String {
