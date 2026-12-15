@@ -26,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow", "energy")
+PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow", "energy", "work")
 STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
@@ -1385,6 +1385,68 @@ def energy(game, checks):
     return world
 
 
+def statement_show(game, pos):
+    line = game.command(f"bc statement show {pos[0]} {pos[1]} {pos[2]}")[0]
+    found = {
+        key: int(value)
+        for key, value in re.findall(r"(control|work|on)=(\d+)", line)
+    }
+    found["line"] = line
+    return found
+
+
+def work(game, checks):
+    world = game.new_world("work")
+    table = (0, TOP, 0)
+    demo = (1, TOP, 0)
+    lamp = (1, TOP, 1)
+    game.set(table, "buildcraftsilicon:assembly_table")
+    game.set(demo, "buildcraftlib:statement_demo")
+    game.set(lamp, "minecraft:redstone_lamp")
+    game.wait(4)
+    filled = game.command(f"bc inv fill {table[0]} {table[1]} {table[2]} center minecraft:redstone 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not put redstone into the table: {filled}")
+    game.wait(8)
+    game.command(
+        f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/redstone_chipset")
+    game.wait(6)
+    run_state = table_state(game, table)
+    checks.that("work: the table reports work while its selected recipe has a target",
+                "target=10000000000" in run_state and "redstone_chipset:3" in run_state, run_state)
+    sources = game.command(f"bc statement sources {demo[0]} {demo[1]} {demo[2]}")[0]
+    checks.that("work: the neighbour's statement sources list the work triggers on the table's face",
+                "buildcraft:work.scheduled@west" in sources and "buildcraft:work.done@west" in sources,
+                sources)
+    game.command(
+        f"bc statement set {demo[0]} {demo[1]} {demo[2]} trigger 0 west buildcraft:work.scheduled")
+    game.command(
+        f"bc statement set {demo[0]} {demo[1]} {demo[2]} action 0 south buildcraft:redstone.output")
+    game.wait(6)
+    scheduled = statement_show(game, demo)
+    lamp_on = game.block(lamp)
+    checks.that("work: work.scheduled turns the gate action on and lights the lamp while the table has a target",
+                scheduled["on"] == 1 and "lit=true" in lamp_on, (scheduled["line"], lamp_on))
+    game.command(f"bc inv empty {table[0]} {table[1]} {table[2]}")
+    game.wait(8)
+    idle_state = table_state(game, table)
+    game.command(
+        f"bc statement set {demo[0]} {demo[1]} {demo[2]} trigger 0 west buildcraft:work.done")
+    game.wait(6)
+    done = statement_show(game, demo)
+    lamp_done = game.block(lamp)
+    game.command(
+        f"bc statement set {demo[0]} {demo[1]} {demo[2]} trigger 0 west buildcraft:work.scheduled")
+    game.wait(6)
+    idle_scheduled = statement_show(game, demo)
+    lamp_idle = game.block(lamp)
+    checks.that("work: when the table's target clears, work.done turns on and work.scheduled turns off",
+                "target=0" in idle_state and done["on"] == 1 and "lit=true" in lamp_done
+                and idle_scheduled["on"] == 0 and "lit=false" in lamp_idle,
+                (idle_state, done["line"], lamp_done, idle_scheduled["line"], lamp_idle))
+    return world
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--task", default=os.environ.get("BC_TASK", "wp24"))
@@ -1419,6 +1481,8 @@ def main():
             flow(game, checks)
         if "energy" in parts:
             energy(game, checks)
+        if "work" in parts:
+            work(game, checks)
     finally:
         try:
             game.delete_worlds()
