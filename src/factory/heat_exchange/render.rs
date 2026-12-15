@@ -236,6 +236,7 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         event.draw.keep();
         return;
     };
+    let ready = crate::factory::track(event.pos, event.state);
     let anim = lock().get(&event.pos).copied().unwrap_or_else(|| {
         let visible = read_visible(host, event.pos);
         Anim {
@@ -296,7 +297,8 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         Some((_, shown, target)) => (shown - f64::from(target)).abs() <= 0.5,
         None => true,
     });
-    if anim.state == 0 && settled {
+    if ready && anim.state == 0 && settled {
+        crate::factory::settled(event.pos);
         event.draw.keep();
     }
 }

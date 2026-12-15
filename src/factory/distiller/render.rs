@@ -26,14 +26,19 @@ struct Entry {
     visible: Visible,
     instance: Shared<Instance>,
     state: f64,
+    previous: f64,
 }
 
 struct Cache {
     model: Option<Shared<Model>>,
     entries: HashMap<Pos, Entry>,
+    baked: HashMap<(usize, i32, u64, u64), Vec<Vec<varmodel::Quad>>>,
+    partial: u32,
 }
 
-static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache { model: None, entries: HashMap::new() }));
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache {
+    model: None, entries: HashMap::new(), baked: HashMap::new(), partial: 0,
+}));
 
 fn lock() -> std::sync::MutexGuard<'static, Cache> {
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -42,6 +47,11 @@ fn lock() -> std::sync::MutexGuard<'static, Cache> {
 pub fn reset() {
     let mut cache = lock();
     cache.entries.clear();
+    cache.baked.clear();
+}
+
+pub fn forget_chunk(chunk: [i32; 2]) {
+    lock().entries.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
 }
 
 pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
@@ -55,7 +65,7 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
         .and_then(util::direction)
         .unwrap_or(util::direction("west").unwrap_or(4));
     let mut cache = lock();
-    let Cache { model, entries } = &mut *cache;
+    let Cache { model, entries, .. } = &mut *cache;
     if model.is_none() {
         if let Ok(loaded) = varmodel::load(DISTILLER_MODEL, &|_| None) {
             *model = Some(Shared(loaded));
@@ -66,6 +76,7 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
         visible: Visible { active: false, power_average: 0, power_max: 6 },
         instance: Shared(Instance::new(model)),
         state: 0.0,
+        previous: 0.0,
     });
     entry.visible = visible;
     entry.instance.0.set("active", Value::Bool(visible.active));
@@ -73,6 +84,7 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
     entry.instance.0.set("power_max", Value::Long(i64::from(visible.power_max.max(1))));
     entry.instance.0.set("direction", Value::Enum(&crate::factory::model::expr::FACING, facing as u8));
     entry.instance.0.tick(model);
+    entry.previous = entry.state;
     entry.state = entry.instance.0.value(model, "state").and_then(|value| value.as_f64()).unwrap_or(0.0);
 }
 
@@ -106,6 +118,7 @@ fn base_boxes() -> [([f64; 3], [f64; 3]); 3] {
 }
 
 pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    let ready = crate::factory::track(event.pos, event.state);
     let partial = event.draw.partial();
     let states = host.block_states();
     let facing = event
@@ -123,33 +136,38 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         _ => 0, // west
     };
 
-    let (quads, visible, state) = {
-        let cache = lock();
-        let Some(entry) = cache.entries.get(&event.pos) else { return };
-        let Some(shared) = cache.model.as_ref() else { return };
-        let quads = entry.instance.0.bake(&shared.0, partial).unwrap_or_default();
-        (quads, entry.visible, entry.state)
-    };
-
     let light = event.draw.light();
     event.draw.set_light(light | 0xf000);
-    for group in &quads {
-        for quad in group {
+    let stopped = {
+        let mut cache = lock();
+        if cache.partial != partial.to_bits() {
+            cache.baked.clear();
+            cache.partial = partial.to_bits();
+        }
+        let Cache { model, entries, baked, .. } = &mut *cache;
+        let Some(entry) = entries.get(&event.pos) else { return };
+        let Some(shared) = model.as_ref() else { return };
+        let key = (steps, entry.visible.power_average, entry.previous.to_bits(), entry.state.to_bits());
+        let quads = baked.entry(key).or_insert_with(|| entry.instance.0.bake(&shared.0, partial).unwrap_or_default());
+        for quad in quads.iter().flatten() {
             let corners = quad.corners.map(|corner| corner.map(|value| value / 16.0));
             let _ = event.draw.quad(&quad.sprite, corners, quad.uv, quad.colour);
         }
-    }
+        !entry.visible.active && entry.previous == 0.0 && entry.state == 0.0
+    };
     let boxes = base_boxes();
-    let mut any_fluid = false;
+    let mut settled = stopped && ready;
     for (index, (min, max)) in boxes.iter().enumerate() {
         let (min, max) = rotate_box(*min, *max, steps);
-        if render::shown(event.pos, index, f64::from(partial)).is_some_and(|(_, amount, _)| amount > 0.0) {
-            any_fluid = true;
+        if settled && render::shown(event.pos, index, f64::from(partial))
+            .is_some_and(|(_, amount, target)| (amount - f64::from(target)).abs() > 0.001) {
+            settled = false;
         }
         render::tank(&mut *event.draw, event.pos, index, TANK_CAPACITY, min, max, 0);
     }
     event.draw.set_light(light);
-    if !visible.active && state.abs() < 1e-4 && !any_fluid {
+    if settled {
+        crate::factory::settled(event.pos);
         event.draw.keep();
     }
 }

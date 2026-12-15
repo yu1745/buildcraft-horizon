@@ -437,11 +437,16 @@ fn with<T>(
     if write {
         let now = Stored::of(tanks.save());
         if now != stored {
-            TANKS.set(host, holder(pos), now).ok()?;
-            dirty(host, pos);
+            replace(host, pos, now)?;
         }
     }
     Some(answer)
+}
+
+pub(crate) fn replace(host: &mut dyn ServerHost, pos: Pos, now: Stored) -> Option<()> {
+    TANKS.set(host, holder(pos), now).ok()?;
+    dirty(host, pos);
+    Some(())
 }
 
 /// The machines whose clients have to be told, by the level they stand in and their position.

@@ -322,8 +322,6 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
 
     let recipe = input.fluid.and_then(|fluid| set.find_distill(fluid));
     let identity = recipe.map(|recipe| recipe.identity()).unwrap_or_default();
-    let gas_recipe = recipe.and_then(|recipe| recipe.gas.as_ref().map(|gas| gas.fluid.clone()));
-    let liquid_recipe = recipe.and_then(|recipe| recipe.liquid.as_ref().map(|liquid| liquid.fluid.clone()));
 
     let result = match recipe {
         Some(recipe) => {
@@ -360,43 +358,30 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         ),
     };
 
-    if result.completed {
-        let input_after = result.input_after;
-        let gas_after = result.gas_after;
-        let liquid_after = result.liquid_after;
-        let _ = store::edit(host, pos, spec(), |tanks| {
-            if let Some(tank) = tanks.get_mut(0) {
-                if input_after == 0 {
-                    tank.set_fluid(None);
-                } else if let Some(held) = tank.fluid().cloned() {
-                    tank.set_fluid(Some(GameStack { amount: u64::from(input_after), ..held }));
-                }
+    if result.completed && let Some(recipe) = recipe {
+        let mut next = store::Stored::default();
+        for (name, amount, product) in [
+            ("in", result.input_after, None),
+            ("gasOut", result.gas_after, recipe.gas.as_ref()),
+            ("liquidOut", result.liquid_after, recipe.liquid.as_ref()),
+        ] {
+            if amount == 0 {
+                continue;
             }
-            if let Some(tank) = tanks.get_mut(1) {
-                if gas_after == 0 {
-                    tank.set_fluid(None);
-                } else if let Some(fluid) = gas_recipe.as_deref() {
-                    let components = tank.fluid().and_then(|held| held.components.clone());
-                    tank.set_fluid(Some(GameStack {
-                        fluid: store::FluidId::new(fluid),
-                        components,
-                        amount: u64::from(gas_after),
-                    }));
-                }
-            }
-            if let Some(tank) = tanks.get_mut(2) {
-                if liquid_after == 0 {
-                    tank.set_fluid(None);
-                } else if let Some(fluid) = liquid_recipe.as_deref() {
-                    let components = tank.fluid().and_then(|held| held.components.clone());
-                    tank.set_fluid(Some(GameStack {
-                        fluid: store::FluidId::new(fluid),
-                        components,
-                        amount: u64::from(liquid_after),
-                    }));
-                }
-            }
-        });
+            let stack = match (stored_stack(&stored, name), product) {
+                (Some(held), _) => GameStack { amount: u64::from(amount), ..held.clone() },
+                (None, Some(output)) => GameStack {
+                    fluid: store::FluidId::new(&output.fluid),
+                    components: None,
+                    amount: u64::from(amount),
+                },
+                (None, None) => return true,
+            };
+            next.tanks.push((name.to_owned(), Some(stack)));
+        }
+        if store::replace(host, pos, next).is_none() {
+            return true;
+        }
     }
 
     let core_changed = previous.battery != state.battery
@@ -839,14 +824,6 @@ impl BlockPart for Entity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Entity {
-    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
-        render::client_tick(host, event.pos, event.state);
-    }
-
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render::submit(host, event);
     }

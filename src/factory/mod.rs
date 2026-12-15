@@ -11,11 +11,59 @@ pub mod recipe;
 pub mod recipe_host;
 pub mod tank;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use crate::util::Pos;
 
 use mod_api::*;
 
 static VISUAL_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+struct Animations {
+    submitted: BTreeMap<Pos, BlockState>,
+    ready: BTreeSet<Pos>,
+}
+
+static ANIMATIONS: LazyLock<Mutex<Animations>> = LazyLock::new(|| Mutex::new(Animations::default()));
+
+fn track(pos: Pos, state: BlockState) -> bool {
+    let mut animations = ANIMATIONS.lock().unwrap();
+    animations.submitted.insert(pos, state);
+    animations.ready.contains(&pos)
+}
+
+fn settled(pos: Pos) {
+    let mut animations = ANIMATIONS.lock().unwrap();
+    animations.submitted.remove(&pos);
+    animations.ready.remove(&pos);
+}
+
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let submitted = {
+        let mut animations = ANIMATIONS.lock().unwrap();
+        animations.ready.clear();
+        std::mem::take(&mut animations.submitted)
+    };
+    for (pos, state) in submitted {
+        if state.block() == distiller::block() {
+            distiller::render::client_tick(host, pos, state);
+        } else {
+            heat_exchange::render::client_tick(host, pos, state);
+        }
+        ANIMATIONS.lock().unwrap().ready.insert(pos);
+    }
+}
+
+pub fn client_chunk_unloaded(chunk: [i32; 2]) {
+    let outside = |pos: &Pos| [pos[0] >> 4, pos[2] >> 4] != chunk;
+    let mut animations = ANIMATIONS.lock().unwrap();
+    animations.submitted.retain(|pos, _| outside(pos));
+    animations.ready.retain(outside);
+    distiller::render::forget_chunk(chunk);
+    heat_exchange::render::forget_chunk(chunk);
+}
 
 /// State attachments (`VISIBLE`, `TOLD`) do not advance the client's `ModBlockEntity` revision, so
 /// a block entity that rendered with `draw.keep()` would never redraw when they change. Merging a
@@ -25,6 +73,9 @@ pub(crate) fn bump_visual(host: &mut dyn ServerHost, level: LevelRef, pos: [i32;
     let mut data = Compound::new();
     crate::util::put(&mut data, "BcVisual", Tag::Long(VISUAL_TOKEN.fetch_add(1, Ordering::Relaxed) as i64));
     let _ = entity.merge_data(host, data);
+    if level.block(host, pos) == Some(heat_exchange::block()) {
+        crate::gui::menu::reloaded(host, level, pos);
+    }
 }
 
 /// From `Hooks::register`.
@@ -92,6 +143,7 @@ pub fn unloaded(dimension: Option<&str>) {
 
 /// `Hooks::client_level_load`, `Hooks::client_level_unload`: no machine cache of the old level.
 pub fn client_level() {
+    *ANIMATIONS.lock().unwrap() = Animations::default();
     distiller::render::reset();
     heat_exchange::client_level();
 }

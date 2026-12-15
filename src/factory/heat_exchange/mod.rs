@@ -1241,13 +1241,12 @@ fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Po
     }
 }
 
-fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &HeatTransfer<'_>) -> bool {
-    let start_before = read_tanks(host, start);
-    let end_before = read_tanks(host, end);
-    let mut s_in = stored_fluid(&start_before, "input");
-    let mut s_out = stored_fluid(&start_before, "output");
-    let mut e_in = stored_fluid(&end_before, "input");
-    let mut e_out = stored_fluid(&end_before, "output");
+fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &HeatTransfer<'_>,
+                  start_before: &Stored, end_before: &Stored) -> bool {
+    let mut s_in = stored_fluid(start_before, "input");
+    let mut s_out = stored_fluid(start_before, "output");
+    let mut e_in = stored_fluid(end_before, "input");
+    let mut e_out = stored_fluid(end_before, "output");
 
     if let Some((fluid, amount)) = transfer.cooling_output {
         s_out = Some(add_fluid(s_out, fluid, amount));
@@ -1266,12 +1265,8 @@ fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &He
     let e_in = e_in.filter(|stack| stack.amount > 0);
     let e_out = e_out.filter(|stack| stack.amount > 0);
     host.transaction(|host, _| -> Result<(), ()> {
-        if !write_section(host, start, SectionKind::Start, s_in.clone(), s_out.clone()) {
-            return Err(());
-        }
-        if !write_section(host, end, SectionKind::End, e_in.clone(), e_out.clone()) {
-            return Err(());
-        }
+        store::replace(host, start, make_stored(s_in, s_out)).ok_or(())?;
+        store::replace(host, end, make_stored(e_in, e_out)).ok_or(())?;
         Ok(())
     })
     .is_ok()
@@ -1342,7 +1337,7 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     if let Some(end) = end
         && let Some(transfer) = &transfer
     {
-        let _ = apply_transfer(host, pos, end, transfer);
+        let _ = apply_transfer(host, pos, end, transfer, &start_tanks, &end_tanks);
     }
     if state.tile.start.progress_state != previous.progress_state
         || state.tile.start.middle_count != previous_end
@@ -1397,6 +1392,9 @@ fn find_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Po
 
 /// `ItemHandlerSimple` padding: the host only opens as many slots as the list has.
 fn size_items(host: &mut dyn ServerHost, entity: BlockEntityRef) {
+    if matches!(entity.item_slot(host, 3), Ok(Some(_))) {
+        return;
+    }
     let Some(filler) = Identifier::parse("minecraft:stone").ok().and_then(|id| host.item_key(&id)) else { return };
     let Some(stack) = ItemStack::new(filler, 1) else { return };
     let _ = host.transaction(|host, tx| -> Result<(), ()> {
@@ -1633,14 +1631,6 @@ impl BlockEntityPart for Entity {
             loaded_add(&name, pos);
             enqueue(&name, pos);
         }
-    }
-
-    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
-        render::client_tick(host, event.pos, event.state);
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {

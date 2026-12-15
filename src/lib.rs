@@ -396,6 +396,7 @@ impl Hooks for BuildCraft {
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+        factory::client_tick(host);
         robotics::client_tick(host);
         builders::client_tick(host);
     }
@@ -407,6 +408,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
+        factory::client_chunk_unloaded(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
