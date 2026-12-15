@@ -85,6 +85,55 @@ def slots(g):
         check('采石场已放置且朝北', block.startswith(Q) and 'facing=north' in block, block)
 
 
+def dock(g):
+    """原样走 WP26 place → persist 首击，复用同一站位验证纠正选中格的因果。"""
+    import wp26 as r
+    r.EVIDENCE = base.EVIDENCE
+    r.place(g, Strict())
+    station = (4, r.TOP, 4)
+    for trial in range(8):
+        if trial:
+            # 后续强制把前一世界留在非首格，首轮保留 place 最后的实际选中格。
+            g.select(8)
+        prior = g.command('data get entity @s SelectedItemSlot')
+        g.new_world('dock-probe-' + str(trial))
+        r.setup_station(g, station, 'up')
+        r.make_robot_item(g, 'miner', 60000)
+        g.command('gamemode survival')
+        g.wait(2)
+        local = g.raw('select', r.ROBOT)
+        g.wait(4)
+        attempt = dict(trial=trial, prior=prior, local=local,
+                       slot=g.command('data get entity @s SelectedItemSlot'),
+                       server=g.command('data get entity @s SelectedItem'),
+                       held=r.held_item(g), station=r.station_info(g, station))
+        check('首击前本地机器人和可用站', local['held']['item'] == r.ROBOT and
+              attempt['station']['state'] == 'available', attempt)
+        r.aim_and_click_station(g, station, 'up', Strict(), 'dock-probe')
+        g.wait(8)
+        attempt.update(robots=r.robot_list(g), left=g.inventory().get(r.ROBOT, 0),
+                       after=r.station_info(g, station), entities=g.entities(12, r.ROBOT_KIND))
+        with (base.EVIDENCE / 'dock.jsonl').open('a') as log:
+            print(json.dumps(attempt, ensure_ascii=False), file=log)
+        synced = attempt['held'].get('board') == 'miner' and attempt['held'].get('energy') == '60000'
+        check('手持与放置结果一致', len(attempt['robots']) == int(synced)
+              and attempt['left'] == int(not synced) and
+              attempt['after']['state'] == ('linked' if synced else 'available'), attempt)
+        if not synced:
+            g.shot(f'empty-{trial}.png')
+            g.select(9)
+            g.select(1)
+            hand = r.held_item(g)
+            check('重发选中格后同一物品', hand.get('board') == 'miner' and hand.get('energy') == '60000', hand)
+            r.aim_and_click_station(g, station, 'up', Strict(), 'dock-repair')
+            g.wait(8)
+            robots_after = r.robot_list(g)
+            check('原站放置并且只消耗一个机器人', len(robots_after) == 1 and
+                  robots_after[0]['energy'] == 60000 and not g.inventory().get(r.ROBOT)
+                  and r.station_info(g, station)['state'] == 'linked', robots_after)
+            g.shot(f'linked-{trial}.png')
+
+
 def icon(g):
     g.new_world('icon')
     for item in (GATE, GATE + '/iron_and_no_modifier', GATE + '/gold_or_quartz'):
@@ -765,13 +814,18 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / ('chain' if part == 'refinery' else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
         with (target / 'commands.log').open('w') as log:
-            g = (SurvivalGame if action == chain else base.Game)(args.task, log)
+            if action == dock:
+                import wp26
+                wp26.EVIDENCE = target
+                g = wp26.Game(args.task, log)
+            else:
+                g = (SurvivalGame if action == chain else base.Game)(args.task, log)
             try:
                 g.start()
                 if part == 'refinery':
