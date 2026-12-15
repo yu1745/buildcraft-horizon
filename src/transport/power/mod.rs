@@ -22,7 +22,6 @@ use mod_api::*;
 use crate::energy::mj::MjToFeAutoConverter;
 use crate::energy::{MjHandler, MJ};
 use mod_api::{EnergyHandler, ENERGY};
-use crate::mj::MICRO_PER_FE;
 use crate::transport::{kind_of_state, plug, sim as items_sim};
 use crate::util::Pos;
 
@@ -979,7 +978,7 @@ fn poll_local_consumers(
                             } else {
                                 i64::from(handler.capacity(host).saturating_sub(handler.amount(host)))
                             };
-                            fe.saturating_mul(MICRO_PER_FE)
+                            fe.saturating_mul(crate::mj::micro_per_fe())
                         }
                         None => 0,
                     }

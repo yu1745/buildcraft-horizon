@@ -13,7 +13,7 @@ use mod_api::*;
 
 use crate::energy::mj::{energy_at, MjToFeAutoConverter};
 use crate::energy::MjHandler;
-use crate::mj::{self, MICRO_PER_FE};
+use crate::mj;
 
 pub const BLOCK: &str = "buildcraftcompat:mj_converter";
 /// The Forge Energy buffer, in FE: 10,000 FE = 1,000 MJ.
@@ -96,6 +96,6 @@ pub fn fe_capacity(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) ->
 
 /// The ratio the block converts at, for the debug command.
 pub fn micro_per_fe() -> i64 {
-    MICRO_PER_FE
+    crate::mj::micro_per_fe()
 }
 

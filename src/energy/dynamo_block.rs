@@ -18,7 +18,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use mod_api::*;
 
 use crate::gui;
-use crate::mj::{self, MICRO, MICRO_PER_FE};
+use crate::mj::{self, MICRO};
 use crate::util::{self, Pos};
 
 use super::dynamo::{self, Dynamo, FeSink, BASE_RATE, MAX_FE, MAX_MJ};
@@ -180,7 +180,7 @@ fn menu_data(dynamo: &Dynamo, rate: i64, gears: i32, owner: &str, out: &mut Vec<
     util::words(rate, out);
     out.push(dynamo.fe);
     out.push(MAX_FE);
-    out.push(i32::try_from(rate / MICRO_PER_FE).unwrap_or(i32::MAX));
+    out.push(i32::try_from(rate / crate::mj::micro_per_fe()).unwrap_or(i32::MAX));
     out.push((dynamo.heat * 100.0) as i32);
     out.push(dynamo.stage as i32);
     out.push(i32::from(dynamo.pumping));
@@ -223,11 +223,11 @@ impl FeSink for FeSinkAt<'_> {
     /// What one push would leave there now: asked by inserting and undoing it, as BCCE simulates
     /// `receiveEnergy`; a buffer with room may still refuse this face.
     fn room(&mut self) -> i64 {
-        self.insert(self.rate / MICRO_PER_FE, false)
+        self.insert(self.rate / crate::mj::micro_per_fe(), false)
     }
 
     fn insert(&mut self, fe: i64, execute: bool) -> i64 {
-        let offered = fe.clamp(0, self.rate / MICRO_PER_FE).min(i64::from(u32::MAX)) as u32;
+        let offered = fe.clamp(0, self.rate / crate::mj::micro_per_fe()).min(i64::from(u32::MAX)) as u32;
         if offered == 0 {
             return 0;
         }
@@ -351,7 +351,7 @@ impl FeOutput {
         host.block_entity(self.at.level, self.at.pos)
             .and_then(|entity| entity.data(&*host))
             .map_or(BASE_RATE, |nbt| util::long(&nbt, "Rate").max(BASE_RATE))
-            .div_euclid(MICRO_PER_FE)
+            .div_euclid(crate::mj::micro_per_fe())
             .try_into()
             .unwrap_or(u32::MAX)
     }

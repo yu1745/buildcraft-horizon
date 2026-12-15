@@ -11,7 +11,7 @@
 //! The numbers are `TileDynamoMJ`'s, in microMJ and whole FE.
 
 use crate::energy::engine::Stage;
-use crate::mj::{MICRO, MICRO_PER_FE};
+use crate::mj::MICRO;
 
 /// The buffer's size, FE (`TileDynamoMJ.MAX_FE`).
 pub const MAX_FE: i32 = 10_000;
@@ -171,7 +171,7 @@ impl Dynamo {
 
     /// The most one push or burn moves, in FE: the conversion rate (`maxPowerExtracted`).
     fn max_extract(&self) -> i32 {
-        i32::try_from(self.mj_rate / MICRO_PER_FE).unwrap_or(i32::MAX)
+        i32::try_from(self.mj_rate / crate::mj::micro_per_fe()).unwrap_or(i32::MAX)
     }
 
     /// The generator's rate is set by its gears; `tick` takes it so the rate is not stored twice.
@@ -214,14 +214,14 @@ impl Dynamo {
         if !powered || self.fe >= MAX_FE {
             return;
         }
-        let storable = (self.mj / MICRO_PER_FE).max(0);
+        let storable = (self.mj / crate::mj::micro_per_fe()).max(0);
         let max_fe = i64::from(self.max_extract())
             .min(storable)
             .min(i64::from(MAX_FE - self.fe));
         if max_fe <= 0 {
             return;
         }
-        let cost = max_fe.saturating_mul(MICRO_PER_FE);
+        let cost = max_fe.saturating_mul(crate::mj::micro_per_fe());
         if cost > 0 && self.mj >= cost {
             self.mj -= cost;
             self.fe += i32::try_from(max_fe).unwrap_or(0);

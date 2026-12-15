@@ -206,6 +206,29 @@ impl Battery {
         max_receive - self.receive_power(max_receive, execute)
     }
 
+    /// FE 可能小于一个机器人储能单位。与 MJ 充电共用余数，只转移整 FE。
+    pub fn stored_micro(&self) -> i64 {
+        robot_energy_to_micro_mj(self.stored).saturating_add(self.charge_remainder / ENERGY_UNITS_PER_MJ)
+    }
+
+    pub fn insert_fe(&mut self, amount: u32, ratio: i64) -> u32 {
+        let count = i64::from(amount).min(self.requested_micro() / ratio);
+        self.accept_micro(count * ratio, true);
+        count as u32
+    }
+
+    pub fn extract_fe(&mut self, amount: u32, ratio: i64) -> u32 {
+        let micro = self.stored_micro();
+        let count = i64::from(amount).min(micro / ratio);
+        if count > 0 {
+            let left = micro - count * ratio;
+            let unit = MICRO_MJ_PER_MJ / ENERGY_UNITS_PER_MJ;
+            self.stored = left / unit;
+            self.charge_remainder = (left % unit) * ENERGY_UNITS_PER_MJ;
+        }
+        count as u32
+    }
+
     /// `MjBattery.tick`'s legacy overfill loss.
     pub fn tick_loss(&mut self) -> i64 {
         let limit = if self.capacity > i64::MAX / 2 { i64::MAX } else { self.capacity * 2 };

@@ -243,7 +243,7 @@ impl<'a> GameReceiver<'a> {
             return true;
         }
         if let Some(handler) = level.capability(self.host, &ENERGY, at, side) {
-            self.room = i64::from(u32::MAX) * crate::mj::MICRO_PER_FE;
+            self.room = i64::from(u32::MAX) * crate::mj::micro_per_fe();
             self.takes_hint = true;
             self.fe = Some(handler);
             return true;
@@ -306,9 +306,9 @@ impl Receiver for GameReceiver<'_> {
             (Some(handler), None) => host.transaction(|host, tx| Ok::<i64, ()>(handler.insert(host, tx, accepted))).unwrap_or(0),
             (None, Some(handler)) => {
                 // MicroMJ to whole FE, down: what is under a tenth of an MJ stays in the engine.
-                let amount = (accepted / crate::mj::MICRO_PER_FE) as u32;
+                let amount = (accepted / crate::mj::micro_per_fe()) as u32;
                 i64::from(host.transaction(|host, tx| Ok::<u32, ()>(handler.insert(host, tx, amount))).unwrap_or(0))
-                    * crate::mj::MICRO_PER_FE
+                    * crate::mj::micro_per_fe()
             }
             _ => 0,
         }

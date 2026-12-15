@@ -312,3 +312,17 @@ fn draw_input_has_only_body_and_overlays_never_cargo_or_wearables() {
         }
     }
 }
+
+#[test]
+fn configured_fe_uses_the_same_fraction_as_robot_charging() {
+    for ratio in [100, 9900, 10100, 100000, 200000] {
+        let mut b = Battery::new(37);
+        let count = 370000 / ratio;
+        assert_eq!(b.insert_fe(u32::MAX, ratio), count as u32);
+        assert_eq!(b.stored_micro(), count * ratio);
+        assert_eq!(b.extract_fe(1, ratio), 1);
+        assert_eq!(b.stored_micro(), (count - 1) * ratio);
+        assert_eq!(b.extract_fe(u32::MAX, ratio), (count - 1) as u32);
+        assert_eq!(b, Battery::new(37));
+    }
+}

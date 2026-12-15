@@ -2,7 +2,7 @@
 //! Amounts are microMJ (`MICRO_MJ_PER_MJ` to a MJ), heat is in degrees, time in ticks.
 //! Host independent: the game is reached only through the `Receiver` and `Supply` traits.
 
-use crate::mj::{MICRO, MICRO_PER_FE};
+use crate::mj::MICRO;
 
 pub const HEAT_PER_MJ: f64 = 0.0023;
 pub const MIN_HEAT: f64 = 20.0;
@@ -363,7 +363,7 @@ impl Engine {
 
     /// `TileEngineFE.getFeConsumptionRate`: whole FE a tick, at least one.
     pub fn fe_consumption_rate(&self) -> i32 {
-        let required = self.fe_mj_per_tick() / MICRO_PER_FE;
+        let required = self.fe_mj_per_tick() / crate::mj::micro_per_fe();
         if required <= 0 { 1 } else { required.min(i64::from(i32::MAX)) as i32 }
     }
 
@@ -821,7 +821,7 @@ impl Engine {
                 if self.current_fe <= 0 || !powered {
                     return;
                 }
-                let ratio = MICRO_PER_FE;
+                let ratio = crate::mj::micro_per_fe();
                 if ratio <= 0 {
                     return;
                 }
