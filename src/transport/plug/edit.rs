@@ -486,6 +486,9 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
             _ => Some(side),
         };
         let wrench = crate::core::wrench::is_wrench(&*host, stack);
+        if wrench && transport::power::wrench(host, level, click.pos, part, Some(player)) {
+            return (Some(InteractionResult::Success), format!("a wrench on the power pipe at {:?}", click.pos));
+        }
         if router == transport::sim::Router::Diamond {
             return (transport::menu::open(host, &click, level, transport::menu::DIAMOND, kind), format!("the diamond pipe's filters"));
         }

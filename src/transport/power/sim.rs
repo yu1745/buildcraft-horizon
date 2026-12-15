@@ -1329,6 +1329,20 @@ impl PowerPipe {
         }
     }
 
+    pub fn update_power_display(&mut self) {
+        match self {
+            PowerPipe::Mj(pipe) => pipe.update_power_display(),
+            PowerPipe::Fe(pipe) => pipe.update_power_display(),
+        }
+    }
+
+    pub fn sync_network(&mut self, now: i64) -> bool {
+        match self {
+            PowerPipe::Mj(pipe) => pipe.sync_network(now),
+            PowerPipe::Fe(pipe) => pipe.sync_network(now),
+        }
+    }
+
     pub fn is_idle(&self) -> bool {
         match self {
             PowerPipe::Mj(pipe) => pipe.is_idle(),

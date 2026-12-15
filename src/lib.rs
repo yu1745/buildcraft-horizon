@@ -141,6 +141,9 @@ impl Hooks for BuildCraft {
             (kind, mask)
         });
         transport::block_changed(name, pos, pipe);
+        let power_kind = (event.new.block() == transport::block_key())
+            .then(|| transport::kind_named(level.state_property(event.new, "kind").unwrap_or_default()));
+        transport::power::block_changed(name, pos, power_kind);
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
     }
@@ -224,6 +227,7 @@ impl Hooks for BuildCraft {
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
         transport::fluid::client::reset();
+        transport::power::client::reset();
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
@@ -244,6 +248,7 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         transport::client::reset();
         transport::fluid::client::reset();
+        transport::power::client::reset();
         transport::behaviour::reset_client();
         transport::menu::reset_cursor();
         transport::plug::render::reset();
@@ -311,6 +316,7 @@ impl Hooks for BuildCraft {
         core::marker::client::refresh(host);
         transport::client::tick();
         transport::fluid::client::tick();
+        transport::power::client::tick();
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
@@ -326,6 +332,7 @@ impl Hooks for BuildCraft {
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));
     }

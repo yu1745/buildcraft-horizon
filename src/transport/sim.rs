@@ -216,12 +216,12 @@ pub fn flow(kind: &str) -> Flow {
 pub fn behaviour(kind: &str) -> u8 {
     match kind {
         "structure" => STRUCTURE_FAMILY,
-        "wood_item" | "wood_fluid" | "wood_power"
+        "wood_item" | "wood_fluid" | "wood_power" | "wood_fe"
         | "diamond_wood_item" | "diamond_wood_fluid" | "diamond_wood_power" | "diamond_wood_fe"
         | "emzuli_item" => WOOD,
-        "stone_item" | "stone_fluid" | "stone_power" => STONE,
-        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" => COBBLE,
-        "quartz_item" | "quartz_fluid" | "quartz_power" => QUARTZ,
+        "stone_item" | "stone_fluid" | "stone_power" | "stone_fe" => STONE,
+        "cobblestone_item" | "cobblestone_fluid" | "cobblestone_power" | "cobblestone_fe" => COBBLE,
+        "quartz_item" | "quartz_fluid" | "quartz_power" | "quartz_fe" => QUARTZ,
         "obsidian_item" => OBSIDIAN_FAMILY,
         "gold_item" | "gold_fluid" | "gold_power"
         | "sandstone_item" | "sandstone_fluid" | "sandstone_power"

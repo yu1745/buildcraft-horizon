@@ -18,6 +18,7 @@ pub mod fluid;
 pub mod filtered;
 pub mod menu;
 pub mod plug;
+pub mod power;
 pub mod sim;
 mod wire;
 pub mod world;
@@ -41,7 +42,7 @@ use crate::util::Pos;
 pub const INVENTORIES: &str = "buildcrafttransport:pipe_connects/items";
 pub const BLOCK: &str = "buildcrafttransport:pipe_holder";
 /// The kinds a pipe can be, as its `kind` property spells them (BCCE's pipe identifiers).
-pub const KINDS: [&str; 40] = [
+pub const KINDS: [&str; 46] = [
     "structure",
     "wood_item", "wood_fluid", "wood_power",
     "stone_item", "stone_fluid", "stone_power",
@@ -56,6 +57,7 @@ pub const KINDS: [&str; 40] = [
     "clay_item", "clay_fluid",
     "void_item", "void_fluid",
     "obsidian_item", "lapis_item", "daizuli_item", "emzuli_item", "stripes_item",
+    "wood_fe", "stone_fe", "cobblestone_fe", "quartz_fe", "gold_fe", "sandstone_fe",
 ];
 /// The kinds BCCE has no item for (its pipe registry leaves their items unregistered): their
 /// values stay in the block's `kind` property, so no state id ever moves, but nothing places them.
@@ -255,7 +257,9 @@ pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> 
         state.block() == block_key() && {
             let kind = kind_of_state(host, state);
             let material = sim::material(kind);
-            sim::MATERIALS[material as usize].extracts || kind == "obsidian_item"
+            sim::MATERIALS[material as usize].extracts
+                || power::params_named(kind).is_some_and(|params| params.extracts)
+                || kind == "obsidian_item"
         }
     })
 }
@@ -287,6 +291,11 @@ pub fn accepts(level: &dyn LevelHost, me: &str, neighbour: BlockState) -> bool {
         // callbacks cannot ask the host for one, so the tag stands in; the level's tick corrects it.
         return sim::MATERIALS[sim::material(me) as usize].to_inventory
             && level.block_in_tag(neighbour.block(), fluid::FLUIDS_TAG) == Some(true);
+    }
+    if matches!(sim::flow(me), sim::Flow::Power | sim::Flow::Fe) {
+        // A power pipe joins any block at placement or on a neighbour change; the level's tick
+        // asks the capability and writes the exact faces (`wanted_mask`).
+        return true;
     }
     if crate::energy::is_engine_block(neighbour.block()) {
         // `BCEnergy.registerCapabilities`: only the Stirling engine registers
@@ -431,6 +440,17 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
                 && level
                     .capability(host, &FLUIDS, around, Some(Direction::ALL[sim::opposite(side) as usize]))
                     .is_some()
+        } else if matches!(sim::flow(sim::MATERIALS[kind as usize].id), sim::Flow::Power | sim::Flow::Fe) {
+            let dir = Some(Direction::ALL[sim::opposite(side) as usize]);
+            let id = sim::MATERIALS[kind as usize].id;
+            if sim::flow(id) == sim::Flow::Fe {
+                level.capability(host, &ENERGY, around, dir).is_some()
+            } else {
+                let receiver = power::params_named(id).is_some_and(|params| params.extracts);
+                let mj = level.capability(host, &crate::energy::MJ, around, dir);
+                let fe = level.capability(host, &ENERGY, around, dir);
+                mj.is_some_and(|handler| handler.can_insert() || receiver) || fe.is_some()
+            }
         } else if !sim::MATERIALS[kind as usize].to_inventory {
             false
         } else {
@@ -495,6 +515,7 @@ fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let _ = with_known(name, |_, state| state.net.set_pipe(pos, kind, wanted));
     let pipes = pipe_sides(name, pos, wanted);
     fluid::set_connections(name, pos, wanted, pipes);
+    power::set_connections(name, pos, wanted);
 }
 
 /// The items of the pipes in `chunk` as crossings: what a player just sent the chunk is told.
@@ -714,6 +735,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     }
     collisions(host, level, name, now);
     fluid::tick(host, level, name);
+    power::tick(host, level, name);
     // Dropped items are entities: spawned once the table is free to be locked again.
     for (pos, items) in spill {
         for stack in items {
@@ -904,6 +926,7 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         }
     });
     fluid::loaded(host, level, pos);
+    power::loaded(host, level, pos);
 }
 
 /// The block at `pos` of the level became a pipe of `kind` and connections `mask`, or stopped
@@ -944,6 +967,7 @@ pub fn take_items(name: &str, pos: Pos) -> Option<Vec<ItemStack>> {
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     plug::chunk_unloaded(name, chunk);
     fluid::chunk_unloaded(name, chunk);
+    power::chunk_unloaded(name, chunk);
     let _ = with_known(name, |_, level| {
         let mine: Vec<Pos> = level.net.pipes.keys().filter(|pos| pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]).copied().collect();
         for pos in mine {
@@ -961,12 +985,14 @@ pub fn chunk_sent(host: &mut dyn ServerHost, level: LevelRef, chunk: [i32; 2], p
         send(host, &[player], &messages);
     }
     fluid::chunk_sent(host, level, &name, chunk, player);
+    power::chunk_sent(host, level, &name, chunk, player);
 }
 
 /// The level closes: what its pipes hold is saved first, when the host is in it.
 pub fn level_unload(host: &mut dyn ServerHost, name: &str) {
     plug::level_unload(name);
     fluid::level_unload(name);
+    power::level_unload(name);
     if host.dimension() == name {
         let _ = with_level(host, name, |host, _, state| world::save(host, &state.net));
     }
@@ -977,12 +1003,14 @@ pub fn level_unload(host: &mut dyn ServerHost, name: &str) {
 pub fn stopping(host: &mut dyn ServerHost) {
     let name = host.dimension();
     fluid::flush_all(host);
+    power::flush_all(host);
     let _ = with_level(host, &name, |host, _, state| world::save(host, &state.net));
 }
 
 pub fn stopped() {
     plug::stopped();
     fluid::stopped();
+    power::stopped();
     let mut server = SERVER.lock().unwrap();
     server.levels.clear();
     server.gone.clear();
@@ -1149,6 +1177,7 @@ impl BlockEntityPart for PipeEntity {
         let Some(name) = level.dimension().id(&*host) else { return };
         let _ = with_known(&name, |_, state| state.net.forget(event.pos));
         fluid::unloaded(&name, event.pos);
+        power::unloaded(&name, event.pos);
         plug::unloaded(&name, event.pos);
     }
 
@@ -1197,6 +1226,9 @@ impl BlockEntityPart for PipeEntity {
         {
             tag.insert("i".into(), Tag::Compound(state));
         }
+        if let Some(limit) = power::update_tag(&event.entity.nbt) {
+            tag.insert("p".into(), Tag::Compound(limit));
+        }
         Some(tag)
     }
 
@@ -1204,6 +1236,7 @@ impl BlockEntityPart for PipeEntity {
         plug::render::received(host, event.entity, &event.tag);
         if let Some(pos) = event.entity.position(host) {
             behaviour::received(host, pos, &event.tag);
+            power::data_received(pos, &event.tag);
             client::wake(pos);
         }
     }
@@ -1221,10 +1254,12 @@ impl BlockEntityPart for PipeEntity {
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
         let kind = sim::material(kind_of_state(host, event.state));
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
-        if !fluid {
+        let power = power::params_named(kind_of_state(host, event.state)).is_some();
+        if !fluid && !power {
             client::submit(event.draw, event.pos);
         }
         fluid::render::submit(host, event.draw, event.pos, event.state);
+        power::render::submit(host, event.draw, event.pos, event.state);
     }
 }
 
@@ -1244,6 +1279,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&entity, PipeEntity).map_err(|error| format!("{error:?}"))?;
     r.block_part(pipe, PipeBlock);
     fluid::register(r)?;
+    power::register_capability(r);
+    power::register_payload(r);
     filtered::register(r)?;
     menu::register(r)?;
     plug::register(r);
@@ -1277,6 +1314,29 @@ pub struct PipeItem;
 impl ItemPart for PipeItem {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
         let Some(kind) = kind_of(event.stack.item()) else { return };
+        if let Some(params) = power::params_named(kind) {
+            let key = match params.medium {
+                power::sim::Medium::Mj => "buildcraft.mj.flow.short",
+                power::sim::Medium::Fe => "buildcraft.fe.flow.short",
+            };
+            let amount = match params.medium {
+                power::sim::Medium::Mj => crate::mj::format_micro(params.base_rate),
+                power::sim::Medium::Fe => params.base_rate.to_string(),
+            };
+            event.lines.push((
+                Text::translate(key, vec![Text::literal(amount)]),
+                u32::MAX,
+            ));
+            if power::loss_enabled()
+                && let Some(loss) = power::loss_text(kind)
+            {
+                event.lines.push((
+                    Text::translate("tip.pipe.energy_loss", vec![Text::literal(loss)]),
+                    u32::MAX,
+                ));
+            }
+            return;
+        }
         let Some(params) = fluid::sim::params_named(kind) else { return };
         if params.transfer == 0 {
             return;
