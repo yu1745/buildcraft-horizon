@@ -1259,9 +1259,16 @@ def persist(game, checks):
     push(game, table, "up", 2_000_000_000)
     push(game, table, "up", 1_000_000_000)
     game.wait(8)
+    lens_table = (-2, TOP, -2)
+    lens_chest = (-3, TOP, -2)
+    prepare_table(game, lens_table, lens_chest)
     game.set(laser, "buildcraftsilicon:laser[facing=north]")
     game.wait(3)
-    push(game, laser, "up", 500_000_000)
+    charged = push(game, laser, "up", 1_000_000_000)
+    game.wait(80)
+    wait_chest(game, lens_chest, "buildcraftsilicon:plug/lens")
+    checks.that("persist: the battery checkpoint follows a real 500 MJ discharge",
+                charged.get("accepted") == 1_000_000_000 and mj_line(game, lens_table)[0] == 0, charged)
     game.wait(4)
     before_state = game.command(f"bc silicon state {table[0]} {table[1]} {table[2]}")[0]
     before_laser = parse_laser(game, laser)

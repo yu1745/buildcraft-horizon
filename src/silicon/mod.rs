@@ -101,7 +101,7 @@ struct LaserRuntime {
     last_sent_band: Option<usize>,
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
-    average_save_timer: u8,
+    received: i64,
     save_timer: u8,
     last_saved_average_nonzero: bool,
     last_saved_render: i64,
@@ -124,18 +124,24 @@ impl LaserRuntime {
             last_sent_band: None,
             last_saved_battery: -1,
             last_saved_target: None,
-            average_save_timer: 0,
+            received: 0,
             save_timer: 0,
             last_saved_average_nonzero: false,
             last_saved_render: -1,
         }
     }
 
-    fn from_nbt(nbt: &Compound) -> Self {
+    fn load(host: &mut dyn ServerHost, pos: Pos, nbt: &Compound) -> Self {
         let mut runtime = Self::new();
+        runtime.received = util::long(nbt, "mj_received");
         runtime.battery = battery_from_nbt(nbt).clamp(0, laser::BATTERY_CAPACITY);
         runtime.target = read_pos(nbt.get(&"target_pos".into()));
-        if let Some(Tag::IntArray(values)) = nbt.get(&"average_power".into()) {
+        if let Ok(Some(snapshot)) = LASER_STORAGE.get_existing(host, Holder::BlockEntity(pos)) {
+            if snapshot.received == runtime.received {
+                runtime.battery = snapshot.battery.clamp(0, laser::BATTERY_CAPACITY);
+            }
+            runtime.average.read_from_ints(&snapshot.average);
+        } else if let Some(Tag::IntArray(values)) = nbt.get(&"average_power".into()) {
             runtime.average.read_from_ints(values);
         }
         runtime.last_saved_battery = runtime.battery;
@@ -145,6 +151,38 @@ impl LaserRuntime {
         runtime
     }
 }
+
+#[derive(Default, Clone, Debug)]
+struct LaserStorage {
+    battery: i64,
+    received: i64,
+    average: Vec<i32>,
+}
+
+static LASER_STORAGE: AttachmentType<LaserStorage> = AttachmentType {
+    namespace: "buildcraftsilicon",
+    name: "laser_storage",
+    default: LaserStorage::default,
+    codec: Some(AttachmentCodec {
+        encode: |snapshot| Ok(Compound::from([
+            ("stored".into(), Tag::Long(snapshot.battery)),
+            ("received".into(), Tag::Long(snapshot.received)),
+            ("average_power".into(), Tag::IntArray(snapshot.average.clone())),
+        ])),
+        decode: |data| {
+            let Some(Tag::IntArray(average)) = data.get(&"average_power".into()) else {
+                return Err(AttachmentError::Decode);
+            };
+            Ok(LaserStorage {
+                battery: util::long(data, "stored"),
+                received: util::long(data, "received"),
+                average: average.clone(),
+            })
+        },
+    }),
+    copy_on_death: false,
+    sync: false,
+};
 
 fn battery_from_nbt(nbt: &Compound) -> i64 {
     match nbt.get(&"battery".into()).or_else(|| nbt.get(&"mj_battery".into())) {
@@ -649,7 +687,7 @@ fn ensure_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
         return Some(runtime);
     }
     let nbt = host.block_entity(level, pos)?.data(host)?;
-    let runtime = LaserRuntime::from_nbt(&nbt);
+    let runtime = LaserRuntime::load(host, pos, &nbt);
     LASERS.lock().unwrap().entry(name).or_default().load(pos, runtime.clone());
     Some(runtime)
 }
@@ -797,6 +835,7 @@ fn settle_mj(host: &dyn ServerHost, level: LevelRef, name: &str) {
                 runtime.level_has_updated = true;
             }
             runtime.battery = battery_from_nbt(&nbt).clamp(0, laser::BATTERY_CAPACITY);
+            runtime.received = util::long(&nbt, "mj_received");
             runtime.last_saved_battery = runtime.battery;
             lasers.active.insert(pos);
         } else if let Some(tables) = TABLES.lock().unwrap().get_mut(name)
@@ -815,10 +854,7 @@ fn laser_battery_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64
     if let Some(battery) = LASERS.lock().unwrap().get(&name).and_then(|map| map.lasers.get(&pos)).map(|runtime| runtime.battery) {
         return battery + pending_mj(host, level, &name, pos);
     }
-    host.block_entity(level, pos)
-        .and_then(|entity| entity.data(host))
-        .map(|nbt| battery_from_nbt(&nbt))
-        .unwrap_or(0)
+    ensure_laser(host, level, pos).map_or(0, |runtime| runtime.battery)
 }
 
 fn table_energy_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<(i64, i64)> {
@@ -882,11 +918,9 @@ fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos
     targets
 }
 
-const AVERAGE_SAVE_TICKS: u8 = 10;
 const LASER_SAVE_TICKS: u8 = 10;
 
 fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, force: bool) {
-    runtime.average_save_timer = runtime.average_save_timer.saturating_add(1);
     runtime.save_timer = runtime.save_timer.saturating_add(1);
     let battery_changed = runtime.battery != runtime.last_saved_battery;
     let target_changed = runtime.target != runtime.last_saved_target;
@@ -894,7 +928,7 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
     let average_due = if runtime.average.is_zero() {
         runtime.last_saved_average_nonzero
     } else {
-        force || runtime.average_save_timer >= AVERAGE_SAVE_TICKS
+        force || runtime.save_timer >= LASER_SAVE_TICKS
     };
     if !battery_changed && !target_changed && !render_changed && !average_due {
         return;
@@ -907,12 +941,22 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
         return;
     }
     let Some(entity) = host.block_entity(level, pos) else { return };
+    let snapshot = LaserStorage {
+        battery: runtime.battery,
+        received: runtime.received,
+        average: runtime.average.write_to_ints(),
+    };
+    if LASER_STORAGE.set(host, Holder::BlockEntity(pos), snapshot).is_err() {
+        return;
+    }
+    let _ = entity.set_changed(host);
+    runtime.last_saved_battery = runtime.battery;
+    runtime.save_timer = 0;
+    runtime.last_saved_average_nonzero = !runtime.average.is_zero();
+    if !force && !target_changed {
+        return;
+    }
     let mut data = Compound::new();
-    util::put(
-        &mut data,
-        "battery",
-        Tag::Compound(Compound::from([("stored".into(), Tag::Long(runtime.battery))])),
-    );
     util::put(
         &mut data,
         "has_target",
@@ -924,19 +968,9 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
         Tag::IntArray(runtime.target.map(|target| target.to_vec()).unwrap_or_default()),
     );
     util::put(&mut data, "render_power", Tag::Long(runtime.render_power));
-    let average = (average_due || force).then(|| runtime.average.write_to_ints());
-    if let Some(words) = &average {
-        util::put(&mut data, "average_power", Tag::IntArray(words.clone()));
-    }
     if entity.merge_data(host, data).is_ok() {
-        runtime.last_saved_battery = runtime.battery;
         runtime.last_saved_target = runtime.target;
         runtime.last_saved_render = runtime.render_power;
-        runtime.save_timer = 0;
-        if average.is_some() {
-            runtime.average_save_timer = 0;
-            runtime.last_saved_average_nonzero = !runtime.average.is_zero();
-        }
     }
 }
 
@@ -1503,7 +1537,7 @@ impl MjHandler for LaserPort {
         if missing
             && let Some(nbt) = host.block_entity(self.at.level, self.at.pos).and_then(|entity| entity.data(host))
         {
-            let runtime = LaserRuntime::from_nbt(&nbt);
+            let runtime = LaserRuntime::load(host, self.at.pos, &nbt);
             LASERS
                 .lock()
                 .unwrap()
@@ -1641,7 +1675,7 @@ impl BlockEntityPart for LaserEntity {
         let (Some(level), Some(pos)) = (event.entity.level(&*host), event.entity.position(&*host)) else { return };
         let Some(name) = level.dimension().id(&*host) else { return };
         let Some(nbt) = event.entity.data(&*host) else { return };
-        let runtime = LaserRuntime::from_nbt(&nbt);
+        let runtime = LaserRuntime::load(host, pos, &nbt);
         LASERS.lock().unwrap().entry(name).or_default().load(pos, runtime);
     }
 
