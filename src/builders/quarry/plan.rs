@@ -447,3 +447,37 @@ fn unloaded_target_keeps_cursor_and_charge() {
         assert_eq!((w.cursor, w.reserved, w.power), (cursor, 5 * MJ, 5 * MJ));
     }
 }
+
+impl Site {
+    /// 所有覆盖区块都就绪后才允许推进。用每块与区域交集的一个点查询，避免分配。
+    pub fn first_missing(self, mut loaded: impl FnMut(P) -> bool) -> Option<[i32; 2]> {
+        for x in (self.lo[0] >> 4)..=(self.hi[0] >> 4) {
+            for z in (self.lo[2] >> 4)..=(self.hi[2] >> 4) {
+                let p = [
+                    (x << 4).max(self.lo[0]),
+                    self.lo[1],
+                    (z << 4).max(self.lo[2]),
+                ];
+                if !loaded(p) {
+                    return Some([x, z]);
+                }
+            }
+        }
+        None
+    }
+}
+#[test]
+fn distant_chunk_blocks_near_work() {
+    let site = Site {
+        lo: [-1, 70, -20],
+        hi: [62, 74, 7],
+        floor: -64,
+    };
+    for missing in site.chunks() {
+        assert_eq!(
+            site.first_missing(|[x, _, z]| [x >> 4, z >> 4] != missing),
+            Some(missing)
+        );
+    }
+    assert_eq!(site.first_missing(|_| true), None);
+}

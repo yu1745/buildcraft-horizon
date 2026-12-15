@@ -572,7 +572,8 @@ impl BlockEntityPart for QuarryEntity {
         } else {
             Survey::default()
         };
-        if powered {
+        // 即使近期目标在主机旁，远端掉出驻留区也要保持整台机器的游标。
+        if powered && s.first_missing(|p| l.is_loaded(h, p)).is_none() {
             run(
                 h,
                 l,
@@ -689,8 +690,12 @@ pub fn report(h: &dyn ServerHost, at: P) -> String {
     let Some(w) = Work::decode(a) else {
         return "invalid".into();
     };
+    let missing = s
+        .first_missing(|p| l.is_loaded(h, p))
+        .map(|c| c.to_vec())
+        .unwrap_or_default();
     format!(
-        "lo={:?} hi={:?} floor={} phase={} cursor={} kind={} drill={:?} dest={:?} power={} target={} reserved={} spent={} refund={} battery={} received={} mined={} efficiency={} collision={}",
+        "missing={missing:?} lo={:?} hi={:?} floor={} phase={} cursor={} kind={} drill={:?} dest={:?} power={} target={} reserved={} spent={} refund={} battery={} received={} mined={} efficiency={} collision={}",
         s.lo,
         s.hi,
         s.floor,

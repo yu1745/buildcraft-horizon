@@ -695,6 +695,11 @@ def missing(g, c):
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
+        # 即使尚未走到远端，矿区缺块也应冻结目标、预扣和游标，电池仍可充电。
+        paused=wait_state(g, lambda v:v.get("battery")==24000000000)
+        g.wait(20)
+        c.that("矿区缺块时满电保持原任务",gone and bool(paused["missing"]) and paused==state(g)
+               and paused["phase"]==1 and paused["mined"]==0 and base.chunk_unloaded(g,ore),paused)
         # 已加载的区块在视距外还有驻留环。先退出该环，再恢复主机所需的方块刻视距。
         # 方块刻按切比雪夫距离传播，驻留范围还受视距圆影响。沿同一条 X 线
         # 走到模拟正方形的角，机器距玩家仍为 5，矿石与主机坐标保持不变。
