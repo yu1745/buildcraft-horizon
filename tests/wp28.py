@@ -431,6 +431,8 @@ def perf(g,c):
     g.new_world('wp28-perf')
     g.command('gamerule minecraft:random_tick_speed 0')
     g.command('weather clear')
+    g.command('gamerule minecraft:mob_drops false')
+    g.command('kill @e[type=!minecraft:player]')
     g.raw('options-set','inactivityFpsLimit','minimized')
     g.stand(4.5,200,5.5)
     g.look_at((4.5,200.5,4))
@@ -448,11 +450,14 @@ def perf(g,c):
         # block_highlight 在词汇表明确是客户端钩子，同时保留原始混合口径。
         return dict(total=sum(costs.values()),server=sum(v for k,v in costs.items() if k!='block_highlight'),hooks=costs,line=line)
     for i in range(3):
+        # 同 WP23，空场与空闲固定帧率，画笔帧测恢复原上限。
+        g.raw('options-set','maxFps','60')
         empty=profile()
         g.set(P,PLAN)
         g.set((6,200,2),REQ)
         g.set((6,201,2),DISPLAY)
         idle=profile()
+        g.raw('options-set','maxFps','260')
         open_block(g,c)
         tap(g,261,201)
         start=wp21.profile_start(g)
@@ -516,6 +521,8 @@ def terrain(g,c):
     g.new_world('wp28-terrain')
     g.command('gamerule minecraft:random_tick_speed 0')
     g.command('weather clear')
+    g.command('gamerule minecraft:mob_drops false')
+    g.command('kill @e[type=!minecraft:player]')
     g.set(P,PLAN)
     open_block(g,c)
     def stats():
