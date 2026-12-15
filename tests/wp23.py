@@ -433,7 +433,7 @@ def perf(g,c):
     from statistics import median
     from PIL import Image,ImageChops
     g.new_world('wp23-perf')
-    g.raw('options-set','maxFps','260')
+    g.raw('options-set','maxFps','60')
     g.raw('options-set','enableVsync','false')
     box(g,c,(8,8,8))
     windows=[]
@@ -444,19 +444,22 @@ def perf(g,c):
         return {'raw':report,'ms':v['ms_per_tick']}
     def view():
         g.stand(7.5,Y,10.5)
-        g.look_at([12,Y+3,11])
+        base.camera_pose(g,[22,Y+11,23],[12,Y+4,12])
     for i in range(3):
         view()
-        row={'baseline':measure(100),'empty_frames':g.bench(4)}
+        row={'baseline':measure(100)}
+        g.raw('options-set','maxFps','240')
+        row['empty_frames']=g.bench(4)
+        g.raw('options-set','maxFps','60')
         g.set(*AT,FILLER)
         c.that('实测机器接管 8³ 工作区',FILLER+'#' in g.bc('volume'),g.bc('volume'))
         row['idle']=measure(100)
         row['idle_delta']=row['idle']['ms']-row['baseline']['ms']
-        before=base.profile_start(g)
         select(g,1)
         view()
         off=g.shot(f'preview-off-{i}.png')
         menu(g)
+        before=base.profile_start(g)
         click(g,160,28)
         base.close_menu(g)
         view()
@@ -467,7 +470,9 @@ def perf(g,c):
         changed=sum(diff.histogram()[20:])
         c.that('启用预览后画面出现大范围变化',number(g,'Preview')==1 and changed>5000,changed)
         row['render_profile']=base.profile_stop(g,f'render-profile-{i}.json',before)
+        g.raw('options-set','maxFps','240')
         row['preview']=g.bench(5)
+        g.raw('options-set','maxFps','60')
         base.supply(g,AT,'minecraft:oak_planks',512)
         # 仅预充电，放置和扣料经过正常的任务调度。
         g.command('data merge block %d %d %d {battery:{stored:16000000000L},EnergyReceived:16000000000L}'%AT)

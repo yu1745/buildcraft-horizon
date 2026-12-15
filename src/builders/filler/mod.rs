@@ -467,6 +467,9 @@ impl BlockEntityPart for Entity {
             h.block_entity_sync(e.pos);
             *e.reply = BlockEntityTickReply::Changed;
         }
+        if builder::settle_filler_input(h, e.pos, n) {
+            *e.reply = BlockEntityTickReply::Changed;
+        }
         let pat = pattern(n);
         if pat.kind != 0
             && int(n, "Mode") != 1
