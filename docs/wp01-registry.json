@@ -574,7 +574,7 @@
    "id": "buildcraftrobotics:redstone_board",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:zone_planner",
@@ -592,13 +592,13 @@
    "id": "buildcraftrobotics:controller",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:robot_processor",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:hard_disk",
@@ -1464,7 +1464,7 @@
    "id": "buildcraftrobotics:robot_processor",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:laser",
@@ -2624,7 +2624,10 @@
    "now": "不一致（图标 buildcraftrobotics:robot，条目 2）",
    "expected": [
     "buildcraftrobotics:robot",
+    "buildcraftrobotics:redstone_board",
     "buildcraftrobotics:robot_station",
+    "buildcraftrobotics:robot_processor",
+    "buildcraftrobotics:controller",
     "buildcraftrobotics:hard_disk"
    ]
   },
@@ -4215,10 +4218,8 @@
     "minecraft:iron_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftrobotics:redstone_board"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -4463,7 +4464,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5833,10 +5834,8 @@
     "buildcraftsilicon:redstone_chipset/red",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftrobotics:redstone_board"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "可导入",
    "simple": true
   },
   {
@@ -7345,7 +7344,7 @@
   {
    "id": "buildcraftrobotics:blocks/robot_processor",
    "owner": "27",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:blocks/zone_planner",
@@ -7753,8 +7752,11 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:controller",
    "buildcraftrobotics:hard_disk",
+   "buildcraftrobotics:redstone_board",
    "buildcraftrobotics:robot",
+   "buildcraftrobotics:robot_processor",
    "buildcraftrobotics:robot_station",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
@@ -7888,6 +7890,7 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:robot_processor",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -8128,6 +8131,8 @@
    "buildcraftfactory:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:",
    "buildcraftrobotics:hard_disk",
    "buildcraftsilicon:",
    "buildcraftsilicon:",
@@ -8334,6 +8339,7 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:robot_processor",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",

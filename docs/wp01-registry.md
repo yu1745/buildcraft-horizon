@@ -9,11 +9,11 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 131 |
-| 方块 | 66 | 18 |
+| 物品 | 186 | 134 |
+| 方块 | 66 | 19 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 206 |
-| 战利品表 | 32 | 17 |
+| 配方 | 325 | 208 |
+| 战利品表 | 32 | 18 |
 | 方块/物品标签 | 16 | 9 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
@@ -66,7 +66,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 24 | 3/3 | 2/2 |
 | 25 | 4/4 | 4/4 |
 | 26 | 2/2 | — |
-| 27 | 4/1 | — |
+| 27 | 4/4 | 1/1 |
 | 28 | — | — |
 | 29 | — | — |
 | 31 | — | — |
@@ -170,11 +170,11 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
 | `buildcraftrobotics:robot` | 26 | 已有 |  |
 | `buildcraftrobotics:robot_station` | 26 | 已有 |  |
-| `buildcraftrobotics:redstone_board` | 27 | 无 |  |
+| `buildcraftrobotics:redstone_board` | 27 | 已有（模型断链） |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
-| `buildcraftrobotics:controller` | 27 | 无 |  |
-| `buildcraftrobotics:robot_processor` | 27 | 无 |  |
+| `buildcraftrobotics:controller` | 27 | 已有（模型断链） |  |
+| `buildcraftrobotics:robot_processor` | 27 | 已有（模型断链） |  |
 | `buildcraftrobotics:hard_disk` | 27 | 已有（模型断链） |  |
 | `buildcraftsilicon:redstone_crystal` | 24 | 已有（模型断链） |  |
 | `buildcraftsilicon:plug/gate` | 12 | 已有（模型断链） |  |
@@ -323,7 +323,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:autoworkbench_item` | 16 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
-| `buildcraftrobotics:robot_processor` | 27 | 无 |  |
+| `buildcraftrobotics:robot_processor` | 27 | 已有 |  |
 | `buildcraftsilicon:laser` | 24 | 已有 |  |
 | `buildcraftsilicon:assembly_table` | 24 | 已有 |  |
 | `buildcraftsilicon:charging_table` | 25 | 已有 |  |
@@ -721,12 +721,12 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 已有 | — |
 | `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 已有 | — |
 | `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 已有 | — |
-| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board` |
+| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 可导入 | — |
 | `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | — |
 | `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | — |
-| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
+| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 已有 | — |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
-| `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
+| `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 已有 | — |
 | `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner` |
 | `buildcraftcore:list` | `minecraft:crafting_shaped` | `buildcraftcore:list` | 28 | 等 28 | — |
 | `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |
@@ -781,7 +781,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:blocks/pump` | 15 | 无 |
 | `buildcraftfactory:blocks/tank` | 14 | 已有 |
 | `buildcraftrobotics:blocks/requester` | 28 | 无 |
-| `buildcraftrobotics:blocks/robot_processor` | 27 | 无 |
+| `buildcraftrobotics:blocks/robot_processor` | 27 | 已有 |
 | `buildcraftrobotics:blocks/zone_planner` | 28 | 无 |
 | `buildcraftsilicon:blocks/advanced_crafting_table` | 25 | 已有 |
 | `buildcraftsilicon:blocks/assembly_table` | 24 | 已有 |
