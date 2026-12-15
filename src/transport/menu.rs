@@ -418,7 +418,7 @@ fn menu_for(id: &str) -> Option<&'static dyn Menu> {
         DIAMOND => Some(&DIAMOND_MENU),
         DIAMOND_WOOD => Some(&WOOD_MENU),
         EMZULI => Some(&EMZULI_MENU),
-        _ => None,
+        _ => crate::silicon::gate::screen(id),
     }
 }
 
@@ -822,4 +822,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let mut payloads = handlers.registrar("1");
     let _ = CLICK.set(payloads.play_to_server_typed(PayloadId("buildcrafttransport:pipe_menu".to_owned()), network_click));
     Ok(())
+}
+
+impl ScreenPart {
+    pub fn new(menu: &'static dyn Menu) -> Self { Self { menu } }
 }

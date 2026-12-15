@@ -114,6 +114,12 @@ impl PayloadWork for Work {
     fn run(&self, context: &mut dyn IPayloadContext) -> Result<(), String> {
         let player = context.player().map_err(|error| format!("{error:?}"))?;
         let host = context.server_host().map_err(|error| format!("{error:?}"))?;
+        if self.0.token < 0 {
+            if let Some(data) = nbt(&self.0.data) {
+                crate::silicon::gate::edit(host, player, &self.0, &data);
+            }
+            return Ok(());
+        }
         let Some((level, pos)) = crate::gui::menu::open_for(host, player, self.0.token) else {
             return Ok(());
         };

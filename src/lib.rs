@@ -17,6 +17,7 @@ pub mod inventory;
 pub mod mj;
 pub mod robotics;
 pub mod statement;
+pub mod silicon;
 pub mod transport;
 pub mod util;
 
@@ -36,6 +37,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
+        silicon::gate::register(r);
         let ready = ready.and_then(|()| builders::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
@@ -173,6 +175,7 @@ impl Hooks for BuildCraft {
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if silicon::gate::claim(host, event) { return Flow::Cancel; }
                 if transport::power::claim_wrench(HostSide::Client(&mut *host), event) {
                     return Flow::Cancel;
                 }
@@ -295,6 +298,7 @@ impl Hooks for BuildCraft {
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
+        silicon::gate::reset();
         robotics::server_stopped();
         builders::reset();
     }
@@ -324,6 +328,7 @@ impl Hooks for BuildCraft {
     /// A menu a mod opened closed: the pipe menus forget which window was theirs.
     fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
         transport::menu::closed(host, event);
+        silicon::gate::closed(event);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {

@@ -1,0 +1,188 @@
+//! 管道门。由管道统一调度，规则交给 WP04 求值。
+mod menu;
+use crate::{
+    statement::{core as st, host},
+    transport::plug::{self, Pipe, Pluggable},
+    util::{self, Pos},
+};
+pub use menu::{closed, edit, register, reset, screen};
+use mod_api::*;
+use std::sync::OnceLock;
+
+pub struct Gate {
+    item: OnceLock<ItemKey>,
+}
+pub static BASIC: Gate = Gate {
+    item: OnceLock::new(),
+};
+const ITEM: &str = "buildcraftsilicon:plug/gate";
+const ID: &str = "buildcraftsilicon:gate";
+const MODELS: [&str; 3] = [
+    "buildcraftsilicon:block/gate/clay_brick_and_no_modifier_west",
+    "buildcraftsilicon:block/gate_off",
+    "buildcraftsilicon:block/gate_on",
+];
+
+struct Context {
+    level: LevelRef,
+    pos: Pos,
+    side: u8,
+    out: [u8; 6],
+}
+impl Context {
+    fn new(pipe: &Pipe<'_>) -> Self {
+        Self {
+            level: pipe.level(),
+            pos: pipe.pos(),
+            side: pipe.side() as u8,
+            out: [0; 6],
+        }
+    }
+}
+impl host::Container for Context {
+    fn pos(&self) -> Pos {
+        self.pos
+    }
+    fn side(&self) -> Option<u8> {
+        Some(self.side)
+    }
+    fn is_redstone(&self) -> bool {
+        true
+    }
+    fn redstone_input(&mut self, h: &mut dyn ServerHost, side: Option<u8>) -> i32 {
+        let mut read = |s: usize| {
+            self.level
+                .signal(h, plug::offset(self.pos, s), Direction::ALL[s])
+                .unwrap_or(0)
+                .clamp(0, 15)
+        };
+        match side {
+            Some(s) => read(s as usize),
+            None => (0..6).map(read).max().unwrap_or(0),
+        }
+    }
+    fn set_redstone_output(
+        &mut self,
+        _: &mut dyn ServerHost,
+        side: Option<u8>,
+        value: i32,
+    ) -> bool {
+        let v = value.clamp(0, 15) as u8;
+        if let Some(s) = side {
+            self.out[s as usize] = v
+        } else {
+            self.out.fill(v)
+        }
+        true
+    }
+}
+fn read(data: &Compound) -> st::Rule {
+    let mut rule = st::Rule::new(0, 0);
+    rule.trigger = host::read_full(data, "trigger[0]", st::StatementClass::Trigger, 0);
+    rule.action = host::read_full(data, "action[0]", st::StatementClass::Action, 0);
+    rule
+}
+impl Pluggable for Gate {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn item(&self) -> Option<ItemKey> {
+        self.item.get().copied()
+    }
+    fn register(&self, r: &mut dyn Registrar) {
+        let _ = self.item.set(r.item_key(ITEM));
+    }
+    fn bounding_box(&self, s: usize) -> plug::geom::Box16 {
+        plug::geom::side_box(s, [5; 3], [11; 3], 2, 4)
+    }
+    fn blocking(&self) -> bool {
+        true
+    }
+    fn ticking(&self) -> bool {
+        true
+    }
+    fn connects_redstone(&self, _: Option<usize>) -> bool {
+        true
+    }
+    fn models(&self) -> &'static [&'static str] {
+        &MODELS
+    }
+    fn draw(
+        &self,
+        d: &mut dyn BlockEntityDrawContext,
+        h: &dyn ClientHost,
+        s: usize,
+        data: &Compound,
+    ) {
+        plug::render::draw_model(d, h, MODELS[0], s);
+        plug::render::draw_model(
+            d,
+            h,
+            MODELS[1 + usize::from(util::byte(data, "lit") != 0)],
+            s,
+        );
+    }
+    fn activate(&self, p: &mut Pipe<'_>, _: &mut Compound, player: PlayerRef) -> bool {
+        menu::open(p, player)
+    }
+    fn tick(&self, p: &mut Pipe<'_>, data: &mut Compound) {
+        if data.is_empty() {
+            return;
+        }
+        let mut ctx = Context::new(p);
+        let mut rules = [read(data)];
+        let result = st::resolve(
+            &mut host::ServerWorld {
+                level: p.level(),
+                host: p.host(),
+                container: &mut ctx,
+                cache: &mut host::Cache::default(),
+            },
+            &mut rules,
+            &[],
+            true,
+        );
+        for (s, v) in ctx.out.into_iter().enumerate() {
+            if v > p.redstone_output(s) {
+                p.set_redstone_output(Some(s), v)
+            }
+        }
+        for (key, b) in [
+            ("lit", result.is_on),
+            ("triggers", result.trigger_on[0]),
+            ("actions", result.action_on[0]),
+        ] {
+            if util::byte(data, key) != b as i8 {
+                util::put(data, key, Tag::Byte(b as i8));
+            }
+        }
+    }
+}
+pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
+    let c = *event.click;
+    if c.stack.is_some()
+        && h.player(c.player)
+            .and_then(|p| p.is_secondary_use_active(h))
+            == Some(true)
+    {
+        return false;
+    }
+    let Some(level) = h.level(c.dimension.key().id()) else {
+        return false;
+    };
+    if !level
+        .block_state(h, c.pos)
+        .is_some_and(|s| s.block() == crate::transport::block_key())
+    {
+        return false;
+    }
+    if !c.stack.is_some_and(|s| Some(s.item()) == BASIC.item())
+        && !matches!(plug::render::aimed(h),Some((pos,plug::geom::Target::Plug(side),_)) if pos==c.pos && plug::render::gate_data(pos,side,ID).is_some())
+    {
+        return false;
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::False;
+    *event.cancellation_result = InteractionResult::Success;
+    true
+}

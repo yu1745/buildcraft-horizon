@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""从物化的 BCCE 资源烘焙管道门。"""
+import json, shutil, subprocess
+from pathlib import Path
+src=Path(subprocess.check_output(['python3','-B','tools/bcce_source.py'],text=True).strip())/'src/main/resources/assets/buildcraftsilicon'
+a=Path('assets/buildcraftsilicon')
+d=Path('data/buildcraftsilicon/horizon')
+def write(path,obj):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
+def copy(p,q):
+    q.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(p,q)
+subprocess.run(['tools/bake_bcmodels','.build-gate','buildcraftsilicon','gate'],check=True)
+base='block/gate/clay_brick_and_no_modifier_west'
+copy(Path('.build-gate')/a/'models'/(base+'.json'),a/'models'/(base+'.json'))
+copy(src/'textures/gui/gate_interface.png',a/'textures/gui/gate_interface.png')
+for p in (src/'textures/gates').glob('*.png'):
+    copy(p,a/'textures/block'/p.name)
+led=json.loads(Path('src/models/fixtures/gate_dynamic.json').read_text())['elements'][0]
+led.pop('light')
+for face in led['faces'].values(): face['texture']='#light'
+for name in ['gate_on','gate_off']:
+    write(a/f'models/block/{name}.json',{'textures':{'light':'buildcraftsilicon:block/'+name},'elements':[led]})
+write(d/'item/plug/gate.json',{'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':'gate.name.basic'}}})
+write(a/'items/plug/gate.json',{'model':{'type':'minecraft:model','model':'buildcraftsilicon:'+base}})
+write(d/'menu/gate.json',{'slots':1,'data_slots':8})
