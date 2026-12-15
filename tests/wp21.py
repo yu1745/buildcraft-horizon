@@ -1689,17 +1689,24 @@ def cancel(game, checks):
     game.give("minecraft:iron_pickaxe")
     (dx, dz), _ = STAND_FOR[face2]
     game.stand(builder2[0] + dx, TOP, builder2[2] + dz)
-    game.raw("break", *builder2, timeout=120)
+    before_break = game.raw("inventory", timeout=30)["counts"]
+    broken = game.raw("break", *builder2, timeout=120)
     game.wait(30)
     check_block = game.block(*builder2)
     drops = drop_counts(game, radius=32)
+    picked_up = game.raw("inventory", timeout=30)["counts"]
     shard_count, shard_water = water_shards(game, radius=32)
+    expected = {BUILDER: 1, BLUEPRINT: 1, "minecraft:cobblestone": 7,
+                "buildcraftcore:fragile_fluid_shard": 4}
+    checks.that("cancel-break: 实际拆除的是工作中的建造者且掉落清单完全匹配",
+                broken.get("ok") and block_id_of(broken.get("block_before", "")) == BUILDER
+                and "snapshot_type=blueprint" in broken["block_before"] and broken.get("drops") == expected,
+                broken)
+    recovered = {item: drops.get(item, 0) + picked_up.get(item, 0) - before_break.get(item, 0)
+                 for item in expected}
     checks.that("cancel-break: breaking the builder scatters its items and blueprint",
-                check_block == "minecraft:air"
-                and drops.get(BUILDER, 0) == 1
-                and drops.get(BLUEPRINT, 0) == 1
-                and drops.get("minecraft:cobblestone", 0) == 7,
-                f"block={check_block} drops={drops}")
+                check_block == "minecraft:air" and recovered == expected,
+                f"block={check_block} drops={drops} inventory={picked_up} before={before_break}")
     checks.that("cancel-break: every millibucket in the tanks drops as water shards",
                 shard_water == 2000 and shard_count == 4,
                 f"shards={shard_count} water={shard_water} drops={drops}")
