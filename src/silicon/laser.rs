@@ -171,6 +171,45 @@ impl AverageLong {
         out
     }
 
+    pub fn laser_snapshot(&self) -> Vec<i32> {
+        let mut words = vec![self.pos as i32, self.tick_value as i32];
+        let mut samples = self.data.as_slice();
+        while let Some(&value) = samples.first() {
+            let run = samples.iter().take_while(|sample| **sample == value).count();
+            words.push(((run as i32) << 24) | value as i32);
+            samples = &samples[run..];
+        }
+        words
+    }
+
+    pub fn restore_laser(&mut self, words: &[i32]) {
+        if words.len() == self.precise * 2 {
+            self.read_from_ints(words);
+            return;
+        }
+        let [pos, pending, runs @ ..] = words else { return };
+        if *pos as usize >= self.precise || !(0..=MAX_OUTPUT_PER_TICK).contains(&i64::from(*pending)) {
+            return;
+        }
+        let mut restored = Self::new(self.precise);
+        let mut offset = 0;
+        for &word in runs {
+            let count = (word as u32 >> 24) as usize;
+            let power = i64::from(word & 0x00ff_ffff);
+            if count == 0 || offset + count > self.precise || power > MAX_OUTPUT_PER_TICK {
+                return;
+            }
+            restored.data[offset..offset + count].fill(power);
+            restored.average_raw += power * count as i64;
+            offset += count;
+        }
+        if offset == self.precise {
+            restored.pos = *pos as usize;
+            restored.tick_value = i64::from(*pending);
+            *self = restored;
+        }
+    }
+
     pub fn read_from_ints(&mut self, ints: &[i32]) {
         self.clear();
         if ints.len() < self.precise * 2 {

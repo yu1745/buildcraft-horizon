@@ -144,7 +144,7 @@ impl LaserRuntime {
             if snapshot.received == runtime.received {
                 runtime.battery = snapshot.battery.clamp(0, laser::BATTERY_CAPACITY);
             }
-            runtime.average.read_from_ints(&snapshot.average);
+            runtime.average.restore_laser(&snapshot.average);
         } else if let Some(Tag::IntArray(values)) = nbt.get(&"average_power".into()) {
             runtime.average.read_from_ints(values);
         }
@@ -924,7 +924,7 @@ fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos
 
 const LASER_SAVE_TICKS: u8 = 10;
 
-fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, force: bool) {
+fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, force: bool, sync: bool) {
     runtime.save_timer = runtime.save_timer.saturating_add(1);
     let battery_changed = runtime.battery != runtime.last_saved_battery;
     let target_changed = runtime.target != runtime.last_saved_target;
@@ -934,30 +934,31 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
     } else {
         force || runtime.save_timer >= LASER_SAVE_TICKS
     };
-    if !battery_changed && !target_changed && !render_changed && !average_due {
+    if !sync && !battery_changed && !target_changed && !render_changed && !average_due {
         return;
     }
     let due = force
         || target_changed
         || (battery_changed && runtime.battery == 0)
         || runtime.save_timer >= LASER_SAVE_TICKS;
-    if !due {
+    if !due && !sync {
         return;
     }
     let Some(entity) = host.block_entity(level, pos) else { return };
-    let snapshot = LaserStorage {
-        battery: runtime.battery,
-        received: runtime.received,
-        average: runtime.average.write_to_ints(),
-    };
-    if LASER_STORAGE.set(host, Holder::BlockEntity(pos), snapshot).is_err() {
-        return;
+    if due {
+        let snapshot = LaserStorage {
+            battery: runtime.battery,
+            received: runtime.received,
+            average: runtime.average.laser_snapshot(),
+        };
+        if LASER_STORAGE.set(host, Holder::BlockEntity(pos), snapshot).is_ok() {
+            let _ = entity.set_changed(host);
+            runtime.last_saved_battery = runtime.battery;
+            runtime.save_timer = 0;
+            runtime.last_saved_average_nonzero = !runtime.average.is_zero();
+        }
     }
-    let _ = entity.set_changed(host);
-    runtime.last_saved_battery = runtime.battery;
-    runtime.save_timer = 0;
-    runtime.last_saved_average_nonzero = !runtime.average.is_zero();
-    if !force && !target_changed {
+    if !sync && !target_changed {
         return;
     }
     let mut data = Compound::new();
@@ -1073,7 +1074,7 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
         runtime.jitter = jitter as i64;
     }
     let sync = target_changed || beam_changed || band_changed || moved;
-    save_laser(host, level, pos, runtime, sync);
+    save_laser(host, level, pos, runtime, target_changed || beam_changed, sync);
     if sync {
         runtime.last_sent_band = band;
     }
@@ -1985,7 +1986,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
         };
         let mut saved = BTreeMap::new();
         for (pos, mut runtime) in lasers {
-            save_laser(host, level, pos, &mut runtime, true);
+            save_laser(host, level, pos, &mut runtime, true, true);
             saved.insert(pos, runtime);
         }
         let mut all = LASERS.lock().unwrap();

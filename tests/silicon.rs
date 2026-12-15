@@ -61,6 +61,26 @@ fn average_long_uses_bcce_ring_and_signed_word_storage() {
 }
 
 #[test]
+fn laser_snapshot_keeps_partial_tick_and_ring_position() {
+    let mut average = AverageLong::new(laser::AVERAGE_WINDOW);
+    for _ in 0..117 {
+        average.tick_value(laser::MAX_OUTPUT_PER_TICK);
+    }
+    average.tick_value(75);
+    average.push(37);
+    let saved = average.laser_snapshot();
+    assert_eq!(saved.len(), 5);
+    let mut restored = AverageLong::new(laser::AVERAGE_WINDOW);
+    restored.restore_laser(&saved);
+    for _ in 0..=laser::AVERAGE_WINDOW {
+        average.tick();
+        restored.tick();
+        assert_eq!(average.write_to_ints(), restored.write_to_ints());
+        assert_eq!(average.get_average_long(), restored.get_average_long());
+    }
+}
+
+#[test]
 fn safe_time_tracker_first_mark_and_random_delay() {
     let mut tracker = SafeTimeTracker::with_random(10, 20);
     assert!(tracker.mark_time_if_delay(100, 7));
