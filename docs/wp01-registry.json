@@ -7518,7 +7518,7 @@
    "owners": [
     "22"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "minecraft:item/enchantable/mining",
@@ -7542,7 +7542,7 @@
    "owners": [
     "22"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "randomium:item/randomium_blacklist",
@@ -8123,8 +8123,10 @@
    "c:gears/wood",
    "c:gears/wooden",
    "c:tools/wrench",
+   "minecraft:enchantable/durability",
    "minecraft:enchantable/mining",
    "minecraft:enchantable/mining_loot",
+   "minecraft:enchantable/vanishing",
    "minecraft:mineable/pickaxe"
   ]
  }

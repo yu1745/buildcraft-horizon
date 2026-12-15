@@ -26,6 +26,8 @@ for kind in ['block','item']:
     if kind=='block':
         del obj['state_properties']['snapshot_type'],obj['default_state']['snapshot_type']
         obj['properties'].update(hardness=5,requires_tool=True)
+    else:
+        obj['components']['minecraft:enchantable']={'value':10}
     write(d/f'horizon/{kind}/quarry.json',obj)
 dirs=['down','up','north','south','west','east']
 props=['connected_'+n for n in dirs]+['waterlogged']
@@ -95,7 +97,7 @@ blocks=['buildcraftbuilders:'+v for v in ['quarry',marker]]
 append(Path('data/buildcraftcore/horizon/creative_tab/main.json'),'items',blocks)
 append(Path('data/minecraft/tags/block/mineable/pickaxe.json'),'values',blocks+['buildcraftbuilders:frame'])
 append(Path('data/buildcrafttransport/tags/block/pipe_connects/items.json'),'values',blocks[:1])
-for k in ['mining','mining_loot']:
+for k in ['mining','mining_loot','durability','vanishing']:
     append(Path('data/minecraft/tags/item/enchantable')/f'{k}.json','values',blocks[:1])
 for adv in ['shaping_the_world','diggy_diggy_hole','destroying_the_world']:
     path=d/f'advancement/{adv}.json'

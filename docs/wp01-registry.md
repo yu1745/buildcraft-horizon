@@ -14,7 +14,7 @@
 | 创造栏 | 6 | 4 |
 | 配方 | 325 | 108 |
 | 战利品表 | 32 | 11 |
-| 方块/物品标签 | 16 | 11 |
+| 方块/物品标签 | 16 | 13 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
 - `creative_mode_tab`：BCCE 6 项（方块实体类型、菜单等，见文末）。
@@ -806,10 +806,10 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `c:item/tools/wrench` | 1 | 01 | 已有 |
 | `minecraft:block/mineable/pickaxe` | 30 | 06、09、15、16、17、19、20、21、22、23、24、25、27、28、R0、R0/07 | 已有 |
 | `minecraft:block/mineable/shovel` | 1 | 18 | 无 |
-| `minecraft:item/enchantable/durability` | 1 | 22 | 无 |
+| `minecraft:item/enchantable/durability` | 1 | 22 | 已有 |
 | `minecraft:item/enchantable/mining` | 1 | 22 | 已有 |
 | `minecraft:item/enchantable/mining_loot` | 1 | 22 | 已有 |
-| `minecraft:item/enchantable/vanishing` | 1 | 22 | 无 |
+| `minecraft:item/enchantable/vanishing` | 1 | 22 | 已有 |
 | `randomium:item/randomium_blacklist` | 1 | 13 | 无 |
 
 ## 其它注册表
