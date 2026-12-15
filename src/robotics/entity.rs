@@ -1577,28 +1577,50 @@ pub fn level_unloaded(dimension: &str) {
     forget_book(dimension);
 }
 
+/// 只有已知的整组都进入停靠休眠时，才让宿主跳过整批 Pre。
+/// 表为空仍走原来的实体发现路径（tick_pre 可以补入尚无热状态的实体）。
+pub fn all_parked() -> bool {
+    let table = robots().lock().unwrap();
+    !table.is_empty() && table.values().all(|hot| hot.parked > 0)
+}
+
+/// 待机时没有寻路或预算申请。倒计时到期再检查一次邻接库存，
+/// 其间能力写入、换板、失站等事件会把 parked 清零，恢复普通实体 tick。
+pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
+        if hot.parked == 0 || hot.dimension != dimension { return None; }
+        hot.parked -= 1;
+        (hot.parked == 0).then_some((hot.entity, hot.state.current_station?))
+    }).collect();
+    for (entity, key) in due {
+        let Some(center) = station_center(key) else { continue };
+        if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) == Some(true) {
+            let _ = tick_robot(host, dimension, entity.id());
+            // 本刻的倒计时遍历已经完成，和在 Pre 中设置预约一样扣除当前刻。
+            if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
+                hot.parked = hot.parked.saturating_sub(1);
+            }
+        }
+    }
+}
+
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
     if event.kind != KIND {
         return Flow::Continue;
     }
-    super::profile::mark(host,"begin");
     event.cancelled = true;
-    let id = event.entity;
-    let parked = robots().lock().unwrap().get_mut(&id).is_some_and(|hot| {
-        if hot.parked == 0 || hot.dimension != event.dimension {
-            return false;
-        }
-        hot.parked -= 1;
-        true
-    });
-    if parked {
-        super::profile::mark(host,"end");
+    if robots().lock().unwrap().get(&event.entity).is_some_and(|hot| hot.parked > 0 && hot.dimension == event.dimension) {
         return Flow::Cancel;
     }
+    tick_robot(host, event.dimension, event.entity)
+}
+
+fn tick_robot(host: &mut dyn ServerHost, dimension: &str, id: u32) -> Flow {
+    super::profile::mark(host,"begin");
     let Some(entity) = host.entity(id) else {
         return Flow::Cancel;
     };
-    let dimension = event.dimension.to_owned();
+    let dimension = dimension.to_owned();
     let mut hot = match take_hot(id) {
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),

@@ -493,7 +493,7 @@ pub fn robots_in(host: &mut dyn ServerHost, dimension: &str) -> Vec<RobotInfo> {
 }
 
 pub fn tick_listened(event: &mut EntityTickListenedEvent) {
-    event.listened = true;
+    if !entity::all_parked() { event.listened = true; }
 }
 
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
@@ -562,6 +562,7 @@ pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     station::tick_level(host, level, name);
     if name=="minecraft:overworld" { profile::mark(host,"station"); }
+    entity::parked_tick(host, level, name);
     entity::poll_external_nbt(host, name);
 }
 

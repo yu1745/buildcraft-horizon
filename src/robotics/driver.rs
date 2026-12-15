@@ -707,7 +707,7 @@ pub fn tick(
                 && s.job.work.is_none()
                 && s.target.is_none()
             {
-                *parked = 39 - phase;
+                *parked = 41 - phase;
             }
             return None;
         }
