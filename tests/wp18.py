@@ -175,6 +175,7 @@ def snapshot(g, name):
     # 覆盖最远地表枝条，用非对称边界检查各区块。
     surface = g.scan(X-45,40,Z-46,X+46,top+2,Z+45)
     sources.update(p for p,v in surface.items() if v==SOURCE)
+    g.say(str({(x,z):[surface.get((x,y,z)) for y in range(69,75)] for x,z in [(372,273),(370,286)]}))
     g.say(f"{name} 油源 {len(sources)}，泉 {springs}，柱顶 {top}")
     with gzip.GzipFile(OUT/(name+".json.gz"),"wb",mtime=0) as f:
         f.write(json.dumps(sorted(sources|springs)).encode())
@@ -280,7 +281,7 @@ def arena(g,name):
     g.visit(8,8)
     g.raw("fill",0,179,0,31,179,31,"minecraft:stone")
     g.stand(8,180,8)
-    g.raw("options-set","inactivityFpsLimit","none")
+    g.raw("options-set","inactivityFpsLimit","minimized")
 
 
 def sprint(g,ticks):
