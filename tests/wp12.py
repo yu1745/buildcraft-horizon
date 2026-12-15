@@ -424,7 +424,91 @@ def faces(g,c):
     g.shot("six-gates.png")
 
 
-PARTS={"basic":basic,"copier":copier,"persist":persist,"faces":faces,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
+def render(g,c):
+    """每个面各一张 5×5，行优先按 variants 排序。镜头固定，从外侧正视。"""
+    import wp11
+    g.new_world("gate-render")
+    center=(8,TOP+9,8)
+    g.stand(0.5,TOP,12.5)
+    pipes.hud(g)
+    for face,(axis,sign) in pipes.WAYS.items():
+        g.raw("fill",3,TOP+4,3,13,TOP+14,13,"minecraft:air")
+        entries=[]
+        for i,(suffix,*_) in enumerate(variants()):
+            pos=list(center)
+            # 从面外看向中心，水平坐标按镜头的右方向取值。
+            right=sign if axis==2 else -sign if axis==0 else 1
+            pos[0 if axis!=0 else 2]+=right*(i%5-2)*2
+            pos[1 if axis!=1 else 2]+=(2-i//5)*2
+            g.raw("setblock",*pos,STONE_PIPE)
+            entries.append((pos,suffix))
+        g.wait(5)
+        for pos,suffix in entries:
+            g.bc("plug",*pos,face,ID+suffix)
+        g.wait(12)
+        at=[x+0.5 for x in center]
+        at[axis]+=sign*8
+        wp11.camera(g,at,[x+0.5 for x in center])
+        g.shot("render-"+face+".png")
+        got=[g.parts(pos)["plugs"] for pos,suffix in entries]
+        c.that("实机各变体朝向 "+face,got==[{face:ID+suffix} for _,suffix in entries],{"实际":got})
+    g.raw("camera","off")
+    pipes.hud(g)
+
+
+def edit(g,c):
+    world=g.new_world("gate-edit")
+    g.raw("setblock",*P,STONE_PIPE)
+    g.stand(0.5,TOP,2.5)
+    g.bc("plug",*P,"south",ID+"/iron_and_quartz")
+    def show():
+        g.look_at(face_point(P,"south",0.375))
+        g.click()
+        g.raw("menu")
+    def read():
+        g.raw("close")
+        return g.bc("gate",*P,"south")
+    show()
+    g.drag(187,155,284,137)
+    g.drag(435,155,338,137)
+    g.drag(302,137,302,137)
+    g.drag(356,137,356,137)
+    g.shot("params.png")
+    saved=read()
+    c.that("编辑输入输出参数",saved.count("GateSideOnly(true)")==2 and "t0=buildcraft:redstone.input.active" in saved
+           and "a0=buildcraft:redstone.output" in saved,saved)
+    show()
+    g.raw("scroll-at",100,80,0)
+    g.shot("reopened.png")
+    g.drag(223,155,284,137)
+    g.drag(417,155,338,137)
+    cleared=read()
+    c.that("拖入空语句清除两侧","t0=" not in cleared and "a0=" not in cleared
+           and "iron_and_quartz" in cleared and "t0=" in saved and "a0=" in saved,cleared)
+    show()
+    g.drag(187,155,284,137)
+    g.drag(435,155,338,137)
+    g.drag(302,137,302,137)
+    g.drag(356,137,356,137)
+    restored=read()
+    g.title()
+    g.quit()
+    g.stop()
+    g.start()
+    g.open_world(world)
+    g.stand(0.5,TOP,2.5)
+    show()
+    g.raw("scroll-at",100,80,0)
+    shot=g.shot("restarted.png")
+    result=read()
+    box=(550,256,730,292)
+    a=Image.open(E/"reopened.png").convert("RGB").crop(box)
+    b=Image.open(shot).convert("RGB").crop(box)
+    c.that("真实界面配置进新进程仍原样",saved==restored==result and saved.count("GateSideOnly(true)")==2
+           and ImageChops.difference(a,b).getbbox() is None,result)
+
+
+PARTS={"basic":basic,"edit":edit,"render":render,"copier":copier,"persist":persist,"faces":faces,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()
