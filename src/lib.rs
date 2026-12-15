@@ -241,6 +241,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
+        silicon::render::reset();
         transport::client::reset();
         transport::behaviour::reset_client();
         transport::menu::reset_cursor();
@@ -319,6 +320,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
+        silicon::render::forget_chunk(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));

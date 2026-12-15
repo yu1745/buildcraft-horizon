@@ -1630,14 +1630,6 @@ impl BlockEntityPart for LaserEntity {
         Some(tag)
     }
 
-    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
-        render::client_tick(host, event.pos, &event.entity.nbt);
-    }
-
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
     }

@@ -24,7 +24,7 @@ type Pos = [i32; 3];
 struct ClientLaser {
     target: Option<Pos>,
     endpoint: Option<[f32; 3]>,
-    render_power: i64,
+    last_tick: Option<i64>,
     tracker: SafeTimeTracker,
     rng: u64,
 }
@@ -34,15 +34,23 @@ impl ClientLaser {
         Self {
             target: None,
             endpoint: None,
-            render_power: 0,
+            last_tick: None,
             tracker: SafeTimeTracker::with_random(CLIENT_MOVE_DELAY, CLIENT_MOVE_RANDOM),
             rng: seed(pos),
         }
     }
 }
 
-static CLIENT_LASERS: LazyLock<Mutex<BTreeMap<(String, Pos), ClientLaser>>> =
+static CLIENT_LASERS: LazyLock<Mutex<BTreeMap<Pos, ClientLaser>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub fn reset() {
+    CLIENT_LASERS.lock().unwrap().clear();
+}
+
+pub fn forget_chunk(chunk: [i32; 2]) {
+    CLIENT_LASERS.lock().unwrap().retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
+}
 
 fn seed(pos: Pos) -> u64 {
     let mut value = 0x9e37_79b9_7f4a_7c15u64;
@@ -78,27 +86,24 @@ fn endpoint(target: Pos, rng: &mut u64) -> [f32; 3] {
     beam_end(target, random_x, random_z)
 }
 
-/// `TileLaser`'s client tick: keep the endpoint jittered with `SafeTimeTracker(5, 10)` and never
-/// pick a new endpoint every frame.
-pub fn client_tick(host: &dyn ClientHost, pos: Pos, nbt: &Compound) {
-    let (target, render_power) = snapshot(nbt);
-    let name = host.dimension().to_owned();
+fn current_endpoint(host: &dyn ClientHost, pos: Pos, target: Pos) -> [f32; 3] {
     let now = host
-        .level(&name)
+        .level(host.dimension())
         .and_then(|level| level.game_time(host))
         .unwrap_or(0);
     let mut map = CLIENT_LASERS.lock().unwrap();
-    let state = map.entry((name, pos)).or_insert_with(|| ClientLaser::new(pos));
-    state.render_power = render_power;
-    if state.target != target {
-        state.target = target;
-        state.endpoint = target.map(|target| endpoint(target, &mut state.rng));
-    } else if let Some(target) = target {
+    let state = map.entry(pos).or_insert_with(|| ClientLaser::new(pos));
+    if state.target != Some(target) {
+        state.target = Some(target);
+        state.endpoint = Some(endpoint(target, &mut state.rng));
+    } else if state.last_tick != Some(now) {
         let random = next_u64(&mut state.rng);
         if state.tracker.mark_time_if_delay(now, random) {
             state.endpoint = Some(endpoint(target, &mut state.rng));
         }
     }
+    state.last_tick = Some(now);
+    state.endpoint.unwrap()
 }
 
 /// `RenderLaser`: draw the beam from the facing's start point to the client's target endpoint.
@@ -111,6 +116,8 @@ pub fn submit(
 ) {
     let (target, render_power) = snapshot(nbt);
     let (Some(target), Some(index)) = (target, power_index(render_power, MAX_OUTPUT_PER_TICK)) else {
+        CLIENT_LASERS.lock().unwrap().remove(&pos);
+        draw.keep();
         return;
     };
     let facing = state
@@ -119,15 +126,7 @@ pub fn submit(
         .flatten()
         .and_then(util::direction)
         .unwrap_or(0);
-    let endpoint = {
-        let map = CLIENT_LASERS.lock().unwrap();
-        map.get(&(host.dimension().to_owned(), pos))
-            .and_then(|state| state.endpoint)
-    }
-    .unwrap_or_else(|| {
-        let mut rng = seed(pos);
-        endpoint(target, &mut rng)
-    });
+    let endpoint = current_endpoint(host, pos, target);
     let start = beam_start([0, 0, 0], facing);
     let end: [f32; 3] = std::array::from_fn(|axis| endpoint[axis] - pos[axis] as f32);
     let _ = beam::draw(draw, beam::Beam::new(beam::POWERS[index], start, end));
