@@ -86,8 +86,8 @@ def logistics(g,c):
     dest=(2,200,4)
     for station,op in [(home,'accept_items'),(source,'provide_items')]:
         base.setup_station(g,station)
-        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_no_modifier')
-        g.bc('gate',*station,'south',f'1/buildcraftcore:trigger.true=buildcraft:station.{op};buildcraftcore:trigger.true=-')
+        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_quartz')
+        assert '已设置' in g.bc('gate',*station,'south',f'0/buildcraftcore:trigger.true=buildcraft:station.{op}')
     for p in (dest,origin):
         g.set(p,'minecraft:barrel')
     item='minecraft:cobblestone'

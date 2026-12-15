@@ -99,17 +99,37 @@ impl Statement for Robot {
             _ => &ALL[2..4],
         }
     }
-    fn create_parameter(&self, _: usize) -> Option<Parameter> {
-        None
+    fn min_parameters(&self) -> usize {
+        usize::from(self.0.starts_with("buildcraft:station."))
+    }
+    fn max_parameters(&self) -> usize {
+        3 * self.min_parameters()
+    }
+    fn create_parameter(&self, index: usize) -> Option<Parameter> {
+        if index >= self.max_parameters() {
+            return None;
+        }
+        match self.0 {
+            super::logistics::PROVIDE | super::logistics::ACCEPT => {
+                Some(Parameter::StackExact(StackParam::empty()))
+            }
+            _ => Some(Parameter::Stack(StackParam::empty())),
+        }
     }
     fn is_active(&self, w: &mut dyn World, _: StmtCtx, _: &[Option<Parameter>]) -> bool {
-        w.robot_station(self.0)
+        w.robot_station(self.0, &[])
     }
-    fn activate(&self, w: &mut dyn World, _: StmtCtx, _: &[Option<Parameter>]) {
-        w.robot_station(self.0);
+    fn activate(&self, w: &mut dyn World, _: StmtCtx, args: &[Option<Parameter>]) {
+        w.robot_station(self.0, args);
     }
 }
-pub fn evaluate(host: &mut dyn ServerHost, dim: &str, pos: Pos, op: &str) -> bool {
+pub fn evaluate(
+    host: &mut dyn ServerHost,
+    dim: &str,
+    pos: Pos,
+    op: &str,
+    args: &[Option<Parameter>],
+) -> bool {
     let Some(f) = crate::transport::plug::fittings(dim, pos) else {
         return false;
     };
@@ -124,7 +144,7 @@ pub fn evaluate(host: &mut dyn ServerHost, dim: &str, pos: Pos, op: &str) -> boo
         return host
             .level(dim)
             .and_then(|l| l.game_time(&*host))
-            .is_some_and(|now| super::logistics::publish(dim, pos, now as i64, op));
+            .is_some_and(|now| super::logistics::publish(dim, pos, now as i64, op, args));
     }
     let key = super::core::StationKey::new(pos, Some(side as u8));
     let Some((id, main)) = super::entity::station_owner(dim, key) else {

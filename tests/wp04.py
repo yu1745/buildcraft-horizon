@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The statement system in a real client (work package 04).
 
-  registry  the 30 core statements, their icons, both language files and parameter counts
+  registry  the 52 registered statements, their icons, both language files and parameter counts
   triggers  every core trigger on real blocks: chests, the debug tank, a dynamo, engines and
             redstone; each flips with a real world change
   actions   a redstone lamp lights and goes dark from `redstone.output`; a second statement
@@ -57,7 +57,13 @@ SCREEN_ERRORS = (ControlError, OSError, ValueError)
 
 PARTS = ("registry", "triggers", "actions", "params", "variants", "persist", "unknown", "ui", "perf")
 
+# 按模块注册顺序逐项核对。WP13 的 TriggerTimer、TriggerLightSensor、
+# ActionPowerPulsar、ActionPipeDirection 共 13 条，其后为 WP04 的 30 条。
 EXPECTED = {
+    **{f"buildcraft:timer_{v}": ("T", 0, 0) for v in ("short", "medium", "long")},
+    **{f"buildcraft:light_{v}": ("T", 0, 0) for v in ("dark", "bright")},
+    **{f"buildcraft:pulsar.{v}": ("A", 0, 0) for v in ("constant", "single")},
+    **{f"buildcraft:pipe.dir.{v}": ("A", 0, 0) for v in ("down", "up", "north", "south", "west", "east")},
     "buildcraftcore:trigger.true": ("T", 0, 0),
     "buildcraft:work.scheduled": ("T", 0, 0),
     "buildcraft:work.done": ("T", 0, 0),
@@ -88,6 +94,16 @@ EXPECTED = {
     "buildcraft:engine.stage.yellow": ("T", 0, 0),
     "buildcraft:engine.stage.red": ("T", 0, 0),
     "buildcraft:engine.stage.overheat": ("T", 0, 0),
+    # WP27 的 BCCE robotics/statements。物品动作继承 ActionStationInputItems。
+    "buildcraft:robot.in.station": ("T", 0, 0),  # TriggerRobotInStation
+    "buildcraft:robot.sleep": ("T", 0, 0),  # TriggerRobotSleep
+    "buildcraft:robot.linked": ("T", 0, 0),  # TriggerRobotLinked(false)
+    "buildcraft:robot.reserved": ("T", 0, 0),  # TriggerRobotLinked(true)
+    "buildcraft:robot.wakeup": ("A", 0, 0),  # ActionRobotWakeUp
+    "buildcraft:station.provide_items": ("A", 1, 3),  # ActionStationProvideItems
+    "buildcraft:station.accept_items": ("A", 1, 3),  # ActionStationAcceptItems
+    "buildcraft:station.provide_fluids": ("A", 1, 3),  # ActionStationProvideFluids
+    "buildcraft:station.accept_fluids": ("A", 1, 3),  # ActionStationAcceptFluids
 }
 
 
@@ -407,8 +423,8 @@ def registry(game, checks):
     found = {}
     for body in re.findall(r"(\S+?)\[([TA]);(\d+)-(\d+)\]", line):
         found[body[0]] = (body[1], int(body[2]), int(body[3]))
-    checks.that("registry: the core set is the 30 BCCE statements in BCCE order",
-                list(found) == list(EXPECTED), {"found": len(found), "line": line[:500]})
+    checks.that("registry: 52 BCCE statements in registration order",
+                line.startswith("52 statements:") and list(found) == list(EXPECTED), {"found": len(found), "line": line})
     checks.that("registry: every class, minimum and maximum parameter count matches",
                 found == EXPECTED, {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
     english = json.loads((ROOT / "assets/buildcraft/lang/en_us.json").read_text())
@@ -453,9 +469,9 @@ def registry(game, checks):
     checks.that("registry: every statement has its imported BCCE icon", not missing, missing)
     # The registry's description keys are checked against the files by the host test; here the
     # import's own count and a sample are what the game sees.
-    checks.that("registry: gate names exist in English and Chinese (109 keys, both files)",
-                sum(key.startswith("gate.") for key in english) == 109
-                and sum(key.startswith("gate.") for key in chinese) == 109
+    checks.that("registry: gate names exist in English and Chinese (118 keys, both files)",
+                sum(key.startswith("gate.") for key in english) == 118
+                and sum(key.startswith("gate.") for key in chinese) == 118
                 and english.get("gate.trigger.true") == "Always On"
                 and chinese.get("gate.trigger.true") == "始终开启",
                 (english.get("gate.trigger.true"), chinese.get("gate.trigger.true")))

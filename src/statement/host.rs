@@ -138,9 +138,9 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
-    fn robot_station(&mut self, op: &str) -> bool {
+    fn robot_station(&mut self, op: &str, args: &[Option<core::Parameter>]) -> bool {
         let Some(dim) = self.level.dimension().id(self.host) else { return false };
-        crate::robotics::statements::evaluate(self.host, &dim, self.container.pos(), op)
+        crate::robotics::statements::evaluate(self.host, &dim, self.container.pos(), op, args)
     }
     fn plug_choices(&mut self, class: StatementClass, out: &mut Vec<Wrapper>) {
         if let Some(name) = self.level.dimension().id(self.host)

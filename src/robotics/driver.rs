@@ -255,7 +255,7 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
 pub enum Effect {
     Unload(Pos),
     Work(Pos, &'static str),
-    Transfer(Pos, bool, bool),
+    Transfer(Pos, bool, bool, Option<Pos>),
 }
 pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
     let Some(l) = h.level(dim) else { return };
@@ -263,7 +263,9 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
         return;
     };
     match effect {
-        Effect::Transfer(p, fluid, load) => super::logistics::transfer(h, l, e, p, fluid, load),
+        Effect::Transfer(p, fluid, load, home) => {
+            super::logistics::transfer(dim, home, h, l, e, p, fluid, load)
+        }
         Effect::Work(p, board) => {
             let Some(state) = super::entity::state_of_in(h, dim, e) else {
                 return;
@@ -520,6 +522,7 @@ pub fn tick(
             station.pos,
             true,
             false,
+            None,
         ));
     }
     if carrier
@@ -533,7 +536,12 @@ pub fn tick(
         if super::logistics::accepting(dim, station.pos, now, fluid)
             && (now + i64::from(id)) % 20 == 0
         {
-            return Some(Effect::Transfer(station.pos, fluid, false));
+            return Some(Effect::Transfer(
+                station.pos,
+                fluid,
+                false,
+                Some(station.pos),
+            ));
         }
         return None;
     }
@@ -586,7 +594,7 @@ pub fn tick(
         if (now + i64::from(id)) % 20 != 0 {
             return None;
         }
-        sources.retain(|&p| super::logistics::has_supply(h, l, p, fluid));
+        sources.retain(|&p| super::logistics::has_supply(h, l, dim, now, station.pos, p, fluid));
         if sources.is_empty() {
             return None;
         }
@@ -686,7 +694,9 @@ pub fn tick(
             }
             return Some(Effect::Unload(station.pos));
         }
-        Action::Harvest(p) if carrier => return Some(Effect::Transfer(p, fluid, true)),
+        Action::Harvest(p) if carrier => {
+            return Some(Effect::Transfer(p, fluid, true, Some(station.pos)));
+        }
         Action::Harvest(p) => return Some(Effect::Work(p, board)),
     }
     if s.target.is_some() {
