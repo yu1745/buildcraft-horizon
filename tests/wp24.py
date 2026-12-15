@@ -877,9 +877,9 @@ def copy_slot(game, source, source_slot, target, target_slot):
     game.wait(2)
 
 
-def place_and_take(game, pipe, checks, label, item_id, before_held, expect_id):
+def place_and_take(game, pipe, checks, label, item_id, before_held, expect_id, holder=None):
     start_count = (game.raw("inventory", timeout=30).get("counts") or {}).get(item_id, 0)
-    game.set(pipe, STONE_PIPE)
+    game.set(pipe, holder or STONE_PIPE)
     game.wait(3)
     game.stand(pipe[0], pipe[1], pipe[2] + 2)
     game.look_at(face_point(pipe, "up"))
@@ -1001,7 +1001,10 @@ def products(game, checks):
         dump = assemble(game, table, chest, inputs, recipe_id, energy, item)
         checks.that(f"products: the assembly produces the {label}", item in dump, dump)
         held = give_produced(game, chest, item)
-        place_and_take(game, pipe, checks, label, item, held, expect)
+        # BCCE places the pulsar (like the power adaptor) only on a pipe that takes redstone MJ
+        # (PluggablePulsar via ItemPluggableSimple's predicate, ported in WP13): a wooden pipe.
+        holder = "buildcrafttransport:pipe_holder[kind=wood_item]" if label == "pulsar" else None
+        place_and_take(game, pipe, checks, label, item, held, expect, holder)
 
     # Wire: produce one colour's eight wires and lay one on a pipe.
     wire_dump = assemble(game, table, chest, [("minecraft:redstone", 1), ("minecraft:white_dye", 1)],
