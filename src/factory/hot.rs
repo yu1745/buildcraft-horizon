@@ -278,3 +278,9 @@ pub(super) fn restore(host: &mut dyn ServerHost, entity: BlockEntityRef, pos: Po
     });
     crate::util::log(host, format_args!("WP17 停服恢复 {} {pos:?} 成功={}", host.dimension(), result.is_ok()));
 }
+
+// WP15 单独管理工作进度，流体仍由共用 TANKS 对账。
+pub(super) static MINERS:Table<super::pump::State>=Table::new(&super::pump::STATE);
+pub(super) fn miner_removed(name:&str,p:Pos){ MINERS.remove(name,p); TANKS.remove(name,p); }
+pub(super) fn miner_forget(name:Option<&str>,c:Option<[i32;2]>){ MINERS.forget(name,c); }
+pub(crate) fn miner_save(h:&mut dyn ServerHost,flush:bool){ let name=h.dimension(); MINERS.settle(h,name,flush); }

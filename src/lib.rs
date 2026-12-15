@@ -36,6 +36,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
+        let ready = ready.and_then(|()| factory::pump::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
         silicon::gate::register(r);
@@ -226,6 +227,7 @@ impl Hooks for BuildCraft {
         transport::power::block_changed(name, pos, power_kind);
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
+        factory::pump::changed(name,pos,event.old,event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
         silicon::block_changed(&name, pos, event.old, event.new);
@@ -245,6 +247,7 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
+        factory::pump::tick(host,level,&name);
         builders::tick(host);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
@@ -284,6 +287,7 @@ impl Hooks for BuildCraft {
 
     fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
         factory::hot::unwatch(host, event.chunk);
+        factory::hot::miner_save(host,true);
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
@@ -292,6 +296,7 @@ impl Hooks for BuildCraft {
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
         silicon::chunk_unloaded(event.dimension, event.chunk);
         factory::chunk_unloaded(event.dimension, event.chunk);
+        factory::pump::forget(Some(event.dimension), Some(event.chunk));
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -299,6 +304,7 @@ impl Hooks for BuildCraft {
         energy::level_gone(event.dimension);
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
+        factory::pump::forget(Some(&event.dimension),None);
         chunkload::unloaded(event.dimension);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
@@ -309,6 +315,7 @@ impl Hooks for BuildCraft {
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
+        factory::hot::miner_save(host,true);
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);
@@ -322,6 +329,7 @@ impl Hooks for BuildCraft {
         gui::stopped();
         fluid::stopped();
         factory::unloaded(None);
+        factory::pump::forget(None,None);
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
