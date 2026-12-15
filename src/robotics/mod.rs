@@ -8,6 +8,7 @@ pub mod requests;
 pub mod statements;
 pub mod ai;
 pub mod driver;
+pub mod profile;
 pub mod abilities;
 pub mod commands;
 pub mod core;
@@ -556,6 +557,7 @@ pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     station::tick_level(host, level, name);
+    if name=="minecraft:overworld" { profile::mark(host,"station"); }
     entity::poll_external_nbt(host, name);
 }
 

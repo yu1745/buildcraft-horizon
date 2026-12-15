@@ -242,7 +242,9 @@ impl Hooks for BuildCraft {
         let HostSide::Server(host) = side else { return };
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"level_begin"); }
         transport::tick(host, level, &name);
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"transport"); }
         energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
@@ -251,7 +253,9 @@ impl Hooks for BuildCraft {
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
         silicon::level_tick_post(host, level, &name);
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"other"); }
         robotics::level_tick_post(host, level, &name);
+        robotics::profile::end(host,&name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {

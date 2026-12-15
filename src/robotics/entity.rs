@@ -1519,6 +1519,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
     if event.kind != KIND {
         return Flow::Continue;
     }
+    super::profile::mark(host,"begin");
     event.cancelled = true;
     let id = event.entity;
     let Some(entity) = host.entity(id) else {
@@ -1562,9 +1563,11 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = true;
     }
 
+    super::profile::mark(host,"prepare");
     let effect = if hot.state.linked_station.is_some_and(|key| station_is_bound(host,&dimension,key,hot.state.robot_id)) {
         super::driver::tick(host,&dimension,entity,&mut hot.state,&mut hot.dirty)
     } else { None };
+    super::profile::mark(host,"ai");
     let docked_here = hot
         .state
         .current_station
@@ -1638,13 +1641,17 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         }
     }
 
+    super::profile::mark(host,"move");
     sync_view(host, &mut hot);
     if hot.dirty {
+    super::profile::mark(host,"save_begin");
         save_state(host, hot.entity, &hot.state);
         hot.dirty = false;
     }
+    super::profile::mark(host,"sync");
     put_hot(hot);
     if let Some(effect) = effect { super::driver::apply(host,&dimension,entity,effect); }
+    super::profile::mark(host,"end");
     Flow::Cancel
 }
 

@@ -19,6 +19,7 @@ type Answer = Result<String, String>;
 pub fn usages() -> Vec<&'static str> {
     vec![
         "bc robot list",
+        "bc robot perf",
         "bc robot area <id:integer> <low:block_pos> <high:block_pos>",
         "bc robot ai <id:integer>",
         "bc robot loaded <pos:block_pos>",
@@ -367,6 +368,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let argument = |name: &str| event.command.argument(name);
     let answer: Answer = match what {
+        "perf" => { super::profile::start(); Ok("robot_trace 12".into()) },
         "area" => (|| {
             let e = entity_for(host, integer(argument("id"))?)?;
             let area = [block_pos(argument("low"))?,block_pos(argument("high"))?];

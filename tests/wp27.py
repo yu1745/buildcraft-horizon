@@ -279,7 +279,39 @@ def compete(g,c):
            count(g,(one,two)[owner],'minecraft:oak_log')==0 and g.block(p)=='minecraft:air',base.robot_list(g))
 
 
-def perf(g,c):
+def sections(g,tag):
+    """单独测 12 tick，使用 103 日志到达时间。与正式计时完全分开。"""
+    import time
+    from collections import Counter
+    rows=[]
+    with (OUT/'client.log').open('rb',buffering=0) as stream:
+        stream.seek(0,2)
+        assert 'robot_trace 12' in g.bc('robot','perf')
+        deadline=time.monotonic()+3
+        buf=b''
+        while time.monotonic()<deadline:
+            data=stream.read(65536)
+            if not data:
+                continue
+            stamp=time.perf_counter_ns()
+            *lines,buf=(buf+data).split(b'\n')
+            for line in lines:
+                if b'robot_trace ' in line:
+                    rows.append((stamp,line.split(b'robot_trace ')[-1].decode().strip()))
+            if rows and rows[-1][1]=='level_end' and sum(k=='level_end' for _,k in rows)==12:
+                break
+    labels=Counter(k for _,k in rows)
+    costs=Counter()
+    for (a,prev),(b,label) in zip(rows,rows[1:]):
+        if label not in ('begin','level_begin'):
+            costs[label]+=b-a
+    data=dict(counts=labels,ms_per_tick={k:v/12e6 for k,v in costs.items()},rows=rows)
+    (OUT/f'sections-{tag}.json').write_text(json.dumps(data,indent=2))
+    g.say(str((tag,labels,data['ms_per_tick'])))
+    assert labels['level_end']==12 and labels['begin']==labels['end'] and labels['begin']>0,labels
+
+
+def perf(g,c,diagnose=False):
     import re
     import statistics
     import wp21
@@ -300,7 +332,7 @@ def perf(g,c):
         costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
         assert 'level_tick_post' in costs,line
         return dict(total=sum(costs.values()),hooks=costs,line=line)
-    for window in range(3):
+    for window in range(1 if diagnose else 3):
         empty=profile()
         ids=[]
         for i in range(20):
@@ -317,6 +349,13 @@ def perf(g,c):
         robots=base.robot_list(g)
         c.that('20 台空闲停站',len(robots)==20 and all(r['dock']!='none' for r in robots),len(robots))
         idle=profile()
+        if diagnose:
+            sections(g,'idle')
+            # 同一地点、同一批实体，单独诊断客户端视野对回调计时的影响。
+            g.raw('camera','pose',1.5,209,22,0,-60)
+            offscreen=profile()
+            g.raw('camera','pose',1.5,209,22,180,30)
+            g.say(str(dict(empty=empty['hooks'],idle=idle['hooks'],offscreen=offscreen['hooks'])))
         g.raw('fill',-9,202,19,10,202,20,'minecraft:oak_log')
         for x in range(-9,11):
             g.raw('container',x,200,1,'minecraft:iron_axe',1)
@@ -327,7 +366,14 @@ def perf(g,c):
                 break
         c.that('20 台同时作业',len(active)==20 and all(r['dock']=='none' and r['energy']<100000 for r in active),
                [(r['dock'],r['energy']) for r in active])
+        if diagnose:
+            sections(g,'busy')
         busy=profile()
+        if diagnose:
+            g.say(str(dict(busy=busy['hooks'])))
+            (OUT/'diagnosis.json').write_text(json.dumps(dict(empty=empty,idle=idle,offscreen=offscreen,busy=busy),indent=2))
+            g.raw('camera','off')
+            return
         # 原生 profiler 每线程只有 4096 个记录。拆成总计 60 tick 的短段，全取最大值。
         peaks=[]
         dropped=0
@@ -439,7 +485,10 @@ def main():
         try:
             game.start()
             for part in args.only.split(','):
-                PARTS[part](game,checks)
+                if part=='diagnose':
+                    perf(game,checks,True)
+                else:
+                    PARTS[part](game,checks)
             game.quit()
         finally:
             game.stop()
