@@ -59,7 +59,7 @@ pub struct LibraryMenu;
 
 impl LibraryMenu {
     fn legacy(&self) -> bool {
-        LEGACY.load(Ordering::Relaxed)
+        crate::config::get().library_legacy.unwrap_or_else(|| LEGACY.load(Ordering::Relaxed))
     }
 
     fn list(&self) -> Rect {
@@ -195,12 +195,14 @@ impl Menu for LibraryMenu {
         };
         ui.button(DELETE_ID, delete, Look::Vanilla, Button::new(label).active(selected >= 0));
         // `initModeButtons`: 17 by 17, above the panel's right edge, the current one pressed.
+        if crate::config::get().library_legacy.is_some() { return; }
         let mode_y = if legacy { -11.0 } else { -16.0 };
         ui.button(LEGACY_ID, Rect::new(206.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("L").active(legacy));
         ui.button(MODERN_ID, Rect::new(225.0, mode_y, 17.0, 17.0), Look::Vanilla, Button::new("M").active(!legacy));
     }
 
     fn press_client(&self, id: Id) -> bool {
+        if crate::config::get().library_legacy.is_some() { return false; }
         match id {
             LEGACY_ID => LEGACY.store(true, Ordering::Relaxed),
             MODERN_ID => LEGACY.store(false, Ordering::Relaxed),

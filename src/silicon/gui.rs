@@ -29,7 +29,11 @@ const NEXT: Id = Id(2);
 const PREV_RECT: Rect = Rect::new(119.0, 109.0, 16.0, 12.0);
 const NEXT_RECT: Rect = Rect::new(157.0, 109.0, 15.0, 12.0);
 const PROGRESS: Rect = Rect::new(86.0, 36.0, 4.0, 70.0);
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 15] = [
+    "buildcraft.fe.flow.short",
+    "buildcraft.fe.static.long",
+    "buildcraft.fe.flow.seconds.short",
+    "buildcraft.mj.flow.seconds.short",
     "block.buildcraftsilicon.assembly_table",
     "gui.ledger.ownership",
     "gui.ledger.ownership.none",
@@ -142,27 +146,15 @@ impl Menu for AssemblyMenu {
         let rows = [
             (
                 "gui.assemblyCurrentRequired",
-                util::filled(
-                    Some(t.get("buildcraft.mj.static.long")),
-                    "buildcraft.mj.static.long",
-                    &util::mj_number(target),
-                ),
+                t.energy(target, false),
             ),
             (
                 "gui.stored",
-                util::filled(
-                    Some(t.get("buildcraft.mj.static.long")),
-                    "buildcraft.mj.static.long",
-                    &util::mj_number(power),
-                ),
+                t.energy(power, false),
             ),
             (
                 "gui.assemblyRate",
-                util::filled(
-                    Some(t.get("buildcraft.mj.flow.short")),
-                    "buildcraft.mj.flow.short",
-                    &util::mj_number(average),
-                ),
+                t.energy(average, true),
             ),
         ];
         let icon = format!("{ICONS}{}", if average > 0 { "engine_active" } else { "engine_inactive" });

@@ -17,6 +17,15 @@ pub struct Runtime {
     pub laser_output: i64,
     pub laser_fraction: f64,
     pub assembly_cost: f64,
+    pub robot_panel: bool,
+    pub processor_capacity: i64,
+    pub processor_base: i64,
+    pub processor_per_robot: i64,
+    pub classic_oil: bool,
+    pub display_fe: bool,
+    // None 允许切换，Some 强制旧版或新版。
+    pub zone_legacy: Option<bool>,
+    pub library_legacy: Option<bool>,
     pub robot_capacity: i64,
     pub robot_charge: i64,
     pub robot_speed: f64,
@@ -66,6 +75,15 @@ impl Runtime {
         let s = |k: &str| v.get(k).map(String::as_str).unwrap_or_default();
         let b = |k: &str| s(k) == "true";
         let n = |k: &str| s(k).parse::<f64>().unwrap_or_default();
+        let mode = |k| match s(k) {
+            "LEGACY_ONLY" => Some(true),
+            "MODERN_ONLY" => Some(false),
+            _ => None,
+        };
+        let processor = |k: &str| {
+            (n(&format!("buildcraft:balance/machine/buildcraftrobotics/robot_processor/{k}"))
+                * 1_000_000.0).round() as i64
+        };
         let dist = |k: &str| {
             n(&format!(
                 "buildcraft:balance/machine/buildcraftfactory/distiller/{k}"
@@ -91,6 +109,14 @@ impl Runtime {
             laser_output: (n("buildcraft:balance/machine/buildcraftsilicon/laser/max_output_mj_per_tick") * 1000000.0).round() as i64,
             laser_fraction: n("buildcraft:balance/machine/buildcraftsilicon/laser/full_power_buffer_fraction"),
             assembly_cost: n("buildcraft:balance/machine/buildcraftsilicon/assembly_table/energy_cost_multiplier"),
+            robot_panel: b("buildcraftrobotics:general/robotPanelEnabled"),
+            processor_capacity: processor("battery_capacity_mj"),
+            processor_base: processor("base_mj_per_tick"),
+            processor_per_robot: processor("per_robot_mj_per_tick"),
+            classic_oil: s("buildcraftenergy:oilIndustry/mode") == "CLASSIC",
+            display_fe: s("buildcraftcore:power/powerMode") == "DISPLAY_FE",
+            zone_legacy: mode("buildcraftcore:display/zonePlannerMode"),
+            library_legacy: mode("buildcraftcore:display/electronicLibraryMode"),
             robot_capacity: (n("buildcraft:balance/robot/general/battery_capacity_mj") * 100.0).round() as i64,
             robot_charge: (n("buildcraft:balance/robot/general/max_charge_mj_per_tick") * 1000000.0).round() as i64,
             robot_speed: n("buildcraft:balance/robot/general/movement_blocks_per_tick"),

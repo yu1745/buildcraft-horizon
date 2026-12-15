@@ -29,7 +29,10 @@ const D_FE_MAX: usize = 25;
 const D_FE_RATE: usize = 26;
 const D_MJ: usize = 27;
 
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 21] = [
+    "buildcraft.fe.static.long",
+    "buildcraft.fe.flow.seconds.short",
+    "buildcraft.mj.flow.seconds.short",
     "block.buildcraftcore.engine_fe",
     "container.inventory",
     "gui.ledger.ownership",
@@ -108,7 +111,7 @@ impl Menu for Fe {
         let conversion = format!(
             "{} → {}",
             util::filled(Some(t.get("buildcraft.fe.flow.short")), "buildcraft.fe.flow.short", &rate.to_string()),
-            util::filled(Some(t.get("buildcraft.mj.flow.short")), "buildcraft.mj.flow.short", &util::mj_number(mj)),
+            t.energy(mj, true),
         );
         ui.help(Help::pre_translated(
             FE_BATTERY,
@@ -126,8 +129,8 @@ impl Menu for Fe {
         );
         ui.ledger(Ledger::ownership(&menu.owner_name, &|key| t.get(key)));
         let rows = [
-            ("gui.currentOutput", util::filled(Some(t.get("buildcraft.mj.flow.short")), "buildcraft.mj.flow.short", &util::mj_number(menu.output))),
-            ("gui.stored", util::filled(Some(t.get("buildcraft.mj.static.long")), "buildcraft.mj.static.long", &util::mj_number(menu.power))),
+            ("gui.currentOutput", t.energy(menu.output, true)),
+            ("gui.stored", t.energy(menu.power, false)),
             ("gui.heat", util::heat_number(menu.heat)),
         ];
         ui.ledger(Ledger::power(ENGINE_POWER_KEY, &Ledger::engine_icon(menu.stage, menu.pumping), &|key| t.get(key), &rows));

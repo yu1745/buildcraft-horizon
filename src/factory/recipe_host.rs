@@ -22,7 +22,7 @@ fn resource_text(host: &dyn Host, path: &str) -> Option<String> {
 }
 
 fn load(host: &mut dyn ServerHost) -> Arc<RecipeSet> {
-    let industry = Industry::Modern;
+    let industry = if crate::config::get().classic_oil { Industry::Classic } else { Industry::Modern };
     let mut distiller = Vec::new();
     match resource_text(host, "buildcraftfactory:refinery/recipe/distiller.json") {
         Some(text) => match recipe::parse_distiller(&text, industry, |fluid| host.fluid_key(fluid).is_some()) {

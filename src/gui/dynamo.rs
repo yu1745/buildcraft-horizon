@@ -50,7 +50,10 @@ pub const D_OWNER_FLAG: usize = 15;
 pub const D_OWNER: usize = 16;
 pub const DATA_SLOTS: usize = 24;
 
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 17] = [
+    "buildcraft.fe.static.long",
+    "buildcraft.fe.flow.seconds.short",
+    "buildcraft.mj.flow.seconds.short",
     "gui.ledger.ownership",
     "gui.ledger.ownership.none",
     "gui.power",
@@ -158,7 +161,7 @@ impl Frame for Dynamo {
         ui.help(Help::new(UPGRADES, 0xff_ff_ff_ff, "buildcraft.help.fe_engine.upgrades.title", "buildcraft.help.fe_engine.upgrades.desc"));
         let conversion = format!(
             "{} → {}",
-            util::filled(Some(t.get("buildcraft.mj.flow.short")), "buildcraft.mj.flow.short", &util::mj_number(menu.rate)),
+            t.energy(menu.rate, true),
             util::filled(Some(t.get("buildcraft.fe.flow.short")), "buildcraft.fe.flow.short", &menu.fe_rate.to_string()),
         );
         ui.help(Help::pre_translated(
@@ -183,7 +186,7 @@ impl Frame for Dynamo {
             ),
             (
                 "gui.stored",
-                util::filled(Some(t.get("buildcraft.mj.static.long")), "buildcraft.mj.static.long", &util::mj_number(menu.mj)),
+                t.energy(menu.mj, false),
             ),
             ("gui.heat", util::heat_number(menu.heat)),
         ];

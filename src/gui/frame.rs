@@ -111,6 +111,27 @@ pub struct Translations {
 }
 
 impl Translations {
+    /// 仅换算账本读数，保留内部微 MJ 及不足 1 FE 的余量。
+    pub fn energy(&self, micro: i64, flow: bool) -> String {
+        let cfg = crate::config::get();
+        let key = match (cfg.display_fe, flow, cfg.seconds) {
+            (true, true, true) => "buildcraft.fe.flow.seconds.short",
+            (true, true, false) => "buildcraft.fe.flow.short",
+            (true, false, _) => "buildcraft.fe.static.long",
+            (false, true, true) => "buildcraft.mj.flow.seconds.short",
+            (false, true, false) => "buildcraft.mj.flow.short",
+            (false, false, _) => "buildcraft.mj.static.long",
+        };
+        let factor = if flow && cfg.seconds { 20 } else { 1 };
+        let number = if cfg.display_fe {
+            crate::mj::micro_to_fe(micro).saturating_mul(factor).to_string()
+        } else {
+            crate::util::mj_number(micro.saturating_mul(factor))
+        };
+        crate::util::filled(Some(self.get(key)), key, &number)
+    }
+
+
     /// The translation of `key` (one of those asked for), or the key where the language has none.
     pub fn get(&self, key: &str) -> String {
         self.keys.iter().position(|known| *known == key).and_then(|index| self.texts.get(index)).cloned().unwrap_or_else(|| key.to_owned())

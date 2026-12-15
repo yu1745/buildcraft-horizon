@@ -35,7 +35,11 @@ const D_COOLANT: usize = 25;
 const D_RESIDUE: usize = 26;
 const D_ID: usize = 27;
 
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 16] = [
+    "buildcraft.fe.flow.short",
+    "buildcraft.fe.static.long",
+    "buildcraft.fe.flow.seconds.short",
+    "buildcraft.mj.flow.seconds.short",
     "block.buildcraftcore.engine_iron",
     "container.inventory",
     "gui.ledger.ownership",
@@ -97,8 +101,8 @@ impl Menu for Iron {
         }
         ui.ledger(Ledger::ownership(&menu.owner_name, &|key| t.get(key)));
         let rows = [
-            ("gui.currentOutput", util::filled(Some(t.get("buildcraft.mj.flow.short")), "buildcraft.mj.flow.short", &util::mj_number(menu.output))),
-            ("gui.stored", util::filled(Some(t.get("buildcraft.mj.static.long")), "buildcraft.mj.static.long", &util::mj_number(menu.power))),
+            ("gui.currentOutput", t.energy(menu.output, true)),
+            ("gui.stored", t.energy(menu.power, false)),
             ("gui.heat", util::heat_number(menu.heat)),
         ];
         ui.ledger(Ledger::power(ENGINE_POWER_KEY, &Ledger::engine_icon(menu.stage, menu.pumping), &|key| t.get(key), &rows));

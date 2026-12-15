@@ -94,7 +94,11 @@ const FLAME: Rect = Rect::new(81.0, 25.0, 14.0, 14.0);
 const FLAME_HELP: Rect = Rect::new(79.0, 23.0, 18.0, 18.0);
 const FLAME_HELP_COLOUR: u32 = 0xff_ff_ff_1f;
 const FUEL_HELP_COLOUR: u32 = 0xff_aa_33_33;
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 12] = [
+    "buildcraft.fe.flow.short",
+    "buildcraft.fe.static.long",
+    "buildcraft.fe.flow.seconds.short",
+    "buildcraft.mj.flow.seconds.short",
     "gui.ledger.ownership",
     "gui.ledger.ownership.none",
     "gui.power",
@@ -156,8 +160,8 @@ impl Menu for Stone {
         ui.help(Help::new(FUEL_SLOT, FUEL_HELP_COLOUR, "buildcraft.help.stone_engine.fuel.title", "buildcraft.help.stone_engine.fuel"));
         ui.ledger(Ledger::ownership(&menu.owner_name, &|key| t.get(key)));
         let rows = [
-            ("gui.currentOutput", util::filled(Some(t.get("buildcraft.mj.flow.short")), "buildcraft.mj.flow.short", &util::mj_number(menu.output))),
-            ("gui.stored", util::filled(Some(t.get("buildcraft.mj.static.long")), "buildcraft.mj.static.long", &util::mj_number(menu.power))),
+            ("gui.currentOutput", t.energy(menu.output, true)),
+            ("gui.stored", t.energy(menu.power, false)),
             ("gui.heat", util::heat_number(menu.heat)),
         ];
         let rows = if crate::config::get().hide_power { &rows[2..] } else { &rows[..] };

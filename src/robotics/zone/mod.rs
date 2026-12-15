@@ -766,6 +766,10 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
             client.opened([i(4), i(8), i(12)]);
         }
     }
+    let policy = crate::config::get().zone_legacy;
+    if let Some(legacy) = policy {
+        client.legacy = legacy;
+    }
     let legacy = client.legacy;
     let base = if legacy { OLD } else { BACKGROUND };
     let rect = |[x, y, width, height]: [f32; 4]| [ox + x, oy + y, width, height];
@@ -823,8 +827,10 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
             false,
         );
     };
-    button(draw, 218., -16., 17., 16., "L");
-    button(draw, 237., -16., 17., 16., "M");
+    if policy.is_none() {
+        button(draw, 218., -16., 17., 16., "L");
+        button(draw, 237., -16., 17., 16., "M");
+    }
     let (nx, nw) = if legacy { (28., 156.) } else { (108., 136.) };
     draw.fill(rect([nx, 129., nw, 12.]), 0xffa0a0a0);
     draw.fill(rect([nx + 1., 130., nw - 2., 10.]), 0xff000000);
@@ -930,7 +936,8 @@ pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     if client.focus {
         return true;
     }
-    if (-16.0..0.).contains(&at[1])
+    if crate::config::get().zone_legacy.is_none()
+        && (-16.0..0.).contains(&at[1])
         && ((218.0..235.).contains(&at[0]) || (237.0..254.).contains(&at[0]))
     {
         client.legacy = at[0] < 235.;

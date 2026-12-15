@@ -156,3 +156,31 @@ fn ticket_policy_checks_both_server_kind_and_owner_kind() {
         assert_eq!(runtime::get().tickets(false, integrated), soft);
     }
 }
+
+#[test]
+fn integrated_config_is_effective_only_at_its_declared_scope() {
+    let mut v = defaults();
+    runtime::publish(&v);
+    let r = runtime::get();
+    assert!(r.robot_panel && !r.classic_oil && !r.display_fe);
+    assert_eq!((r.zone_legacy, r.library_legacy), (None, None));
+    assert_eq!((r.processor_capacity, r.processor_base, r.processor_per_robot),
+               (5_000_000_000, 8_000_000, 2_000_000));
+    v.insert("buildcraft:balance/machine/buildcraftrobotics/robot_processor/base_mj_per_tick", "2.25".into());
+    runtime::publish(&effective(&v));
+    assert_eq!(runtime::get().processor_base, 8_000_000);
+    v.insert(MACHINE, "true".into());
+    v.insert("buildcraft:balance/machine/buildcraftrobotics/robot_processor/battery_capacity_mj", "12".into());
+    v.insert("buildcraft:balance/machine/buildcraftrobotics/robot_processor/per_robot_mj_per_tick", "0".into());
+    v.insert("buildcraftcore:display/zonePlannerMode", "LEGACY_ONLY".into());
+    v.insert("buildcraftcore:display/electronicLibraryMode", "MODERN_ONLY".into());
+    v.insert("buildcraftrobotics:general/robotPanelEnabled", "false".into());
+    v.insert("buildcraftenergy:oilIndustry/mode", "CLASSIC".into());
+    v.insert("buildcraftcore:power/powerMode", "DISPLAY_FE".into());
+    runtime::publish(&effective(&v));
+    let r = runtime::get();
+    assert!(!r.robot_panel && r.classic_oil && r.display_fe);
+    assert_eq!((r.zone_legacy, r.library_legacy), (Some(true), Some(false)));
+    assert_eq!((r.processor_capacity, r.processor_base, r.processor_per_robot),
+               (12_000_000, 2_250_000, 0));
+}

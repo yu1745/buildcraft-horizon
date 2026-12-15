@@ -84,9 +84,19 @@ pub const OIL: Fuel = FUELS[24];
 /// BCCE's dense fuel (the `fuel/buildcraftenergy/fuel_dense` profile wins over the classic one).
 pub const FUEL: Fuel = FUELS[6];
 
+// BCEnergyRecipes.registerClassicFuel 和 FuelProfile.clean，三档原油等功率且无残渣。
+const CLASSIC_OIL: Fuel = Fuel { residue_per_bucket: 0, ..OIL };
+const CLASSIC_FUELS: [Fuel; 4] = [
+    CLASSIC_OIL,
+    Fuel { id: "buildcraftenergy:oil_heat_1", ..CLASSIC_OIL },
+    Fuel { id: "buildcraftenergy:oil_heat_2", ..CLASSIC_OIL },
+    Fuel { ticks_per_bucket: 100_000, power_per_tick: 6_000_000, heat_per_tick: 6_000_000, ..FUEL },
+];
+
 /// The fuel a registered fluid id names, if any.
 pub fn find_fuel(id: &str) -> Option<&'static Fuel> {
-    FUELS.iter().find(|fuel| fuel.id == id)
+    let fuels: &[Fuel] = if crate::config::get().classic_oil { &CLASSIC_FUELS } else { &FUELS };
+    fuels.iter().find(|fuel| fuel.id == id)
 }
 
 /// Coolant fluids: `BCEnergyRecipes.registerCoolant`, degrees a milli bucket takes.

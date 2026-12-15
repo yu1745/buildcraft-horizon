@@ -93,11 +93,12 @@ impl BlockEntityPart for Contents {
     }
     fn block_entity_tick(&self, h: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
+        let cfg = crate::config::get();
         let mut stored = match event.entity.nbt.get(&BATTERY.into()) {
-            Some(Tag::Compound(b)) => crate::util::long(b, "stored").clamp(0, CAPACITY),
+            Some(Tag::Compound(b)) => crate::util::long(b, "stored").clamp(0, cfg.processor_capacity),
             _ => 0,
         };
-        let status = if let Some(stack) = event
+        let status = if cfg.robot_panel && let Some(stack) = event
             .entity
             .items
             .first_mut()
@@ -114,7 +115,7 @@ impl BlockEntityPart for Contents {
                     let links = linked(stack, &dim);
                     let jobs = super::entity::linked_jobs(&dim, &links);
                     let count = jobs.len() as i64;
-                    let need = 8_000_000 + count * 2_000_000;
+                    let need = cfg.processor_base + count * cfg.processor_per_robot;
                     if count > 0
                         && let Some(now) = h.level(&dim).and_then(|l| l.game_time(&*h))
                     {
@@ -163,7 +164,7 @@ impl BlockEntityPart for Contents {
                 BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE,
             );
         }
-        let data = [status, (stored * 88 / CAPACITY) as i32];
+        let data = [status, (stored * 88 / cfg.processor_capacity) as i32];
         if event.entity.data.as_slice() != data {
             event.entity.data = data.to_vec();
             *event.reply = BlockEntityTickReply::Changed;
@@ -203,7 +204,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.item_part(controller, Controller);
     r.block_capability(&crate::energy::MJ, &block, |_, at, _, _| {
         Some(Box::new(crate::energy::mj::MjBatteryReceiver::new(
-            at, BATTERY, CAPACITY,
+            at, BATTERY, crate::config::get().processor_capacity,
         )) as Box<dyn crate::energy::MjHandler>)
     });
     let kind = r
@@ -258,7 +259,6 @@ pub fn creative(h: &dyn ClientHost, event: &mut BuildCreativeModeTabContentsEven
 
 const DISK_DATA: &str = "bc_processor_disk";
 const BATTERY: &str = "processorBattery";
-const CAPACITY: i64 = 5_000_000_000;
 fn mount(h: &dyn ServerHost, pos: [i32; 3], stack: &mut ItemStack) -> Option<bool> {
     let mut tag = crate::core::data::custom_data(stack);
     if let Some(media) = tag.get(&DISK_DATA.into()) {
@@ -471,7 +471,8 @@ fn try_link(h: &mut dyn ServerHost, control: &ItemStack, link: Link) -> Option<(
     let cap = level.capability(h, &ITEMS, pos, None)?;
     let original = cap.resource(h, 0)?;
     let stack = original.to_stack(1)?;
-    if !disk(&stack) || crate::util::long(battery, "stored") < 8_000_000 {
+    let cfg = crate::config::get();
+    if !cfg.robot_panel || !disk(&stack) || crate::util::long(battery, "stored") < cfg.processor_base {
         return None;
     }
     let mut tag = crate::core::data::custom_data(&stack);

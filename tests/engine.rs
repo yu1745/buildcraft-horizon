@@ -530,3 +530,20 @@ fn fuel_profiles_match_bcce() {
 #[allow(dead_code)]
 #[path = "config_runtime.rs"]
 mod config;
+
+#[test]
+fn classic_oil_has_four_clean_profiles_and_no_modern_fuels() {
+    config::apply("buildcraftenergy:oilIndustry/mode=CLASSIC");
+    for id in ["oil", "oil_heat_1", "oil_heat_2", "fuel_dense"] {
+        let f = engine::find_fuel(&format!("buildcraftenergy:{id}")).unwrap();
+        let dense = id == "fuel_dense";
+        assert_eq!(f.power_per_tick, if dense { 6 } else { 3 } * MICRO);
+        assert_eq!(f.heat_per_tick, f.power_per_tick);
+        assert_eq!(f.ticks_per_bucket, if dense { 100_000 } else { 10_000 });
+        assert_eq!(f.residue_per_bucket, 0);
+    }
+    assert!(engine::find_fuel("buildcraftenergy:fuel_light").is_none());
+    config::apply("");
+    assert_eq!(engine::find_fuel("buildcraftenergy:oil").unwrap().residue_per_bucket, 125);
+    assert!(engine::find_fuel("buildcraftenergy:fuel_light").is_some());
+}
