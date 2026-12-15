@@ -85,8 +85,8 @@ def probe(g,c):
     c.that('相邻箱子收到钻石',counts(g).get('minecraft:diamond')==1,slots)
 
 
-def state(g,pos=AT):
-    text=g.bc('quarry',*pos)
+def state(g,pos=AT,dimension=None):
+    text=' '.join(g.command(f'execute in {dimension} run bc quarry '+ ' '.join(map(str,pos)))) if dimension else g.bc('quarry',*pos)
     return {k:json.loads(v) for k,v in re.findall(r'(\w+)=(\[[^]]*\]|-?\d+)',text)}
 
 def counts(g,pos=BOX):
@@ -256,7 +256,7 @@ def dimensions(g,c):
     base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:the_nether')
     g.command(f'execute in minecraft:the_nether run setblock 0 {Y} -1 {Q}[facing=east]')
     g.wait(10)
-    other=state(g)
+    other=state(g,dimension='minecraft:the_nether')
     c.that('下界同坐标使用独立边界',other.get('lo')==[-11,Y,-6] and other.get('floor')==0,other)
     g.command(f'execute in minecraft:overworld run tp @p 0.5 {Y} -3.5')
     base.wait_for(g,lambda:g.status().get('dimension')=='minecraft:overworld')
@@ -373,6 +373,40 @@ def control(g,c):
     interact(g,c,AT,(.5,Y+.5,-.5),'拆下红石模块')
     c.that('扳手拆下红石模块','redstone_module=false' in g.block(*AT),g.block(*AT))
 
+def dismantle(g,c):
+    world(g,'dismantle')
+    mark(g,c,7,5)
+    g.command(f'fill 1 {Y-1} 1 5 {Y-1} 3 minecraft:bedrock')
+    machine(g,c,{'minecraft:efficiency':4,'minecraft:silk_touch':1})
+    power(g)
+    v=wait_state(g,lambda a:a.get('phase')==3)
+    corner=g.block(0,Y,0)
+    faces=set(re.findall(r'connected_(\w+)=true',corner))
+    c.that('底角连接机器、两条底边和立柱',faces=={'north','east','south','up'},corner)
+    x,_,z=v['drill']
+    cross=(x,Y+4,z)
+    state_at_cross=g.block(*cross)
+    c.that('交叉横梁与竖臂掩码为 7',state_at_cross.startswith('buildcraftbuilders:quarry_drill_collision') and 'mask=7' in state_at_cross and v['collision']>0,(state_at_cross,v))
+    g.give('minecraft:diamond_pickaxe')
+    g.mode('survival')
+    hit=g.aim(AT,'north')
+    c.that('生存拆机准星',hit.get('pos')==list(AT),hit)
+    if hit.get('pos')!=list(AT):return
+    g.raw('mouse','left','down')
+    try:
+        gone=base.wait_for(g,lambda:g.block(*AT)=='minecraft:air',limit=30,step=2)
+    finally:g.raw('mouse','left','up')
+    c.that('钻石镐挖掉采石场',gone)
+    g.stand(.5,Y,-.5)
+    g.wait(15)
+    inv=g.raw('inventory')
+    c.that('捡回唯一机器',inv['counts'].get(Q)==1,inv)
+    g.raw('select',Q);g.wait(3)
+    held=g.raw('inventory')['held']
+    patch=held.get('components','')
+    c.that('机器保留效率和精准采集',held['item']==Q and re.search(r'efficiency"?:\s*4',patch) and re.search(r'silk_touch"?:\s*1',patch) is not None,held)
+    c.that('碰撞与框架清除',g.block(*cross)=='minecraft:air' and g.block(0,Y,0)=='minecraft:air' and g.block(6,Y+4,4)=='minecraft:air')
+
 def missing(g,c):
     world(g,'missing')
     distances=g.raw('options-get','renderDistance','simulationDistance')['options']
@@ -406,7 +440,7 @@ def missing(g,c):
     finally:
         for key,option in distances.items():g.raw('options-set',key,option['value'])
 
-PARTS={'probe':probe,'missing':missing,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'marker':marker,'control':control,'perf':perf}
+PARTS={'probe':probe,'missing':missing,'dismantle':dismantle,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'marker':marker,'control':control,'perf':perf}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp22')
