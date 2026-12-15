@@ -215,9 +215,38 @@ def targets(g,c):
     def setblock(pos,state):
         g.raw("setblock",*pos,state)
         g.wait(4)
-    def gate(pos,trigger):
-        g.bc("gate",*pos,"south",f"0/{trigger}=buildcraft:redstone.output")
-        g.wait(4)
+    def gate(pos,trigger,shift=None):
+        # 在实际可选列表中按原图标找槽，随后拖入并核对服务端的语句和面。
+        icons={
+            "buildcraft:engine.stage.blue@east":"engineheat_blue",
+            "buildcraft:fluid.empty@east":"liquidcontainer_empty",
+            "buildcraft:energyStoredhigh@east":"energy_storage_high",
+            "buildcraft:pipe_contains_items":"pipecontents_containsitems",
+            "buildcraft:pipe_contains_fluids":"pipecontents_containsfluids",
+            "buildcraftcore:trigger.true":"true",
+        }
+        g.stand(pos[0]+0.5,TOP,pos[2]+2.5)
+        g.look_at(face_point(pos,"south",0.375))
+        g.click()
+        g.raw("scroll-at",100,80,0)
+        shot=g.shot("choices-"+icons[trigger]+("-"+str(shift) if shift is not None else "")+".png")
+        screen=Image.open(shot).convert("RGB")
+        def drag_icon(icon,left):
+            ns="buildcrafttransport" if "pipecontents" in icon or "limiter" in icon else "buildcraftcore"
+            image=Image.open(pipes.ROOT/f"assets/{ns}/textures/gui/triggers/{icon}.png").convert("RGBA")
+            mask=[(i%16,i//16,(r,g,b)) for i,(r,g,b,a) in enumerate(image.getdata()) if a==255]
+            def score(x,y):
+                return sum(screen.getpixel((2*(x+i-8),2*(y+j-8)))==v for i,j,v in mask)/len(mask)
+            xs=[223,205,187,169] if left else [417,435,453,471]
+            ratio,x,y=max((score(x,y),x,y) for x in xs for y in range(155,340,18))
+            c.that("可选图标 "+icon,ratio>=0.97,{"匹配":ratio,"位置":[x,y]})
+            g.drag(x,y,302 if left else 338,137)
+        drag_icon("trigger_"+icons[trigger],True)
+        drag_icon("action_redstoneoutput" if shift is None else "trigger_limiter_m"+str(0 if shift==6 else 256),False)
+        g.raw("close")
+        line=g.bc("gate",*pos,"south")
+        action="buildcraft:redstone.output" if shift is None else f"buildcraft:pipe.power_limit.iron_s{shift}"
+        c.that("界面拖入 "+trigger+" 和 "+action, "t0="+trigger.replace("@east","@5") in line and "a0="+action+"@6" in line,line)
     def verify(pos,on,label):
         line=g.bc("gate",*pos,"south")
         c.that(label, f"lit={int(on)} triggers={int(on)} actions={int(on)}" in line
@@ -270,7 +299,7 @@ def targets(g,c):
     setblock(sink,wp11.CONVERTER)
     wp11.set_converter(g,sink,0)
     for shift in [6,0]:
-        g.bc("gate",*iron,"south",f"0/buildcraftcore:trigger.true=buildcraft:pipe.power_limit.iron_s{shift}")
+        gate(iron,"buildcraftcore:trigger.true",shift)
         g.wait(10)
         before=wp11.engine_line(g,engine)
         g.wait(100)
