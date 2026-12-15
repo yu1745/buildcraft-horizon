@@ -266,19 +266,21 @@ fn inspect(
         let mut plugs = 0;
         let mut covers = 0;
         let mut wires = 0;
-        if let Some(f) = t::plug::fittings(name, pos) {
-            let sides = t::pipe_sides(name, pos, mask);
+        if aim.details {
             for (i, side) in util::SIDES.iter().enumerate() {
-                if aim.details && mask & (1 << i) != 0 {
-                    lines.push(format!(
-                        "{side}: {}",
-                        if sides & (1 << i) != 0 {
-                            "pipe"
-                        } else {
-                            "tile"
-                        }
-                    ));
+                if mask & (1 << i) != 0 {
+                    let neighbor = t::sim::offset(pos, i as u8);
+                    let ty = match level.block_state(&*host, neighbor) {
+                        Some(s) if s.block() == t::block_key() => "pipe",
+                        Some(_) => "tile",
+                        None => "unknown",
+                    };
+                    lines.push(format!("{side}: {ty}"));
                 }
+            }
+        }
+        if let Some(f) = t::plug::fittings(name, pos) {
+            for (i, side) in util::SIDES.iter().enumerate() {
                 if let Some(plug) = &f.plugs[i] {
                     plugs += 1;
                     let id = plug.def.id();

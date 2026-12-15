@@ -283,11 +283,7 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
         .filter(|i| names[*i as usize].to_lowercase().contains(&q))
         .collect();
     visible.sort_by_key(|i| names[*i as usize].to_lowercase());
-    let mut label = if zh {
-        "选择规则"
-    } else {
-        "Filter Selection"
-    };
+    let mut label = if zh { "选择规则" } else { "Selection" };
     for (col, &i) in visible.iter().enumerate() {
         let at = [
             x + 12. + 16. * (col % 11) as f32,
