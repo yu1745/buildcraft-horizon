@@ -31,11 +31,12 @@ BCCE_HEAT = ROOT.parent / "ui-baseline" / "bcce" / "heat_exchange"
 DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
 HEAT = "buildcraftfactory:heat_exchange"
+PIPE = "buildcrafttransport:pipe_holder"
 TOP = 64
 PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist",
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
          "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
-         "heat_output", "heat_owner", "heat_persist", "refinery", "gui")
+         "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "gui")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -2833,6 +2834,199 @@ def refinery(game, checks):
                  "spent": spent, "want_spent": recipes_done * recipe_power})
 
 
+def refinery_pipe(game, checks):
+    """The same oil line with fluid pipes for the feeds, the Start output and the two outputs."""
+    game.new_world("refinerypipe")
+    wanted = recipe("distiller.json", "buildcraftenergy:oil_heat_1")
+    recipes_done = 1000 // wanted["input"]["amount_mb"]
+    gas_need = recipes_done * wanted["gas"]["amount_mb"]
+    liquid_need = recipes_done * wanted["liquid"]["amount_mb"]
+    chain = make_heat_chain(game, (10, TOP, 4), "north", 4)
+    start, end = chain[0], chain[-1]
+
+    distiller = (11, TOP, 5)
+    gold_out = (11, TOP, 4)
+    oil_tank = (12, TOP - 1, 2)
+    wood_oil = (11, TOP - 1, 2)
+    gold_oil = [(10, TOP - 1, 2), (10, TOP - 1, 3), (10, TOP - 1, 4)]
+    hot_tank = (6, TOP, 5)
+    wood_hot = (6, TOP, 4)
+    heated_tank = (end[0], TOP + 1, end[2])
+    gas_tank = (10, TOP + 1, 5)
+    wood_gas = (11, TOP + 1, 5)
+    liquid_tank = (12, TOP - 1, 5)
+    wood_liquid = (11, TOP - 1, 5)
+    dist_engine = (11, TOP, 6)
+    dist_power = (11, TOP - 1, 6)
+    pipe_engines = {
+        "oil": ((11, TOP, 2), "down", (12, TOP, 2)),
+        "hot": ((6, TOP + 1, 4), "down", (5, TOP + 1, 4)),
+        "gas": ((11, TOP + 2, 5), "down", (12, TOP + 2, 5)),
+        "liquid": ((11, TOP - 2, 5), "up", (12, TOP - 2, 5)),
+    }
+
+    game.set(distiller, f"{DISTILLER}[facing=north]")
+    game.set(dist_engine, f"{ENGINE}[type=creative,facing=north]")
+    game.command(f"data merge block {dist_engine[0]} {dist_engine[1]} {dist_engine[2]} {{CurrentOutputIndex:1}}")
+    game.set(gold_out, f"{PIPE}[kind=gold_fluid]")
+    for at in gold_oil:
+        game.set(at, f"{PIPE}[kind=gold_fluid]")
+    for at in (wood_oil, wood_hot, wood_gas, wood_liquid):
+        game.set(at, f"{PIPE}[kind=wood_fluid]")
+    for at in (oil_tank, hot_tank, heated_tank, gas_tank, liquid_tank):
+        game.set(at, "buildcraftfactory:tank")
+    for _, (engine_at, facing, _) in pipe_engines.items():
+        game.set(engine_at, f"{ENGINE}[type=creative,facing={facing}]")
+    game.wait(24)
+
+    game.bc("pipe", "dir", *wood_oil, "east")
+    game.bc("pipe", "dir", *wood_hot, "south")
+    game.bc("pipe", "dir", *wood_gas, "down")
+    game.bc("pipe", "dir", *wood_liquid, "up")
+    game.wait(10)
+
+    placed_oil = put_tank(game, oil_tank, "oil", 1000)
+    placed_hot = put_tank(game, hot_tank, "oil_heat_2", 1000)
+    checks.that("refinery pipe: the two source tanks take the 1 000 mB charges for the wood pipes",
+                placed_oil == 1000 and placed_hot == 1000
+                and tank_level(game, oil_tank)[0:2] == ("buildcraftenergy:oil", 1000)
+                and tank_level(game, hot_tank)[0:2] == ("buildcraftenergy:oil_heat_2", 1000),
+                {"oil": tank_level(game, oil_tank), "hot": tank_level(game, hot_tank)})
+    game.wait(4)
+    before_engine = engine(game, dist_engine)
+    before_state = machine_state(game, distiller)
+    checks.that("refinery pipe: the distiller starts with an empty battery and no escrow",
+                before_state["battery"] == 0 and before_state["distill_power"] == 0
+                and before_state["pending"] == 0, before_state)
+    for _, (_, _, redstone_at) in pipe_engines.items():
+        game.set(redstone_at, "minecraft:redstone_block")
+    game.set(dist_power, "minecraft:redstone_block")
+
+    pipes = [gold_out] + gold_oil + [wood_oil, wood_hot, wood_gas, wood_liquid]
+    pipe_fluids = {str(at): "buildcraftenergy:oil" for at in [wood_oil] + gold_oil}
+    pipe_fluids[str(gold_out)] = "buildcraftenergy:oil_heat_1"
+    pipe_fluids[str(wood_hot)] = "buildcraftenergy:oil_heat_2"
+    pipe_fluids[str(wood_gas)] = wanted["gas"]["fluid"]
+    pipe_fluids[str(wood_liquid)] = wanted["liquid"]["fluid"]
+    steps = []
+    bad = []
+    saw_running = False
+    saw_flow = False
+    finished = False
+    for _ in range(180):
+        game.wait(10)
+        heat = heat_info(game, start)
+        tanks, _ = contents(game, distiller)
+        levels = {
+            "oil": tank_level(game, oil_tank),
+            "hot": tank_level(game, hot_tank),
+            "heated": tank_level(game, heated_tank),
+            "gas": tank_level(game, gas_tank),
+            "liquid": tank_level(game, liquid_tank),
+        }
+        probes = {str(at): pipe_probe(game, at) for at in pipes}
+        start_in = heat["input"][1] if heat["input"] else 0
+        end_in = heat["end_input"][1] if heat["end_input"] else 0
+        dist_in = tanks.get("in", (None, 0, 0))[1]
+        gas_out = tanks.get("gasOut", (None, 0, 0))[1]
+        liquid_out = tanks.get("liquidOut", (None, 0, 0))[1]
+        step = {
+            "time": heat["time"],
+            "state": heat["state"],
+            "oil_left": start_in,
+            "hot_left": end_in,
+            "distiller": {"in": dist_in, "gasOut": gas_out, "liquidOut": liquid_out},
+            "tanks": {name: list(value) for name, value in levels.items()},
+            "pipes": {at: probe["total"] for at, probe in probes.items()},
+        }
+        steps.append(step)
+        if heat["state"] == 2:
+            saw_running = True
+        if any(probe["total"] > 0 for probe in probes.values()):
+            saw_flow = True
+        for at, probe in probes.items():
+            if probe["total"] > 0 and probe["fluid"] != pipe_fluids[at]:
+                bad.append({"why": f"pipe {at} carried {probe['fluid']}", **step})
+        if start_in < 0 or end_in < 0 or dist_in < 0 or gas_out < 0 or liquid_out < 0:
+            bad.append({"why": "negative amount", **step})
+        if dist_in > 0 and tanks["in"][0] != "buildcraftenergy:oil_heat_1":
+            bad.append({"why": "distiller input holds the wrong fluid", **step})
+        if gas_out > 0 and tanks["gasOut"][0] != wanted["gas"]["fluid"]:
+            bad.append({"why": "distiller gas tank holds the wrong fluid", **step})
+        if liquid_out > 0 and tanks["liquidOut"][0] != wanted["liquid"]["fluid"]:
+            bad.append({"why": "distiller liquid tank holds the wrong fluid", **step})
+        if levels["heated"][1] > 0 and levels["heated"][0] != "buildcraftenergy:oil_heat_1":
+            bad.append({"why": "heated storage holds the wrong fluid", **step})
+        if levels["gas"][1] > 0 and levels["gas"][0] != wanted["gas"]["fluid"]:
+            bad.append({"why": "gas storage holds the wrong fluid", **step})
+        if levels["liquid"][1] > 0 and levels["liquid"][0] != wanted["liquid"]["fluid"]:
+            bad.append({"why": "liquid storage holds the wrong fluid", **step})
+        if (levels["oil"][1] == 0 and levels["hot"][1] == 0
+                and levels["heated"][0] == "buildcraftenergy:oil_heat_1"
+                and levels["heated"][1] == 1000
+                and levels["gas"][0] == wanted["gas"]["fluid"] and levels["gas"][1] == gas_need
+                and levels["liquid"][0] == wanted["liquid"]["fluid"] and levels["liquid"][1] == liquid_need
+                and start_in == 0 and end_in == 0
+                and dist_in == 0 and gas_out == 0 and liquid_out == 0
+                and all(probe["total"] == 0 for probe in probes.values())):
+            finished = True
+            break
+
+    checks.that("refinery pipe: the wood-pipe feeds, gold route and output pipes run to completion",
+                finished and saw_running and saw_flow and bad == [],
+                {"finished": finished, "saw_running": saw_running, "saw_flow": saw_flow,
+                 "bad": bad[:3], "steps": len(steps)})
+    (EVIDENCE / "refinery-pipe-steps.json").write_text(
+        json.dumps({"steps": steps, "bad": bad}, ensure_ascii=False, indent=2) + "\n")
+
+    final_heat = heat_info(game, start)
+    stored = {
+        "heated": tank_level(game, heated_tank),
+        "gas": tank_level(game, gas_tank),
+        "liquid": tank_level(game, liquid_tank),
+        "oil_source": tank_level(game, oil_tank),
+        "hot_source": tank_level(game, hot_tank),
+    }
+    final_pipes = {str(at): pipe_probe(game, at) for at in pipes}
+    checks.that("refinery pipe: the pipes carry the fluids and finish empty",
+                all(probe["total"] == 0 for probe in final_pipes.values()),
+                final_pipes)
+    checks.that("refinery pipe: 1 000 mB oil + 1 000 mB oil_heat_2 become 1 000 heated oil_heat_1 plus products",
+                stored["heated"][0] == "buildcraftenergy:oil_heat_1" and stored["heated"][1] == 1000
+                and stored["gas"][0] == wanted["gas"]["fluid"] and stored["gas"][1] == gas_need
+                and stored["liquid"][0] == wanted["liquid"]["fluid"] and stored["liquid"][1] == liquid_need
+                and stored["oil_source"][1] == 0 and stored["hot_source"][1] == 0
+                and final_heat["input"] is None and final_heat["end_input"] is None,
+                {"stored": stored, "heat": final_heat, "steps": len(steps)})
+
+    game.set(dist_power, "minecraft:stone")
+    game.wait(4)
+    after_engine = engine(game, dist_engine)
+    after_state = machine_state(game, distiller)
+    after_mj = mj(game, distiller)
+    generated = after_engine["gen"] - before_engine["gen"]
+    pushed = after_engine["pushed"] - before_engine["pushed"]
+    recipe_power = wanted["power_uj"]
+    spent = pushed - after_state["battery"] - after_state["distill_power"] - after_state["pending"]
+    (EVIDENCE / "refinery-pipe-power.json").write_text(
+        json.dumps({"before_engine": before_engine, "after_engine": after_engine,
+                    "before_state": before_state, "after_state": after_state,
+                    "after_mj": after_mj, "recipes": recipes_done,
+                    "recipe_power": recipe_power, "spent": spent},
+                   ensure_ascii=False, indent=2) + "\n")
+    checks.that("refinery pipe: the distiller engine generated exactly what it pushed",
+                generated == pushed and after_engine["power"] == 0,
+                (before_engine, after_engine))
+    checks.that("refinery pipe: engine push = battery + pending + recipe energy for every complete recipe",
+                after_mj is not None and after_mj[0] == after_state["battery"]
+                and after_mj[1] == 1_024_000_000
+                and pushed == after_state["battery"] + after_state["distill_power"]
+                + after_state["pending"] + recipes_done * recipe_power
+                and spent == recipes_done * recipe_power,
+                {"generated": generated, "pushed": pushed, "state": after_state,
+                 "mj": after_mj, "spent": spent, "want_spent": recipes_done * recipe_power})
+
+
 def gui(game, checks):
     """The 176x171 heat exchanger panel at 1280x720 / GUI scale 2."""
     game.title()
@@ -2974,6 +3168,7 @@ RUN = {
     "heat_owner": heat_owner,
     "heat_persist": heat_persist,
     "refinery": refinery,
+    "refinery_pipe": refinery_pipe,
     "gui": gui,
 }
 
