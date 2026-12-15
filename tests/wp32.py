@@ -196,16 +196,186 @@ def multi(g):
         g.command('unpublish')
 
 
+def count(g, item):
+    return g.raw('inventory')['counts'].get(item, 0)
+
+
+def inventory_slot(g, item):
+    inv = g.raw('inventory')
+    return next(s['slot'] for k in ('hotbar', 'main') for s in inv[k] if s.get('item') == item)
+
+
+def slot_click(g, index, *buttons):
+    g.raw('click-slot', index, *buttons)
+    g.wait(3)
+
+
+def select(g, item):
+    i = inventory_slot(g, item)
+    if i >= 9:
+        g.raw('open-inventory')
+        g.wait(3)
+        slot_click(g, i)
+        slot_click(g, 0)
+        if g.raw('screen').get('carried'):
+            slot_click(g, i)
+        g.raw('close')
+        g.wait(3)
+    g.raw('select', item)
+    g.wait(3)
+    held(g, item)
+
+
+TABLE = (-8, Y, 4)
+STIRLING = 'buildcraftenergy:engine_stone'
+WOOD = 'buildcrafttransport:wood_item'
+STONE = 'buildcrafttransport:stone_item'
+
+
+def craft(g, item, amount=1):
+    """递归合成，每次只按短缺量提供原版材料。"""
+    from collections import Counter
+    if count(g, item) >= amount:
+        return
+    if item.startswith('minecraft:'):
+        g.give(item, amount - count(g, item), select=False)
+        return
+    ns, name = item.split(':')
+    name = {'engine_stone': 'stirling_engine', 'engine_iron': 'combustion_engine'}.get(name, name)
+    doc = json.loads((ROOT / 'data' / ns / 'recipe' / (name + '.json')).read_text())
+    assert doc['result']['id'] == item
+    items = {i * 3 + j: doc['key'][key] for i, row in enumerate(doc['pattern'])
+             for j, key in enumerate(row) if key != ' '}
+    for i, value in items.items():
+        value = value[0] if isinstance(value, list) else value
+        items[i] = {'#minecraft:planks': 'minecraft:oak_planks',
+                    '#minecraft:stone_tool_materials': 'minecraft:cobblestone',
+                    '#minecraft:stone_crafting_materials': 'minecraft:cobblestone'}.get(value, value)
+    while count(g, item) < amount:
+        for ingredient, number in Counter(items.values()).items():
+            craft(g, ingredient, number)
+        g.stand(TABLE[0] + .5, Y, TABLE[2] + 2.5)
+        point(g, TABLE, [x + .5 for x in TABLE])
+        g.click()
+        g.wait(4)
+        assert g.raw('screen').get('craft_size') == 3
+        before = count(g, item)
+        for i, ingredient in items.items():
+            src = inventory_slot(g, ingredient)
+            slot_click(g, src)
+            slot_click(g, 100 + i, 'right')
+            if g.raw('screen').get('carried'):
+                slot_click(g, src)
+        output = next((s for s in g.raw('screen')['slots'] if s['slot'] == 200), {})
+        n = doc['result'].get('count', 1)
+        check('工作台产物 ' + item, output.get('item') == item and output.get('count', 1) == n, output)
+        slot_click(g, 200)
+        result = g.raw('screen')['carried']
+        check('真实取出 ' + item, result and result['item'] == item and result['count'] == n, result)
+        slot_click(g, 100)
+        slot_click(g, 100, 'shift')
+        g.raw('close')
+        g.wait(3)
+        after = count(g, item)
+        check('背包净增 ' + item, after - before == n, [before, after])
+
+
+def place(g, pos, item, expected, direction=1):
+    x, y, z = pos
+    g.stand(x + .5, y, z + .5 + direction * 2)
+    select(g, item)
+    before = count(g, item)
+    hit = g.aim((x, y - 1, z), 'up')
+    check('放置地基', hit.get('pos') == [x, y - 1, z], hit)
+    g.click()
+    g.wait(4)
+    state = g.block(*pos)
+    check('生存放置 ' + item, expected in state and count(g, item) == before - 1, state)
+
+
+def coal(g, pos, n=4):
+    craft(g, 'minecraft:coal', n)
+    g.stand(pos[0] + .5, Y, pos[2] - 2.5)
+    g.aim(pos, 'north')
+    g.raw('interact', *pos, 'north')
+    g.wait(4)
+    slot_click(g, inventory_slot(g, 'minecraft:coal'))
+    x, y, _, _ = g.ui()['slot-300']['bounds']
+    g.raw('click-at', x + 8, y + 8)
+    g.wait(4)
+    stack = g.ui()['slot-300'].get('stack')
+    check('燃料槽入煤', stack and stack['item'] == 'minecraft:coal' and stack['count'] == n, stack)
+    g.raw('close')
+    g.wait(3)
+
+
+def chain(g):
+    import wp22
+    base.EVIDENCE = E / 'chain'
+    g.raw('open', 'Wp32-chain-' + str(os.getpid()), 0, 'survival', timeout=120)
+    g.hdb.loaded(300)
+    check('新世界为生存模式', g.status()['gamemode'] == 'survival', g.status()['gamemode'])
+    g.raw('select', 9)
+    g.command('gamerule minecraft:spawn_mobs false')
+    g.command('time set noon')
+    g.raw('fill', -16, Y - 1, -16, 40, Y - 1, 40, 'minecraft:stone')
+    g.raw('fill', -16, Y, -16, 40, Y + 8, 40, 'minecraft:air')
+    g.raw('select', 1)
+    g.set(*TABLE, 'minecraft:crafting_table')
+    for item in (STIRLING, WOOD, STONE):
+        craft(g, item)
+    source, sink, motor = (-10, Y, 10), (-7, Y, 10), (-9, Y, 9)
+    for box in (source, sink):
+        g.set(*box, 'minecraft:chest')
+    place(g, (-9, Y, 10), WOOD, 'kind=wood_item')
+    place(g, (-8, Y, 10), STONE, 'kind=stone_item')
+    place(g, motor, STIRLING, 'facing=south', -1)
+    coal(g, motor)
+    g.raw('container', *source, 'minecraft:cobblestone', 8)
+    g.set(-10, Y, 9, 'minecraft:redstone_block')
+    item = 'minecraft:cobblestone'
+    check('源箱装入八件', wp22.counts(g, source) == {item: 8}, wp22.counts(g, source))
+    for _ in range(90):
+        if wp22.counts(g, sink).get(item) == 8:
+            break
+        g.wait(10)
+    end = [wp22.counts(g, source), wp22.counts(g, sink)]
+    check('木管抽取并经石管交付', end == [{}, {item: 8}], end)
+    g.shot('pipes.png')
+    craft(g, Q)
+    craft(g, STIRLING)
+    craft(g, 'buildcraftcore:marker_volume', 3)
+    for x, z in [(0, 0), (6, 0), (6, 4)]:
+        place(g, (x, Y, z), 'buildcraftcore:marker_volume', 'marker_volume')
+    for pos in [(0, Y, 0), (6, Y, 4)]:
+        g.stand(pos[0] + .5, Y, pos[2] + 2.5)
+        g.raw('select', 9)
+        g.wait(3)
+        point(g, pos, [x + .5 for x in pos])
+        g.click()
+    g.command(f'fill 1 {Y-3} 1 5 {Y-1} 3 minecraft:bedrock')
+    g.set(1, Y-1, 2, 'minecraft:diamond_ore')
+    place(g, wp22.AT, Q, 'facing=north', -1)
+    g.set(*wp22.BOX, 'minecraft:chest')
+    place(g, wp22.ENGINE, STIRLING, 'facing=west', -1)
+    coal(g, wp22.ENGINE, 8)
+    g.set(1, Y, -2, 'minecraft:redstone_block')
+    state = wp22.wait_state(g, lambda v: v.get('mined', 0) >= 1, limit=1800)
+    check('采石场入箱一颗钻石', state['mined'] == 1 and wp22.counts(g) == {'minecraft:diamond': 1},
+          [state, wp22.counts(g)])
+    g.shot('quarry.png')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', default='wp32')
-    parser.add_argument('--only', default='slots,icon,multi')
+    parser.add_argument('--only', default='chain,slots,icon,multi')
     args = parser.parse_args()
     if args.task != 'wp32' or os.environ.get('BC_TASK') != args.task:
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'chain': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / part
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
