@@ -146,7 +146,57 @@ def panels(g,c):
         g.bc("plug",*P,"south","none")
 
 
-PARTS={"basic":basic,"panels":panels}
+def perf(g,c):
+    import re
+    import statistics
+    g.new_world("gate-perf")
+    g.raw("options-set","inactivityFpsLimit","none")
+    g.raw("camera","pose",8,TOP+19,8,180,90)
+    positions=[(2*x,TOP,2*z) for z in range(8) for x in range(8)]
+    def sample():
+        ticks=160
+        g.bc("perf",ticks)
+        frames=g.bench(5)
+        g.wait(65)
+        report=g.bc("perf")
+        hit=re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)",report)
+        if not hit or f"ticks={ticks} running=false" not in report:
+            raise RuntimeError(report)
+        return {"report":report,"ms_per_tick":float(hit[2])/ticks,"frames":frames}
+    runs=[]
+    for i in range(3):
+        g.raw("fill",0,TOP,0,15,TOP,15,"minecraft:air")
+        g.wait(40)
+        base=sample()
+        for x,y,z in positions:
+            g.raw("setblock",x,y,z,STONE_PIPE)
+            g.raw("setblock",x+1,y,z,"minecraft:redstone_block")
+        g.wait(10)
+        for pos in positions:
+            line=g.bc("plug",*pos,"up",ID+"/nether_brick_and_no_modifier")
+            if ID+"/nether_brick_and_no_modifier" not in line:
+                raise RuntimeError(line)
+        g.wait(40)
+        idle=sample()
+        # 每个位置都由真实红石方块供电，求值前没有任何输出。
+        rule="buildcraft:redstone.input.active=buildcraft:redstone.output"
+        for pos in positions:
+            g.bc("gate",*pos,"up","7/"+";".join([rule]*4))
+        g.wait(40)
+        lines=[g.bc("gate",*p,"up") for p in positions]
+        c.that("64 扇门各有四条已触发的规则",all("links=7 lit=1 triggers=15 actions=8" in x for x in lines),lines[0])
+        full=sample()
+        g.shot(f"perf-{i}.png")
+        runs.append({"baseline":base,"idle":idle,"full":full,"delta":idle["ms_per_tick"]-base["ms_per_tick"]})
+        (E/"perf.json").write_text(json.dumps(runs,indent=2)+"\n")
+    for title,values,limit in [
+        ("空门每 tick 增量",[r["delta"] for r in runs],0.1),
+        ("满载每 tick 总量",[r["full"]["ms_per_tick"] for r in runs],2),
+        ("同屏 64 扇门帧 p95",[r["full"]["frames"]["frame_p95_ms"] for r in runs],5)]:
+        c.that(title,statistics.median(values)<=limit,{"窗口":values,"中位数":statistics.median(values),"门槛":limit})
+
+
+PARTS={"basic":basic,"panels":panels,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()
