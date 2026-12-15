@@ -823,8 +823,16 @@ def dimensions(g,c):
     g.wait(5)
     for dim,n in doses.items():
         run(dim,f"bc mj push 5 64 7 up {n}")
-    g.wait(2)
+        run(dim,"setblock 4 64 7 buildcraftsilicon:laser[facing=east]")
+    g.wait(12)
+    # 激光一次送完尾量，表内变化尚未到十刻写回周期。
+    for dim in doses:
+        run(dim,"bc mj push 4 64 7 up 50000")
+    g.wait(1)
     before={dim:state(dim) for dim in doses}
+    for dim,n in doses.items():
+        saved=run(dim,"data get block 5 64 7 power")
+        c.that(dim+" 停服前激光尾量只在内存",str(n) in saved and f"mj={n+50000}/500000000" in before[dim][0],(saved,before[dim]))
     g.title()
     g.stop()
     g.start()
@@ -833,7 +841,7 @@ def dimensions(g,c):
     g.wait(10)
     for dim,n in doses.items():
         after=state(dim)
-        c.that(dim+" 同坐标独立写回",all(f"mj={n}/500000000" in row[0] and "minecraft:clock" in row[1] for row in [before[dim],after]),(before[dim],after))
+        c.that(dim+" 同坐标独立写回",all(f"mj={n+50000}/500000000" in row[0] and "minecraft:clock" in row[1] for row in [before[dim],after]),(before[dim],after))
 
 
 def placement(g,c):
