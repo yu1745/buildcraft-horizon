@@ -9,6 +9,7 @@ const ID: &str = "buildcraftbuilders:marker_construction";
 static KEY: OnceLock<BlockKey> = OnceLock::new();
 static BLUE: OnceLock<ItemKey> = OnceLock::new();
 struct Marker;
+struct MarkerItem;
 #[mod_api::horizon_part]
 impl BlockPart for Marker {}
 pub(super) fn register(r: &mut dyn Registrar) -> Result<(), String> {
@@ -22,11 +23,11 @@ pub(super) fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&k, Marker)
         .map_err(|e| format!("{e:?}"))?;
     let i = r.item_key(ID);
-    r.item_part(i, Marker);
+    r.item_part(i, MarkerItem);
     Ok(())
 }
 #[mod_api::horizon_part]
-impl ItemPart for Marker {
+impl ItemPart for MarkerItem {
     fn on_block_placed_by(&self, h: &mut dyn ServerHost, e: &mut OnBlockPlacedByEvent<'_>) {
         let dir = e
             .placer
