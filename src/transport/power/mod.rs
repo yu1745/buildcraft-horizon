@@ -14,7 +14,6 @@ pub mod sim;
 pub mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
 
@@ -47,7 +46,7 @@ pub fn loss_enabled() -> bool {
     LOSS_ENABLED.load(Ordering::Relaxed)
 }
 
-#[derive(Clone, Debug, PartialEq, Hash)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Stored {
     pub fe: bool,
     pub is_receiver: bool,
@@ -166,13 +165,6 @@ fn apply_stored(pipe: &mut PowerPipe, stored: &Stored) {
     }
 }
 
-fn save_hash(pipe: &PowerPipe) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    stored_of(pipe).hash(&mut hasher);
-    pipe.limit_shift().hash(&mut hasher);
-    hasher.finish()
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Neighbour {
     None,
@@ -185,6 +177,7 @@ enum Neighbour {
 #[derive(Clone, Debug)]
 struct Entry {
     pipe: PowerPipe,
+    last_saved: Stored,
     connected: u8,
     neighbours: [Neighbour; 6],
     neighbours_valid: bool,
@@ -195,7 +188,7 @@ struct Entry {
 
 impl Entry {
     fn new(pipe: PowerPipe, connected: u8) -> Self {
-        Self { pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, filled: None, sinks: 0, dirty_save: false }
+        Self { last_saved: stored_of(&pipe), pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, filled: None, sinks: 0, dirty_save: false }
     }
 }
 
@@ -204,7 +197,6 @@ struct Level {
     pipes: BTreeMap<Pos, Box<Entry>>,
     awake: BTreeSet<Pos>,
     reload: BTreeMap<Pos, Vec<PowerPipe>>,
-    last_hash: BTreeMap<Pos, u64>,
     save_dirty: bool,
     save_in: u32,
     /// Diagnostics for the acceptance report.
@@ -332,7 +324,6 @@ fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> O
     let entry = make_pipe(host, level, pos, params);
     let mut server = lock();
     let table = server.level(name);
-    table.last_hash.insert(pos, save_hash(&entry.pipe));
     table.pipes.insert(pos, entry);
     table.awake.insert(pos);
     Some(())
@@ -389,7 +380,7 @@ fn reload_pending(host: &mut dyn ServerHost, table: &mut Level, pos: Pos, entry:
         entry.dirty_save = true;
         table.save_dirty = true;
     }
-    table.last_hash.insert(pos, save_hash(&entry.pipe));
+    entry.last_saved = stored_of(&entry.pipe);
     table.reloads += 1;
     if !last {
         table.reload.insert(pos, states);
@@ -412,16 +403,16 @@ fn edit_pipe<R>(
     }
     let entry = table.pipes.get_mut(&pos)?;
     let base = watch.then(|| entry.pipe.clone());
-    let before = save_hash(&entry.pipe);
+    let before = (stored_of(&entry.pipe), entry.pipe.limit_shift());
     let out = edit(&mut entry.pipe);
-    let now = save_hash(&entry.pipe);
+    let now = (stored_of(&entry.pipe), entry.pipe.limit_shift());
     if now != before {
         if let Some(base) = base {
             if SAVE_ENABLED.load(Ordering::Relaxed) {
                 save_sections(host, pos, &entry.pipe);
             }
             entry.dirty_save = false;
-            table.last_hash.insert(pos, now);
+            entry.last_saved = now.0;
             table.flushes += 1;
             // Record the states for rollback detection.
             let states = table.reload.entry(pos).or_insert_with(Vec::new);
@@ -438,10 +429,8 @@ fn edit_pipe<R>(
     Some(out)
 }
 
-fn flush(table: &mut Level, pos: Pos, entry: &mut Entry) {
-    let now = save_hash(&entry.pipe);
-    if table.last_hash.get(&pos) != Some(&now) {
-        table.last_hash.insert(pos, now);
+fn flush(table: &mut Level, entry: &mut Entry) {
+    if !entry.dirty_save && entry.last_saved != stored_of(&entry.pipe) {
         table.flushes += 1;
         entry.dirty_save = true;
         table.save_dirty = true;
@@ -455,6 +444,7 @@ fn write_at(host: &mut dyn ServerHost, table: &mut Level, pos: Pos) {
     }
     if SAVE_ENABLED.load(Ordering::Relaxed) {
         save_sections(host, pos, &entry.pipe);
+        entry.last_saved = stored_of(&entry.pipe);
     }
     entry.dirty_save = false;
 }
@@ -504,7 +494,6 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     }
     let mut server = lock();
     let table = server.level(&name);
-    table.last_hash.insert(pos, save_hash(&entry.pipe));
     table.pipes.insert(pos, entry);
     table.awake.insert(pos);
 }
@@ -548,7 +537,6 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
                 table.reload.remove(&pos);
                 let mut entry = Entry::new(pipe, 0);
                 entry.pipe.set_loss_enabled(LOSS_ENABLED.load(Ordering::Relaxed));
-                table.last_hash.insert(pos, save_hash(&entry.pipe));
                 table.pipes.insert(pos, Box::new(entry));
                 table.awake.insert(pos);
             }
@@ -570,7 +558,6 @@ pub fn unloaded(name: &str, pos: Pos) {
         table.pipes.remove(&pos);
         table.awake.remove(&pos);
         table.reload.remove(&pos);
-        table.last_hash.remove(&pos);
     }
 }
 
@@ -582,7 +569,6 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
         table.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.awake.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.reload.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
-        table.last_hash.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
     }
 }
 
@@ -723,7 +709,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             server.level(name).awake.remove(&pos);
             server.level(name).pipes.remove(&pos);
             server.level(name).reload.remove(&pos);
-            server.level(name).last_hash.remove(&pos);
         }
         let positions: Vec<Pos> = server.level(name).awake.iter().copied().collect();
         // Phase A: step every awake pipe (sorted by position, from the BTreeSet) and settle any
@@ -865,7 +850,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 wire_entry.filled = filled;
                 entries.push(wire_entry);
             }
-            flush(server.level(name), *pos, &mut entry);
+            flush(server.level(name), &mut entry);
             let wants = !entry.pipe.is_idle() || entry.connected != 0 || entry.sinks != 0;
             server.level(name).pipes.insert(*pos, entry);
             if !wants {
