@@ -26,7 +26,17 @@ fn text(l: &Layout) -> String {
 fn bilingual_contents() {
     for zh in [false, true] {
         let b = Book::load(zh);
-        assert_eq!(b.entries.len(), 229);
+        let pipe = "buildcraftcompat:pipe/forestry_propolis";
+        assert_eq!(b.entries.iter().filter(|e| e.id != pipe).count(), 229);
+        assert_eq!(b.entries.iter().filter(|e| e.id == pipe && e.listed).count(), 1);
+        assert_eq!(b.entries.len(), 230);
+        let page = b.document(pipe, 0);
+        let recipes: Vec<_> = page.pages.iter().flatten().filter_map(|line| {
+            if let Kind::Recipe(i) = line.kind {
+                Some((b.recipes[i].id, b.recipes[i].result.count))
+            } else { None }
+        }).collect();
+        assert_eq!(recipes, [("buildcraftcompat:pipe_item_propolis", 8), ("buildcraftcompat:propolis", 1)]);
         let c = b.contents(0, "");
         assert_eq!(c.pages.len(), 30);
         assert_eq!(
