@@ -10,15 +10,39 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
-use super::core::{render_layers, CubeFace, RobotView, CUBE_FACES};
+use super::core::{BOARDS, RobotView, render_layers};
 use super::entity::{MOD, VIEW};
 
-/// Horizon packs light as `sky | block << 8`, 16 per light level (`mobs::render::FULL_BRIGHT`).
-const FULL_BRIGHT: u32 = 0xF0_F0;
+// 模型顶点以脚为原点，在资源加载时一次烘焙。覆盖层由模型提供 15 级自发光。
+static MODELS: Mutex<Vec<Option<ModelRef>>> = Mutex::new(Vec::new());
+
+fn textures() -> impl Iterator<Item = &'static str> {
+    BOARDS
+        .iter()
+        .map(|b| b.robot_texture)
+        .chain(["overlay_side", "overlay_bottom"])
+}
+pub fn forms(forms: &mut Vec<StandaloneModelForm>) {
+    forms.extend(textures().map(|t| StandaloneModelForm::Combined {
+        id: format!("{MOD}:live/{t}"),
+        parts: vec![format!("{MOD}:entity/{t}")],
+    }));
+}
+pub fn baked(host: &mut dyn ClientHost) {
+    let models = textures()
+        .map(|t| {
+            Identifier::parse(&format!("{MOD}:live/{t}"))
+                .ok()
+                .and_then(|id| host.render_assets().model(&id).ok())
+        })
+        .collect();
+    *MODELS.lock().unwrap() = models;
+}
 
 /// What the client knows of each robot this tick, by network entity id. Updated once per client
 /// tick from the synced views; the renderer reads one entry, never cloning the map.
-static SHOWN: LazyLock<Mutex<HashMap<u32, RobotView>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SHOWN: LazyLock<Mutex<HashMap<u32, RobotView>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn reset() {
     if let Ok(mut shown) = SHOWN.lock() {
@@ -50,16 +74,14 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
 }
 
-fn cube(draw: &mut dyn BlockEntityDrawContext, sprite: &str, tint: u32) {
-    for CubeFace { corners, uv } in CUBE_FACES {
-        let _ = draw.quad(sprite, corners, uv, tint);
-    }
-}
-
 pub struct RobotRenderer;
 
 impl EntityRenderer for RobotRenderer {
-    fn submit(&self, entity: &EntityRenderState, draw: &mut dyn BlockEntityDrawContext) -> Result<(), String> {
+    fn submit(
+        &self,
+        entity: &EntityRenderState,
+        draw: &mut dyn BlockEntityDrawContext,
+    ) -> Result<(), String> {
         let view = SHOWN
             .lock()
             .ok()
@@ -67,21 +89,21 @@ impl EntityRenderer for RobotRenderer {
             .unwrap_or_default();
         let layers = render_layers(&view);
 
-        draw.push();
-        // The entity's feet are 0.25 below the 8x8x8 cube's centre.
-        draw.translate([0.0, 0.25, 0.0]);
+        let models = MODELS.lock().unwrap();
+        let indices = [
+            usize::from(view.board_index),
+            BOARDS.len(),
+            BOARDS.len() + 1,
+        ];
         draw.rotate_about([0.0, 1.0, 0.0], 180.0 - entity.yaw, [0.0; 3]);
-        cube(draw, &format!("{MOD}:entity/{}", layers.body.texture), layers.body.tint);
-        if let Some(red) = layers.red {
-            let light = draw.light();
-            draw.set_light(FULL_BRIGHT);
-            cube(draw, &format!("{MOD}:entity/{}", red.texture), red.tint);
-            if let Some(cyan) = layers.cyan {
-                cube(draw, &format!("{MOD}:entity/{}", cyan.texture), cyan.tint);
+        for (index, layer) in indices
+            .into_iter()
+            .zip([Some(layers.body), layers.red, layers.cyan])
+        {
+            if let (Some(Some(model)), Some(layer)) = (models.get(index), layer) {
+                let _ = draw.model(*model, 0xff000000 | layer.tint);
             }
-            draw.set_light(light);
         }
-        draw.pop();
         Ok(())
     }
 }

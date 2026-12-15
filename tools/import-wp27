@@ -29,6 +29,22 @@ def copy(path):
     files[path] = (res/path).read_bytes()
 
 
+# EntityRenderer 的四个侧面与 FaceBakery 的角点相差半圈，顶底顺序相同。
+for sprite in sorted((root/a/'textures/entity').glob('*.png')):
+    name=sprite.stem
+    faces={}
+    for side,uv in dict(up=[8,4,12,0],down=[4,4,8,0],north=[8,4,4,8],
+                        south=[16,4,12,8],west=[4,4,0,8],east=[12,4,8,8]).items():
+        if name=='overlay_side' and side in ('up','down'):
+            continue
+        if name=='overlay_bottom' and side!='down':
+            continue
+        faces[side]=dict(uv=uv,texture='#all',tintindex=0)
+    element={'from':[-4,0,-4],'to':[4,8,4],'faces':faces}
+    if name.startswith('overlay_'):
+        element['light_emission']=15
+    put(a/f'models/entity/{name}.json',dict(textures=dict(all=f'{ns}:entity/{name}'),elements=[element]))
+
 for folder in ['models/item/board','textures/items/board','textures/blocks/robot_processor','textures/triggers']:
     for path in sorted((res/a/folder).glob('*')):
         if path.is_file():

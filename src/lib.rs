@@ -508,6 +508,7 @@ impl Hooks for BuildCraft {
         transport::power::render::standalone_models(&mut event.forms);
         builders::ghost::standalone_models(event);
         factory::distiller::render::standalone_models(&mut event.forms);
+        robotics::render::forms(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
@@ -515,6 +516,7 @@ impl Hooks for BuildCraft {
         transport::body::baked(host);
         transport::power::render::baked(host);
         factory::distiller::render::baked(host);
+        robotics::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
