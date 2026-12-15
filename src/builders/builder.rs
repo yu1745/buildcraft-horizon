@@ -72,8 +72,6 @@ const PLACED_COUNT: &str = "Placed";
 const BROKEN_COUNT: &str = "Broken";
 const SKIPPED_COUNT: &str = "Skipped";
 const STUCK_COUNT: &str = "Stuck";
-const ENTITY_FAILED: &str = "EntityFailed";
-const DEFERRED_CURSOR: &str = "DeferredCursor";
 const CLIENT_FIELDS: [&str; 20] = [
     SNAP_KEY,
     SNAPSHOT_TYPE,
@@ -366,9 +364,7 @@ fn snapshot_type_of(nbt: &Compound) -> Option<Kind> {
 #[derive(Clone)]
 struct TurnedBlock {
     block: SchematicBlock,
-    state: Option<BlockState>,
     place_items: Vec<rules::Stack>,
-    deferred_items: Vec<rules::Stack>,
     all_items: Vec<rules::Stack>,
     fluids: Vec<rules::FluidAmount>,
 }
@@ -656,7 +652,7 @@ pub fn world_tick(host: &mut dyn ServerHost) {
         Ok(runtimes) => runtimes,
         Err(_) => return,
     };
-    for ((dim, _), runtime) in runtimes.iter_mut().filter(|((dim, _), _)| *dim == dimension) {
+    for (_, runtime) in runtimes.iter_mut().filter(|((dim, _), _)| *dim == dimension) {
         if runtime.check_results.is_empty() {
             continue;
         }
@@ -845,32 +841,6 @@ fn same_stack(host: &dyn Host, have: &ItemStack, wanted: &rules::Stack) -> bool 
     }
 }
 
-fn extract_stack_from_slots(
-    host: &dyn Host,
-    items: &mut [Option<ItemStack>],
-    wanted: &rules::Stack,
-    amount: i32,
-) -> i32 {
-    let mut left = amount.max(0);
-    for slot in items.iter_mut().skip(RESOURCE_START) {
-        if left == 0 {
-            break;
-        }
-        let Some(stack) = slot.as_ref() else { continue };
-        if !same_stack(host, stack, wanted) {
-            continue;
-        }
-        let take = left.min(stack.count() as i32).max(0);
-        if take == 0 {
-            continue;
-        }
-        let rest = stack.clone().shrink(take as u32);
-        *slot = rest.filter(|stack| stack.count() > 0);
-        left -= take;
-    }
-    amount.max(0) - left
-}
-
 fn insert_stack_into_slots(
     host: &dyn Host,
     items: &mut [Option<ItemStack>],
@@ -941,7 +911,6 @@ fn insert_drop(host: &mut dyn ServerHost, level: LevelRef, at: Pos, items: &mut 
 
 fn init_runtime(
     host: &mut dyn ServerHost,
-    level: LevelRef,
     at: Pos,
     nbt: &Compound,
     key: &snap::Key,
@@ -1084,12 +1053,9 @@ fn turned_block<'a>(
             rules::merge_stack_public(&mut all_items, stack.clone());
         }
         let fluids = schematic::block_required_fluids(&matching, &block, nbt.as_ref(), &resolver);
-        let state = place::resolve_state(&*host, &block.state);
         runtime.turned[index] = Some(TurnedBlock {
             block,
-            state,
             place_items,
-            deferred_items,
             all_items,
             fluids,
         });
@@ -1428,12 +1394,6 @@ fn check_cell(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Runtime,
     changed
 }
 
-fn cancel_break_task(runtime: &mut Runtime, task: BreakTask) {
-    if task.reserved > 0 {
-        runtime.queue_power_refund(task.reserved);
-    }
-}
-
 fn cancel_place_task(runtime: &mut Runtime, task: HostPlaceTask) {
     runtime.release_place_reservation(&task);
     if task.task.reserved > 0 {
@@ -1579,57 +1539,6 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
     }
     if found_count > 0 || !skipped.is_empty() {
         runtime.debug_skip = format!("found={found_count},added={added},{skipped}");
-    }
-}
-
-fn fill_deferred_for_cell(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    runtime: &mut Runtime,
-    items: &mut [Option<ItemStack>],
-    pos: Pos,
-    block: &SchematicBlock,
-) {
-    if block.deferred.is_empty() {
-        return;
-    }
-    for entry in &block.deferred {
-        let missing = place::missing_deferred_count(host, level, pos, entry);
-        if missing == 0 {
-            continue;
-        }
-        let wanted = decode_deferred_stack(host, entry);
-        if runtime.need_material {
-            if let Some(wanted) = &wanted {
-                let have = extract_stack_from_slots(&*host, items, wanted, missing as i32);
-                if have <= 0 {
-                    continue;
-                }
-                let inserted = place::insert_deferred_count(host, level, pos, entry, have as u32);
-                if inserted < have as u32
-                    && let Some(mut rest) = wanted.clone().to_item(host)
-                {
-                    let _ = rest.set_count(have as u32 - inserted);
-                    insert_drop(host, level, runtime.pos, items, rest);
-                }
-            }
-        } else {
-            let _ = place::insert_deferred_count(host, level, pos, entry, missing);
-        }
-    }
-}
-
-trait RulesStackExt {
-    fn to_item(self, host: &dyn Host) -> Option<ItemStack>;
-}
-
-impl RulesStackExt for rules::Stack {
-    fn to_item(self, host: &dyn Host) -> Option<ItemStack> {
-        let id = Identifier::parse(&self.item).ok()?;
-        let item = host.item_key(&id)?;
-        let mut stack = ItemStack::of(item);
-        let _ = stack.set_count(self.count.max(1) as u32);
-        Some(stack)
     }
 }
 
@@ -2545,7 +2454,11 @@ fn configure_base(host: &mut dyn ServerHost, runtime: &mut Runtime, builder_pos:
         .get(runtime.base_index)
         .copied()
         .unwrap_or(builder_pos);
-    runtime.turns = if runtime.can_rotate { runtime.snapshot.turns_for(facing) } else { 0 };
+    let turns = if runtime.can_rotate { runtime.snapshot.turns_for(facing) } else { 0 };
+    if turns != runtime.turns {
+        runtime.turned.fill(None);
+        runtime.turns = turns;
+    }
     runtime.size = runtime.snapshot.turned_size(runtime.turns);
     runtime.entities = runtime
         .snapshot
@@ -2732,7 +2645,7 @@ fn tick_builder(
             put_flag(nbt, CAN_ROTATE, header.can_rotate);
             put_flag(nbt, CAN_EXCAVATE, header.can_excavate);
         }
-        let Some(init) = init_runtime(host, level, at, nbt, &key_item, kind, facing) else {
+        let Some(init) = init_runtime(host, at, nbt, &key_item, kind, facing) else {
             put_text(nbt, SNAPSHOT_TYPE, snapshot_type_name(Some(kind)));
             put_hash(nbt, key_item.hash);
             put_int(nbt, STATUS, -1);
@@ -2867,15 +2780,7 @@ fn tick_builder(
                             let hardness = host.block_states().destroy_speed(world).unwrap_or(0.0);
                             task::break_target(hardness, 1.0, task::BREAKING_ENERGY_MULTIPLIER)
                         };
-                        let remaining = (target - task.power).max(0);
-                        let wanted = task::power_wanted(remaining).min(share);
-                        let taken = runtime.battery.extract_between(0, wanted);
-                        if taken > 0 {
-                            runtime.break_tasks[index].reserved = runtime.break_tasks[index].reserved.saturating_add(taken);
-                            let progress = task::progress_from_extracted(remaining, taken);
-                            runtime.break_tasks[index].power = runtime.break_tasks[index].power.saturating_add(progress);
-                        }
-                        if runtime.break_tasks[index].power >= target {
+                        if runtime.break_tasks[index].advance(target, share, |wanted| runtime.battery.extract_between(0, wanted)) {
                             done_breaks.push(index);
                         }
                     }
@@ -2899,17 +2804,7 @@ fn tick_builder(
                             continue;
                         }
                         let target = task::place_target(at, task.pos);
-                        let remaining = (target - task.power).max(0);
-                        let wanted = task::power_wanted(remaining).min(share);
-                        let taken = runtime.battery.extract_between(0, wanted);
-                        if taken > 0 {
-                            runtime.place_tasks[index].task.reserved =
-                                runtime.place_tasks[index].task.reserved.saturating_add(taken);
-                            let progress = task::progress_from_extracted(remaining, taken);
-                            runtime.place_tasks[index].task.power =
-                                runtime.place_tasks[index].task.power.saturating_add(progress);
-                        }
-                        if runtime.place_tasks[index].task.power >= target {
+                        if runtime.place_tasks[index].task.advance(target, share, |wanted| runtime.battery.extract_between(0, wanted)) {
                             done_places.push(index);
                         }
                     }

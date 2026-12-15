@@ -2200,15 +2200,22 @@ def perf(game, checks):
     """Idle builders, a full-speed 16³ build, and a 64³ blueprint's callbacks across a reload."""
     game.new_world("perf-idle")
     idle_world = game.worlds[-1]
+    game.raw("options-set", "maxFps", "60", timeout=20)
     game.command("gamerule minecraft:random_tick_speed 0")
     game.command("gamerule minecraft:advance_time false")
     game.command("gamerule minecraft:advance_weather false")
     game.command("weather clear")
     game.command("time set 6000")
     idle_positions = [(-10 + index * 4, TOP, 16) for index in range(8)]
+    empty_windows = []
+    for index in range(3):
+        report = perf_session(game, 100)
+        window = server_tick_cost(report)
+        window["report"] = report
+        empty_windows.append(window)
+        game.say(f"perf empty window {index + 1}: {window['ms_per_tick']:.4f} ms/tick hooks={window['hooks']}")
     for position in idle_positions:
         game.set(*position, f"{BUILDER}[facing=south]")
-    game.wait(40)
     states = [builder_state(game, position) for position in idle_positions]
     checks.that("perf: eight idle builders are present and idle",
                 all(state.get("kind") == "none" for state in states),
@@ -2223,7 +2230,9 @@ def perf(game, checks):
                  f"ticks={window['ticks']} hooks={window['hooks']}")
     idle_median = statistics.median(window["ms_per_tick"] for window in idle_windows)
     checks.that("perf: eight idle builders stay at or below 0.1 ms/tick (median of 3 windows)",
-                all(window["running"] is False and window["ticks"] >= 95 for window in idle_windows)
+                all(window["running"] is False and window["ticks"] >= 95
+                    and window["hooks"].get("block_entity_tick", {}).get("calls") == 8 * window["ticks"]
+                    for window in idle_windows)
                 and idle_median <= 0.1,
                 f"median={idle_median:.4f} windows={[window['ms_per_tick'] for window in idle_windows]}")
 
@@ -2427,6 +2436,8 @@ def perf(game, checks):
                 and game.stopped_groups() == 0,
                 f"state={new_process_state} stopped={game.stopped_groups()}")
     (EVIDENCE / "perf-results.json").write_text(json.dumps({
+        "empty": {"median_ms_per_tick": statistics.median(window["ms_per_tick"] for window in empty_windows),
+                  "windows": empty_windows},
         "idle": {"median_ms_per_tick": idle_median, "windows": idle_windows},
         "build16": {"median_ms_per_tick": build_median, "windows": build_windows},
         "perf64": {

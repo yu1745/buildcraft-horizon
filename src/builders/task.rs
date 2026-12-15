@@ -42,19 +42,26 @@ pub const ORDER_MERGE_PER_TICK: usize = 32_768;
 /// One queued excavation. `power` is the visual/work progress; `reserved` is the physical
 /// microMJ taken from the battery and refundable until the world mutation commits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BreakTask {
+pub struct Work {
     pub pos: [i32; 3],
     pub power: i64,
     pub reserved: i64,
 }
 
-/// One queued placement. The required items are owned by the host side (they have item
-/// components), while the progress and reservation follow the same rules.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PlaceTask {
-    pub pos: [i32; 3],
-    pub power: i64,
-    pub reserved: i64,
+pub type BreakTask = Work;
+pub type PlaceTask = Work;
+
+impl Work {
+    pub fn advance(&mut self, target: i64, share: i64, extract: impl FnOnce(i64) -> i64) -> bool {
+        let remaining = target.saturating_sub(self.power).max(0);
+        let wanted = power_wanted(remaining).min(share);
+        if wanted > 0 {
+            let taken = extract(wanted).clamp(0, wanted);
+            self.reserved = self.reserved.saturating_add(taken);
+            self.power = self.power.saturating_add(progress_from_extracted(remaining, taken));
+        }
+        self.power >= target
+    }
 }
 
 /// The same classification as `SnapshotBuilder.check`:
@@ -589,6 +596,17 @@ pub fn pending_mask(cells: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn work_only_reserves_actual_draw_and_stops_at_target() {
+        let mut work = Work::default();
+        assert!(!work.advance(17, 7, |request| request.min(4)));
+        assert_eq!((work.power, work.reserved), (8, 4));
+        assert!(!work.advance(17, 0, |_| unreachable!()));
+        assert!(work.advance(17, 7, |request| request));
+        assert_eq!((work.power, work.reserved), (17, 9));
+        assert!(work.advance(17, 7, |_| unreachable!()));
+    }
 
     #[test]
     fn new_path_segment_starts_with_all_cells_pending() {

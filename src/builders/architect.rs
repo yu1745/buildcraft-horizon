@@ -1079,10 +1079,6 @@ pub fn place_one(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &Sc
     super::place::place_one(host, level, at, block)
 }
 
-fn block_key_of(host: &dyn Host, id: &str) -> Option<BlockKey> {
-    host.block_key(id)
-}
-
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
     let kind = r.block_entity_type("architect").blocks(&[BLOCK]).build();
