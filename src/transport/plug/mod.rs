@@ -880,9 +880,29 @@ pub fn neighbour_changed(name: &str, pos: Pos) {
     });
 }
 
+// BCCE 在调用插件前清零本管输出。批量求值期间，宿主经导体回查
+// block_signal 时仍能看见上一轮数据，仅读输入期间屏蔽本管的反馈。
+thread_local! {
+    static READING: std::cell::Cell<Option<Pos>> = const { std::cell::Cell::new(None) };
+}
+pub fn gate_input(host: &dyn ServerHost, level: LevelRef, pos: Pos, side: usize) -> i32 {
+    let at = offset(pos, side);
+    // 管道模板是铁块，但管芯不能把另一面的强信号直接传过来。
+    if let Some(value) = level.dimension().id(host).and_then(|name| {
+        with_known(&name, |table| table.pipes.get(&at).map(|p| p.redstone[side ^ 1])).flatten()
+    }) {
+        return value.into();
+    }
+    let old = READING.replace(Some(pos));
+    let input = level.signal(host, at, Direction::ALL[side]).unwrap_or(0);
+    READING.set(old);
+    input.clamp(0, 15)
+}
+
 /// What the pipe at `pos` gives beyond its face `side` (`getDirectSignal`). Asked very often and
 /// from inside the level's updates: answered from the table alone.
 pub fn signal(name: &str, pos: Pos, side: usize) -> u8 {
+    if READING.get() == Some(pos) { return 0; }
     (side < 6)
         .then(|| with_known(name, |level| level.pipes.get(&pos).map_or(0, |fittings| fittings.redstone[side])))
         .flatten()

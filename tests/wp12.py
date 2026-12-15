@@ -97,10 +97,20 @@ def basic(g, c):
     c.that("初始熄灭", "lit=false" in g.block(*LAMP) and g.parts(P)["signal"]==[0]*6)
     g.toggle()
     lit=g.view("lit")
+    def red(path):
+        # 灯芯左上，避开准星、砖框和旁边的红石灯。
+        pixels=Image.open(path).convert("RGB").crop((610,328,630,345))
+        return sum(r>140 and r>4*max(b,g) for r,g,b in pixels.getdata())
+    c.that("LED 灯芯由暗红变亮红",red(dark)==0 and red(lit)>=320,{"暗":red(dark),"亮":red(lit)})
     state=g.parts(P)
     c.that("拉杆开启门向六面输出并点亮灯", "powered=true" in g.block(*LEVER)
            and "lit=true" in g.block(*LAMP) and state["signal"]==[15]*6,state)
     g.toggle()
+    g.bc("gate",*P,"south")
+    for side in pipes.WAYS:
+        g.bc("input",*P,side)
+    after=g.view("reset")
+    c.that("LED 复位熄灭",red(after)==0,red(after))
     c.that("复位后灯灭且无输出", "powered=false" in g.block(*LEVER)
            and "lit=false" in g.block(*LAMP) and g.parts(P)["signal"]==[0]*6)
     g.look_at(plug_face_point(P,"south"))
@@ -229,14 +239,16 @@ def targets(g,c):
     setblock(target,"buildcraftenergy:mj_dynamo")
     gate(P,"buildcraft:energyStoredhigh@east")
     verify(P,False,"发电机低储能")
-    g.bc("mj","set",*target,960000000)
+    g.bc("mj","set",*target,1000000000)
     g.wait(4)
+    g.bc("mj",*target)
     verify(P,True,"发电机高储能")
     setblock(target,"minecraft:air")
     gate(P,"buildcraft:pipe_contains_items")
     verify(P,False,"物品管空")
-    g.bc("inject",*P,"west",8,"minecraft:gold_ingot",500)
+    g.bc("inject",*P,"west",8,"minecraft:gold_ingot",20)
     g.wait(2)
+    g.bc("pipe",*P)
     verify(P,True,"检测在途物品")
     fp=(3,TOP,3)
     setblock(fp,pipes.PIPE+"[kind=stone_fluid]")
@@ -273,7 +285,7 @@ def perf(g,c):
     import re
     import statistics
     g.new_world("gate-perf")
-    g.raw("options-set","inactivityFpsLimit","none")
+    g.raw("options-set","inactivityFpsLimit","minimized")
     g.raw("camera","pose",8,TOP+19,8,180,90)
     positions=[(2*x,TOP,2*z) for z in range(8) for x in range(8)]
     def sample():

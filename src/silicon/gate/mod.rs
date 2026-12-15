@@ -119,12 +119,7 @@ impl host::Container for Context {
     }
     fn redstone_input(&mut self, h: &mut dyn ServerHost, side: Option<u8>) -> i32 {
         let mut read = |s: usize| {
-            *self.inputs[s].get_or_insert_with(|| {
-                self.level
-                    .signal(h, plug::offset(self.pos, s), Direction::ALL[s])
-                    .unwrap_or(0)
-                    .clamp(0, 15)
-            })
+            *self.inputs[s].get_or_insert_with(|| plug::gate_input(h, self.level, self.pos, s))
         };
         match side {
             Some(s) => read(s as usize),
