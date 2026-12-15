@@ -159,6 +159,7 @@ pub struct Input {
     pub home: Pos,
     pub at: Pos,
     pub energy: i64,
+    pub return_threshold: i64,
     pub flying: bool,
     pub docked: bool,
 }
@@ -186,6 +187,7 @@ impl Worker {
             home,
             at,
             energy,
+            return_threshold,
             flying,
             docked,
         } = input;
@@ -200,9 +202,8 @@ impl Worker {
             self.cooldown -= 1;
             return Action::Wait;
         }
-        let reserve = (distance(at, home) * 20 * 3 + 2) / 3;
         if !j.returning
-            && (energy <= 20000.max(reserve + reserve / 2 + 2000)
+            && (energy <= return_threshold
                 || j.work
                     .is_some_and(|p| !j.contains(home, p) || !leases.acquire(id, p)))
         {

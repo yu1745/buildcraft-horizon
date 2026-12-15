@@ -380,7 +380,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                     && let Some(item) = held
                     && let Some(plan) = construction::plan(h, l, dim, home.pos, Some(p), |_| true)
                     && plan.accepts(&*h, item)
-                    && state.battery.stored - plan.cost > 20000
+                    && state.battery.stored - plan.cost > crate::config::robot_costs().safety
                 {
                     let cost = plan.cost;
                     if plan.place(h, l) {
@@ -663,8 +663,9 @@ pub fn tick(
                     return false;
                 };
                 let home = offset(station.pos, NORMAL[side as usize]);
-                let reserve = (distance(home, p) + 64) * 30 + 2000;
-                s.battery.stored > reserve.max(20000)
+                let reserve = crate::config::robot_costs()
+                    .threshold(distance(home, p) + 64, s.battery.capacity);
+                s.battery.stored > reserve
                     && s.job.contains(home, p)
                     && FLEETS
                         .lock()
@@ -673,7 +674,7 @@ pub fn tick(
                         .is_some_and(|f| f.leases.owns(id, p))
             }))
     {
-        s.battery.stored = (s.battery.stored - 3).max(0);
+        s.battery.stored = (s.battery.stored - crate::config::robot_costs().movement).max(0);
         *dirty = true;
         return None;
     }
@@ -769,7 +770,7 @@ pub fn tick(
             .then(|| equip(dim, now, h, l, station.pos, board, None))
             .flatten();
         if item.is_none() {
-            if s.battery.stored > 20000
+            if s.battery.stored > crate::config::robot_costs().safety
                 && s.ticks_charging == 0
                 && s.battery.stored <= s.battery.capacity.saturating_mul(2)
                 && s.job.work.is_none()
@@ -797,7 +798,7 @@ pub fn tick(
         }
         return None;
     }
-    if docked && s.battery.stored <= 20000 {
+    if docked && s.battery.stored <= crate::config::robot_costs().safety {
         return None;
     }
     if docked
@@ -840,7 +841,7 @@ pub fn tick(
             let plan =
                 construction::plan(h, l, dim, station.pos, None, |p| scope.contains(home, p));
             let Some(plan) = plan.filter(|plan| {
-                s.battery.stored - plan.cost > 20000
+                s.battery.stored - plan.cost > crate::config::robot_costs().safety
                     && s.item_in_use
                         .as_ref()
                         .is_none_or(|item| plan.accepts(&*h, item))
@@ -922,6 +923,7 @@ pub fn tick(
         home,
         at,
         energy: s.battery.stored,
+        return_threshold: crate::config::robot_costs().threshold(distance(at, home), s.battery.capacity),
         flying: s.target.is_some(),
         docked,
     };
@@ -972,25 +974,7 @@ pub fn tick(
     s.job.area = prior.area;
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
-        s.battery.stored = (s.battery.stored
-            - if board == "builder" {
-                0
-            } else if board == "fisher" {
-                2
-            } else if board == "pump" {
-                5
-            } else if matches!(board, "knight" | "butcher") {
-                16
-            } else if board == "shepherd" {
-                12
-            } else if matches!(board, "picker" | "stripes") {
-                15
-            } else if matches!(board, "harvester" | "planter") {
-                1
-            } else {
-                8
-            })
-        .max(0);
+        s.battery.stored = (s.battery.stored - crate::config::robot_costs().work(board)).max(0);
         s.item_active = s.job.progress > 0
     }
     match action {
@@ -1027,7 +1011,7 @@ pub fn tick(
         Action::Harvest(p) => return Some(Effect::Work(p, board)),
     }
     if s.target.is_some() {
-        s.battery.stored = (s.battery.stored - 3).max(0);
+        s.battery.stored = (s.battery.stored - crate::config::robot_costs().movement).max(0);
         *dirty = true
     }
     None

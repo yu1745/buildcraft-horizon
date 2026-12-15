@@ -35,7 +35,7 @@ pub fn destination(
                 s.job.returning = true;
                 return Some(key);
             }
-            if s.battery.stored < s.battery.capacity - (s.battery.capacity / 20).min(500) {
+            if s.battery.stored < s.battery.capacity - (s.battery.capacity / 20).min(crate::config::robot_costs().margin) {
                 return None;
             }
         }
@@ -50,7 +50,7 @@ pub fn destination(
         return Some(home);
     }
     if s.current_station != Some(home)
-        || s.battery.stored > 20000
+        || s.battery.stored > crate::config::robot_costs().safety
         || s.job.work.is_some()
         || (now + s.robot_id).rem_euclid(20) != 0
         || powered(&*h, l, dim, home)

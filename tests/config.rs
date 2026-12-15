@@ -184,3 +184,31 @@ fn integrated_config_is_effective_only_at_its_declared_scope() {
     assert_eq!((r.processor_capacity, r.processor_base, r.processor_per_robot),
                (12_000_000, 2_250_000, 0));
 }
+
+#[test]
+fn robot_costs_and_oil_generation_follow_their_switches() {
+    let mut v = defaults();
+    v.insert("buildcraft:balance/robot/actions/movement_mj_per_tick", "0.05".into());
+    v.insert("buildcraft:balance/robot/actions/break_block_mj_per_tick", "0.12".into());
+    v.insert("buildcraft:balance/robot/general/recharge_reserve_fraction", "0.1".into());
+    runtime::publish(&effective(&v));
+    let c = runtime::robot_costs();
+    assert_eq!((c.safety, c.margin, c.reserve, c.movement, c.work("miner")), (20000, 500, 2000, 3, 8));
+    assert_eq!(c.threshold(1200, 100000), 38000);
+    let o = runtime::oil();
+    assert!(o.enabled && o.spouts && o.multiplier == 1.0);
+    assert_eq!((o.small, o.large), ((6, 12), (10, 20)));
+    v.insert(ROBOT, "true".into());
+    v.insert("buildcraftenergy:worldgen/oil/generationProfile", "CUSTOM".into());
+    v.insert("buildcraftenergy:worldgen/oil/customGenerationRate", "0.6".into());
+    v.insert("buildcraftenergy:worldgen/oil/spouts/enable", "false".into());
+    v.insert("buildcraftenergy:worldgen/oil/spouts/small_min_height", "30".into());
+    runtime::publish(&effective(&v));
+    let c = runtime::robot_costs();
+    assert_eq!((c.safety, c.movement, c.work("miner")), (10000, 5, 12));
+    assert_eq!(c.threshold(1200, 100000), 62000);
+    assert_eq!(c.threshold(1200, 50000), 49999);
+    let o = runtime::oil();
+    assert!(!o.spouts && o.multiplier == 2.0);
+    assert_eq!(o.small, (12, 30));
+}

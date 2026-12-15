@@ -16,6 +16,7 @@ fn input(id: u32, at: Pos) -> Input {
         id,
         home: [0; 3],
         energy: 100000,
+        return_threshold: 20000,
         at,
         docked: at == [0; 3],
         flying: false,

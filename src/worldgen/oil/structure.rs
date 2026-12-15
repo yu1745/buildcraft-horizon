@@ -43,6 +43,7 @@ fn field<'a>(compound: &'a Compound, key: &str) -> Option<&'a Tag> {
 
 /// The definition's `Settings`: BCCE's stock values wherever the JSON says nothing.
 fn settings(config: &Tag) -> generator::Settings {
+    let oil = crate::config::oil();
     let get = |key: &str| config.get(key).and_then(number);
     let flag = |key: &str| get(key).is_some_and(|value| value != 0.0);
     let height = |key: &str, default: i32| {
@@ -51,23 +52,23 @@ fn settings(config: &Tag) -> generator::Settings {
             .unwrap_or(default)
     };
     let mut settings = generator::Settings {
-        rate: get(RATE).unwrap_or(0.3),
+        rate: get(RATE).unwrap_or(0.3) * oil.multiplier,
         biome_bonus: get(BIOME_BONUS).unwrap_or(1.0),
         wells: get(WELLS).is_none_or(|value| value != 0.0),
         lakes: flag(LAKES),
-        spouts: get(SPOUTS).is_none_or(|value| value != 0.0),
+        spouts: oil.spouts && get(SPOUTS).is_none_or(|value| value != 0.0),
         spring: get(SPRING).is_none_or(|value| value != 0.0),
         large: get("buildcraft:large").unwrap_or(0.04).clamp(0.0, 100.0),
         medium: get("buildcraft:medium").unwrap_or(0.1).clamp(0.0, 100.0),
         small: get("buildcraft:small").unwrap_or(2.0).clamp(0.0, 100.0),
-        small_spout: (
-            height("buildcraft:small_min", 6),
-            height("buildcraft:small_max", 12),
-        ),
-        large_spout: (
-            height("buildcraft:large_min", 10),
-            height("buildcraft:large_max", 20),
-        ),
+        small_spout: if oil.small != (6, 12) { oil.small } else { (
+            height("buildcraft:small_min", oil.small.0),
+            height("buildcraft:small_max", oil.small.1),
+        ) },
+        large_spout: if oil.large != (10, 20) { oil.large } else { (
+            height("buildcraft:large_min", oil.large.0),
+            height("buildcraft:large_max", oil.large.1),
+        ) },
         excessive: None,
     };
     if let Some(Tag::Compound(excessive)) = config.get(EXCESSIVE)
@@ -429,6 +430,9 @@ impl OilWell {
 impl StructureType for OilWell {
     /// `OilGenerator.getStructures` for the chunk: a start, or nothing.
     fn find_generation_point(&self, context: &mut dyn GenerationContext) -> Option<FoundStructure> {
+        if !crate::config::oil().enabled {
+            return None;
+        }
         let settings = settings(&context.config());
         let chunk = context.chunk();
         let seed = context.seed();

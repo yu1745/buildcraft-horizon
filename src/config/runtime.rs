@@ -187,12 +187,102 @@ impl Runtime {
         }
     }
 }
-thread_local! {static ACTIVE:Cell<Runtime>=Cell::new(Runtime::from(&defaults()));}
+// 大块、低频使用的配置单独发布，避免给所有 get() 增加复制成本。
+#[derive(Clone, Copy)]
+pub struct Oil {
+    pub enabled: bool,
+    pub multiplier: f64,
+    pub spouts: bool,
+    pub small: (i32, i32),
+    pub large: (i32, i32),
+}
+impl Oil {
+    fn from(v: &Values) -> Self {
+        let read = |key: &str| v[&*format!("buildcraftenergy:worldgen/oil/{key}")].as_str();
+        let range = |size| {
+            let a: i32 = read(&format!("spouts/{size}_min_height")).parse().unwrap();
+            let b: i32 = read(&format!("spouts/{size}_max_height")).parse().unwrap();
+            (a.min(b), a.max(b))
+        };
+        Self {
+            enabled: read("enable") == "true",
+            multiplier: match read("generationProfile") {
+                "HIGH" => 0.6,
+                "VERY_HIGH" => 1.0,
+                "CUSTOM" => read("customGenerationRate").parse().unwrap(),
+                _ => 0.3,
+            } / 0.3,
+            spouts: read("spouts/enable") == "true",
+            small: range("small"),
+            large: range("large"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct RobotCosts {
+    pub safety: i64,
+    pub margin: i64,
+    pub reserve: i64,
+    pub movement: i64,
+    pub speed: f64,
+    actions: [i64; 11],
+}
+impl RobotCosts {
+    fn from(v: &Values) -> Self {
+        let read = |key: &str| v[&*format!("buildcraft:balance/robot/{key}")].parse::<f64>().unwrap();
+        let cost = |key| (read(&format!("actions/{key}_mj_per_tick")) * 100.0).round() as i64;
+        Self {
+            safety: (read("general/battery_capacity_mj") * 100.0 * read("general/recharge_reserve_fraction")).round() as i64,
+            margin: read("general/recharge_completion_margin_mj") as i64 * 100,
+            reserve: read("general/return_reserve_mj") as i64 * 100,
+            movement: cost("movement"),
+            speed: read("general/movement_blocks_per_tick"),
+            actions: ["fish", "pump", "attack", "shear", "pickup", "stripes", "harvest",
+                      "plant", "break_block", "harvest_beehive", "use_tool"].map(cost),
+        }
+    }
+    pub fn threshold(&self, distance: i64, capacity: i64) -> i64 {
+        let movement = ((distance as f64 / self.speed).ceil() as i64).saturating_mul(self.movement);
+        let budget = movement.saturating_add(movement / 2).saturating_add(self.reserve);
+        self.safety.max(budget).min(capacity - 1)
+    }
+    pub fn work(&self, board: &str) -> i64 {
+        self.actions[match board {
+            "builder" => return 0, // 建造者按实际计划扣费。
+            "fisher" => 0,
+            "pump" => 1,
+            "knight" | "butcher" => 2,
+            "shepherd" => 3,
+            "picker" => 4,
+            "stripes" => 5,
+            "harvester" => 6,
+            "planter" => 7,
+            "beekeeper" => 9,
+            "farmer" => 10,
+            _ => 8,
+        }]
+    }
+}
+
+thread_local! {
+    static ACTIVE: Cell<Runtime> = Cell::new(Runtime::from(&defaults()));
+    static OIL: Cell<Oil> = Cell::new(Oil::from(&defaults()));
+    static COSTS: Cell<RobotCosts> = Cell::new(RobotCosts::from(&defaults()));
+}
 pub fn get() -> Runtime {
     ACTIVE.get()
 }
+pub fn oil() -> Oil {
+    OIL.get()
+}
+pub fn robot_costs() -> RobotCosts {
+    COSTS.get()
+}
 pub(super) fn publish(v: &Values) {
     ACTIVE.set(Runtime::from(v));
+    OIL.set(Oil::from(v));
+    COSTS.set(RobotCosts::from(v));
 }
 
 impl Runtime {
