@@ -592,13 +592,13 @@
    "id": "buildcraftrobotics:controller",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:robot_processor",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:hard_disk",
@@ -1464,7 +1464,7 @@
    "id": "buildcraftrobotics:robot_processor",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:laser",
@@ -2640,6 +2640,8 @@
     "buildcraftrobotics:robot",
     "buildcraftrobotics:redstone_board",
     "buildcraftrobotics:robot_station",
+    "buildcraftrobotics:robot_processor",
+    "buildcraftrobotics:controller",
     "buildcraftrobotics:hard_disk"
    ]
   },
@@ -4227,7 +4229,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7352,7 +7354,7 @@
   {
    "id": "buildcraftrobotics:blocks/robot_processor",
    "owner": "27",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:blocks/zone_planner",
@@ -7780,9 +7782,11 @@
    "buildcraftlib:guide",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:controller",
    "buildcraftrobotics:hard_disk",
    "buildcraftrobotics:redstone_board",
    "buildcraftrobotics:robot",
+   "buildcraftrobotics:robot_processor",
    "buildcraftrobotics:robot_station",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
@@ -7930,6 +7934,7 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:robot_processor",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -8202,6 +8207,7 @@
    "buildcraftrobotics:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
+   "buildcraftrobotics:",
    "buildcraftrobotics:beekeeper",
    "buildcraftrobotics:bomber",
    "buildcraftrobotics:builder",
@@ -8440,6 +8446,7 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:robot_processor",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",

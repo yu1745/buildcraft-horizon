@@ -80,10 +80,8 @@ impl Hooks for BuildCraft {
         robotics::size(host, event);
     }
 
-    fn mob_despawn(&self, _: &dyn Host, event: &mut MobDespawnEvent<'_>) {
-        robotics::despawn(event);
-    }
-
+    // 机器人加入时已设置 PersistenceRequired，并由 entity_tick_pre 取消
+    // 原生生物 tick。无需为世界中的每个生物订阅一次距离消失检查。
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
         robotics::drops(host, event);
         Flow::Continue
@@ -282,7 +280,9 @@ impl Hooks for BuildCraft {
         let HostSide::Server(host) = side else { return };
         let level = event.level;
         let Some(name) = level.dimension().id(&*host) else { return };
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"level_begin"); }
         transport::tick(host, level, &name);
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"transport"); }
         energy::tick(host, level, &name);
         compat::hud::tick(host, level, &name);
         fluid::level_tick_post(host, level);
@@ -296,7 +296,9 @@ impl Hooks for BuildCraft {
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
         silicon::level_tick_post(host, level, &name);
+        if name=="minecraft:overworld" { robotics::profile::mark(host,"other"); }
         robotics::level_tick_post(host, level, &name);
+        robotics::profile::end(host,&name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
@@ -339,6 +341,7 @@ impl Hooks for BuildCraft {
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        robotics::driver::forget_sides(event.dimension);
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
@@ -637,6 +640,7 @@ impl Hooks for BuildCraft {
         transport::power::render::standalone_models(&mut event.forms);
         builders::ghost::standalone_models(event);
         factory::distiller::render::standalone_models(&mut event.forms);
+        robotics::render::forms(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
@@ -644,6 +648,7 @@ impl Hooks for BuildCraft {
         transport::body::baked(host);
         transport::power::render::baked(host);
         factory::distiller::render::baked(host);
+        robotics::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
@@ -663,7 +668,13 @@ impl Hooks for BuildCraft {
     /// A command the local player typed, before the server sees it: `/bc fluid alpha half|full`
     /// is answered here, since how a fluid surface is drawn is the client's own choice.
     /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
-    fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+    fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        // 普通玩家命令和服务端机器人命令不需要进入客户端诊断处理器。
+        if (event.command.starts_with("bc robot cursor ") || event.command.starts_with("bc robot renders "))
+            && robotics::commands::cursor(host, &event.command)
+        {
+            return Flow::Cancel;
+        }
         if config::command(event.command) { return Flow::Cancel; }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;

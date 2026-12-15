@@ -2,6 +2,16 @@
 //! docking stations. The host-independent rules live in [`core`]; everything that names a Horizon
 //! type is in the sibling modules.
 
+mod charging;
+mod fishing;
+mod living;
+pub mod logistics;
+pub mod processor;
+pub mod requests;
+pub mod statements;
+pub mod ai;
+pub mod driver;
+pub mod profile;
 pub mod abilities;
 pub mod commands;
 pub mod core;
@@ -59,6 +69,12 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let key = r.entity_type_key(entity::KIND);
     entity::set_key(key);
     item::register(r);
+    processor::register(r)?;
+    statements::register();
+    for block in ["minecraft:barrel", "minecraft:chest", "minecraft:trapped_chest"] {
+        let key = r.block_key(block);
+        r.block_part(key, entity::ToolSupply);
+    }
     if let Some(robot_item) = item::robot_item_key() {
         r.item_part(robot_item, item::RobotItemPart);
     }
@@ -481,7 +497,7 @@ pub fn robots_in(host: &mut dyn ServerHost, dimension: &str) -> Vec<RobotInfo> {
 }
 
 pub fn tick_listened(event: &mut EntityTickListenedEvent) {
-    event.listened = true;
+    if !entity::all_parked() { event.listened = true; }
 }
 
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
@@ -494,6 +510,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -
 }
 
 pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
+    if event.kind == entity::KIND { driver::forget(host, event.dimension, event.entity); }
     entity::left(host, event);
 }
 
@@ -518,11 +535,17 @@ pub fn server_stopping(host: &mut dyn ServerHost) {
 }
 
 pub fn server_stopped() {
+    logistics::reset(None);
+    processor::clear(None);
+    driver::clear(None);
     entity::reset();
     station::reset();
 }
 
 pub fn level_unloaded(dimension: &str) {
+    logistics::reset(Some(dimension));
+    processor::clear(Some(dimension));
+    driver::clear(Some(dimension));
     entity::level_unloaded(dimension);
     station::reset();
 }
@@ -536,12 +559,17 @@ pub fn client_reset() {
 }
 
 pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
+    driver::block_changed(name,pos);
     station::block_changed(name, pos, is_pipe);
 }
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     station::tick_level(host, level, name);
-    entity::poll_external_nbt(host, name);
+    if name=="minecraft:overworld" { profile::mark(host,"station"); }
+    if let Some(tick) = level.game_time(&*host) {
+        entity::parked_tick(host, level, name, tick as i64);
+        entity::poll_external_nbt(host, name, tick as i64);
+    }
 }
 
 pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
@@ -554,10 +582,17 @@ pub fn drops(host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) {
 
 pub fn register_model_properties(event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>) {
     item::register_model_properties(event);
+    event.properties.push("buildcraftrobotics:board".into());
 }
 
 pub fn model_property(event: &mut ItemModelRangePropertyEvent<'_>) {
     item::model_property(event);
+    if event.property == "buildcraftrobotics:board" {
+        let custom = crate::core::data::custom_data(event.stack);
+        if let Some(Tag::String(id)) = custom.get(&"id".into()) {
+            event.value = core::board_by_id(&id.to_string_lossy()).color_value();
+        }
+    }
 }
 
 pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativeModeTabContentsEvent<'_>) {
@@ -596,4 +631,20 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
         *event.use_block = TriState::True;
     }
     Flow::Continue
+}
+
+/// 规划器提交闭区间。改区后作废上次搜索前沿和旧租约，飞行中的机器人先返航。
+pub fn set_work_area(host: &mut dyn ServerHost, entity: EntityRef, area: Option<[[i32;3];2]>) -> bool {
+    if area.is_some_and(|[lo,hi]| (0..3).any(|i| lo[i]>hi[i] || lo[i].abs_diff(hi[i])>=256)) {
+        return false;
+    }
+    let Some(state)=robot_state(host,entity) else{return false};
+    if state.job.area==area{return true}
+    let dim = host.dimension().to_owned();
+    driver::forget(host,&dim,entity.id());
+    with_robot(host,entity,|s|{
+        s.job=ai::Job{area,returning:s.current_station.is_none() && s.linked_station.is_some(),..Default::default()};
+        s.target=None;
+        s.item_active=false;
+    }).is_some()
 }

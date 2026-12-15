@@ -486,15 +486,15 @@ def pickup_packed_robot(game, timeout=40):
             game.wait(1)
             continue
         x, _, z = target["pos"]
-        # The pipe at (4, 200, 4) is solid; if the item is still over it, stand on the nearest
-        # open side at ground height. Otherwise stand at the item's own column.
-        if 4.0 <= x < 5.0 and 4.0 <= z < 5.0:
-            sx = x
-            sz = 5.5 if z >= 4.5 else 3.5
-            if 4.0 <= sx < 5.0 and 4.0 <= sz < 5.0:
-                sx, sz = 4.5, 5.5
-        else:
-            sx, sz = x, z
+        # 判断整个人的碰撞箱。掉落物中心刚好在管道外，玩家仍可能卡在管内。
+        # 沿用原有的开放侧拾取，按落点选择最近的一面。
+        sx, sz = x, z
+        half_width = 0.3
+        if 4 - half_width < x < 5 + half_width and 4 - half_width < z < 5 + half_width:
+            if abs(x - 4.5) > abs(z - 4.5):
+                sx = 5.5 if x >= 4.5 else 3.5
+            else:
+                sz = 5.5 if z >= 4.5 else 3.5
         game.stand(sx, TOP, sz)
         game.wait(2)
         packed = select_packed_robot(game)

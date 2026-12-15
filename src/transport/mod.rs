@@ -1315,7 +1315,11 @@ impl BlockEntityPart for PipeEntity {
         if let Some(pos) = event.entity.position(host) {
             behaviour::received(host, pos, &event.tag);
             power::data_received(pos, &event.tag);
-            client::wake(pos);
+            // 只有物品进入管道才会写入 w。初次安装、停靠和解绑的插件外观
+            // 已由本次数据包使 keep 失效，无须为不存在的物品多画 40 刻。
+            if event.tag.get(&"w".into()).is_some() {
+                client::wake(pos);
+            }
         }
     }
 

@@ -850,3 +850,18 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
 impl ScreenPart {
     pub fn new(menu: &'static dyn Menu) -> Self { Self { menu } }
 }
+
+/// 门和钻石管均是无方块菜单。屏幕报告空光标时，取同一窗口的最后一次
+/// ContainerClickSent 预测。只用于幽灵参数，关窗由 reset_cursor 清空。
+pub(crate) fn gate_cursor(host: &dyn ClientHost) -> Option<ItemStack> {
+    let (item, count, components) = cursor()?;
+    let key = host.item_key(&Identifier::parse_namespaced(&item)?)?;
+    let count = u32::try_from(count).ok()?.min(host.max_stack_size(key).unwrap_or(64));
+    if components.is_empty() {
+        ItemStack::new(key, count)
+    } else {
+        host.recipe_result(&format!(
+            "{{\"id\":\"{item}\",\"count\":{count},\"components\":{components}}}"
+        )).ok().flatten()
+    }
+}

@@ -410,6 +410,25 @@ LATER_STATEMENTS = [
     "buildcraft:pulsar.constant", "buildcraft:pulsar.single",
     "buildcraft:pipe.dir.down", "buildcraft:pipe.dir.up", "buildcraft:pipe.dir.north",
     "buildcraft:pipe.dir.south", "buildcraft:pipe.dir.west", "buildcraft:pipe.dir.east",
+    # WP27，BCRoboticsStatements 注册的 18 条机器人与停靠站语句。
+    "buildcraft:robot.in.station",  # TriggerRobotInStation
+    "buildcraft:robot.sleep",  # TriggerRobotSleep
+    "buildcraft:robot.linked",  # TriggerRobotLinked(false)
+    "buildcraft:robot.reserved",  # TriggerRobotLinked(true)
+    "buildcraft:robot.wakeup",  # ActionRobotWakeUp
+    "buildcraft:station.provide_items",  # ActionStationProvideItems
+    "buildcraft:station.accept_items",  # ActionStationAcceptItems
+    "buildcraft:station.provide_fluids",  # ActionStationProvideFluids
+    "buildcraft:station.accept_fluids",  # ActionStationAcceptFluids
+    "buildcraft:station.request_items",  # ActionStationRequestItems
+    "buildcraft:robot.work_filter_tool",  # ActionRobotFilterTool
+    "buildcraft:station.forbid_robot",  # ActionStationForbidRobot(false)
+    "buildcraft:station.force_robot",  # ActionStationForbidRobot(true)
+    "buildcraft:robot.work_filter",  # ActionRobotFilter
+    "buildcraft:robot.work_in_area",  # ActionRobotWorkInArea(false)
+    "buildcraft:robot.load_unload_area",  # ActionRobotWorkInArea(true)
+    "buildcraft:robot.goto_station",  # ActionRobotGotoStation
+    "buildcraft:station.provide_machine_request",  # ActionStationRequestItemsMachine
 ]
 
 

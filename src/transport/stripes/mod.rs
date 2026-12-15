@@ -433,3 +433,18 @@ fn move_pipe(
     }
     Some(q)
 }
+
+/// 机器人从相邻空气格使用单件物品。限不会经管道回送余物的处理器，
+/// 避免把机器人所在格当作管道执行伸缩或回送。
+pub(crate) fn robot_place(
+    h: &mut dyn ServerHost, l: LevelRef, dim: &str, from: Pos, target: Pos, held: &ItemStack,
+) -> bool {
+    if held.count() != 1 || !l.is_loaded(&*h, target)
+        || !matches!(action(&held.item().id(h), kind_of(held.item()), h.item_block(held.item()).is_some()),
+                     Action::Place | Action::Plant)
+    {
+        return false;
+    }
+    let Some(side) = (0..6).find(|&side| offset(from, side) == target) else { return false };
+    handle(h, l, dim, from, side, held).is_some()
+}

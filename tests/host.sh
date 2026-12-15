@@ -118,6 +118,8 @@ wp17() {
 # The robot's battery/charging, board table, item data, station/identity book, movement and
 # render brightness (wp26). No Horizon type is involved.
 robotics() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/robot_ai.rs" -o "$out/robot-ai-tests"
+    "$out/robot-ai-tests"
     rustc "$rustc" --edition 2024 --test "$root/tests/robotics.rs" -o "$out/robotics-tests"
     "$out/robotics-tests"
 }

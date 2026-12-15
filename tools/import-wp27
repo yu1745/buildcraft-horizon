@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""从物化 BCCE 导入机器人处理器、板、控制器、硬盘和可解析的配方。"""
+import sys
+sys.dont_write_bytecode = True
+from pathlib import Path
+import runpy
+import subprocess
+from import_resources import json_bytes, load_json, recipe, write
+
+root = Path(__file__).resolve().parents[1]
+common = runpy.run_path(str(root/'tools/import-wp26'))
+res = Path(subprocess.check_output([sys.executable,'-B',str(root/'tools/bcce_source.py')],text=True).strip())/'src/main/resources'
+ns = 'buildcraftrobotics'
+a = Path('assets')/ns
+d = Path('data')/ns
+panel = 'robot_processor'
+files = {}
+
+
+def get(path):
+    return load_json(path.read_bytes())
+
+
+def put(path, obj):
+    files[path] = json_bytes(obj)
+
+
+def copy(path):
+    files[path] = (res/path).read_bytes()
+
+
+# EntityRenderer 的四个侧面与 FaceBakery 的角点相差半圈，顶底顺序相同。
+for sprite in sorted((root/a/'textures/entity').glob('*.png')):
+    name=sprite.stem
+    faces={}
+    for side,uv in dict(up=[8,4,12,0],down=[4,4,8,0],north=[8,4,4,8],
+                        south=[16,4,12,8],west=[4,4,0,8],east=[12,4,8,8]).items():
+        if name=='overlay_side' and side in ('up','down'):
+            continue
+        if name=='overlay_bottom' and side!='down':
+            continue
+        faces[side]=dict(uv=uv,texture='#all',tintindex=0)
+    element={'from':[-4,0,-4],'to':[4,8,4],'faces':faces}
+    if name.startswith('overlay_'):
+        element['light_emission']=15
+    put(a/f'models/entity/{name}.json',dict(textures=dict(all=f'{ns}:entity/{name}'),elements=[element]))
+
+for folder in ['models/item/board','textures/items/board','textures/blocks/robot_processor']:
+    for path in sorted((res/a/folder).glob('*')):
+        if path.is_file():
+            copy(path.relative_to(res))
+# Horizon 在 GUI 图集中解析门语句的精灵，与 WP04、WP12 使用同一路径。
+for path in sorted((res/a/'textures/triggers').glob('*.png')):
+    files[a/'textures/gui/triggers'/path.name] = path.read_bytes()
+for name in ['controller','hard_disk','redstone_board',panel]:
+    key = ('block' if name==panel else 'item')+'.'+ns+'.'+name
+    if name=='redstone_board':
+        key+='.empty'
+    files.update(common['item_files'](name,key,16 if name=='redstone_board' else 1))
+    if name==panel:
+        put(d/'horizon/item/robot_processor.json',dict(template='minecraft:iron_block',block=ns+':'+name,
+            components={'minecraft:item_name':{'translate':key}}))
+    if name in ['controller','hard_disk']:
+        copy(a/f'textures/items/{name}.png')
+    model=get(res/a/f'models/item/{name}.json')
+    if name=='redstone_board':
+        overrides=model.pop('overrides')
+        put(a/'items/redstone_board.json',{'model':dict(type='minecraft:range_dispatch',property=ns+':board',
+            fallback=dict(type='minecraft:model',model=model['parent']),
+            entries=[dict(threshold=v['predicate'][ns+':board'],model=dict(type='minecraft:model',model=v['model'])) for v in overrides])})
+    put(a/f'models/item/{name}.json',model)
+    if name!='hard_disk':
+        doc=get(res/d/f'recipe/{name}.json')
+        missing=[s['item'] for s in doc['key'].values() if 'item' in s and not s['item'].startswith('minecraft:')
+                 and s['item']!=ns+':redstone_board' and not (root/'data'/s['item'].split(':')[0]/'horizon/item'/(s['item'].split(':')[1]+'.json')).exists()]
+        if not missing:
+            put(d/f'recipe/{name}.json',recipe(doc))
+        else:
+            print(name,'配方等待依赖',missing)
+for p in ['models/block/robot_processor.json','models/block/robot_processor_off.json','blockstates/robot_processor.json','textures/gui/robot_processor.png']:
+    copy(a/p)
+put(d/'horizon/block/robot_processor.json',dict(template='minecraft:iron_block',item=False,
+    properties=dict(requires_tool=False),state_properties=dict(facing=dict(type='enum',values=['north','east','south','west']),
+    active=dict(type='boolean'),waterlogged=dict(type='boolean')),default_state=dict(facing='north',active='false',waterlogged='false')))
+put(d/'horizon/menu/robot_processor.json',dict(slots=1,data_slots=2))
+p=d/'loot_table/blocks/robot_processor.json'
+doc=get(res/p)
+for pool in doc['pools']:
+    pool['condition']={'type':pool.pop('conditions')[0]['condition']}
+put(p,doc)
+p=Path('data/minecraft/tags/block/mineable/pickaxe.json')
+doc=get(root/p)
+if ns+':'+panel not in doc['values']:
+    doc['values'].append(ns+':'+panel)
+put(p,doc)
+for lang,table in common['localizations'](res).items():
+    p=Path(f'assets/buildcraft/lang/{lang}.json')
+    doc=get(root/p)
+    for k,v in table.items():
+        if k.startswith(('item.buildcraftrobotics.redstone_board','gui.buildcraftrobotics.robot_processor','block.buildcraftrobotics.robot_processor','item.buildcraftrobotics.controller','item.buildcraftrobotics.hard_disk','gate.trigger.robot.','gate.action.robot.','gate.action.station.')):
+            doc.setdefault(k,v)
+    put(p,doc)
+for path,data in sorted(files.items()):
+    write(root/path,data)
+write(root/'.bc-generated-wp27.json',json_bytes(sorted(map(str,files))))

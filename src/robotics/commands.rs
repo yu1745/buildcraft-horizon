@@ -19,6 +19,10 @@ type Answer = Result<String, String>;
 pub fn usages() -> Vec<&'static str> {
     vec![
         "bc robot list",
+        "bc robot perf",
+        "bc robot area <id:integer> <low:block_pos> <high:block_pos>",
+        "bc robot ai <id:integer>",
+        "bc robot loaded <pos:block_pos>",
         "bc robot info <id:integer>",
         "bc robot item <board:word> <energy:integer>",
         "bc robot held",
@@ -144,7 +148,7 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
 }
 
 fn entity_for(host: &mut dyn ServerHost, id: i64) -> Result<EntityRef, String> {
-    entity::find_entity(host, id).ok_or_else(|| format!("no robot {id}"))
+    entity::loaded_in(&host.dimension(), id).or_else(|| entity::find_entity(host, id)).ok_or_else(|| format!("no robot {id}"))
 }
 
 fn state_word(state: StationState) -> &'static str {
@@ -364,6 +368,33 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let argument = |name: &str| event.command.argument(name);
     let answer: Answer = match what {
+        "perf" => {
+            let dimension = host.dimension().to_owned();
+            let states: Vec<_> = entity::robots_snapshot_in(host, &dimension).into_iter()
+                .map(|(e, _, _)| (e.id(), e.tick_count(&*host), e.is_invisible(&*host)))
+                .collect();
+            let _ = host.messages().console_log("buildcraft", ConsoleLevel::Info,
+                &format!("robot_visibility {states:?}"));
+            super::profile::start();
+            Ok("robot_trace 12".into())
+        },
+        "area" => (|| {
+            let e = entity_for(host, integer(argument("id"))?)?;
+            let area = [block_pos(argument("low"))?,block_pos(argument("high"))?];
+            Ok(format!("area={}",super::set_work_area(host,e,Some(area))))
+        })(),
+        "loaded" => (|| {
+            let p = block_pos(argument("pos"))?;
+            let level = host.level(&host.dimension()).ok_or("no level")?;
+            Ok(format!("loaded={}",level.is_loaded(&*host,p)))
+        })(),
+        "ai" => (|| {
+            let e = entity_for(host, integer(argument("id"))?)?;
+            let s = entity::state_of(host,e).ok_or("no robot")?;
+            let (failures,visited)=super::driver::stats(&host.dimension(),e.id());
+            let work=s.job.work.map(|[x,y,z]|format!("{x},{y},{z}")).unwrap_or_else(||"none".into());
+            Ok(format!("work={work} failures={failures} visited={visited} returning={} progress={} area={}",s.job.returning,s.job.progress,s.job.area.map(|[a,b]| format!("{},{},{}:{},{},{}",a[0],a[1],a[2],b[0],b[1],b[2])).unwrap_or_else(||"default".into())))
+        })(),
         "list" => {
             let all = entity::robots_snapshot(host);
             if all.is_empty() {
@@ -662,4 +693,21 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
 #[allow(dead_code)]
 fn _util_side() -> Option<usize> {
     util::direction("north")
+}
+
+/// 只读本地门编辑所见光标。无方块菜单的服务端库存未必有预测后的手持堆。
+pub fn cursor(host: &mut dyn ClientHost, line: &str) -> bool {
+    if matches!(line, "bc robot renders start" | "bc robot renders stop") {
+        let count = super::render::trace_submits(line.ends_with("start"));
+        let _ = host.chat_line(Text::literal(format!("robot_submits {count:?}")));
+        return true;
+    }
+    let Some(seq) = line.strip_prefix("bc robot cursor ").and_then(|v| v.parse::<u32>().ok()) else {
+        return false;
+    };
+    let stack = host.screen_menu().and_then(|m| m.carried(host)).flatten()
+        .or_else(|| crate::transport::menu::gate_cursor(host));
+    let value = stack.map_or_else(|| "empty".to_owned(), |s| format!("{} {}", s.item().id(host), s.count()));
+    let _ = host.chat_line(Text::literal(format!("robot_cursor {seq} {value}")));
+    true
 }
