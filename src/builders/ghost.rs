@@ -115,8 +115,7 @@ impl QuadBatch {
 struct WorkGeometry {
     workbox: QuadBatch,
     path: QuadBatch,
-    break_boxes: QuadBatch,
-    place_boxes: QuadBatch,
+    highlights: Vec<WorldLine>,
     robot: QuadBatch,
     break_beams: Vec<Vec<CachedQuad>>,
 }
@@ -565,23 +564,25 @@ fn build_work_geometry(
             .double_face(true);
         geometry.path.push_beam(beam, at);
     }
-    geometry.break_boxes = QuadBatch::new(laser::POWER_LOW.sprite);
+    for (tasks, kind, color) in [
+        (break_tasks, &laser::POWER_LOW, 0xffff_4545),
+        (place_tasks, &laser::POWER_HIGH, 0xff52_ff70),
+    ] {
+        for task in tasks.iter().take(task::MAX_QUEUED_TASKS) {
+            for beam in box_beams(task.pos, task.pos, kind, false, BOX_SCALE) {
+                geometry.highlights.push(WorldLine::new(
+                    beam.start.map(f64::from), beam.end.map(f64::from), color, 2.0, WorldDepth::Tested,
+                ));
+            }
+        }
+    }
     let mut sum = [0.0f64; 3];
     let mut counted = 0;
     for task in break_tasks.iter().take(task::MAX_QUEUED_TASKS) {
-        for beam in box_beams(task.pos, task.pos, &laser::POWER_LOW, false, BOX_SCALE) {
-            geometry.break_boxes.push_beam(beam, at);
-        }
         for axis in 0..3 {
             sum[axis] += f64::from(task.pos[axis]) + 0.5;
         }
         counted += 1;
-    }
-    geometry.place_boxes = QuadBatch::new(laser::POWER_HIGH.sprite);
-    for task in place_tasks.iter().take(task::MAX_QUEUED_TASKS) {
-        for beam in box_beams(task.pos, task.pos, &laser::POWER_HIGH, false, BOX_SCALE) {
-            geometry.place_boxes.push_beam(beam, at);
-        }
     }
     if counted > 0 {
         let robot = [
@@ -919,7 +920,12 @@ fn draw_break_effects(draw: &mut dyn BlockEntityDrawContext, machine: &Machine) 
 /// Static frames call `keep()` so the small-ghost tier has zero per-frame cost.
 pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     let Ok(machines) = MACHINES.lock() else { return };
-    let Some(machine) = machines.get(&event.pos) else { return };
+    let Some(machine) = machines.get(&event.pos) else {
+        if event.entity.nbt.is_empty() {
+            event.draw.keep();
+        }
+        return;
+    };
     let model = MODEL.lock().ok().and_then(|model| *model);
     let dynamic = !machine.break_tasks.is_empty() || !machine.place_tasks.is_empty();
     let has_drawable = machine.has_snapshot
@@ -946,8 +952,6 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     }
     machine.geometry.workbox.draw(&mut *event.draw);
     machine.geometry.path.draw(&mut *event.draw);
-    machine.geometry.break_boxes.draw(&mut *event.draw);
-    machine.geometry.place_boxes.draw(&mut *event.draw);
     draw_break_effects(&mut *event.draw, machine);
     if machine.place_tasks.iter().any(|task| !task.items.is_empty()) {
         draw_task_items(host, &mut *event.draw, machine, event.pos);
@@ -966,6 +970,15 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
 /// translucent pipeline, clipped to what remains of this view's shared 4,096-quad capacity.
 pub fn custom_geometry(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
     let Ok(machines) = MACHINES.lock() else { return };
+    for machine in machines.values().filter(|machine| !machine.geometry.highlights.is_empty()) {
+        let usage = event.draw.usage();
+        let room = usage.line_capacity.saturating_sub(usage.lines) as usize;
+        let count = room.min(machine.geometry.highlights.len()) / 12 * 12;
+        if count == 0 {
+            break;
+        }
+        let _ = event.draw.lines(&machine.geometry.highlights[..count]);
+    }
     let mut surfaces = machines.values().filter(|machine| machine.surface.count() > MODEL_CELLS)
         .map(|machine| &machine.surface).peekable();
     if surfaces.peek().is_none() {
