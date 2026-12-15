@@ -611,8 +611,11 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
         StructurePlan::Invalid { clear: _ } => {
             for (index, pos) in chain.iter().enumerate() {
                 let stored = read_tanks(host, *pos);
+                if !clear_section_tanks(host, *pos, SectionKind::Start) {
+                    enqueue(host.dimension(), *pos);
+                    continue;
+                }
                 drop_tanks_as_items(host, level, *pos, &stored);
-                let _ = clear_section_tanks(host, *pos, SectionKind::Start);
                 store::refresh(host, *pos);
                 let mut state = states[index].clone();
                 state.tile = HeatTileState::default();
@@ -671,20 +674,15 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
             for (index, pos) in chain.iter().enumerate() {
                 if !start_set.contains(&index) && !end_set.contains(&index) {
                     let stored = read_tanks(host, *pos);
-                    if !stored.tanks.is_empty() {
-                        drop_tanks_as_items(host, level, *pos, &stored);
+                    for (_, stack) in stored.tanks {
+                        if let Some(stack) = stack {
+                            overflow.push((*pos, stack.fluid.0, u32::try_from(stack.amount).unwrap_or(u32::MAX)));
+                        }
                     }
                 }
             }
             let start_pos = chain[start_dest];
             let end_pos = chain[end_dest];
-            {
-                let mut all = lock(&CONTROLLERS);
-                let controllers = all.entry(host.dimension().to_owned()).or_default();
-                controllers.endpoints.insert(start_pos, start_pos);
-                controllers.endpoints.insert(end_pos, start_pos);
-                controllers.active.insert(start_pos);
-            }
             let moved = host
                 .transaction(|host, _| -> Result<(), ()> {
                     for pos in chain {
@@ -702,13 +700,15 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 })
                 .is_ok();
             if !moved {
-                for pos in chain {
-                    store::edit(host, *pos, spec_start_storage(), |tanks| {
-                        for tank in tanks.iter_mut() {
-                            tank.set_fluid(None);
-                        }
-                    });
-                }
+                enqueue(host.dimension(), start_pos);
+                return;
+            }
+            {
+                let mut all = lock(&CONTROLLERS);
+                let controllers = all.entry(host.dimension().to_owned()).or_default();
+                controllers.endpoints.insert(start_pos, start_pos);
+                controllers.endpoints.insert(end_pos, start_pos);
+                controllers.active.insert(start_pos);
             }
             for pos in chain {
                 store::refresh(host, *pos);
@@ -805,7 +805,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             enqueue(name, pos);
             continue;
         };
-        reconcile(host, level, &chain);
         let mut pending = lock(&PENDING);
         if let Some(set) = pending.get_mut(name) {
             for at in &chain {
@@ -815,6 +814,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 pending.remove(name);
             }
         }
+        drop(pending);
+        reconcile(host, level, &chain);
     }
 
     let active = lock(&CONTROLLERS).get_mut(name)
