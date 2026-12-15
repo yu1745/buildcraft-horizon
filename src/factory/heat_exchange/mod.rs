@@ -121,7 +121,7 @@ impl Default for Visible {
     }
 }
 
-static STATE: AttachmentType<TileState> = AttachmentType {
+pub(super) static STATE: AttachmentType<TileState> = AttachmentType {
     namespace: "buildcraftfactory",
     name: "heat_exchange_state",
     default: TileState::default,
@@ -229,15 +229,15 @@ pub fn read_visible(host: &dyn Host, pos: Pos) -> Visible {
 }
 
 fn load_state(host: &mut dyn ServerHost, pos: Pos) -> TileState {
-    STATE.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default()
+    (*super::hot::HEAT.read(host, pos)).clone()
 }
 
 fn save_state(host: &mut dyn ServerHost, pos: Pos, state: &TileState) {
-    let _ = STATE.set(host, holder(pos), state.clone());
+    super::hot::HEAT.put(host.dimension(), pos, state.clone());
 }
 
 fn read_tanks(host: &mut dyn ServerHost, pos: Pos) -> Stored {
-    store::TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default()
+    (*super::hot::TANKS.read(host, pos)).clone()
 }
 
 fn stored_fluid(stored: &Stored, name: &str) -> Option<GameStack> {
@@ -1271,7 +1271,7 @@ fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Po
 }
 
 fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &HeatTransfer<'_>,
-                  start_before: &Stored, end_before: &Stored) -> bool {
+                  start_before: &Stored, end_before: &Stored) {
     let mut s_in = stored_fluid(start_before, "input");
     let mut s_out = stored_fluid(start_before, "output");
     let mut e_in = stored_fluid(end_before, "input");
@@ -1293,12 +1293,8 @@ fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &He
     let s_out = s_out.filter(|stack| stack.amount > 0);
     let e_in = e_in.filter(|stack| stack.amount > 0);
     let e_out = e_out.filter(|stack| stack.amount > 0);
-    host.transaction(|host, _| -> Result<(), ()> {
-        store::replace(host, start, make_stored(s_in, s_out)).ok_or(())?;
-        store::replace(host, end, make_stored(e_in, e_out)).ok_or(())?;
-        Ok(())
-    })
-    .is_ok()
+    store::produced(host, start, make_stored(s_in, s_out));
+    store::produced(host, end, make_stored(e_in, e_out));
 }
 
 fn add_fluid(existing: Option<GameStack>, fluid: &str, amount: u32) -> GameStack {
@@ -1366,7 +1362,7 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     if let Some(end) = end
         && let Some(transfer) = &transfer
     {
-        let _ = apply_transfer(host, pos, end, transfer, &start_tanks, &end_tanks);
+        apply_transfer(host, pos, end, transfer, &start_tanks, &end_tanks);
     }
     if state.tile.start.progress_state != previous.progress_state
         || state.tile.start.middle_count != previous_end
@@ -1665,7 +1661,7 @@ impl BlockEntityPart for Entity {
 
     fn pre_remove_side_effects(&self, level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
         let pos: Pos = [event.pos.x, event.pos.y, event.pos.z];
-        if let Some(stored) = store::held_in(level, pos) {
+        if let Some(stored) = super::hot::drops(level, pos) {
             for (_, stack) in stored.tanks {
                 let Some(stack) = stack else { continue };
                 if stack.amount > 0 && !stack.fluid.0.is_empty() {

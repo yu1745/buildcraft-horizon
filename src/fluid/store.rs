@@ -423,6 +423,9 @@ fn holder(pos: Pos) -> Holder {
 
 /// What the machine at `pos` holds, as the attachment has it; none when it holds nothing.
 pub fn held_at(host: &mut dyn ServerHost, pos: Pos) -> Option<Stored> {
+    if let Some(snapshot) = crate::factory::hot::TANKS.cached(host, pos) {
+        return Some((*snapshot).clone());
+    }
     TANKS.get_existing(host, holder(pos)).ok().flatten()
 }
 
@@ -441,7 +444,7 @@ fn with<T>(
     write: bool,
     read: impl FnOnce(&mut dyn ServerHost, &mut TankManager<'static, FluidId, Data>) -> T,
 ) -> Option<T> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     let mut tanks = spec.manager(&stored);
     let answer = read(host, &mut tanks);
     if write {
@@ -453,8 +456,13 @@ fn with<T>(
     Some(answer)
 }
 
-pub(crate) fn replace(host: &mut dyn ServerHost, pos: Pos, now: Stored) -> Option<()> {
-    TANKS.set(host, holder(pos), now).ok()?;
+pub(crate) fn produced(host: &dyn ServerHost, pos: Pos, now: Stored) {
+    crate::factory::hot::TANKS.put(host.dimension(), pos, now);
+    lock(&DUE).dirty.insert((level_of(host), pos));
+}
+
+fn replace(host: &mut dyn ServerHost, pos: Pos, now: Stored) -> Option<()> {
+    crate::factory::hot::TANKS.external(host, pos, now)?;
     dirty(host, pos);
     Some(())
 }
@@ -485,7 +493,7 @@ fn dirty(host: &dyn ServerHost, pos: Pos) {
 /// Bring what the clients are told of the machine at `pos` up to date with what it holds.
 fn tell(host: &mut dyn ServerHost, pos: Pos) {
     let told = TOLD.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     if told == stored {
         return;
     }
@@ -568,7 +576,7 @@ pub fn reset(level: Option<&str>) {
 /// What each tank of the machine at `pos` holds, read from the attachment: `(fluid, amount)`
 /// by tank, in the machine's order.
 pub fn contents(host: &mut dyn ServerHost, pos: Pos, spec: &MachineSpec) -> Vec<(Option<FluidId>, u64)> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     spec.tanks
         .iter()
         .map(|tank| {
@@ -588,7 +596,7 @@ pub fn edit<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, 
 
 /// Read a machine's tanks from its own code without changing them.
 pub fn read<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, read: impl FnOnce(&TankManager<'static, FluidId, Data>) -> T) -> Option<T> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     Some(read(&spec.manager(&stored)))
 }
 

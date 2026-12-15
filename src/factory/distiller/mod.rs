@@ -61,7 +61,7 @@ impl Default for Visible {
     }
 }
 
-static STATE: AttachmentType<DistillerState> = AttachmentType {
+pub(super) static STATE: AttachmentType<DistillerState> = AttachmentType {
     namespace: "buildcraftfactory",
     name: "distiller_state",
     default: DistillerState::default,
@@ -179,11 +179,11 @@ pub fn read_visible(host: &dyn Host, pos: Pos) -> Visible {
 }
 
 fn load_state(host: &mut dyn ServerHost, pos: Pos) -> DistillerState {
-    STATE.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default()
+    (*super::hot::STILLS.read(host, pos)).clone()
 }
 
 fn save_state(host: &mut dyn ServerHost, pos: Pos, state: &DistillerState) {
-    let _ = STATE.set(host, holder(pos), state.clone());
+    super::hot::STILLS.put(host.dimension(), pos, state.clone());
 }
 
 /// Operator view for the real-client acceptance script; the state lives in attachments, which
@@ -291,14 +291,17 @@ fn visible_of(state: &DistillerState, result: &logic::DistillerResult) -> Visibl
 }
 
 fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64) {
-    let old = VISIBLE.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let old = *super::hot::POWER.read(host, pos);
     if old == want {
         return;
     }
     // BCCE sends the render data at most once every two ticks (`SafeTimeTracker` minimum 2);
     // an active-state change is sent at once.
     if old.active != want.active || time % 2 == 0 {
-        let _ = VISIBLE.set(host, holder(pos), want);
+        if VISIBLE.set(host, holder(pos), want).is_err() {
+            return;
+        }
+        super::hot::POWER.put(host.dimension(), pos, want);
         if old.active != want.active
             || (!want.active && want.power_average == 0 && old.power_average != 0)
         {
@@ -312,13 +315,13 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
 
 /// One server tick of `TileDistiller_BC8.update`.
 fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i64) -> bool {
-    let stored = store::TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = super::hot::TANKS.read(host, pos);
     let input = tank_view(stored_stack(&stored, "in"));
     let gas = tank_view(stored_stack(&stored, "gasOut"));
     let liquid = tank_view(stored_stack(&stored, "liquidOut"));
 
-    let mut state = load_state(host, pos);
-    let previous = state.clone();
+    let previous = super::hot::STILLS.read(host, pos);
+    let mut state = (*previous).clone();
 
     let recipe = input.fluid.and_then(|fluid| set.distill_match(fluid));
 
@@ -378,9 +381,7 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
             };
             next.tanks.push((name.to_owned(), Some(stack)));
         }
-        if store::replace(host, pos, next).is_none() {
-            return true;
-        }
+        store::produced(host, pos, next);
     }
 
     let core_changed = previous.battery != state.battery
@@ -388,18 +389,17 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         || previous.recipe_key != state.recipe_key
         || previous.pending_refund != state.pending_refund;
     let settling = !state.average.settled();
-    if core_changed || settling || !previous.average.settled() {
-        save_state(host, pos, &state);
-    }
-
     update_visible(host, pos, visible_of(&state, &result), time);
+    if core_changed || settling || !previous.average.settled() {
+        super::hot::STILLS.put(host.dimension(), pos, state);
+    }
 
     result.active || core_changed || settling
 }
 
 fn has_work_now(host: &mut dyn ServerHost, pos: Pos) -> bool {
     let set = recipe_host::recipes(host);
-    let stored = store::TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = super::hot::TANKS.read(host, pos);
     let input = tank_view(stored_stack(&stored, "in"));
     let gas = tank_view(stored_stack(&stored, "gasOut"));
     let liquid = tank_view(stored_stack(&stored, "liquidOut"));
@@ -444,7 +444,9 @@ impl MjHandler for DistillerMji {
         let accepted = micro.min(free);
         if accepted > 0 {
             state.battery += accepted;
-            save_state(host, self.pos, &state);
+            if super::hot::STILLS.external(host, self.pos, state).is_none() {
+                return 0;
+            }
             wake(host.dimension(), self.pos);
         }
         accepted
@@ -491,14 +493,14 @@ impl ResourceHandler<FluidResource> for FaceTanks {
 
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<FluidResource> {
         let (tank, _, _) = self.tank(index)?;
-        let stored = store::TANKS.get_existing(host, holder(self.pos)).ok().flatten().unwrap_or_default();
+        let stored = super::hot::TANKS.read(host, self.pos);
         let stack = stored_stack(&stored, spec().tanks[tank].name)?;
         store::resource_of(host, stack)
     }
 
     fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
         let Some((tank, _, _)) = self.tank(index) else { return 0 };
-        let stored = store::TANKS.get_existing(host, holder(self.pos)).ok().flatten().unwrap_or_default();
+        let stored = super::hot::TANKS.read(host, self.pos);
         u32::try_from(stored_stack(&stored, spec().tanks[tank].name).map_or(0, |stack| stack.amount))
             .unwrap_or(u32::MAX)
     }
@@ -512,7 +514,7 @@ impl ResourceHandler<FluidResource> for FaceTanks {
         if !self.accepts(host, tank, &fluid.0) {
             return 0;
         }
-        let stored = store::TANKS.get_existing(host, holder(self.pos)).ok().flatten().unwrap_or_default();
+        let stored = super::hot::TANKS.read(host, self.pos);
         let held = stored_stack(&stored, spec().tanks[tank].name);
         let components = store::components_of(resource);
         match held {
@@ -779,7 +781,7 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
 }
 
 fn drop_tanks(level: &mut dyn LevelRandomHost, pos: Pos, drops: &mut Vec<ItemStack>) {
-    let Some(stored) = store::held_in(level, pos) else { return };
+    let Some(stored) = super::hot::drops(level, pos) else { return };
     for (_, fluid) in stored.tanks {
         let Some(fluid) = fluid else { continue };
         if fluid.amount == 0 || fluid.fluid.0.is_empty() {

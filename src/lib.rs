@@ -259,6 +259,10 @@ impl Hooks for BuildCraft {
         transport::chunk_sent(host, event.chunk.level(), event.chunk.pos(), event.player);
     }
 
+    fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
+        factory::hot::unwatch(host, event.chunk);
+    }
+
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
@@ -278,6 +282,7 @@ impl Hooks for BuildCraft {
 
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
+        factory::hot::flush(host);
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);

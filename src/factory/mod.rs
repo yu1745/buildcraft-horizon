@@ -6,6 +6,7 @@
 
 pub mod distiller;
 pub mod heat_exchange;
+pub(crate) mod hot;
 pub mod model;
 pub mod recipe;
 pub mod recipe_host;
@@ -96,13 +97,20 @@ pub fn recipes_reloaded() {
 /// `Hooks::level_tick_post`: the tanks whose neighbours, contents or comparators changed, and
 /// the loaded distillers and heat exchangers.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+    hot::settle(host, dimension, false);
     tank::tick(host, level, dimension);
     distiller::tick(host, level, dimension);
     heat_exchange::tick(host, level, dimension);
+    if level.game_time(host).is_some_and(|time| time % 20 == 0) {
+        hot::settle(host, dimension, true);
+    }
 }
 
 /// `Hooks::block_changed`: a machine may have appeared, gone or lost its support.
 pub fn block_changed(dimension: &str, pos: [i32; 3], old: BlockState, new: BlockState) {
+    if old.block() != new.block() && (old.block() == distiller::block() || old.block() == heat_exchange::block()) {
+        hot::changed(dimension, pos);
+    }
     tank::block_changed(dimension, pos, old, new);
     distiller::block_changed(dimension, pos, old, new);
     heat_exchange::block_changed(dimension, pos, old, new);
@@ -110,6 +118,7 @@ pub fn block_changed(dimension: &str, pos: [i32; 3], old: BlockState, new: Block
 
 /// `Hooks::chunk_unload`: forget machines in a chunk that is no longer loaded.
 pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
+    hot::forget(Some(dimension), Some(chunk));
     distiller::chunk_unloaded(dimension, chunk);
     heat_exchange::chunk_unloaded(dimension, chunk);
 }
@@ -141,6 +150,7 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
 
 /// `Hooks::level_unload`, `Hooks::server_stopped`.
 pub fn unloaded(dimension: Option<&str>) {
+    hot::forget(dimension, None);
     tank::unloaded(dimension);
     distiller::unloaded(dimension);
     heat_exchange::unloaded(dimension);
