@@ -588,9 +588,28 @@ def machine_output(g, src, item):
 
 
 def work_ticks(g, ticks):
-    import wp18
-    wp18.sprint(g, ticks)
-    g.wait(5)
+    # 加速途中控制台可能只回空 chat。只轮询游戏时间，不重复发送 sprint。
+    def gametime():
+        for line in g.command('time query gametime'):
+            match = re.search(r'The game time is (\d+)', line)
+            if match:
+                return int(match[1])
+        return None
+
+    start = gametime()
+    assert start is not None, '无法读取加速前游戏时间'
+    reply = g.command(f'tick sprint {ticks}')
+    assert 'The game is sprinting' in reply, reply
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        time.sleep(.5)
+        now = gametime()
+        if now is not None and now >= start + ticks:
+            g.wait(5)
+            return
+        if g.stopped_groups():
+            raise AssertionError('加速时停组')
+    raise AssertionError(f'未完成 {ticks} 刻加速')
 
 
 def chipset_batch(g, fixture=False):
