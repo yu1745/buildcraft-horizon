@@ -1973,6 +1973,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
         };
         let mut saved = BTreeMap::new();
         for (pos, mut runtime) in tables {
+            tables::flush_power(host, &name, level, pos, &runtime);
             runtime.nbt_power_dirty = true;
             runtime.nbt_states_dirty = true;
             runtime.nbt_force = true;

@@ -265,10 +265,9 @@ pub(super) fn tick(
         charge(host, level, pos, r);
     } else {
         if r.states_dirty || r.recipes_dirty {
-            if r.recipes_dirty && m.loaded {
-                m.selected = -1
-            }
-            let saved = (!m.loaded && m.kind == 3 && m.selected >= 0).then(|| m.recipe.clone());
+            // 新进程第一次同步标签也会通知重载，仅当选项实际失效时才清除。
+            let saved = ((!m.loaded || r.recipes_dirty) && m.kind == 3 && m.selected >= 0)
+                .then(|| m.recipe.clone());
             let mut plan = craft::plan(host, level, m, &r.items);
             if saved.is_some_and(|id| !id.is_empty() && m.recipe != id) {
                 m.selected = -1;
@@ -471,4 +470,31 @@ pub(super) fn register(r: &mut dyn Registrar) -> Result<(), String> {
     }
     let _ = KEYS.set(keys);
     Ok(())
+}
+
+/// 跨维度直接 merge_data 会被宿主拒绝。配方选择与蓝图在交互时即存盘，
+/// 只有最近十刻的激光输入可能仍在内存。只把数值写进目标维度。
+pub(super) fn flush_power(
+    host: &mut dyn ServerHost,
+    name: &str,
+    level: LevelRef,
+    pos: Pos,
+    r: &TableRuntime,
+) {
+    if name == host.dimension() || r.other.is_none() || !r.nbt_power_dirty {
+        return;
+    }
+    if kind(host, level, pos) != r.other.as_ref().map(|m| m.kind)
+        || host.block_entity(level, pos).is_none()
+    {
+        return;
+    }
+    let [x, y, z] = pos;
+    let power = r.base.power;
+    let cmd = format!("execute in {name} run data merge block {x} {y} {z} {{power:{power}L}}");
+    let ok = host.commands().run_command(&cmd);
+    util::log(
+        host,
+        format_args!("WP25 停服写回 {name} {pos:?} 能量={power} 成功={ok}"),
+    );
 }
