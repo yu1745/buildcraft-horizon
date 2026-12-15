@@ -67,10 +67,8 @@ impl Hooks for BuildCraft {
         robotics::size(host, event);
     }
 
-    fn mob_despawn(&self, _: &dyn Host, event: &mut MobDespawnEvent<'_>) {
-        robotics::despawn(event);
-    }
-
+    // 机器人加入时已设置 PersistenceRequired，并由 entity_tick_pre 取消
+    // 原生生物 tick。无需为世界中的每个生物订阅一次距离消失检查。
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
         robotics::drops(host, event);
         Flow::Continue
