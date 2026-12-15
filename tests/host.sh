@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|robotics|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|gate|robotics|bake
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -73,6 +73,11 @@ chunk() {
     rustc "$rustc" --edition 2024 --test "$root/tests/chunk.rs" -o "$out/chunk-tests"
     "$out/chunk-tests"
 }
+# 门变体与配置存盘（WP12）。
+gate() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/gate.rs" -o "$out/gate-tests"
+    "$out/gate-tests"
+}
 # The statement registry, saved form, wrappers and trigger formulas (wp04).
 statement() {
     rustc "$rustc" --edition 2024 --test "$root/tests/statement.rs" -o "$out/statement-tests"
@@ -103,7 +108,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|robotics|builders|bake) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|robotics|builders|bake) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -123,6 +128,7 @@ else
     marker
     chunk
     statement
+    gate
     robotics
     builders
     bake

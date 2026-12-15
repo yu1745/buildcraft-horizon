@@ -25,3 +25,63 @@ for name in ['gate_on','gate_off']:
 write(d/'item/plug/gate.json',{'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':'gate.name.basic'}}})
 write(a/'items/plug/gate.json',{'model':{'type':'minecraft:model','model':'buildcraftsilicon:'+base}})
 write(d/'menu/gate.json',{'slots':1,'data_slots':8})
+
+# 静态物品键代替 gate 组件，合成、插件和物品模型共用同一变体名。
+import runpy
+from import_resources import recipe, load_json
+ns = 'buildcraftsilicon:'
+materials = ['clay_brick','iron','nether_brick','gold']
+modifiers = ['no_modifier','lapis','quartz','diamond']
+items = [ns+'plug/gate']
+lang = {'en_us':load_json((src.parent/'buildcraft/lang/en_us.json').read_bytes()),
+        'zh_cn':runpy.run_path('tools/import-wp04')['localizations']()}
+tables = {code:load_json(Path('assets/buildcraft/lang',code+'.json').read_bytes()) for code in lang}
+for material in materials[1:]:
+    for logic in ('and','or'):
+        for modifier in modifiers:
+            suffix=f'{material}_{logic}_{modifier}'
+            key='plug/gate/'+suffix
+            items.append(ns+key)
+            other=key.replace(f'_{logic}_','_or_' if logic=='and' else '_and_')
+            model=f'block/gate/{suffix}_west'
+            copy(Path('.build-gate')/a/'models'/(model+'.json'),a/'models'/(model+'.json'))
+            write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+model}})
+            label='item.buildcraftsilicon.gate.'+suffix
+            for code,table in tables.items():
+                title=table['gate.name']%(table['gate.material.'+material],table['gate.logic.'+logic])
+                if modifier!='no_modifier':
+                    title+=' ('+({'lapis':'青金石','quartz':'石英','diamond':'钻石'}[modifier] if code=='zh_cn' else modifier.title())+')'
+                table.setdefault(label,title)
+            write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':label}}})
+            write(d.parent/f'recipe/gate_logic_change/{suffix}.json',recipe({'type':'minecraft:crafting_shapeless',
+                'ingredients':[ns+key],'result':{'id':ns+other}}))
+for path in sorted((src.parents[1]/'data/buildcraftsilicon/recipe/plug_gate_create').glob('*.json')):
+    doc=load_json(path.read_bytes())
+    gate=doc['result']['components']['minecraft:custom_data']['gate']
+    mat=materials[gate['material']]
+    result=ns+'plug/gate'
+    if gate['material']:
+        result+=f"/{mat}_and_{modifiers[gate['modifier']]}"
+    if 'g' in doc['key']:
+        assert doc['key']['g']['nbt']=='{gate:{logic:0b,material:1b,modifier:0b}}'
+        doc['key']['g']=ns+'plug/gate/iron_and_no_modifier'
+    doc['result']={'id':result}
+    write(d.parent/'recipe/plug_gate_create'/path.name,recipe(doc))
+chips=[]
+for chip in ['red','iron','gold','quartz','diamond']:
+    key='redstone_chipset/'+chip
+    chips.append(ns+key)
+    label=f'item.buildcraftsilicon.redstone_{chip}_chipset'
+    for code,table in tables.items():
+        table.setdefault(label,lang[code][label])
+    copy(src/f'textures/items/{key}.png',a/f'textures/items/{key}.png')
+    copy(src/f'models/item/{key}.json',a/f'models/item/{key}.json')
+    write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+'item/'+key}})
+    write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':16,
+        'components':{'minecraft:item_name':{'translate':label}}})
+for rows in (2,4):
+    write(d/f'menu/gate_{rows}.json',{'slots':1,'data_slots':8})
+for code,table in tables.items():
+    table.setdefault('item.buildcraftsilicon.plug.gate',lang[code].get('item.buildcraftsilicon.plug.gate', '门' if code=='zh_cn' else 'Gate'))
+    write(Path('assets/buildcraft/lang',code+'.json'),table)
+write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items+chips})

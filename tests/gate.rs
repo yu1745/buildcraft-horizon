@@ -1,0 +1,97 @@
+#![allow(dead_code)]
+#[path = "../src/silicon/gate/program.rs"]
+mod program;
+#[path = "../src/statement/core.rs"]
+mod st;
+use program::*;
+use st::{Nbt, Resolution, Wrapper};
+
+#[test]
+fn variants() {
+    let mut names = std::collections::BTreeSet::new();
+    for i in 0..25 {
+        let v = Variant::from_index(i).unwrap();
+        assert!(names.insert(v.name()));
+        if i == 0 {
+            assert_eq!(v.slots(), 1);
+            assert_eq!(v.flip(), None);
+            continue;
+        }
+        let row = (i - 1) / 8;
+        let m = (i - 1) % 4;
+        assert_eq!(
+            v.slots(),
+            [[2, 2, 1, 1], [4, 4, 2, 2], [8, 8, 4, 4]][row][m]
+        );
+        assert_eq!(v.args(), [(0, 0), (1, 0), (1, 1), (3, 3)][m]);
+        let other = v.flip().unwrap();
+        assert_ne!(other.and(), v.and());
+        assert_eq!(
+            (other.material(), other.modifier()),
+            (v.material(), v.modifier())
+        );
+        assert_eq!(other.flip(), Some(v));
+    }
+    assert!(Variant::from_index(25).is_none());
+}
+#[test]
+fn persistence() {
+    st::register_core();
+    let v = Variant(24);
+    let mut p = Program::read(v, &Nbt::End);
+    p.links[1] = true;
+    p.rules[2]
+        .trigger
+        .set(Wrapper::wrap(&st::TRIGGER_REDSTONE_ACTIVE, None));
+    p.rules[2]
+        .trigger
+        .set_param(0, Some(st::Parameter::GateSideOnly(true)));
+    p.rules[1]
+        .action
+        .set(Wrapper::wrap(&st::ACTION_REDSTONE, None));
+    let n = p.write();
+    assert_eq!(n.get("connections"), Some(&Nbt::Short(2)));
+    assert_eq!(n.as_compound().unwrap().len(), 3);
+    let loaded = Program::read(v, &n);
+    assert_eq!(loaded.write(), n);
+    assert_eq!(
+        loaded.rules[2].trigger.params[0],
+        Some(st::Parameter::GateSideOnly(true))
+    );
+    assert_eq!(
+        loaded.rules[1].action.get().unwrap().id(),
+        "buildcraft:redstone.output"
+    );
+}
+#[test]
+fn led_needs_real_action() {
+    let mut p = Program::read(Variant(1), &Nbt::End);
+    let r = Resolution {
+        trigger_on: vec![true, false],
+        action_on: vec![true, true],
+        is_on: false,
+    };
+    assert_eq!(p.lights(&r), [0, 1, 3]);
+    p.rules[1]
+        .action
+        .set(Wrapper::wrap(&st::ACTION_REDSTONE, None));
+    assert_eq!(p.lights(&r), [1, 1, 3]);
+}
+
+#[test]
+fn recipes_match_logic_flip() {
+    let dir = std::path::Path::new(file!())
+        .parent()
+        .unwrap()
+        .join("../data/buildcraftsilicon/recipe/gate_logic_change");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 24);
+    for i in 1..Variant::COUNT {
+        let v = Variant::from_index(i).unwrap();
+        let data = std::fs::read_to_string(dir.join(format!("{}.json", v.name()))).unwrap();
+        assert!(data.contains(&format!("\"buildcraftsilicon:plug/gate/{}\"", v.name())));
+        assert!(data.contains(&format!(
+            "\"id\": \"buildcraftsilicon:plug/gate/{}\"",
+            v.flip().unwrap().name()
+        )));
+    }
+}
