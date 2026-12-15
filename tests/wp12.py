@@ -582,7 +582,62 @@ def edit(g,c):
            and ImageChops.difference(a,b).getbbox() is None,result)
 
 
-PARTS={"basic":basic,"edit":edit,"render":render,"copier":copier,"persist":persist,"faces":faces,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
+def assembly(g,c):
+    """用组装台产物完成一次放置、两行门编辑与拆下回收。"""
+    import wp24
+    g.new_world("gate-assembly")
+    table=(0,TOP,0)
+    chest=(1,TOP,0)
+    pos=(0,TOP,3)
+    g.mode("survival")
+    g.raw("setblock",*table,"buildcraftsilicon:assembly_table")
+    g.raw("setblock",*chest,"minecraft:chest")
+    g.raw("setblock",*pos,STONE_PIPE)
+    g.wait(4)
+    for ingredient in ("minecraft:redstone","minecraft:iron_ingot"):
+        g.bc("inv","fill",*table,"center",ingredient,1)
+    g.wait(8)
+    wp24.save_and_power(g,table,"buildcraftsilicon:assembly/iron_chipset",20_000_000_000)
+    chipset=wp24.wait_chest(g,chest,"buildcraftsilicon:redstone_chipset/iron")
+    c.that("铁芯片组装完成","buildcraftsilicon:redstone_chipset/iron" in chipset,chipset)
+    wp24.copy_slot(g,chest,0,table,0)
+    g.bc("inv","empty",*chest)
+    g.wait(10)
+    wp24.save_and_power(g,table,"buildcraftsilicon:assembly/gate/and_iron_no_modifier",20_000_000_000)
+    dump=wp24.wait_chest(g,chest,ITEM)
+    before=wp24.give_produced(g,chest,ITEM)
+    c.that("组装台产物带门变体","gate:{logic:0b,material:1b,modifier:0b}" in wp24.flat_snbt(dump)
+           and "gate" in str(before.get("components")),before)
+    g.stand(0.5,TOP,5.5)
+    g.look_at(face_point(pos,"south"))
+    g.click()
+    g.wait(4)
+    actual=g.bc("gate",*pos,"south")
+    c.that("组装台物品真实放置后识别为铁门",g.parts(pos)["plugs"]=={"south":ID}
+           and "iron_and_no_modifier" in actual and not g.inventory().get(ITEM),actual)
+    g.look_at(face_point(pos,"south",0.375))
+    g.click()
+    g.drag(187,146,302,146)
+    g.drag(435,146,338,146)
+    g.shot("assembly.png")
+    g.raw("close")
+    actual=g.bc("gate",*pos,"south")
+    c.that("铁门第二行可编辑且保留材料","iron_and_no_modifier" in actual
+           and "t1=buildcraft:redstone.input.active" in actual and "a1=buildcraft:redstone.output" in actual,actual)
+    g.look_at(face_point(pos,"south",0.375))
+    broke=g.mine(lambda:not g.parts(pos)["plugs"])
+    for entity in g.raw("entities",12).get("entities",[]):
+        if (entity.get("item") or {}).get("item")==ITEM:
+            g.command("tp @s "+" ".join(map(str,entity["pos"])))
+    g.wait(14)
+    g.raw("select",ITEM)
+    g.wait(2)
+    after=g.raw("inventory").get("held") or {}
+    c.that("拆下的组装台门保留原物品组件且不复制门程序",broke and after.get("item")==ITEM
+           and after.get("components")==before.get("components"),after)
+
+
+PARTS={"basic":basic,"assembly":assembly,"edit":edit,"render":render,"copier":copier,"persist":persist,"faces":faces,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()
