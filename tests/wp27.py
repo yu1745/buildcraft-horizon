@@ -62,6 +62,57 @@ def chain(g, c):
             g.shot(board+'-failure.png')
 
 
+def builder(g,c):
+    import wp21
+    g.new_world('builder')
+    # 复用 WP21 的扫描、GUI 和朝向布置，共用当前客户端及追踪日志。
+    game=wp21.Game.__new__(wp21.Game)
+    game.hdb=g.hdb
+    old=wp21.TOP
+    wp21.TOP=base.TOP
+    machine=(0,base.TOP,2)
+    try:
+        scanned=wp21.simple_stone_blueprint(game,(10,base.TOP,0),(1,1,1))
+        c.that('建筑师桌扫描单格石头蓝图',bool(scanned),scanned)
+        face=wp21.place_builder(game,machine,'south')
+        wp21.put_blueprint_in_builder(game,machine,face)
+    finally:
+        wp21.TOP=old
+    # WP21 有电才生成任务。不给建造者材料，完成后应仍未消耗建造者的电。
+    game.bc('builder','charge',*machine,25)
+    game.wait(5)
+    state=wp21.builder_state(game,machine)
+    p,hi=wp21.blueprint_box(state)
+    c.that('建造者有单格待建目标、需材料且无库存',p==hi and g.block(p)=='minecraft:air'
+           and state.get('need_material')=='true' and state.get('to_place')=='1' and not wp21.resource_counts(game,machine),state)
+    home=(-5,200,5)
+    chest=(-6,200,5)
+    base.setup_station(g,home)
+    g.set(chest,'minecraft:barrel')
+    rid=base.spawn(g,(-5,201,5),'builder')
+    g.bc('robot','area',rid,*p,*p)
+    g.bc('robot','dock',rid,*home,'up')
+    g.raw('container',*chest,'minecraft:stone',2)
+    flight=near=None
+    for _ in range(110):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['pos'][0]>-4 and count(g,chest,'minecraft:stone')==1:
+            flight=r
+        if math.dist(r['pos'],[v+.5 for v in p])<1.6:
+            near=r
+        if flight and r['dock']!='none':
+            break
+    state=wp21.builder_state(game,machine)
+    c.that('建造板从站箱取一件并飞抵蓝图位置',flight and near and flight['energy']<100000,(flight,near))
+    c.that('机器人放置目标，建造者未耗电且完成蓝图',g.block(p)=='minecraft:stone'
+           and state.get('done')=='true' and state.get('spent')=='0',state)
+    c.that('建造板返航且净消耗一件石头',r['dock']=='-5:200:5:1' and near
+           and r['energy']<near['energy'] and count(g,chest,'minecraft:stone')==1,r)
+    g.bc('mj','push',*home,'up',20_000_000)
+    c.that('建造板回站后补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
 def agriculture(g,c):
     g.new_world('agriculture')
     # 每种板只圈定目标这一格，避免相邻试验干扰。
@@ -744,7 +795,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'fisher':fisher,'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'builder':builder,'fisher':fisher,'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

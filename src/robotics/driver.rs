@@ -3,7 +3,7 @@ use super::{
     core::{MOVE_SPEED, board_by_id},
     entity::RobotState,
 };
-use crate::util::NORMAL;
+use crate::{builders::builder::construction, util::NORMAL};
 use mod_api::*;
 use std::{
     cell::RefCell,
@@ -267,6 +267,7 @@ fn equip(
     l: LevelRef,
     base: Pos,
     board: &str,
+    plan: Option<&construction::Plan>,
 ) -> Option<ItemStack> {
     let filters =
         super::logistics::signal(dim, now, base, super::logistics::TOOL).unwrap_or_default();
@@ -286,7 +287,10 @@ fn equip(
         for (r, amount) in page.entries() {
             if *amount > 0
                 && (board != "stripes" || h.item_block(r.as_stack().item()).is_some())
-                && tool(board, &r.as_stack().item().id(&*h))
+                && plan.map_or_else(
+                    || tool(board, &r.as_stack().item().id(&*h)),
+                    |p| p.accepts(&*h, r.as_stack()),
+                )
                 && (filters.is_empty()
                     || filters.iter().any(|f| {
                         f.same_item(&crate::statement::host::stack_param(&*h, r.as_stack()))
@@ -325,6 +329,23 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 return;
             };
             let held = state.item_in_use.as_ref();
+            if board == "builder" {
+                if let Some(home) = state.linked_station
+                    && let Some(item) = held
+                    && let Some(plan) = construction::plan(h, l, dim, home.pos, Some(p), |_| true)
+                    && plan.accepts(&*h, item)
+                    && state.battery.stored - plan.cost > 20000
+                {
+                    let cost = plan.cost;
+                    if plan.place(h, l) {
+                        super::entity::with_state_in(h, dim, e, |s| {
+                            s.item_in_use = None;
+                            s.battery.stored -= cost;
+                        });
+                    }
+                }
+                return;
+            }
             if matches!(board, "shepherd" | "butcher" | "knight") {
                 if let Some(mut shears) = state.item_in_use
                     && tool(board, &shears.item().id(&*h))
@@ -565,6 +586,7 @@ pub fn tick(
     if !matches!(
         board,
         "lumberjack"
+            | "builder"
             | "fisher"
             | "stripes"
             | "shepherd"
@@ -691,14 +713,14 @@ pub fn tick(
     }
     if !matches!(
         board,
-        "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
+        "builder" | "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
     ) && s.item_in_use.is_none()
         && docked
         && !s.job.returning
     {
         let phase = (now + i64::from(id)).rem_euclid(40) as u8;
         let item = (phase == 0)
-            .then(|| equip(dim, now, h, l, station.pos, board))
+            .then(|| equip(dim, now, h, l, station.pos, board, None))
             .flatten();
         if item.is_none() {
             if s.battery.stored > 20000
@@ -717,7 +739,7 @@ pub fn tick(
     if !s.job.returning
         && !matches!(
             board,
-            "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
+            "builder" | "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
         )
         && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
     {
@@ -758,6 +780,55 @@ pub fn tick(
             z.floor() as i32,
         ]
     };
+    if board == "builder" && !s.job.returning {
+        if let Some(p) = s.job.work {
+            sources = Some(vec![p]);
+        } else {
+            if !docked || (now + i64::from(id)).rem_euclid(40) != 0 {
+                return None;
+            }
+            let mut scope = s.job;
+            if let Some(area) = super::logistics::area(&*h, dim, now, station.pos, false) {
+                scope.area = Some(area)
+            }
+            let plan =
+                construction::plan(h, l, dim, station.pos, None, |p| scope.contains(home, p));
+            let Some(plan) = plan.filter(|plan| {
+                s.battery.stored - plan.cost > 20000
+                    && s.item_in_use
+                        .as_ref()
+                        .is_none_or(|item| plan.accepts(&*h, item))
+            }) else {
+                if let Some(slot) = s.cargo.iter_mut().find(|c| c.is_none())
+                    && s.item_in_use.is_some()
+                {
+                    *slot = s.item_in_use.take();
+                    *dirty = true;
+                }
+                return None;
+            };
+            if !FLEETS
+                .lock()
+                .unwrap()
+                .entry(dim.to_owned())
+                .or_default()
+                .leases
+                .acquire(id, plan.pos)
+            {
+                return None;
+            }
+            if s.item_in_use.is_none() {
+                let Some(item) = equip(dim, now, h, l, station.pos, board, Some(&plan)) else {
+                    forget(h, dim, id);
+                    return None;
+                };
+                s.item_in_use = Some(item);
+            }
+            s.job.work = Some(plan.pos);
+            *dirty = true;
+            sources = Some(vec![plan.pos]);
+        }
+    }
     if matches!(board, "shepherd" | "butcher" | "knight") && !s.job.returning {
         if let Some(p) = s.job.work {
             if distance(at, p) <= 1 {
@@ -856,7 +927,9 @@ pub fn tick(
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
         s.battery.stored = (s.battery.stored
-            - if board == "fisher" {
+            - if board == "builder" {
+                0
+            } else if board == "fisher" {
                 2
             } else if board == "pump" {
                 5
