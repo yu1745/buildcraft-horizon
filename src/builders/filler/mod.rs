@@ -2,6 +2,7 @@
 mod editor;
 mod pattern;
 pub mod planner;
+mod power;
 use super::builder;
 use crate::inventory::{
     handler::{Access, Part},
@@ -467,7 +468,7 @@ impl BlockEntityPart for Entity {
             h.block_entity_sync(e.pos);
             *e.reply = BlockEntityTickReply::Changed;
         }
-        if builder::settle_filler_input(h, e.pos, n) {
+        if power::settle(h, e.pos, n) {
             *e.reply = BlockEntityTickReply::Changed;
         }
         let pat = pattern(n);
@@ -610,6 +611,6 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     crate::gui::menu::declare(BLOCK, BLOCK, rules);
     r.block_container(&b, rules.container(27, BLOCK));
     host::expose(r, &k, &LAYOUT);
-    builder::register_filler_power(r, b);
+    power::register(r, b);
     Ok(())
 }
