@@ -263,7 +263,11 @@ impl MjHandler for BatteryHandler {
             Tag::Compound(Compound::from([("stored".into(), Tag::Long(battery.stored()))])),
         );
         data.insert("EnergyReceived".into(), Tag::Long(received.saturating_add(accepted)));
-        if entity.merge_data(host, data).unwrap_or(false) { accepted } else { 0 }
+        if !entity.merge_data(host, data).unwrap_or(false) {
+            return 0;
+        }
+        crate::gui::menu::reloaded(host, self.at.level, self.at.pos);
+        accepted
     }
 
     fn can_insert(&self) -> bool {
@@ -3042,6 +3046,7 @@ pub fn redstone_module_click(host: HostSide<'_>, event: &mut RightClickBlockEven
             } else {
                 return Flow::Continue;
             }
+            crate::gui::menu::reloaded(&*server, level, click.pos);
             *event.use_block = TriState::False;
             *event.use_item = TriState::False;
             *event.cancellation_result = InteractionResult::Success;
@@ -3099,6 +3104,7 @@ impl ItemPart for BuilderItem {
                     put_positions(&mut nbt, BASE_POSES, &task::expand_path(&copied));
                     put_int(&mut nbt, BASE_INDEX, 0);
                     let _ = entity.replace_data(host, nbt);
+                    crate::gui::menu::reloaded(host, level, pos);
                 }
             }
         }
@@ -3386,6 +3392,7 @@ pub fn debug_charge(host: &mut dyn ServerHost, at: Pos, mj: i64) -> Result<Strin
         Tag::Compound(Compound::from([("stored".into(), Tag::Long(micro))])),
     )]);
     entity.merge_data(host, data).map_err(|error| format!("{error:?}"))?;
+    crate::gui::menu::reloaded(host, level, at);
     if let Ok(mut runtimes) = RUNTIMES.lock()
         && let Some(runtime) = runtimes.get_mut(&(dimension, at))
     {
