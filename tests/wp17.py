@@ -37,7 +37,7 @@ PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
          "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
          "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "perf",
-         "gui", "advancement", "world_render")
+         "gui", "advancement", "world_render", "txn")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -1623,6 +1623,33 @@ def settle_distiller(game, pos, battery, input_fluid, input_amount, gas=None, li
     set_energy(game, pos, battery)
     game.wait(2)
     return machine_state(game, pos), contents(game, pos)[0]
+
+
+def txn(game, checks):
+    game.new_world("txn")
+    start = make_heat_chain(game, (8, TOP, 3), "north", 3)[0]
+    still = (3, TOP, 8)
+    game.set(still, f"{DISTILLER}[facing=west]")
+    set_heat_tank(game, start, "output", "oil", 739)
+    set_energy(game, still, 123_456_789)
+    before = machine_state(game, still)
+    result = game.bc("mj", "txn", *still, "east", 234567)
+    checks.that("txn: the aborted energy offer was accepted but not retained",
+                "accepted=234567 before=123456789 after=123456789" in result
+                and machine_state(game, still)["battery"] == before["battery"] == 123_456_789, result)
+    set_energy(game, still, 0)
+    reply = game.bc("fluid", "abort", *start, "east", *still, "west", 321)
+    checks.that("txn: aborted transfer restores the hot tables on both machines",
+                "aborted=true kept=true" in reply
+                and heat_info(game, start)["output"] == ("buildcraftenergy:oil", 739)
+                and contents(game, still)[0]["in"][1] == 0, reply)
+    moved = move_fluid(game, start, "east", still, "west", 321)
+    game.wait(21)
+    source = heat_info(game, start)["output"]
+    target = contents(game, still)[0]["in"]
+    checks.that("txn: the identical committed transfer survives the next save period",
+                moved == 321 and source == ("buildcraftenergy:oil", 418)
+                and target == ("buildcraftenergy:oil", 321, 4000), (moved, source, target))
 
 
 def persist(game, checks):
@@ -3744,6 +3771,7 @@ RUN = {
     "hand": hand,
     "drop": drop,
     "persist": persist,
+    "txn": txn,
     "heat_structure": heat_structure,
     "heat_flows": heat_flows,
     "heat_balance": heat_balance,
