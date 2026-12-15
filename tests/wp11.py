@@ -121,7 +121,6 @@ class Game:
             [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"],
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True,
             env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540"))
-        (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(120)
         for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
                            ("maxFps", "260"), ("inactivityFpsLimit", "minimized"),
