@@ -43,3 +43,5 @@ fn invalid_parameters() {
         assert_eq!(Pattern::decode(bytes), None);
     }
 }
+#[path = "../src/builders/replacer/map.rs"]
+mod map;

@@ -77,7 +77,10 @@ pub fn claim(client: &dyn ClientHost, e: &mut RightClickBlockEvent<'_>) -> Flow 
     let Some(l) = client.level(e.click.dimension.key().id()) else {
         return Flow::Continue;
     };
-    if l.block(client, e.click.pos) != client.block_key(BLOCK) {
+    let b = l.block(client, e.click.pos);
+    if b.is_none()
+        || (b != client.block_key(BLOCK) && b != client.block_key(super::replacer::BLOCK))
+    {
         return Flow::Continue;
     }
     if e.click.stack.is_some()
@@ -109,14 +112,20 @@ fn int(n: &Compound, k: &str) -> i32 {
         _ => 0,
     }
 }
-fn pos(n: &Compound, k: &str) -> Option<Pos> {
+pub(super) fn pos(n: &Compound, k: &str) -> Option<Pos> {
     if let Some(Tag::IntArray(a)) = n.get(&k.into()) {
         a.as_slice().try_into().ok()
     } else {
         None
     }
 }
-fn attach(host: &mut dyn ServerHost, level: LevelRef, at: Pos, n: &mut Compound) {
+pub(super) fn attach(
+    block: &str,
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: Pos,
+    n: &mut Compound,
+) {
     use marker::volume::{Lock, LockTarget};
     let mut boxes = marker::saved::boxes(host);
     n.entry("CanExcavate".into()).or_insert(Tag::Byte(1));
@@ -151,23 +160,24 @@ fn attach(host: &mut dyn ServerHost, level: LevelRef, at: Pos, n: &mut Compound)
                 continue;
             }
             let area = v.area();
-            if let Some((slot, p)) = v
-                .addons
-                .iter()
-                .find(|(_, a)| a.kind() == planner::ID)
-                .and_then(|(slot, a)| Pattern::decode(&a.save()).map(|p| (*slot, p)))
+            if block == BLOCK
+                && let Some((slot, p)) = v
+                    .addons
+                    .iter()
+                    .find(|(_, a)| a.kind() == planner::ID)
+                    .and_then(|(slot, a)| Pattern::decode(&a.save()).map(|p| (*slot, p)))
             {
                 save(n, p);
                 n.insert("Planned".into(), Tag::Int(1));
                 v.locks.push(Lock {
                     cause: at,
-                    block: BLOCK.into(),
+                    block: block.into(),
                     targets: vec![LockTarget::Addon(slot)],
                 });
             }
             v.locks.push(Lock {
                 cause: at,
-                block: BLOCK.into(),
+                block: block.into(),
                 targets: vec![
                     LockTarget::Remove,
                     LockTarget::Resize,
@@ -329,7 +339,7 @@ impl Menu for Panel {
         true
     }
 }
-struct Block;
+pub(super) struct Block;
 #[mod_api::horizon_part]
 impl BlockPart for Block {
     fn state_for_placement(
@@ -384,7 +394,7 @@ impl BlockEntityPart for Entity {
             let Some(l) = h.level(h.dimension()) else {
                 return;
             };
-            attach(h, l, e.pos, n);
+            attach(BLOCK, h, l, e.pos, n);
             *e.reply = BlockEntityTickReply::Changed;
         }
         if pat.kind != 0

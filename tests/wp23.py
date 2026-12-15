@@ -205,7 +205,44 @@ def planner(g,c):
     grid(g,c,size,mask(size,4))
 
 
-PARTS={'probe':probe,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+def replacer(g,c):
+    from PIL import Image,ImageChops
+    g.new_world('wp23-replacer')
+    size=(5,3,4)
+    box(g,c,size)
+    place(g,c,'buildcraftbuilders:replacer')
+    menu(g)
+    compare(g,c,'replacer')
+    base.close_menu(g)
+    hit=[(0,0,0),(1,0,3),(4,1,1),(3,2,2)]
+    other=[(3,0,2),(4,0,3)]
+    for p in hit+other:
+        g.set(*(a+b for a,b in zip(LOW,p)),'minecraft:stone' if p in hit else 'minecraft:dirt')
+    g.give('minecraft:stone')
+    g.give('minecraft:oak_planks',7)
+    menu(g)
+    base.click_widget(g,'slot-0','slot-301')
+    base.click_widget(g,'slot-1','slot-302')
+    g.wait(3)
+    before=g.shot('map.png')
+    slots=g.slots(AT)
+    c.that('过滤样本和耗材进入正确的槽',slots[1] and slots[1]['item']=='minecraft:stone' and slots[2] and slots[2]['count']==7,slots)
+    image=Image.open(before).convert('RGB')
+    for z in range(size[2]):
+        for x in range(size[0]):
+            left,top=2*(232+8+x*16),2*(59+9+z*16)
+            pixels=list(image.crop((left,top,left+32,top+32)).getdata())
+            marked=any(rgb==(85,136,68) for rgb in pixels)
+            c.that(f'俯视图高亮 {x},{z}',marked==any(a==x and b==z for a,_,b in hit),marked)
+    click(g,110,145)
+    g.shot('replaced.png')
+    base.close_menu(g)
+    grid(g,c,size,lambda p:'minecraft:oak_planks' if p in hit else 'minecraft:dirt' if p in other else 'minecraft:air')
+    slots=g.slots(AT)
+    c.that('保留过滤样本并恰好扣四块木板',slots[1] and slots[1]['count']==1 and slots[2] and slots[2]['count']==3,slots)
+
+
+PARTS={'probe':probe,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')

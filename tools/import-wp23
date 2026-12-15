@@ -59,3 +59,13 @@ for lang in ['en_us','zh_cn']:
         k=f'buildcraft.tooltip.filler_planner.{i}'
         obj.setdefault(k,line if lang=='zh_cn' else en[k])
     write(path,obj)
+machine('replacer',3)
+path=Path(f'data/{ns}/horizon/block/replacer.json')
+obj=json.loads((root/path).read_text())
+for k in ('state_properties','default_state'):obj[k].pop('redstone_module')
+write(path,obj)
+copy(f'assets/{ns}/models/block/replacer.json')
+for f in (src/f'assets/{ns}/textures/blocks/replacer').glob('*.png'):
+    copy(f.relative_to(src))
+write(f'assets/{ns}/blockstates/replacer.json',dict(variants={f'facing={face}':dict(model=f'{ns}:block/replacer',y=i*90) for i,face in enumerate(['north','east','south','west'])}))
+write(f'data/{ns}/horizon/menu/replacer.json',dict(slots=3,data_slots=118))

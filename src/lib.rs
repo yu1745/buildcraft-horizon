@@ -40,6 +40,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| statement::register(r));
         let ready = ready.and_then(|()| builders::register(r));
         let ready = ready.and_then(|()| builders::filler::register(r));
+        let ready = ready.and_then(|()| builders::replacer::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
