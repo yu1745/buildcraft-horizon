@@ -45,3 +45,50 @@ fn invalid_parameters() {
 }
 #[path = "../src/builders/replacer/map.rs"]
 mod map;
+
+#[allow(dead_code)]
+#[path = "../src/builders/task.rs"]
+mod task;
+#[test]
+fn frame_orders_use_the_builder_scheduler() {
+    // 世界坐标。上层两个棱点和两个面内点，中层一棱一面，底层两棱。
+    let origin = [8, 31, 9];
+    let machine = [7, 31, 10];
+    let size = [5, 3, 4];
+    let p = Pattern {
+        kind: 4,
+        ..Default::default()
+    };
+    let points = [
+        [12, 33, 12],
+        [9, 33, 10],
+        [8, 33, 11],
+        [8, 32, 12],
+        [11, 32, 12],
+        [12, 31, 9],
+        [8, 31, 11],
+        [10, 33, 10],
+    ];
+    let (place, remove): (Vec<_>, Vec<_>) = points
+        .into_iter()
+        .partition(|q| p.select(size, std::array::from_fn(|i| q[i] - origin[i])) == Some(true));
+    let planned: Vec<_> = task::sort_place_order(&place, machine)
+        .into_iter()
+        .map(|i| place[i])
+        .collect();
+    let broken: Vec<_> = task::sort_break_order(&remove, [10.5, 32.5, 11.], machine)
+        .into_iter()
+        .map(|i| remove[i])
+        .collect();
+    assert_eq!(
+        planned,
+        [
+            [12, 31, 9],
+            [8, 31, 11],
+            [8, 32, 12],
+            [12, 33, 12],
+            [8, 33, 11]
+        ]
+    );
+    assert_eq!(broken, [[10, 33, 10], [9, 33, 10], [11, 32, 12]]);
+}

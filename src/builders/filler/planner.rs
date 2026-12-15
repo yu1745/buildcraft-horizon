@@ -161,6 +161,7 @@ pub fn connector(side: HostSide<'_>, e: &mut RightClickItemEvent<'_>) -> Flow {
     } else if let Some(key) = h.menu_keys().into_iter().find(|k| k.id(h) == ID) {
         let mut extra = id.to_le_bytes().to_vec();
         extra.push(slot);
+        let dimension = h.dimension().to_owned();
         if let Ok(Some(window)) =
             player.open_mod_menu(h, key, Text::literal(""), extra, None, MenuReplace::InPlace)
         {
@@ -169,7 +170,7 @@ pub fn connector(side: HostSide<'_>, e: &mut RightClickItemEvent<'_>) -> Flow {
             list.push(Open {
                 player: player.uuid(),
                 window,
-                dimension: h.dimension().to_owned(),
+                dimension,
                 id,
                 slot,
             });
@@ -273,11 +274,12 @@ impl PayloadWork for Press {
     fn run(&self, c: &mut dyn IPayloadContext) -> Result<(), String> {
         let player = c.player().map_err(|e| format!("{e:?}"))?;
         let h = c.server_host().map_err(|e| format!("{e:?}"))?;
+        let dimension = h.dimension();
         let Some((id, slot)) = OPEN
             .lock()
             .unwrap()
             .iter()
-            .find(|o| o.player == player.uuid() && o.dimension == h.dimension())
+            .find(|o| o.player == player.uuid() && o.dimension == dimension)
             .map(|o| (o.id, o.slot))
         else {
             return Ok(());

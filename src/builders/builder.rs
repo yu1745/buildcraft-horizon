@@ -3642,3 +3642,23 @@ pub fn filler_step(
         RUNTIMES_ANY.store(true, Ordering::Relaxed);
     }
 }
+
+/// 复用建造者控制模块的生存扣料和拆卸返还，状态只存于方块属性。
+pub fn filler_module(host: &mut dyn ServerHost, level: LevelRef, click: &BlockClick<'_>) -> bool {
+    let Some(stack) = click.stack else { return false };
+    let Some(player) = host.player(click.player) else { return false };
+    let installed = crate::util::property(host, level, click.pos, "redstone_module").as_deref() == Some("true");
+    if !installed && stack.item().id(host) == crate::core::items::REDSTONE_CONTROL_MODULE
+        && host.set_block_property(click.pos, "redstone_module", "true")
+    {
+        consume_one_held(host, player, click.hand);
+        true
+    } else if installed && crate::core::wrench::is_wrench(host, stack)
+        && host.set_block_property(click.pos, "redstone_module", "false")
+    {
+        return_module_item(host, level, player, click.pos);
+        true
+    } else {
+        false
+    }
+}

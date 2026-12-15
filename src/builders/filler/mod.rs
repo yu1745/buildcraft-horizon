@@ -344,6 +344,38 @@ impl Menu for Panel {
         true
     }
 }
+// 仅缓存稳定注册表键。槽位过滤回调没有 Host。
+static BLOCK_ITEMS: std::sync::OnceLock<Vec<ItemKey>> =
+    std::sync::OnceLock::new();
+fn resource(s: &ItemStack) -> bool {
+    BLOCK_ITEMS
+        .get()
+        .is_some_and(|items| items.contains(&s.item()))
+}
+fn open(
+    h: &mut dyn ServerHost,
+    click: &BlockClick<'_>,
+    level: LevelRef,
+) -> Option<InteractionResult> {
+    let at = click.pos;
+    let block = if level.block(h, at) == h.block_key(BLOCK) {
+        BLOCK
+    } else {
+        super::replacer::BLOCK
+    };
+    let entity = h.block_entity(level, at)?;
+    let mut n = entity.data(h).unwrap_or_default();
+    if pos(&n, "Low").is_none() {
+        attach(block, h, level, at, &mut n);
+        entity.replace_data(h, n).ok()?;
+        crate::gui::menu::reloaded(h, level, at);
+        h.block_entity_sync(at);
+    }
+    if block == super::replacer::BLOCK {
+        let _ = entity.set_data_slots(h, vec![0; 118]);
+    }
+    crate::gui::menu::open(h, click, level)
+}
 pub(super) struct Block;
 #[mod_api::horizon_part]
 impl BlockPart for Block {
@@ -364,7 +396,10 @@ impl BlockPart for Block {
             return None;
         }
         let l = p.level(h)?;
-        crate::gui::menu::open(h, e.click, l)
+        if l.block(h, e.click.pos) == h.block_key(BLOCK) && builder::filler_module(h, l, e.click) {
+            return Some(InteractionResult::Success);
+        }
+        open(h, e.click, l)
     }
     fn use_without_item(
         &self,
@@ -372,7 +407,7 @@ impl BlockPart for Block {
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
         let level = host.player(event.click.player)?.level(&*host)?;
-        crate::gui::menu::open(host, &event.click, level)
+        open(host, &event.click, level)
     }
     fn remove_block(&self, l: &dyn LevelHost, e: &mut RemoveBlockEvent) -> Option<BlockState> {
         builder::BuilderBlock.remove_block(l, e)
@@ -389,12 +424,20 @@ impl BlockEntityPart for Entity {
     fn block_entity_on_load(&self, s: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
         builder::BuilderEntity.block_entity_on_load(s, e);
     }
+    fn can_place_item(&self, e: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        Some(resource(e.stack))
+    }
     fn block_entity_tick(&self, h: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
         *e.reply = BlockEntityTickReply::Unchanged;
         crate::gui::menu::grown_if_pending(&*h, e);
         let entity = &mut *e.entity;
         let n = &mut entity.nbt;
-        let pat = pattern(n);
+        BLOCK_ITEMS.get_or_init(|| {
+            h.item_keys()
+                .into_iter()
+                .filter(|&k| h.item_block(k).is_some())
+                .collect()
+        });
         if int(n, "Checked") == 0 {
             let Some(l) = h.level(h.dimension()) else {
                 return;
@@ -403,6 +446,7 @@ impl BlockEntityPart for Entity {
             h.block_entity_sync(e.pos);
             *e.reply = BlockEntityTickReply::Changed;
         }
+        let pat = pattern(n);
         if pat.kind != 0
             && int(n, "Mode") != 1
             && (int(n, "Done") == 0 || int(n, "Mode") == 2)
@@ -412,7 +456,11 @@ impl BlockEntityPart for Entity {
                 (pos(n, "Low"), pos(n, "High"), h.level(h.dimension()))
             {
                 let size = std::array::from_fn(|i| hi[i] - lo[i] + 1);
-                if super::snapshot::snap::cells_of(size).is_some() {
+                if super::snapshot::snap::cells_of(size).is_some()
+                    && (crate::util::property(h, l, e.pos, "redstone_module").as_deref()
+                        != Some("true")
+                        || l.has_neighbor_signal(h, e.pos))
+                {
                     builder::filler_step(h, l, e.pos, n, &mut entity.items, lo, hi, |p| {
                         pat.select(size, p).unwrap_or(false)
                     });
@@ -463,7 +511,10 @@ impl BlockEntityPart for Entity {
     fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
         let n = &e.entity.nbt;
         let mut cells = Vec::new();
-        if int(n, "Preview") != 0
+        if !["ClientPlace", "ClientBreak"]
+            .iter()
+            .any(|k| matches!(n.get(&(*k).into()),Some(Tag::List(v)) if !v.is_empty()))
+            && int(n, "Preview") != 0
             && int(n, "Done") == 0
             && int(n, "Pattern") != 0
             && let (Some(lo), Some(hi), Some(l), Some(air)) = (
@@ -520,7 +571,18 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     r.block_entity_part(&k, Entity)
         .map_err(|e| format!("{e:?}"))?;
     r.block_part(b, Block);
-    let rules = crate::gui::menu::Rules::default();
+    let rules = crate::gui::menu::Rules {
+        filters: &const {
+            let mut slots = [(0, resource as fn(&ItemStack) -> bool); 27];
+            let mut i = 0;
+            while i < 27 {
+                slots[i].0 = i;
+                i += 1;
+            }
+            slots
+        },
+        ..Default::default()
+    };
     crate::gui::menu::declare(BLOCK, BLOCK, rules);
     r.block_container(&b, rules.container(27, BLOCK));
     host::expose(r, &k, &LAYOUT);
