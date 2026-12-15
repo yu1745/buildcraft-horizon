@@ -150,6 +150,8 @@ impl BlockEntityPart for Contents {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let _ = HDD.set(r.item_key(DISK));
     let block = r.block_key(BLOCK);
+    let board = r.item_key(BOARD);
+    r.item_part(board, Install);
     let controller = r.item_key(CONTROL);
     r.item_part(controller, Controller);
     r.block_capability(&crate::energy::MJ, &block, |_, at, _, _| {
@@ -274,10 +276,7 @@ impl ItemPart for Controller {
             return None;
         }
         let mut data = crate::core::data::custom_data(event.stack);
-        data.insert(
-            "dimension".into(),
-            Tag::String(h.dimension().into()),
-        );
+        data.insert("dimension".into(), Tag::String(h.dimension().into()));
         data.insert("block".into(), Tag::Long(packed(click.pos)));
         let stack = crate::core::data::stack_with_data(&*h, event.stack, data, None)?;
         h.living(player.entity())?
@@ -311,5 +310,61 @@ impl ItemPart for Controller {
         }
         let be = h.block_entity(level, pos)?;
         (player.open_menu(h, be) == Ok(true)).then_some(InteractionResult::Success)
+    }
+}
+
+/// 手持已编程板，副手放未封装的空机器人。保留物品已有组件及电量。
+struct Install;
+#[mod_api::horizon_part]
+impl ItemPart for Install {
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        if event.hand != Hand::Main {
+            return None;
+        }
+        let custom = crate::core::data::custom_data(event.stack);
+        let Tag::String(id) = custom.get(&"id".into())? else {
+            return None;
+        };
+        let board = super::core::board_by_id(&id.to_string_lossy());
+        if board.key == "empty" {
+            return None;
+        }
+        let HostSide::Server(h) = host else {
+            return Some(InteractionResult::Success);
+        };
+        let player = h.player(event.player)?;
+        let living = h.living(player.entity())?;
+        let robot = living.hand_item(&*h, Hand::Off)?;
+        if robot.count() != 1 || !super::item::is_robot_item(&*h, &robot) {
+            return None;
+        }
+        let old = super::item::read_data(&robot);
+        let mut data = crate::core::data::custom_data(&robot);
+        if old.board().key != "empty"
+            || old.packed.is_some()
+            || data.contains_key(&"bc_robot_state".into())
+        {
+            return None;
+        }
+        let mut slot = Compound::new();
+        slot.insert("id".into(), Tag::String(board.id.into()));
+        data.insert("board".into(), Tag::Compound(slot));
+        data.insert("robot_key".into(), Tag::String(board.key.into()));
+        let assembled = crate::core::data::stack_with_data(&*h, &robot, data, None)?;
+        let assembled = super::item::named(&*h, assembled, &super::item::name_key(board))?;
+        living.set_hand_item(h, Hand::Off, Some(assembled)).ok()?;
+        if player.is_creative(&*h) != Some(true)
+            && living
+                .set_hand_item(h, Hand::Main, event.stack.clone().shrink(1))
+                .is_err()
+        {
+            let _ = living.set_hand_item(h, Hand::Off, Some(robot));
+            return Some(InteractionResult::Fail);
+        }
+        Some(InteractionResult::Success)
     }
 }

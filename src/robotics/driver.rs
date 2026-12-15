@@ -112,6 +112,14 @@ impl World for Scene<'_> {
             "shovelman"
                 if tag("minecraft:mineable/shovel")
                     || matches!(name, "dirt" | "sand" | "gravel" | "clay") => {}
+            "pump" if matches!(name, "water" | "lava") => {
+                return (state
+                    .property(&self.h.block_states(), "level")
+                    .ok()
+                    .flatten()
+                    == Some("0"))
+                .then_some(41);
+            }
             "miner" if name.ends_with("_ore") => {}
             "farmer"
                 if matches!(
@@ -223,6 +231,37 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 sources: None,
             };
             if scene.candidate(p).is_none() {
+                return;
+            }
+            if board == "pump" {
+                let Some(fluid) = scene.block(p).and_then(|id| h.fluid_key(&id)) else {
+                    return;
+                };
+                let Some(air) = h
+                    .block_key("minecraft:air")
+                    .and_then(|k| h.block_state_default(k))
+                else {
+                    return;
+                };
+                let Some(tank) = e.capability(h, &ENTITY_FLUIDS, None) else {
+                    return;
+                };
+                let r = FluidResource::of(&FluidStack::new(fluid, 1000));
+                let _ = h.transaction(|h, tx| {
+                    if tank.insert_any(h, tx, &r, 1000) != 1000
+                        || l.set_block(
+                            h,
+                            p,
+                            air,
+                            BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS,
+                        )
+                        .ok()
+                            != Some(true)
+                    {
+                        return Err(());
+                    }
+                    Ok(())
+                });
                 return;
             }
             if board == "picker" {
@@ -361,6 +400,7 @@ pub fn tick(
             | "miner"
             | "harvester"
             | "planter"
+            | "pump"
             | "picker"
             | "carrier"
             | "fluid_carrier"
@@ -374,6 +414,13 @@ pub fn tick(
     let fluid = board == "fluid_carrier";
     let now = l.game_time(&*h)? as i64;
     let sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
+    if board == "pump" && docked && s.fluid.is_some() {
+        return ((now + i64::from(id)) % 20 == 0).then_some(Effect::Transfer(
+            station.pos,
+            true,
+            false,
+        ));
+    }
     if carrier
         && docked
         && (if fluid {
@@ -387,8 +434,10 @@ pub fn tick(
         }
         return None;
     }
-    if !matches!(board, "harvester" | "picker" | "carrier" | "fluid_carrier")
-        && s.item_in_use.is_none()
+    if !matches!(
+        board,
+        "harvester" | "pump" | "picker" | "carrier" | "fluid_carrier"
+    ) && s.item_in_use.is_none()
         && docked
         && !s.job.returning
     {
@@ -399,7 +448,10 @@ pub fn tick(
         *dirty = true;
     }
     if !s.job.returning
-        && !matches!(board, "harvester" | "picker" | "carrier" | "fluid_carrier")
+        && !matches!(
+            board,
+            "harvester" | "pump" | "picker" | "carrier" | "fluid_carrier"
+        )
         && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
     {
         return None;
@@ -466,7 +518,9 @@ pub fn tick(
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
         s.battery.stored = (s.battery.stored
-            - if board == "picker" {
+            - if board == "pump" {
+                5
+            } else if board == "picker" {
                 15
             } else if matches!(board, "harvester" | "planter") {
                 1
