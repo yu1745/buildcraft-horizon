@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
-use super::core::{BOARDS, RobotView, render_layers};
+use super::core::{BOARDS, RobotView, StationKey, render_layers};
 use super::entity::{MOD, VIEW};
 
 // 模型顶点以脚为原点，在资源加载时一次烘焙。覆盖层由模型提供 15 级自发光。
@@ -29,6 +29,7 @@ pub fn forms(forms: &mut Vec<StandaloneModelForm>) {
     }));
 }
 pub fn baked(host: &mut dyn ClientHost) {
+    GROUPS.lock().unwrap().clear();
     let models = textures()
         .map(|t| {
             Identifier::parse(&format!("{MOD}:live/{t}"))
@@ -45,6 +46,7 @@ static SHOWN: LazyLock<Mutex<HashMap<u32, RobotView>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn reset() {
+    GROUPS.lock().unwrap().clear();
     if let Ok(mut shown) = SHOWN.lock() {
         shown.clear();
     }
@@ -66,6 +68,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         seen.push(entity.id());
         rows.push((entity.id(), view));
     }
+    update_parked(host, &rows);
     if let Ok(mut shown) = SHOWN.lock() {
         shown.retain(|id, _| seen.contains(id));
         for (id, view) in rows {
@@ -87,6 +90,9 @@ impl EntityRenderer for RobotRenderer {
             .ok()
             .and_then(|shown| shown.get(&entity.id).copied())
             .unwrap_or_default();
+        if view.docked && !GROUPS.lock().unwrap().is_empty() {
+            return Ok(());
+        }
         let layers = render_layers(&view);
 
         let models = MODELS.lock().unwrap();
@@ -110,4 +116,112 @@ impl EntityRenderer for RobotRenderer {
 
 pub fn renderer() -> Arc<dyn EntityRenderer> {
     Arc::new(RobotRenderer)
+}
+
+// 停站位置由站面确定。按模型保留实例，只有灯光、姿态或附件改变才重写。
+// 分配失败时退回实体渲染，避免机器因模型资源缺失而隐形。
+struct Parked {
+    group: InstanceGroupRef,
+    capacity: usize,
+    instances: Vec<ModelInstance>,
+}
+static GROUPS: LazyLock<Mutex<HashMap<usize, Parked>>> = LazyLock::new(Default::default);
+
+fn update_parked(host: &dyn ClientHost, rows: &[(u32, RobotView)]) {
+    let mut groups = GROUPS.lock().unwrap();
+    let mut batches: HashMap<usize, Vec<ModelInstance>> = HashMap::new();
+    if let Some(level) = host.local_player().and_then(|p| p.level(host)) {
+        for (_, view) in rows.iter().filter(|(_, v)| v.docked) {
+            let key = StationKey {
+                pos: view.dock_pos,
+                side: view.dock_side,
+            };
+            let Some(mut feet) = super::entity::station_center(key) else {
+                continue;
+            };
+            feet[1] -= 0.25;
+            let block = feet.map(|v| v.floor() as i32);
+            let light = |layer| {
+                level
+                    .brightness(host, layer, block)
+                    .unwrap_or(0)
+                    .clamp(0, 15) as u8
+            };
+            let ambient =
+                LightCoords::new(light(LightLayer::Block), light(LightLayer::Sky)).unwrap();
+            let (s, c) = (180. - view.aim_yaw).to_radians().sin_cos();
+            let pose = [c, 0., s, 0., 0., 1., 0., 0., -s, 0., c, 0.];
+            let layers = render_layers(view);
+            let indices = [
+                usize::from(view.board_index),
+                BOARDS.len(),
+                BOARDS.len() + 1,
+            ];
+            for (index, layer) in
+                indices
+                    .into_iter()
+                    .zip([Some(layers.body), layers.red, layers.cyan])
+            {
+                let Some(layer) = layer else { continue };
+                let light = if layer.full_bright {
+                    LightCoords::new(15, 15).unwrap()
+                } else {
+                    ambient
+                };
+                batches.entry(index).or_default().push(ModelInstance::new(
+                    feet,
+                    pose,
+                    0xff000000 | layer.tint,
+                    light,
+                    Overlay::NONE,
+                ));
+            }
+        }
+    }
+    groups.retain(|i, g| {
+        if batches.get(i).is_some_and(|b| b.len() <= g.capacity) {
+            return true;
+        }
+        let _ = g.group.destroy(host);
+        false
+    });
+    let models = MODELS.lock().unwrap();
+    for (index, batch) in batches {
+        let result = (|| {
+            if let std::collections::hash_map::Entry::Vacant(slot) = groups.entry(index) {
+                let model = models.get(index).copied().flatten()?;
+                let capacity = batch.len().next_power_of_two();
+                let group = host
+                    .instance_groups()
+                    .create_group(model, capacity as u32)
+                    .ok()?;
+                slot.insert(Parked {
+                    group,
+                    capacity,
+                    instances: Vec::new(),
+                });
+            }
+            let g = groups.get_mut(&index)?;
+            if g.instances != batch {
+                g.group.write(host, 0, &batch).ok()?;
+                if batch.len() < g.instances.len() {
+                    g.group.set_len(host, batch.len() as u32).ok()?;
+                }
+                g.instances = batch;
+            }
+            Some(())
+        })();
+        if result.is_none() {
+            for (_, g) in groups.drain() {
+                let _ = g.group.destroy(host);
+            }
+            return;
+        }
+    }
+}
+
+pub fn draw(event: &mut SubmitCustomGeometryEvent<'_>) {
+    for group in GROUPS.lock().unwrap().values() {
+        let _ = event.draw.draw_instance_group(group.group);
+    }
 }

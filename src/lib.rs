@@ -529,6 +529,7 @@ impl Hooks for BuildCraft {
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         transport::power::render::draw_straight(event);
         transport::client::batch::draw(event);
+        robotics::render::draw(event);
         transport::plug::render::outline(host, event);
         builders::ghost::custom_geometry(host, event);
     }

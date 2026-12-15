@@ -231,16 +231,19 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
         if !l.is_loaded(&*h, pos) {
             continue;
         }
-        let Some(cap) = l.capability(h, &ITEMS, pos, Some(Direction::ALL[i ^ 1])) else {
+        let Some(cap) = l.capability(h, &STORAGE, pos, Some(Direction::ALL[i ^ 1])) else {
             continue;
         };
-        for slot in 0..cap.size(h).min(54) {
-            let Some(r) = cap.resource(h, slot) else {
-                continue;
-            };
-            if tool(board, &r.as_stack().item().id(&*h))
+        // 一次读取整页可见物品。空桶也只跨一次 WASM 边界，提取仍在宿主事务内。
+        let mut page = StoragePage::new(54).ok()?;
+        if cap.page(h, 0, &mut page).is_err() {
+            continue;
+        }
+        for (r, amount) in page.entries() {
+            if *amount > 0
+                && tool(board, &r.as_stack().item().id(&*h))
                 && h.transaction(|h, tx| {
-                    if cap.extract(h, tx, slot, &r, 1) == 1 {
+                    if cap.extract(h, tx, r, 1) == 1 {
                         Ok(())
                     } else {
                         Err(())

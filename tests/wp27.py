@@ -413,6 +413,8 @@ def perf(g,c,diagnose=False):
         robots=base.robot_list(g)
         c.that('20 台空闲停站',len(robots)==20 and all(r['dock']!='none' for r in robots),len(robots))
         idle=profile()
+        if window==0:
+            g.shot('parked.png')
         if diagnose:
             sections(g,'idle')
             # 同一地点、同一批实体，单独诊断客户端视野对回调计时的影响。
@@ -433,6 +435,8 @@ def perf(g,c,diagnose=False):
         if diagnose:
             sections(g,'busy')
         busy=profile()
+        if window==0:
+            g.shot('flying.png')
         if diagnose:
             g.say(str(dict(busy=busy['hooks'])))
             (OUT/'diagnosis.json').write_text(json.dumps(dict(empty=empty,idle=idle,offscreen=offscreen,busy=busy),indent=2))
