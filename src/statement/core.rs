@@ -425,6 +425,10 @@ pub struct FluidSlotView {
 /// What the trigger and action formulas ask of the world. The host gives it the game; the tests
 /// give it a plain table. Nothing here allocates beyond the snapshots the caller asks for.
 pub trait World {
+    fn pipe_has_item(&mut self, _filter: Option<&StackParam>) -> bool { false }
+    fn pipe_has_fluid(&mut self, _filter: Option<&FluidParam>) -> bool { false }
+    fn pipe_requests_power(&mut self) -> bool { false }
+    fn pipe_limit(&mut self, _kind: &str, _shift: u8) {}
     fn pipe_signals(&self) -> u16 { 0 }
     fn emit_signals(&mut self, _mask: u16) {}
     fn container_is_redstone(&self) -> bool;

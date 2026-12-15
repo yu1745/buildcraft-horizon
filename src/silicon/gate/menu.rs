@@ -49,6 +49,8 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef, v: Variant) -> bool {
     let (level, pos, side) = (p.level(), p.pos(), p.side());
     let mut ctx = Context::new(p);
     signals::register();
+    transport::register();
+    let kind = p.kind();
     let wires = p.fittings().wires;
     let h = p.host();
     let Some(name) = level.dimension().id(h) else {
@@ -69,6 +71,7 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef, v: Variant) -> bool {
     };
     let mut choices = st::available_triggers(&mut world, v.args().0);
     choices.extend(st::available_actions(&mut world, v.args().1));
+    transport::choices(kind, &mut choices);
     signals::choices(&wires, &mut choices);
     let token = {
         let mut o = OPEN.lock().unwrap();
@@ -232,6 +235,7 @@ impl Menu for Panel {
     }
     fn controls(&self, ui: &mut Ui<'_>) {
         signals::register();
+        transport::register();
         let bytes = ui.session();
         if bytes.len() < 18 {
             return;

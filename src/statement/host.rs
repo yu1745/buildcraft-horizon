@@ -138,6 +138,29 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
+    fn pipe_has_item(&mut self, filter: Option<&StackParam>) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        crate::transport::pipe_items(&name, self.container.pos()).is_some_and(|items| {
+            items.iter().any(|(_,item)| filter.is_none_or(|f| f.same_item(&stack_param(self.host, &item.stack))))
+        })
+    }
+    fn pipe_has_fluid(&mut self, filter: Option<&FluidParam>) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        crate::transport::fluid::contains_for_gate(&name, self.container.pos(), filter.map(|f| f.fluid.as_str()))
+    }
+    fn pipe_requests_power(&mut self) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        let now = self.level.game_time(self.host).unwrap_or(0);
+        crate::transport::power::gate_state(&name, self.container.pos(), now).is_some_and(|s| s.2)
+    }
+    fn pipe_limit(&mut self, kind: &str, shift: u8) {
+        let Some(name) = self.level.dimension().id(self.host) else { return };
+        let pos = self.container.pos();
+        let now = self.level.game_time(self.host).unwrap_or(0);
+        if crate::transport::power::gate_state(&name, pos, now).is_some_and(|s| s.0 == kind && s.1 != shift) {
+            crate::transport::power::apply_action_limit(self.host, self.level, pos, shift);
+        }
+    }
     fn pipe_signals(&self) -> u16 { self.container.pipe_signals() }
     fn emit_signals(&mut self, mask: u16) { self.container.emit_signals(mask) }
     fn container_is_redstone(&self) -> bool {

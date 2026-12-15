@@ -1613,3 +1613,14 @@ pub fn data_received(pos: Pos, tag: &Compound) {
         client::received_limit(pos, (*shift).max(0) as u8);
     }
 }
+
+/// 门只读本维度该管的请求和档位，避免重复执行未变化的限流动作。
+pub fn gate_state(name: &str, pos: Pos, now: i64) -> Option<(&'static str, u8, bool)> {
+    let mut server = lock();
+    let pipe = &server.known(name)?.pipes.get(&pos)?.pipe;
+    let requested = match pipe {
+        PowerPipe::Mj(p) => p.get_power_requested(None, now) > 0,
+        PowerPipe::Fe(p) => p.get_power_requested(None, now) > 0,
+    };
+    Some((pipe.params().name, pipe.limit_shift(), requested))
+}

@@ -188,6 +188,77 @@ def circuit(g,c):
         g.toggle()
 
 
+def targets(g,c):
+    import wp11
+    g.new_world("gate-targets")
+    target=(1,TOP,0)
+    def setblock(pos,state):
+        g.raw("setblock",*pos,state)
+        g.wait(4)
+    def gate(pos,trigger):
+        g.bc("gate",*pos,"south",f"0/{trigger}=buildcraft:redstone.output")
+        g.wait(4)
+    def verify(pos,on,label):
+        line=g.bc("gate",*pos,"south")
+        c.that(label, f"lit={int(on)} triggers={int(on)} actions={int(on)}" in line
+               and g.parts(pos)["signal"]==[int(on)*15]*6,line)
+    setblock(P,STONE_PIPE)
+    g.bc("plug",*P,"south",ID)
+    setblock(target,"buildcraftcore:engine[type=wood]")
+    gate(P,"buildcraft:engine.stage.blue@east")
+    verify(P,True,"引擎蓝色阶段")
+    g.command(f"data merge block 1 {TOP} 0 {{Heat:150.0d}}")
+    g.wait(4)
+    verify(P,False,"引擎升温后不再为蓝色")
+    setblock(target,"buildcraftfactory:tank")
+    gate(P,"buildcraft:fluid.empty@east")
+    verify(P,True,"储罐空")
+    g.bc("fluid","put",*target,"water",1000)
+    g.wait(4)
+    verify(P,False,"注水后储罐非空")
+    setblock(target,"buildcraftenergy:mj_dynamo")
+    gate(P,"buildcraft:energyStoredhigh@east")
+    verify(P,False,"发电机低储能")
+    g.bc("mj","set",*target,960000000)
+    g.wait(4)
+    verify(P,True,"发电机高储能")
+    setblock(target,"minecraft:air")
+    gate(P,"buildcraft:pipe_contains_items")
+    verify(P,False,"物品管空")
+    g.bc("inject",*P,"west",8,"minecraft:gold_ingot",500)
+    g.wait(2)
+    verify(P,True,"检测在途物品")
+    fp=(3,TOP,3)
+    setblock(fp,pipes.PIPE+"[kind=stone_fluid]")
+    g.bc("plug",*fp,"south",ID)
+    gate(fp,"buildcraft:pipe_contains_fluids")
+    verify(fp,False,"流体管空")
+    g.bc("fpipe","seed",*fp,"water",1000)
+    g.wait(3)
+    verify(fp,True,"检测流体管中的水")
+    engine=(0,TOP,6)
+    wood=(1,TOP,6)
+    iron=(2,TOP,6)
+    sink=(3,TOP,6)
+    setblock(engine,"buildcraftcore:engine[type=creative,facing=east]")
+    setblock((0,TOP-1,6),"minecraft:redstone_block")
+    setblock(wood,wp11.pipe("wood_power"))
+    setblock(iron,wp11.pipe("iron_power"))
+    g.bc("plug",*iron,"south",ID)
+    setblock(sink,wp11.CONVERTER)
+    wp11.set_converter(g,sink,0)
+    for shift in [6,0]:
+        g.bc("gate",*iron,"south",f"0/buildcraftcore:trigger.true=buildcraft:pipe.power_limit.iron_s{shift}")
+        g.wait(10)
+        before=wp11.engine_line(g,engine)
+        g.wait(100)
+        after=wp11.engine_line(g,engine)
+        value=wp11.probe(g,iron)
+        diff=after["pushed"]-before["pushed"]
+        c.that(f"动力管门动作档位 {shift} 与引擎实际付出",value.get("shift")==shift and before["pushed"]>=0
+               and (diff==0 if shift else diff>0),{"前":before,"后":after,"管":value})
+
+
 def perf(g,c):
     import re
     import statistics
@@ -238,7 +309,7 @@ def perf(g,c):
         c.that(title,statistics.median(values)<=limit,{"窗口":values,"中位数":statistics.median(values),"门槛":limit})
 
 
-PARTS={"basic":basic,"panels":panels,"circuit":circuit,"perf":perf}
+PARTS={"basic":basic,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()

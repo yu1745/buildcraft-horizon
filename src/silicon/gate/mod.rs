@@ -4,6 +4,7 @@ pub use inspect::command;
 mod menu;
 mod program;
 mod signals;
+mod transport;
 use crate::{
     statement::{core as st, host},
     transport::plug::{self, Pipe, Pluggable},
@@ -121,6 +122,7 @@ impl host::Container for Context {
 }
 fn read(v: Variant, data: &Compound) -> Program {
     signals::register();
+    transport::register();
     Program::read(v, &host::from_compound(data))
 }
 impl Pluggable for Gate {
