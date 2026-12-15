@@ -71,6 +71,10 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     item::register(r);
     processor::register(r)?;
     statements::register();
+    for block in ["minecraft:barrel", "minecraft:chest", "minecraft:trapped_chest"] {
+        let key = r.block_key(block);
+        r.block_part(key, entity::ToolSupply);
+    }
     if let Some(robot_item) = item::robot_item_key() {
         r.item_part(robot_item, item::RobotItemPart);
     }

@@ -260,7 +260,7 @@ fn crop(item: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-fn equip(
+pub(super) fn equip(
     dim: &str,
     now: i64,
     h: &mut dyn ServerHost,
@@ -271,9 +271,14 @@ fn equip(
 ) -> Option<ItemStack> {
     let filters =
         super::logistics::signal(dim, now, base, super::logistics::TOOL).unwrap_or_default();
+    let air = h.block_key("minecraft:air");
     for (i, d) in NORMAL.into_iter().enumerate() {
         let pos = offset(base, d);
-        if !l.is_loaded(&*h, pos) {
+        // block_state 对未加载区返回 None。空格与纯管道均不可抽取工具。
+        let Some(state) = l.block_state(&*h, pos) else {
+            continue;
+        };
+        if Some(state.block()) == air || state.block() == crate::transport::block_key() {
             continue;
         }
         let Some(cap) = l.capability(h, &STORAGE, pos, Some(Direction::ALL[i ^ 1])) else {

@@ -681,7 +681,7 @@ struct LiveRobot {
     /// The BCCE keys last seen in the entity's own NBT (`/data merge` writes there).
     nbt_seen: Option<Compound>,
     dirty: bool,
-    // 普通容器没有统一的变更通知，按原取工具的时点唤醒。
+    // 变更通知提前唤醒，静默写槽按原取工具的时点复查。
     parked: u8,
 }
 
@@ -1600,22 +1600,55 @@ pub fn all_parked() -> bool {
     !table.is_empty() && table.values().all(|hot| hot.parked > 0)
 }
 
-/// 待机时没有寻路或预算申请。倒计时到期再检查一次邻接库存，
-/// 其间能力写入、换板、失站等事件会把 parked 清零，恢复普通实体 tick。
+/// 原版容器的正常事务提交只登记唤醒，不在通知里递归抽取。兼顾双箱远半边。
+pub struct ToolSupply;
+#[mod_api::horizon_part]
+impl BlockPart for ToolSupply {
+    fn contents_changed(&self, host: &mut dyn ServerHost, event: &mut ContentsChangedEvent) {
+        let p = [event.pos.x,event.pos.y,event.pos.z];
+        let dim = host.dimension();
+        for r in robots().lock().unwrap().values_mut() {
+            if r.parked > 0 && r.dimension == dim
+                && r.state.current_station.is_some_and(|k| super::ai::distance(k.pos,p)<=2)
+            {
+                r.parked=1;
+            }
+        }
+    }
+}
+
+/// 静默写槽不触发 contents_changed。保持 40 刻的兜底复查，空库存不进 tick_robot。
 pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
     let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
         if hot.parked == 0 || hot.dimension != dimension { return None; }
         hot.parked -= 1;
-        (hot.parked == 0).then_some((hot.entity, hot.state.current_station?))
+        if hot.parked != 0 {return None}
+        Some((hot.entity, hot.state.current_station?, board_by_id(&hot.state.board_id).key))
     }).collect();
-    for (entity, key) in due {
+    if due.is_empty() {return}
+    let Some(now) = level.game_time(&*host) else {return};
+    for (entity, key, board) in due {
         let Some(center) = station_center(key) else { continue };
-        if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) == Some(true) {
-            let _ = tick_robot(host, dimension, entity.id());
-            // 本刻的倒计时遍历已经完成，和在 Pre 中设置预约一样扣除当前刻。
-            if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
-                hot.parked = hot.parked.saturating_sub(1);
-            }
+        if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) != Some(true) {
+            continue;
+        }
+        let now=now as i64;
+        if super::logistics::signal(dimension,now,key.pos,super::logistics::GOTO).is_some() {
+            let _ = tick_robot(host,dimension,entity.id());
+            continue;
+        }
+        if !super::processor::permitted(dimension,entity.id(),now) { continue }
+        // 提取会触发库存通知，调用期间不持有热表锁。
+        let item = super::driver::equip(dimension,now,host,level,key.pos,board,None);
+        let mut table=robots().lock().unwrap();
+        let Some(hot)=table.get_mut(&entity.id()) else {continue};
+        if let Some(item)=item {
+            hot.state.item_in_use=Some(item);
+            hot.dirty=true;
+            drop(table);
+            let _ = tick_robot(host,dimension,entity.id());
+        } else {
+            hot.parked=40;
         }
     }
 }
