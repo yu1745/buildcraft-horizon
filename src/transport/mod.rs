@@ -44,7 +44,7 @@ use crate::util::Pos;
 pub const INVENTORIES: &str = "buildcrafttransport:pipe_connects/items";
 pub const BLOCK: &str = "buildcrafttransport:pipe_holder";
 /// The kinds a pipe can be, as its `kind` property spells them (BCCE's pipe identifiers).
-pub const KINDS: [&str; 46] = [
+pub const KINDS: [&str; 47] = [
     "structure",
     "wood_item", "wood_fluid", "wood_power",
     "stone_item", "stone_fluid", "stone_power",
@@ -60,6 +60,7 @@ pub const KINDS: [&str; 46] = [
     "void_item", "void_fluid",
     "obsidian_item", "lapis_item", "daizuli_item", "emzuli_item", "stripes_item",
     "wood_fe", "stone_fe", "cobblestone_fe", "quartz_fe", "gold_fe", "sandstone_fe",
+    "forestry_propolis",
 ];
 /// The kinds BCCE has no item for (its pipe registry leaves their items unregistered): their
 /// values stay in the block's `kind` property, so no state id ever moves, but nothing places them.
@@ -1378,7 +1379,10 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()
         .filter(|kind| !WITHOUT_BODY.contains(kind))
-        .map(|kind| (r.item_key(&format!("buildcrafttransport:{kind}")), *kind))
+        .map(|kind| match *kind {
+            "forestry_propolis" => (r.item_key("buildcraftcompat:pipe_item_propolis"), *kind),
+            _ => (r.item_key(&format!("buildcrafttransport:{kind}")), *kind),
+        })
         .collect();
     for (key, _) in PIPE_ITEMS.lock().unwrap().clone() {
         r.item_part(key, PipeItem);
@@ -1395,6 +1399,9 @@ pub struct PipeItem;
 
 #[mod_api::horizon_part]
 impl ItemPart for PipeItem {
+    fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        (kind_of(event.stack.item()) == Some("forestry_propolis")).then(|| crate::compat::screen::place(host, event))
+    }
     fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
         struct PipePlaced;
         impl CriterionTest for PipePlaced {
@@ -1481,4 +1488,11 @@ fn enter(level: LevelRef, pos: Pos, stack: ItemStack, side: u8, speed: f32, now:
     let mut item = Item::enter(stack, side, speed, now, uid);
     if let Some(lens) = plug::lens(level, pos, side) { item.colour = lens.paint(None); }
     item
+}
+
+/// 仅查询一根管的在途总数，不复制物品和组件。
+pub fn transit_summary(name: &str, pos: Pos) -> (Option<u8>, u64) {
+    with_known(name, |_, level| {
+        level.net.pipe(pos).map(|p| (p.paint, p.items.iter().map(|i| u64::from(i.stack.count())).sum()))
+    }).flatten().unwrap_or_default()
 }

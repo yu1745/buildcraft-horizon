@@ -2094,3 +2094,10 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
     let _ = host.commands().feedback(Text::literal(&line));
     Flow::Cancel
 }
+
+/// 准星提示只读装配台的当前能量与目标，不经菜单加载库存。
+pub fn table_progress(name: &str, pos: Pos) -> Option<(i64, i64)> {
+    let tables = TABLES.lock().unwrap();
+    let base = &tables.get(name)?.tables.get(&pos)?.base;
+    Some((base.power, base.target))
+}

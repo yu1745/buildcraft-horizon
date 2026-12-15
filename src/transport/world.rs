@@ -22,6 +22,10 @@ impl Sink for World<'_> {
         super::plug::lens(self.level, pos, side)
     }
 
+    fn individual(&self, stack: &ItemStack) -> Option<sim::propolis::Individual> {
+        crate::compat::screen::individual(stack)
+    }
+
     fn insert(&mut self, pos: Pos, side: u8, stack: ItemStack) -> Option<ItemStack> {
         let Some(handler) = self.level.capability(self.host, &ITEMS, pos, Some(Direction::ALL[side as usize])) else {
             return Some(stack);

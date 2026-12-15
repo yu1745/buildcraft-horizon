@@ -12,6 +12,10 @@ export SPIKE_BAKE_OUT="$out/bake"
 rustc=${BC_RUSTC:-+1.99.1}
 mkdir -p "$out"
 
+compat() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/compat.rs" -o "$out/compat-tests"
+    "$out/compat-tests"
+}
 engine() {
     rustc "$rustc" --edition 2024 --test "$root/tests/engine.rs" -o "$out/engine-tests"
     "$out/engine-tests"
@@ -147,7 +151,7 @@ wp18() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18|wp16|guide) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18|wp16|guide|compat) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -179,4 +183,5 @@ else
     wp18
     wp16
     guide
+    compat
 fi

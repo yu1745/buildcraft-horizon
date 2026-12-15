@@ -17,6 +17,7 @@ use crate::util::Pos;
 /// pipe, four presets for an emzuli pipe.
 pub fn filter_count(kind: u8) -> usize {
     match MATERIALS[kind as usize].router {
+        Router::Propolis => 54,
         Router::Diamond => 6 * 9,
         Router::WoodDiamond => 9,
         Router::Emzuli => 4,
@@ -34,6 +35,7 @@ pub fn directional(kind: u8) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub kind: u8,
+    pub rules: [u8; 6],
     /// `currentDir`, -1 for the centre.
     pub dir: i8,
     /// A lapis or daizuli pipe's dye, 0 to 15.
@@ -56,6 +58,7 @@ impl State {
     pub fn new(kind: u8) -> Self {
         Self {
             kind,
+            rules: [0; 6],
             dir: -1,
             colour: 0,
             paint: None,
@@ -101,6 +104,9 @@ fn store_filter(host: &dyn Host, nbt: &mut Compound, key: &str, slot: usize, sta
 /// What the block entity's NBT says of a pipe of `kind`.
 pub fn read(host: &dyn Host, nbt: &Compound, kind: u8) -> State {
     let mut state = State::new(kind);
+    if let Some(Tag::ByteArray(rules)) = nbt.get(&"rules".into()) {
+        state.rules = rules.as_slice().try_into().unwrap_or_default();
+    }
     if directional(kind)
         && let Some(dir) = byte(nbt, "dir").filter(|dir| (-1..=5).contains(dir))
     {
@@ -143,6 +149,7 @@ pub fn read(host: &dyn Host, nbt: &Compound, kind: u8) -> State {
 pub fn from_pipe(pipe: &sim::Pipe<ItemStack>) -> State {
     let kind = pipe.kind;
     let mut state = State::new(kind);
+    state.rules = pipe.rules;
     state.dir = pipe.dir;
     state.colour = pipe.colour;
     state.paint = pipe.paint;
@@ -159,6 +166,7 @@ pub fn from_pipe(pipe: &sim::Pipe<ItemStack>) -> State {
 
 /// Writes `state` into a table pipe.
 pub fn to_pipe(state: &State, pipe: &mut sim::Pipe<ItemStack>) {
+    pipe.rules = state.rules;
     pipe.dir = state.dir;
     pipe.colour = state.colour;
     pipe.paint = state.paint;
@@ -175,6 +183,9 @@ pub fn to_pipe(state: &State, pipe: &mut sim::Pipe<ItemStack>) {
 /// Writes only what the kind uses into the block entity's NBT (`PipeBehaviour.writeToNbt`).
 pub fn write(host: &dyn Host, nbt: &mut Compound, state: &State) {
     let router = MATERIALS[state.kind as usize].router;
+    if router == Router::Propolis {
+        crate::util::put(nbt, "rules", Tag::ByteArray(state.rules.to_vec()));
+    }
     if directional(state.kind) {
         crate::util::put(nbt, "dir", Tag::Byte(state.dir));
     }
@@ -228,7 +239,7 @@ pub fn update_tag(nbt: &Compound, kind: u8) -> Option<Compound> {
     }
     let mut tag = Compound::new();
     crate::util::put(&mut tag, "k", Tag::Byte(kind as i8));
-    for (from, to) in [("dir", "d"), ("colour", "c"), ("col", "pc"), ("mode", "m"), ("current", "cf"), ("slotColours", "sc"), ("active", "a")] {
+    for (from, to) in [("rules", "r"), ("dir", "d"), ("colour", "c"), ("col", "pc"), ("mode", "m"), ("current", "cf"), ("slotColours", "sc"), ("active", "a")] {
         if let Some(value) = nbt.get(&from.into()) {
             tag.insert(to.into(), value.clone());
         }
@@ -247,6 +258,9 @@ pub fn update_tag(nbt: &Compound, kind: u8) -> Option<Compound> {
 pub fn from_tag(host: &dyn Host, tag: &Compound) -> Option<State> {
     let kind = byte(tag, "k")?.max(0) as u8;
     let mut state = State::new(kind);
+    if let Some(Tag::ByteArray(rules)) = tag.get(&"r".into()) {
+        state.rules = rules.as_slice().try_into().unwrap_or_default();
+    }
     if let Some(dir) = byte(tag, "d") {
         state.dir = dir;
     }

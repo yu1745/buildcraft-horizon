@@ -472,6 +472,9 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "pipe_draw" => Ok(transport::client::batch::stats()),
         "pipe_trace" => { transport::profile::start(); Ok("pipe_trace 40".into()) },
         "oiltrace" => crate::worldgen::trace(host, event.command.literals.get(2).map(String::as_str)),
+        "sight" => crate::compat::hud::report(host),
+        "profiledrops" => PROFILING.lock().unwrap().and_then(|h| host.profiler_report(h))
+            .map(|report| report.mod_calls_dropped.to_string()).ok_or_else(|| "no profile".into()),
         "guidetrace" => host.event_trace_start(None, 4096).map(|_| "trace started".into()).map_err(|e| format!("{e:?}")),
         "guidedrain" | "guidepeak" => crate::guide::peak(host, what == "guidepeak"),
         "perf" => match argument("ticks") {
@@ -521,6 +524,16 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "spring" => block_pos(argument("pos")).and_then(|pos| crate::worldgen::spring::info(host,pos)),
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
         "pipe" => match event.command.literals.get(2).map(String::as_str) {
+            Some("unfiltered") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let level = level(host)?;
+                let mut state = transport::debug_state(host, level, pos).ok_or("no pipe there")?;
+                if transport::sim::MATERIALS[state.kind as usize].router != transport::sim::Router::Propolis {
+                    return Err("not an apiarist pipe".into());
+                }
+                state.rules.fill(transport::sim::propolis::ANYTHING);
+                transport::debug_store(host, level, pos, &state).then(|| "open".into()).ok_or_else(|| "write failed".into())
+            })(),
             Some("filter") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
                 let slot = integer(argument("slot"))?;
@@ -1190,6 +1203,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc oiltrace start",
         "bc oiltrace take",
         "bc oiltrace stop",
+        "bc sight",
+        "bc profiledrops",
         "bc guidetrace",
         "bc guidedrain",
         "bc guidepeak",
@@ -1199,6 +1214,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc spring <pos:block_pos>",
         "bc probe <pos:block_pos>",
         "bc pipe <pos:block_pos>",
+        "bc pipe unfiltered <pos:block_pos>",
         "bc pipe filter <pos:block_pos> <slot:integer> <item:item>",
         "bc pipe mode <pos:block_pos> <mode:word>",
         "bc pipe preset <pos:block_pos> <slot:integer>",

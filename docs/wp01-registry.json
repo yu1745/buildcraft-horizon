@@ -76,7 +76,7 @@
    "id": "buildcraftcompat:pipe_item_propolis",
    "owner": "31",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:wrench",
@@ -2464,7 +2464,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:pipes",
-   "now": "不一致（图标 buildcrafttransport:wood_item，条目 48）",
+   "now": "不一致（图标 buildcrafttransport:wood_item，条目 50）",
    "expected": [
     "buildcrafttransport:waterproof",
     "buildcrafttransport:structure",
@@ -2512,7 +2512,8 @@
     "buildcrafttransport:gold_fe",
     "buildcrafttransport:sandstone_fe",
     "buildcrafttransport:diamond_fe",
-    "buildcrafttransport:diamond_wood_fe"
+    "buildcrafttransport:diamond_wood_fe",
+    "buildcraftcompat:pipe_item_propolis"
    ]
   },
   {
@@ -2868,10 +2869,8 @@
     "minecraft:white_stained_glass",
     "minecraft:yellow_stained_glass"
    ],
-   "missing": [
-    "forestry:propolis"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -7544,6 +7543,7 @@
  "extras": {
   "items": [
    "buildcraftcompat:mj_converter",
+   "buildcraftcompat:propolis",
    "buildcraftlib:fluid_canister",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
@@ -7639,7 +7639,8 @@
    "buildcrafttransport:lapis_item",
    "buildcrafttransport:daizuli_item",
    "buildcrafttransport:emzuli_item",
-   "buildcrafttransport:stripes_item"
+   "buildcrafttransport:stripes_item",
+   "buildcraftcompat:forestry_propolis"
   ],
   "port": [
    "buildcrafttransport:structure",
@@ -7687,7 +7688,8 @@
    "buildcrafttransport:cobblestone_fe",
    "buildcrafttransport:quartz_fe",
    "buildcrafttransport:gold_fe",
-   "buildcrafttransport:sandstone_fe"
+   "buildcrafttransport:sandstone_fe",
+   "buildcraftcompat:forestry_propolis"
   ],
   "missing": [],
   "extra": [],
@@ -7720,6 +7722,8 @@
    "buildcraftbuilders:schematic_single",
    "buildcraftbuilders:template",
    "buildcraftcompat:mj_converter",
+   "buildcraftcompat:pipe_item_propolis",
+   "buildcraftcompat:propolis",
    "buildcraftcore:engine_creative",
    "buildcraftcore:engine_redstone",
    "buildcraftcore:fragile_fluid_shard",
@@ -8064,7 +8068,9 @@
      "buildcrafttransport:cobblestone_fe",
      "buildcrafttransport:quartz_fe",
      "buildcrafttransport:gold_fe",
-     "buildcrafttransport:sandstone_fe"
+     "buildcrafttransport:sandstone_fe",
+     "buildcraftcompat:propolis",
+     "buildcraftcompat:pipe_item_propolis"
     ]
    },
    "buildcraftrobotics:boards": {
@@ -8145,6 +8151,8 @@
    "buildcraftbuilders:",
    "buildcraftbuilders:",
    "buildcraftbuilders:",
+   "buildcraftcompat:",
+   "buildcraftcompat:",
    "buildcraftcore:",
    "buildcraftcore:",
    "buildcraftcore:",

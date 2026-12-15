@@ -1,0 +1,584 @@
+[
+  {
+    "selector": "buildcraftbuilders:architect",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.8,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:builder",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2.5,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:filler",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2.5,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:frame",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.2,
+      "sable:volume": 0.125,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:library",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.85,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:marker_construction",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.05,
+      "sable:volume": 0.03,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.03,
+        0.03,
+        0.03
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:quarry",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 4,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:quarry_drill_collision",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.05,
+      "sable:volume": 0.05,
+      "sable:friction": 0.8,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.05,
+        0.05,
+        0.05
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftbuilders:replacer",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2.25,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftcore:engine",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.5,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    "overrides": {
+      "type=wood": {
+        "sable:mass": 0.5
+      },
+      "type=stone": {
+        "sable:mass": 1.5
+      },
+      "type=iron": {
+        "sable:mass": 2
+      },
+      "type=creative": {
+        "sable:mass": 1
+      },
+      "type=fe": {
+        "sable:mass": 1.5
+      }
+    }
+  },
+  {
+    "selector": "buildcraftcore:marker_path",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.05,
+      "sable:volume": 0.03,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.03,
+        0.03,
+        0.03
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftcore:marker_volume",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.05,
+      "sable:volume": 0.03,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.03,
+        0.03,
+        0.03
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftcore:spring",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.5,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftenergy:mj_dynamo",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.5,
+      "sable:volume": 0.75,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:autoworkbench_item",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.85,
+      "sable:volume": 0.8,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:chute",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.3,
+      "sable:volume": 0.35,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.1,
+        0.1,
+        0.1
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftfactory:distiller",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:flood_gate",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1,
+      "sable:volume": 0.75,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:heat_exchange",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:mining_well",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 2,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:pump",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.5,
+      "sable:volume": 0.75,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftfactory:tank",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.5,
+      "sable:volume": 0.5625,
+      "sable:friction": 0.8,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.1302,
+        0.09375,
+        0.1302
+      ]
+    },
+    "overrides": {
+      "bc_physics_mass=0": {
+        "sable:mass": 0.5
+      },
+      "bc_physics_mass=1": {
+        "sable:mass": 0.6
+      },
+      "bc_physics_mass=2": {
+        "sable:mass": 0.7
+      },
+      "bc_physics_mass=3": {
+        "sable:mass": 0.8
+      },
+      "bc_physics_mass=4": {
+        "sable:mass": 0.9
+      },
+      "bc_physics_mass=5": {
+        "sable:mass": 1.0
+      },
+      "bc_physics_mass=6": {
+        "sable:mass": 1.1
+      },
+      "bc_physics_mass=7": {
+        "sable:mass": 1.2
+      },
+      "bc_physics_mass=8": {
+        "sable:mass": 1.3
+      },
+      "bc_physics_mass=9": {
+        "sable:mass": 1.4
+      },
+      "bc_physics_mass=10": {
+        "sable:mass": 1.5
+      },
+      "bc_physics_mass=11": {
+        "sable:mass": 1.6
+      },
+      "bc_physics_mass=12": {
+        "sable:mass": 1.7
+      },
+      "bc_physics_mass=13": {
+        "sable:mass": 1.8
+      },
+      "bc_physics_mass=14": {
+        "sable:mass": 1.9
+      },
+      "bc_physics_mass=15": {
+        "sable:mass": 2.0
+      },
+      "bc_physics_mass=16": {
+        "sable:mass": 2.1
+      },
+      "bc_physics_mass=17": {
+        "sable:mass": 2.2
+      },
+      "bc_physics_mass=18": {
+        "sable:mass": 2.3
+      },
+      "bc_physics_mass=19": {
+        "sable:mass": 2.4
+      },
+      "bc_physics_mass=20": {
+        "sable:mass": 2.5
+      }
+    }
+  },
+  {
+    "selector": "buildcraftfactory:tube",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.15,
+      "sable:volume": 0.25,
+      "sable:friction": 0.8,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.104167,
+        0.041667,
+        0.104167
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftfactory:water_gel",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.9,
+      "sable:volume": 1,
+      "sable:friction": 0.9,
+      "sable:restitution": 0.25,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftrobotics:requester",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftrobotics:robot_processor",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.5,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftrobotics:zone_planner",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:advanced_crafting_table",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.9,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:assembly_table",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.9,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:charging_table",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.9,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:integration_table",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.9,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:laser",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.5,
+      "sable:volume": 0.35,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.09,
+        0.09,
+        0.09
+      ]
+    }
+  },
+  {
+    "selector": "buildcraftsilicon:programming_table",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1.25,
+      "sable:volume": 0.9,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcrafttransport:filtered_buffer",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 1,
+      "sable:volume": 1,
+      "sable:friction": 1,
+      "sable:restitution": 0,
+      "sable:fragile": false
+    }
+  },
+  {
+    "selector": "buildcrafttransport:pipe_holder",
+    "priority": 1100,
+    "properties": {
+      "sable:mass": 0.2,
+      "sable:volume": 0.25,
+      "sable:friction": 0.9,
+      "sable:restitution": 0,
+      "sable:fragile": false,
+      "sable:inertia": [
+        0.075,
+        0.075,
+        0.075
+      ]
+    },
+    "overrides": {
+      "bc_physics_mass=0": {
+        "sable:mass": 0.1
+      },
+      "bc_physics_mass=1": {
+        "sable:mass": 0.15
+      },
+      "bc_physics_mass=2": {
+        "sable:mass": 0.2
+      },
+      "bc_physics_mass=3": {
+        "sable:mass": 0.25
+      },
+      "bc_physics_mass=4": {
+        "sable:mass": 0.3
+      },
+      "bc_physics_mass=5": {
+        "sable:mass": 0.35
+      },
+      "bc_physics_mass=6": {
+        "sable:mass": 0.4
+      },
+      "bc_physics_mass=7": {
+        "sable:mass": 0.45
+      },
+      "bc_physics_mass=8": {
+        "sable:mass": 0.5
+      },
+      "bc_physics_mass=9": {
+        "sable:mass": 0.55
+      },
+      "bc_physics_mass=10": {
+        "sable:mass": 0.6
+      },
+      "bc_physics_mass=11": {
+        "sable:mass": 0.65
+      },
+      "bc_physics_mass=12": {
+        "sable:mass": 0.7
+      },
+      "bc_physics_mass=13": {
+        "sable:mass": 0.75
+      },
+      "bc_physics_mass=14": {
+        "sable:mass": 0.8
+      },
+      "bc_physics_mass=15": {
+        "sable:mass": 0.85
+      },
+      "bc_physics_mass=16": {
+        "sable:mass": 0.9
+      },
+      "bc_physics_mass=17": {
+        "sable:mass": 0.95
+      },
+      "bc_physics_mass=18": {
+        "sable:mass": 1.0
+      },
+      "bc_physics_mass=19": {
+        "sable:mass": 1.05
+      },
+      "bc_physics_mass=20": {
+        "sable:mass": 1.1
+      }
+    }
+  }
+]

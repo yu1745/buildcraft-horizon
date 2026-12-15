@@ -452,6 +452,8 @@ pub struct Pipe<F: Fluid> {
     pub send_pending: bool,
     /// Whether the block state's light is already on, so only a change writes it.
     pub lit: bool,
+    /// 仅用于提示，按游戏刻取模，睡眠期间的旧样本自动失效。
+    pub moved: [(i64, u32); 10],
 }
 
 impl<F: Fluid> Pipe<F> {
@@ -481,6 +483,7 @@ impl<F: Fluid> Pipe<F> {
             force_send: true,
             send_pending: false,
             lit: false,
+            moved: [(0, 0); 10],
         }
     }
 

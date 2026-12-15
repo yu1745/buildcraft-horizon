@@ -51,7 +51,7 @@ pub static FILTERED_MENU: Filtered = Filtered;
 
 /// The pipe's state as the client last got it, and the position the menu names: the session is
 /// the pipe's id byte followed by its three coordinates.
-fn client_pipe(ui: &Ui<'_>) -> Option<(Pos, std::sync::Arc<State>)> {
+pub(crate) fn client_pipe(ui: &Ui<'_>) -> Option<(Pos, std::sync::Arc<State>)> {
     let session = ui.session();
     if session.len() < 13 {
         return None;
@@ -365,6 +365,11 @@ pub struct ScreenPart {
 #[mod_api::horizon_part]
 impl MenuPart for ScreenPart {
     fn menu_screen(&self, _: &dyn ClientHost, event: &mut MenuScreenEvent<'_>) -> Option<Screen> {
+        if event.menu == crate::compat::screen::MENU {
+            let mut screen = crate::gui::screen(self.menu);
+            screen.inventory_x = 26.;
+            return Some(screen);
+        }
         (event.menu == self.menu.name()).then(|| crate::gui::screen(self.menu))
     }
 }
@@ -415,6 +420,7 @@ static ORIGINS: LazyLock<Mutex<Vec<(&'static str, [f32; 2])>>> = LazyLock::new(|
 
 fn menu_for(id: &str) -> Option<&'static dyn Menu> {
     match id {
+        crate::compat::screen::MENU => Some(&crate::compat::screen::PANEL),
         DIAMOND => Some(&DIAMOND_MENU),
         DIAMOND_WOOD => Some(&WOOD_MENU),
         EMZULI => Some(&EMZULI_MENU),
@@ -588,6 +594,7 @@ pub fn click_sent(_: &dyn ClientHost, event: &mut ContainerClickSentEvent<'_>) {
 
 /// No screen is open any more: the game gave the cursor stack back to the inventory.
 pub fn reset_cursor() {
+    crate::compat::screen::reset();
     *CURSOR.lock().unwrap() = None;
 }
 
@@ -600,7 +607,8 @@ pub fn screen_press(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32)
     }
     let Some(origin) = origin_of(id.name()) else { return false };
     let at = [screen.mouse[0] - origin[0], screen.mouse[1] - origin[1]];
-    let Some(encoded) = frame::click(host, at, button == 1, id) else { return false };
+    let local = (id.name() == crate::compat::screen::MENU).then(|| crate::compat::screen::click(at, button)).flatten();
+    let Some(encoded) = local.or_else(|| frame::click(host, at, button == 1, id)) else { return false };
     if encoded == 0 {
         return true;
     }
@@ -645,12 +653,16 @@ pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuP
     if state_block.block() != super::block_key() { return; }
     let kind = sim::material(super::kind_of_state(&*host, state_block));
     let wanted = match sim::MATERIALS[kind as usize].router {
+        sim::Router::Propolis => crate::compat::screen::MENU,
         sim::Router::Diamond => DIAMOND,
         sim::Router::WoodDiamond => DIAMOND_WOOD,
         sim::Router::Emzuli => EMZULI,
         _ => return,
     };
     let opened = OPENED.lock().unwrap().iter().find(|open| open.player == player.uuid()).map(|open| (open.menu, open.pos));
+    if wanted == crate::compat::screen::MENU && !player.entity().eye_position(&*host).is_some_and(|eye| {
+        eye.into_iter().zip(pos).map(|(a,b)| (a - f64::from(b) - 0.5).powi(2)).sum::<f64>() <= 64.
+    }) { return; }
     if opened != Some((wanted, pos)) {
         return;
     }
@@ -725,6 +737,16 @@ fn apply(host: &mut dyn ServerHost, player: u128, kind: u8, current: &mut State,
     let router = sim::MATERIALS[kind as usize].router;
     let mut changed = false;
     match router {
+        sim::Router::Propolis => {
+            if let Some(slot) = id.0.checked_sub(0x500).filter(|n| *n < 54 && *n % 9 < 6) {
+                changed = ghost_press(host, player, carried, &mut current.filters[slot as usize], click, crate::gui::ghost::Count::One);
+            } else if let Some(choice) = id.0.checked_sub(0x540).filter(|n| *n < 6 * sim::propolis::RULE_COUNT) {
+                let rule = &mut current.rules[(choice / sim::propolis::RULE_COUNT) as usize];
+                let next = (choice % sim::propolis::RULE_COUNT) as u8;
+                changed = next != *rule;
+                *rule = next;
+            }
+        }
         sim::Router::Diamond => {
             if let Some(slot) = id.0.checked_sub(DIAMOND_FIRST).filter(|slot| *slot < 54) {
                 let mut filters = current.filters.clone();
@@ -815,6 +837,7 @@ fn advance_state_filter(state: &mut State) {
 /// Registers the three pipe menus: one `MenuPart` each, so a menu opened without a block finds
 /// its panel.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    r.menu_part(crate::compat::screen::MENU, ScreenPart::new(&crate::compat::screen::PANEL));
     r.menu_part(DIAMOND, ScreenPart { menu: &DIAMOND_MENU });
     r.menu_part(DIAMOND_WOOD, ScreenPart { menu: &WOOD_MENU });
     r.menu_part(EMZULI, ScreenPart { menu: &EMZULI_MENU });
