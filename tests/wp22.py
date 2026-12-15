@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WP22 采石场实机验收。只通过 bc103 执行。"""
 import argparse,json,re,statistics,traceback
-from pathlib import Path
+from wp19 import area_of
 import wp21 as base
 E=base.EVIDENCE=base.ROOT/'evidence/wp22'
 Y=base.TOP
@@ -10,6 +10,12 @@ F='buildcraftbuilders:frame'
 AT=(0,Y,-1)
 BOX=(-1,Y,-1)
 ENGINE=(1,Y,-1)
+
+class Game(base.Game):
+    def raw(self,*words,timeout=90):
+        if words[0]!='quit' and self.stopped_groups():
+            raise RuntimeError('模组停组')
+        return super().raw(*words,timeout=timeout)
 
 def world(g,tag):
     name=g.new_world('wp22-'+tag)
@@ -31,7 +37,8 @@ def mark(g,c,width=8,depth=8):
         g.click()
         g.wait(5)
     line=g.bc('marker',*b)
-    c.that('体积标记连接',str(list(d)).replace(' ','') in line.replace(' ','') and '0,'+str(Y)+',0' in line.replace(' ',''),line)
+    area=area_of(line)
+    c.that('体积标记连接',area is not None and area[:2]==(list(a),list(d)) and sorted(area[2])==sorted(map(list,(a,b,d))),line)
 
 def machine(g,c,enchant=None):
     g.stand(.5,Y,-3.5)
@@ -70,12 +77,12 @@ def probe(g,c):
     for _ in range(50):
         g.wait(10)
         slots=g.slots(BOX)
-        if 'minecraft:diamond' in str(slots):break
+        if any(v and v['item']=='minecraft:diamond' for v in slots):break
     g.shot('probe.png')
     n=data(g)
     c.that('完成远角框架',g.block(7,Y+4,7).startswith(F),n)
     c.that('钻头挖掉第一层钻石矿',air(g,(3,Y-1,4)),n)
-    c.that('相邻箱子收到钻石','minecraft:diamond' in str(slots),slots)
+    c.that('相邻箱子收到钻石',counts(g).get('minecraft:diamond')==1,slots)
 
 
 def state(g,pos=AT):
@@ -375,19 +382,21 @@ def main():
     E.mkdir(exist_ok=True,parents=True)
     (E/'client.log').unlink(missing_ok=True)
     with (E/'run.log').open('w') as log:
-        game=base.Game(args.task,log)
+        game=Game(args.task,log)
         checks=base.Checks(game)
         try:
             game.start()
+            checks.that('客户端启动',game.running())
             for part in args.only.split(','):
                 game.say('开始 '+part)
                 try:
                     PARTS[part](game,checks)
-                except (AssertionError,base.ControlError,KeyError,ValueError) as err:
+                except (AssertionError,base.ControlError,KeyError,ValueError,SystemExit) as err:
                     game.say(traceback.format_exc())
                     checks.that(part+' 异常',False,str(err))
                     if game.in_world(): game.shot('fail-'+part+'.png')
                 if game.stopped_groups(): raise RuntimeError('模组停组')
+            game.delete_worlds()
         finally:
             game.quit()
             game.stop()
