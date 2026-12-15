@@ -8,6 +8,7 @@ pub fn command(
     side: &str,
     config: Option<&str>,
 ) -> Result<String, String> {
+    signals::register();
     let side = util::direction(side).ok_or("面无效")?;
     let name = level.dimension().id(h).ok_or("维度无效")?;
     let mut f = plug::fittings(&name, pos).ok_or("没有管道")?;

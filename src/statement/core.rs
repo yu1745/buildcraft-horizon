@@ -256,6 +256,7 @@ impl Parameter {
     pub fn sprite(&self) -> Option<String> {
         match self {
             Self::GateSideOnly(specific) => specific.then(|| "buildcraftcore:gui/triggers/redstone_gate_side_only".to_owned()),
+            Self::Custom { kind, .. } if parameter_sprite(kind).is_some() => parameter_sprite(kind)?(self),
             Self::Custom { .. } => None,
             _ => None,
         }
@@ -424,6 +425,8 @@ pub struct FluidSlotView {
 /// What the trigger and action formulas ask of the world. The host gives it the game; the tests
 /// give it a plain table. Nothing here allocates beyond the snapshots the caller asks for.
 pub trait World {
+    fn pipe_signals(&self) -> u16 { 0 }
+    fn emit_signals(&mut self, _mask: u16) {}
     fn container_is_redstone(&self) -> bool;
     fn container_side(&self) -> Option<u8>;
     fn redstone_input(&mut self, side: Option<u8>) -> i32;
@@ -1920,4 +1923,15 @@ pub fn available_actions(world: &mut dyn World, max_params: usize) -> Vec<Wrappe
     out.sort_by(compare_wrappers);
     out.dedup();
     out
+}
+
+// 自定义参数图标按需注册，保持已有 ParameterType 的构造方式。
+type SpriteFn = fn(&Parameter) -> Option<String>;
+static PARAM_SPRITES: LazyLock<Mutex<BTreeMap<&'static str, SpriteFn>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+pub fn register_parameter_sprite(kind: &'static str, sprite: SpriteFn) {
+    PARAM_SPRITES.lock().unwrap().insert(kind, sprite);
+}
+fn parameter_sprite(kind: &str) -> Option<SpriteFn> {
+    PARAM_SPRITES.lock().unwrap().get(kind).copied()
 }

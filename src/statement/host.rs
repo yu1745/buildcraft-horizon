@@ -21,6 +21,8 @@ use crate::util::{self, Pos};
 
 /// What a container (a gate, a machine, the debug statement block) gives the statements on it.
 pub trait Container {
+    fn pipe_signals(&self) -> u16 { 0 }
+    fn emit_signals(&mut self, _mask: u16) {}
     fn pos(&self) -> Pos;
     /// The block a statement on this container reaches: its own position unless a debug gate
     /// pretends to stand beside a real one.
@@ -136,6 +138,8 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
+    fn pipe_signals(&self) -> u16 { self.container.pipe_signals() }
+    fn emit_signals(&mut self, mask: u16) { self.container.emit_signals(mask) }
     fn container_is_redstone(&self) -> bool {
         self.container.is_redstone()
     }

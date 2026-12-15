@@ -85,3 +85,5 @@ for code,table in tables.items():
     table.setdefault('item.buildcraftsilicon.plug.gate',lang[code].get('item.buildcraftsilicon.plug.gate', '门' if code=='zh_cn' else 'Gate'))
     write(Path('assets/buildcraft/lang',code+'.json'),table)
 write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items+chips})
+for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob('trigger_pipesignal_*.png')):
+    copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)

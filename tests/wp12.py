@@ -146,6 +146,48 @@ def panels(g,c):
         g.bc("plug",*P,"south","none")
 
 
+def circuit(g,c):
+    g.new_world("gate-wires")
+    g.stand(0.5,TOP,2.5)
+    b=(1,TOP,1)
+    lamp=(2,TOP,1)
+    path=[P,(1,TOP,0),b]
+    for pos in path:
+        g.raw("setblock",*pos,STONE_PIPE)
+    g.raw("setblock",*lamp,"minecraft:redstone_lamp")
+    g.raw("setblock",*LEVER,"minecraft:lever[face=floor,facing=north,powered=false]")
+    g.wait(8)
+    g.bc("plug",*P,"south",ID)
+    g.bc("plug",*b,"up",ID+"/iron_and_no_modifier")
+    # 折线先向东再向南，转角在中间管的西南角。
+    for pos,corner in zip(path,[7,3,2]):
+        g.bc("wire",*pos,corner,"red")
+    g.bc("gate",*P,"south","0/buildcraft:redstone.input.active=buildcraft:pipe.wire.output.red")
+    g.bc("gate",*b,"up","0/buildcraft:pipe.wire.input.red.active=buildcraft:redstone.output")
+    g.wait(8)
+    for on in (True,False):
+        g.toggle()
+        states=[g.parts(pos) for pos in path]
+        c.that("转角管线传递拉杆状态 "+str(on),
+               ("powered="+str(on).lower()) in g.block(*LEVER)
+               and all(bool(s["powered"])==on for s in states)
+               and states[-1]["signal"]==[15*on]*6
+               and ("lit="+str(on).lower()) in g.block(*lamp),states)
+        g.shot(f"circuit-{on}.png")
+    for logic in ("and","or"):
+        g.bc("plug",*b,"up","none")
+        g.bc("plug",*b,"up",ID+"/iron_"+logic+"_no_modifier")
+        g.bc("gate",*b,"up","1/buildcraft:pipe.wire.input.red.active=buildcraft:redstone.output;buildcraftcore:trigger.true=-")
+        g.wait(8)
+        detail=g.bc("gate",*b,"up")
+        c.that(logic+" 两条件只满足第二个", "links=1" in detail and "triggers=2 " in detail
+               and ("lit=true" if logic=="or" else "lit=false") in g.block(*lamp),detail)
+        g.toggle()
+        c.that(logic+" 两条件都满足","lit=true" in g.block(*lamp)
+               and "triggers=3 " in g.bc("gate",*b,"up"),g.parts(b))
+        g.toggle()
+
+
 def perf(g,c):
     import re
     import statistics
@@ -196,7 +238,7 @@ def perf(g,c):
         c.that(title,statistics.median(values)<=limit,{"窗口":values,"中位数":statistics.median(values),"门槛":limit})
 
 
-PARTS={"basic":basic,"panels":panels,"perf":perf}
+PARTS={"basic":basic,"panels":panels,"circuit":circuit,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()

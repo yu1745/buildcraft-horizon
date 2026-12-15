@@ -3,6 +3,7 @@ mod inspect;
 pub use inspect::command;
 mod menu;
 mod program;
+mod signals;
 use crate::{
     statement::{core as st, host},
     transport::plug::{self, Pipe, Pluggable},
@@ -49,6 +50,8 @@ struct Context {
     pos: Pos,
     side: u8,
     out: [u8; 6],
+    powered: u16,
+    broadcast: u16,
 }
 impl Context {
     fn new(pipe: &Pipe<'_>) -> Self {
@@ -57,10 +60,29 @@ impl Context {
             pos: pipe.pos(),
             side: pipe.side() as u8,
             out: [0; 6],
+            powered: pipe
+                .fittings()
+                .wires
+                .iter()
+                .enumerate()
+                .fold(0, |mask, (i, &c)| {
+                    if pipe.wire_powered(i) {
+                        mask | 1 << (c - 1)
+                    } else {
+                        mask
+                    }
+                }),
+            broadcast: 0,
         }
     }
 }
 impl host::Container for Context {
+    fn pipe_signals(&self) -> u16 {
+        self.powered
+    }
+    fn emit_signals(&mut self, mask: u16) {
+        self.broadcast |= mask
+    }
     fn pos(&self) -> Pos {
         self.pos
     }
@@ -98,6 +120,7 @@ impl host::Container for Context {
     }
 }
 fn read(v: Variant, data: &Compound) -> Program {
+    signals::register();
     Program::read(v, &host::from_compound(data))
 }
 impl Pluggable for Gate {
@@ -141,8 +164,12 @@ impl Pluggable for Gate {
     fn activate(&self, p: &mut Pipe<'_>, _: &mut Compound, player: PlayerRef) -> bool {
         menu::open(p, player, self.variant)
     }
+    fn removed(&self, p: &mut Pipe<'_>, _: &Compound) {
+        publish(p, 0)
+    }
     fn tick(&self, p: &mut Pipe<'_>, data: &mut Compound) {
         if data.is_empty() {
+            publish(p, 0);
             return;
         }
         let mut ctx = Context::new(p);
@@ -158,6 +185,7 @@ impl Pluggable for Gate {
             &program.links,
             self.variant.and(),
         );
+        publish(p, ctx.broadcast);
         for (s, v) in ctx.out.into_iter().enumerate() {
             if v > p.redstone_output(s) {
                 p.set_redstone_output(Some(s), v)
@@ -202,4 +230,15 @@ pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
     *event.use_item = TriState::False;
     *event.cancellation_result = InteractionResult::Success;
     true
+}
+
+fn publish(p: &mut Pipe<'_>, mask: u16) {
+    let side = p.side();
+    let previous = (p.fittings().outputs >> (side * 16)) as u16;
+    let mut changed = previous ^ mask;
+    while changed != 0 {
+        let bit = changed.trailing_zeros() as u8;
+        changed &= changed - 1;
+        p.set_wire_output(side, bit + 1, mask & (1 << bit) != 0);
+    }
 }

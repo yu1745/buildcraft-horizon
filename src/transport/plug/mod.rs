@@ -700,7 +700,7 @@ fn forget(level: &mut Level, pos: Pos) {
 fn track(level: &mut Level, pos: Pos, held_wire: bool) {
     let Some(fittings) = level.pipes.get(&pos) else { return };
     // 最后一扇门拆下或清空后，仍需一次清零和邻居通知。
-    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking() || fittings.redstone != [0; 6] && level.tickers.contains(&pos), fittings.watching());
+    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking() || (fittings.redstone != [0; 6] || fittings.outputs != 0) && level.tickers.contains(&pos), fittings.watching());
     if wire != held_wire {
         if wire {
             level.seeds.insert(pos);

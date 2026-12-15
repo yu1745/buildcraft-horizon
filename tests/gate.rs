@@ -116,3 +116,6 @@ fn geometry() {
         assert_eq!(cells.len(), v.slots() * (3 + t + a));
     }
 }
+
+#[path="../src/silicon/gate/signals.rs"]
+mod signals;
