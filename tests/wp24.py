@@ -604,6 +604,12 @@ def basic(game, checks):
     game.set(chest, "minecraft:chest")
     game.set(laser, "buildcraftsilicon:laser[facing=east]")
     game.wait(3)
+    for pos, kind in ((laser, "laser"), (table, "assembly table")):
+        for operation in ("offer", "txn"):
+            reply = game.command(f"bc mj {operation} {pos[0]} {pos[1]} {pos[2]} up 1234567")[0]
+            checks.that(f"basic: {operation} reports acceptance and rolls back the {kind}",
+                        "accepted=1234567 before=0 after=0" in reply and mj_line(game, pos)[0] == 0,
+                        reply)
     before_laser = mj_line(game, laser)
     pushed = push(game, laser, "up", 1_024_000_000)
     after_push = mj_line(game, laser)
@@ -622,7 +628,7 @@ def basic(game, checks):
                 after_table == (0, 0), after_table)
     checks.that("basic: the lens is delivered to the chest",
                 ("buildcraftsilicon:plug/lens", 1) in stack_ids(chest_slots), chest_slots)
-    checks.that("basic: the redstone input slot is empty", not stack_ids(table_slots), table_slots)
+    checks.that("basic: the glass input slot is empty", not stack_ids(table_slots), table_slots)
     return world
 
 

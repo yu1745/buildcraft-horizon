@@ -261,7 +261,8 @@ type TableLevels = BTreeMap<String, TableLevel>;
 
 static LASERS: LazyLock<Mutex<LaserLevels>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static TABLES: LazyLock<Mutex<TableLevels>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-static LEVELS: LazyLock<Mutex<BTreeMap<String, LevelRef>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+type Receipts = BTreeMap<String, BTreeMap<Pos, i64>>;
+static RECEIPTS: LazyLock<Mutex<Receipts>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static PENDING_TABLES: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static TABLE_SAVING: AtomicBool = AtomicBool::new(false);
@@ -721,10 +722,71 @@ fn mark_table_inventory(name: &str, pos: Pos) {
     PENDING_TABLES.lock().unwrap().entry(name.to_owned()).or_default().insert(pos);
 }
 
+fn pending_mj(host: &dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> i64 {
+    let Some(before) = RECEIPTS.lock().unwrap().get(name).and_then(|map| map.get(&pos)).copied() else {
+        return 0;
+    };
+    host.block_entity(level, pos)
+        .and_then(|entity| entity.data(host))
+        .map_or(0, |nbt| util::long(&nbt, "mj_received").wrapping_sub(before).max(0))
+}
+
+fn deposit(host: &mut dyn ServerHost, at: &BlockSide, current: i64, accepted: i64, laser: bool) -> i64 {
+    if accepted <= 0 {
+        return 0;
+    }
+    let Some(name) = at.level.dimension().id(host) else { return 0 };
+    let Some(entity) = host.block_entity(at.level, at.pos) else { return 0 };
+    let Some(nbt) = entity.data(host) else { return 0 };
+    let before = util::long(&nbt, "mj_received");
+    let mut data = Compound::new();
+    util::put(&mut data, "mj_received", Tag::Long(before.wrapping_add(accepted)));
+    if laser {
+        let battery = Compound::from([("stored".into(), Tag::Long(current + accepted))]);
+        util::put(&mut data, "battery", Tag::Compound(battery));
+    } else {
+        util::put(&mut data, "power", Tag::Long(current + accepted));
+    }
+    TABLE_SAVING.store(true, Ordering::Relaxed);
+    let written = entity.merge_data(host, data);
+    TABLE_SAVING.store(false, Ordering::Relaxed);
+    if !matches!(written, Ok(true)) {
+        return 0;
+    }
+    RECEIPTS.lock().unwrap().entry(name).or_default().entry(at.pos).or_insert(before);
+    accepted
+}
+
+fn settle_mj(host: &dyn ServerHost, level: LevelRef, name: &str) {
+    let Some(pending) = RECEIPTS.lock().unwrap().remove(name) else { return };
+    for (pos, before) in pending {
+        let Some(nbt) = host.block_entity(level, pos).and_then(|entity| entity.data(host)) else { continue };
+        let accepted = util::long(&nbt, "mj_received").wrapping_sub(before);
+        if accepted <= 0 {
+            continue;
+        }
+        if let Some(runtime) = LASERS.lock().unwrap().get_mut(name).and_then(|map| map.get_mut(&pos)) {
+            if runtime.battery == 0 && runtime.target.is_none() {
+                runtime.last_scan_time = i64::MIN;
+                runtime.level_has_updated = true;
+            }
+            runtime.battery = battery_from_nbt(&nbt).clamp(0, laser::BATTERY_CAPACITY);
+            runtime.last_saved_battery = runtime.battery;
+        } else if let Some(tables) = TABLES.lock().unwrap().get_mut(name)
+            && let Some(runtime) = tables.tables.get_mut(&pos)
+        {
+            runtime.base.power = util::long(&nbt, "power");
+            runtime.base.average.push(accepted);
+            runtime.menu_force = true;
+            tables.active.insert(pos);
+        }
+    }
+}
+
 fn laser_battery_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> i64 {
     let Some(name) = level.dimension().id(host) else { return 0 };
     if let Some(battery) = LASERS.lock().unwrap().get(&name).and_then(|map| map.get(&pos)).map(|runtime| runtime.battery) {
-        return battery;
+        return battery + pending_mj(host, level, &name, pos);
     }
     host.block_entity(level, pos)
         .and_then(|entity| entity.data(host))
@@ -741,7 +803,7 @@ fn table_energy_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Opti
         .and_then(|level| level.tables.get(&pos))
         .map(|runtime| (runtime.base.power, runtime.base.capacity()))
     {
-        return Some((power, capacity));
+        return Some((power + pending_mj(host, level, &name, pos), capacity));
     }
     let runtime = ensure_table(host, level, pos)?;
     Some((runtime.base.power, runtime.base.capacity()))
@@ -872,7 +934,7 @@ fn save_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mu
     }
 }
 
-fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime: &mut LaserRuntime, now: i64) -> bool {
+fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, runtime: &mut LaserRuntime, now: i64) -> bool {
     let Some(laser_key) = LASER_KEY.get().copied().or_else(|| host.block_key(LASER_BLOCK)) else { return false };
     if runtime.last_scan_time == i64::MIN || runtime.level_has_updated {
         let Some(state) = level.block_state(&*host, pos) else { return false };
@@ -944,14 +1006,7 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime:
         );
         let offered = runtime.battery.min(max);
         if offered > 0 {
-            let accepted = host
-                .transaction(|host, tx| {
-                    let Some(port) = level.capability(host, &energy::MJ, target, Some(Direction::ALL[side])) else {
-                        return Ok::<i64, ()>(0);
-                    };
-                    Ok::<i64, ()>(port.insert(host, tx, offered).clamp(0, offered))
-                })
-                .unwrap_or(0);
+            let accepted = receive_beam(name, target, offered);
             runtime.battery -= accepted;
             transferred = accepted;
             runtime.average.push(transferred);
@@ -992,7 +1047,7 @@ fn tick_lasers(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let Some(taken) = LASERS.lock().unwrap().remove(name) else { return };
     let mut alive = BTreeMap::new();
     for (pos, mut runtime) in taken {
-        if tick_one_laser(host, level, pos, &mut runtime, now) {
+        if tick_one_laser(host, level, name, pos, &mut runtime, now) {
             alive.insert(pos, runtime);
         }
     }
@@ -1452,22 +1507,8 @@ impl MjHandler for LaserPort {
                 .entry(self.at.pos)
                 .or_insert(runtime);
         }
-        let mut map = LASERS.lock().unwrap();
-        let Some(runtime) = map.get_mut(&name).and_then(|levels| levels.get_mut(&self.at.pos)) else {
-            return 0;
-        };
-        let room = (laser::BATTERY_CAPACITY - runtime.battery).max(0);
-        let accepted = micro.max(0).min(room);
-        let was_idle = runtime.battery <= 0
-            && runtime.target.is_none()
-            && !runtime.level_has_updated
-            && runtime.average.is_zero();
-        runtime.battery += accepted;
-        if accepted > 0 && was_idle {
-            runtime.last_scan_time = i64::MIN;
-            runtime.level_has_updated = true;
-        }
-        accepted
+        let current = self.amount(host);
+        deposit(host, &self.at, current, micro.min(laser::BATTERY_CAPACITY - current), true)
     }
 
     fn can_insert(&self) -> bool {
@@ -1477,6 +1518,19 @@ impl MjHandler for LaserPort {
 
 pub struct TablePort {
     at: BlockSide,
+}
+
+fn receive_beam(name: &str, pos: Pos, offered: i64) -> i64 {
+    let mut map = TABLES.lock().unwrap();
+    let Some(level) = map.get_mut(name) else { return 0 };
+    let Some(runtime) = level.tables.get_mut(&pos) else { return 0 };
+    let accepted = runtime.base.receive(offered);
+    if accepted > 0 {
+        runtime.nbt_power_dirty = true;
+        runtime.menu_force = true;
+        level.active.insert(pos);
+    }
+    accepted
 }
 
 impl MjHandler for TablePort {
@@ -1489,34 +1543,8 @@ impl MjHandler for TablePort {
     }
 
     fn insert(&self, host: &mut dyn ServerHost, _: &Transaction, micro: i64) -> i64 {
-        let Some(name) = self.at.level.dimension().id(host) else { return 0 };
-        let known = {
-            let map = TABLES.lock().unwrap();
-            map.get(&name)
-                .and_then(|level| level.tables.get(&self.at.pos))
-                .map(|runtime| runtime.base.target)
-        };
-        if known.is_none() && ensure_table(host, self.at.level, self.at.pos).is_none() {
-            return 0;
-        }
-        let mut map = TABLES.lock().unwrap();
-        let Some(level) = map.get_mut(&name) else { return 0 };
-        let accepted = {
-            let Some(runtime) = level.tables.get_mut(&self.at.pos) else { return 0 };
-            if runtime.base.target <= 0 {
-                return 0;
-            }
-            let accepted = runtime.base.receive(micro);
-            if accepted > 0 {
-                runtime.nbt_power_dirty = true;
-                runtime.menu_force = true;
-            }
-            accepted
-        };
-        if accepted > 0 {
-            level.active.insert(self.at.pos);
-        }
-        accepted
+        let Some((current, capacity)) = table_energy_at(host, self.at.level, self.at.pos) else { return 0 };
+        deposit(host, &self.at, current, micro.min(capacity - current), false)
     }
 
     fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: i64) -> i64 {
@@ -1802,12 +1830,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
 }
 
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    {
-        let mut levels = LEVELS.lock().unwrap();
-        if levels.get(name).copied() != Some(level) {
-            levels.insert(name.to_owned(), level);
-        }
-    }
+    settle_mj(host, level, name);
     let pending: Vec<Pos> = {
         let mut set = PENDING_CHANGES.lock().unwrap();
         let mine: Vec<Pos> = set.iter().filter(|(level_name, _)| level_name == name).map(|(_, pos)| *pos).collect();
@@ -1833,6 +1856,16 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
 }
 
 pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
+    if old.block() != new.block() {
+        if let Some(pending) = RECEIPTS.lock().unwrap().get_mut(name) {
+            pending.remove(&pos);
+        }
+        if Some(&old.block()) == LASER_KEY.get()
+            && let Some(lasers) = LASERS.lock().unwrap().get_mut(name)
+        {
+            lasers.remove(&pos);
+        }
+    }
     if let Some(table) = TABLE_KEY.get().copied()
         && old.block() == table
         && new.block() != table
@@ -1849,6 +1882,9 @@ pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
 }
 
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
+    if let Some(pending) = RECEIPTS.lock().unwrap().get_mut(name) {
+        pending.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
+    }
     if let Some(lasers) = LASERS.lock().unwrap().get_mut(name) {
         lasers.retain(|pos, _| !(pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1]));
     }
@@ -1865,20 +1901,28 @@ pub fn level_unloaded(name: &str) {
     LASERS.lock().unwrap().remove(name);
     TABLES.lock().unwrap().remove(name);
     PENDING_TABLES.lock().unwrap().remove(name);
-    LEVELS.lock().unwrap().remove(name);
+    RECEIPTS.lock().unwrap().remove(name);
+    PENDING_CHANGES.lock().unwrap().retain(|(dimension, _)| dimension != name);
 }
 
 pub fn server_stopped() {
     LASERS.lock().unwrap().clear();
     TABLES.lock().unwrap().clear();
     PENDING_TABLES.lock().unwrap().clear();
-    LEVELS.lock().unwrap().clear();
+    RECEIPTS.lock().unwrap().clear();
+    PENDING_CHANGES.lock().unwrap().clear();
     *RECIPES.lock().unwrap() = None;
 }
 
 /// The server is about to stop: flush every loaded table's power and recipe states into its
 /// block entity before the world's last save.
 pub fn save_all(host: &mut dyn ServerHost) {
+    let pending: Vec<_> = RECEIPTS.lock().unwrap().keys().cloned().collect();
+    for name in pending {
+        if let Some(level) = host.level(&name) {
+            settle_mj(host, level, &name);
+        }
+    }
     let names: Vec<String> = TABLES.lock().unwrap().keys().cloned().collect();
     for name in names {
         let Some(level) = host.level(&name) else { continue };
