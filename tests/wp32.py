@@ -392,7 +392,13 @@ class Strict:
 def window(g, ticks):
     assert g.bc('perf', ticks) == f'profiling {ticks} ticks'
     g.wait(ticks + 4)
-    line = g.bc('perf')
+    # 只读同一份已结束的报告。空 chat 时保留原始回复，不重开或挑选窗口。
+    for _ in range(3):
+        reply = g.raw('command', 'bc perf')['chat']
+        if reply or g.stopped_groups():
+            break
+    assert reply, '计时报告没有返回'
+    line = reply[0]
     match = re.search(r'level_tick_post calls=(\d+) total_ms=([\d.]+)', line)
     assert match and line.startswith(f'ticks={ticks} running=false'), line
     return dict(raw=line, ticks=ticks, calls=int(match[1]), ms=float(match[2]) / ticks)
@@ -410,7 +416,7 @@ def engines(g, y):
     check('100 台引擎供能，抽查首行十台', all(x > 0 for x in amounts), amounts)
 
 
-def network(g, kind, n, floor):
+def network(g, kind, n, floor, defer=False):
     import wp10
     import wp11
     tier = n // 500
@@ -434,20 +440,27 @@ def network(g, kind, n, floor):
     fluid = kind == 'fluid'
     rows = [(y, z) for y in ys for z in range(0, 50, 2)]
     for y, z in rows:
-        g.raw('fill', 0, y, z, 19, y, z, wp11.pipe('gold_fluid' if fluid else 'cobblestone_power'))
+        g.raw('fill', 0, y, z, 19, y, z, wp11.pipe('cobblestone_fluid' if fluid else 'cobblestone_power'))
         g.raw('setblock', 20, y, z, wp10.TANK if fluid else wp11.CONVERTER)
     g.wait(40)
     stats = g.bc('fpipe' if fluid else 'ppipe', 'stats')
     check('管数 ' + kind, f'pipes={n} ' in stats, stats)
     if fluid:
-        # 分散注入，避免把数千次控制调用计入采样窗口。
-        for x in (19, 12, 6, 0):
-            for y, z in rows:
-                g.bc('fpipe', 'seed', x, y, z, 'water', 1000)
+        # 在冻结的模拟中布置等量水，避免靠前的行在其余行布置时先行排空。
+        g.command('tick freeze')
+        try:
+            for x in (0, 4, 8, 12, 16, 18, 19):
+                for y, z in rows:
+                    answer = g.bc('fpipe', 'seed', x, y, z, 'water', 1000)
+                    assert 'seeded 1000 mB' in answer, (x, y, z, answer)
+        finally:
+            g.command('tick unfreeze')
         def verify():
             stats = g.bc('fpipe', 'stats')
             amounts = [wp10.tank(g, (20, y, z))['amount'] for y, z in rows]
             check('各排末端储罐收到水', all(x > 0 for x in amounts), [stats, amounts])
+    elif defer:
+        return
     else:
         load = g.bc('ppipe', 'load', 0, floor, 0, 0, ys[-1], 48, 'west', 100, 249)
         check('每排独立动力源', f'count={len(rows)} ' in load, load)
@@ -469,6 +482,10 @@ def robots(g):
         g.bc('robot', 'dock', rid, *p, 'up')
         g.bc('robot', 'area', rid, x, 202, 1, x, 202, 20)
     g.wait(20)
+
+
+def start_robots(g):
+    import wp26
     g.raw('fill', -9, 202, 19, 10, 202, 20, 'minecraft:oak_log')
     for x in range(-9, 11):
         g.raw('container', x, 200, 1, 'minecraft:iron_axe', 1)
@@ -527,38 +544,40 @@ def perf(g, only=None):
             g.stand(12.5, Y, 13.5)
             g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
             g.wait(40)
-            ticks = 30 if name in ('robots', 'builder', 'mixed') else 60
+            ticks = 30 if name.startswith('fluid') or name in ('robots', 'builder', 'mixed') else 60
             record = dict(empty=[window(g, ticks) for _ in range(3)], load=[], peaks=[])
             verify = None
-            if name == 'mixed':
-                network(g, 'item', 500, Y+30)
-                network(g, 'fluid', 500, Y+33)
-                network(g, 'power', 500, Y+36)
-            if name in ('engines', 'mixed'):
-                engines(g, Y+24)
-            if name.startswith(('item', 'fluid', 'power')):
-                kind, n = re.fullmatch(r'(item|fluid|power)(\d+)', name).groups()
-                verify = network(g, kind, int(n), Y+1)
+            if name in ('builder', 'mixed'):
+                # 先扫描再清除蓝图样板，避免覆盖采石场的框架。
+                g.raw('camera', 'off')
+                at = builder(g, name == 'mixed')
+                g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
             if name in ('quarry', 'mixed'):
                 g.raw('camera', 'off')
                 g.command(f'fill 0 {Y-5} 0 31 {Y-2} 31 minecraft:stone')
                 wp22.mark(g, Strict(), 32, 32)
                 wp22.machine(g, Strict())
                 g.set(*wp22.BOX, 'minecraft:chest')
-                wp22.power(g)
-                wp22.wait_state(g, lambda v: v.get('phase') == 2 and v.get('mined', 0) > 0, 900)
                 g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
-            if name in ('builder', 'mixed'):
-                g.raw('camera', 'off')
-                at = builder(g, name == 'mixed')
-                g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
+            if name == 'mixed':
+                network(g, 'item', 500, Y+30)
+                network(g, 'power', 500, Y+36, defer=True)
+            if name in ('engines', 'mixed'):
+                engines(g, Y+24)
+            if name.startswith(('item', 'fluid', 'power')):
+                kind, n = re.fullmatch(r'(item|fluid|power)(\d+)', name).groups()
+                verify = network(g, kind, int(n), Y+1)
             if name in ('robots', 'mixed'):
                 robots(g)
+            if name in ('quarry', 'mixed'):
+                wp22.power(g)
+                wp22.wait_state(g, lambda v: v.get('phase') == 2 and v.get('mined', 0) > 0, 900)
             if name == 'mixed':
-                for z in range(0, 50, 2):
-                    g.bc('fpipe', 'seed', 0, Y+33, z, 'water', 1000)
+                verify = network(g, 'fluid', 500, Y+33)
                 feed = g.bc('ppipe', 'load', 0, Y+36, 0, 0, Y+36, 48, 'west', 100, 249)
                 check('混合场动力源', 'count=25 ' in feed, feed)
+            if name in ('robots', 'mixed'):
+                start_robots(g)
             if name in ('builder', 'mixed'):
                 base.supply(g, at, 'minecraft:stone', 1728)
             for index in range(3):
@@ -567,7 +586,16 @@ def perf(g, only=None):
                     before = int(base.builder_state(g, at)['placed'])
                 if name in ('quarry', 'mixed'):
                     mined = wp22.state(g)['mined']
+                def fluid_activity():
+                    stats = g.bc('fpipe', 'stats')
+                    return int(re.search(r'flushes=(\d+)', stats)[1])
+                fluid = name.startswith('fluid') or name == 'mixed'
+                if fluid:
+                    start_writes = fluid_activity()
                 record['load'].append(window(g, ticks))
+                if fluid:
+                    writes = fluid_activity() - start_writes
+                    check('本窗管内流体有实际变化', writes > 0, writes)
                 if name in ('quarry', 'builder', 'mixed'):
                     start = base.profile_start(g)
                     g.wait(3)
@@ -583,6 +611,10 @@ def perf(g, only=None):
                     check('采石场采样期间挖掘', after > mined, [mined, after])
             if verify:
                 verify()
+            if name == 'mixed':
+                import wp11
+                fe = [wp11.converter(g, (20, Y+36, z))['fe'] for z in range(0, 50, 2)]
+                check('混合场各排末端收到动力', all(value > 0 for value in fe), fe)
             record['delta'] = statistics.median(a['ms'] - b['ms'] for a, b in zip(record['load'], record['empty']))
             (base.EVIDENCE / (name + '.json')).write_text(json.dumps(record, indent=2))
             g.say(f"{name} 三窗增量 {record['delta']:.6f} ms/tick")
