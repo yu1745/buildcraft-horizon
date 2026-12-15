@@ -340,3 +340,12 @@ pub(super) fn miner_restore(h: &mut dyn ServerHost, e: BlockEntityRef, p: Pos) {
         .is_ok();
     crate::util::log(h, format_args!("WP15 恢复 {p:?} 成功={ok}"));
 }
+
+pub(crate) fn miner_unwatch(h: &mut dyn ServerHost, chunk: ChunkRef) {
+    let name = h.dimension();
+    if MINERS.owes(name, chunk.pos())
+        && chunk.level().dimension().id(h).as_deref() == Some(name)
+    {
+        miner_save(h, true);
+    }
+}

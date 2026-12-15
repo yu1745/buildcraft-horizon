@@ -87,7 +87,7 @@ impl Job {
     }
 }
 type Jobs = BTreeMap<Pos, Job>;
-static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<Pos>>>> = LazyLock::new(Default::default);
+static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<(Pos, bool)>>>> = LazyLock::new(Default::default);
 static UNLOADS: LazyLock<Mutex<BTreeMap<String, ([i32; 2], u64)>>> =
     LazyLock::new(Default::default);
 static JOBS: LazyLock<Mutex<BTreeMap<String, Jobs>>> = LazyLock::new(Default::default);
@@ -245,7 +245,7 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
             .unwrap()
             .entry(name.into())
             .or_default()
-            .push(p);
+            .push((p, old.block() != g));
         if let Some(m) = JOBS.lock().unwrap().get_mut(name) {
             m.remove(&p);
         }
@@ -269,7 +269,7 @@ pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
         None => cleanup.clear(),
         Some(n) => {
             if let Some(v) = cleanup.get_mut(n) {
-                v.retain(|p| c.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]))
+                v.retain(|(p, _)| c.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]))
             }
         }
     }
@@ -500,7 +500,10 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
 }
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
     let remove = CLEANUP.lock().unwrap().remove(name).unwrap_or_default();
-    for mut p in remove {
+    for (mut p, shaft) in remove {
+        if !shaft {
+            continue;
+        }
         for _ in 0..384 {
             p = near(p, 0);
             if cell(h, l, p) != Cell::Tube || !set(h, l, p, AIR) {
@@ -567,7 +570,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
     }
     // 本轮挖掘可能拆掉同维度另一台机器，不能把刚删除的工作项重新插回。
     if let Some(dead) = CLEANUP.lock().unwrap().get(name) {
-        for q in dead {
+        for (q, _) in dead {
             jobs.remove(q);
             hot::miner_removed(name, *q);
         }

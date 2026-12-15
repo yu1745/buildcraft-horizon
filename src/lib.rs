@@ -293,7 +293,7 @@ impl Hooks for BuildCraft {
 
     fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
         factory::hot::unwatch(host, event.chunk);
-        factory::hot::miner_save(host, true);
+        factory::hot::miner_unwatch(host, event.chunk);
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
