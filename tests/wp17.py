@@ -2898,7 +2898,11 @@ def heat_drop(game, checks):
                     {"want": want, "got": got, "shards": shards})
 
     # Break the Start of a 3-chain: its own tanks and container slot drop, and dissolving the
-    # remaining 2 blocks drops the End's tanks exactly once.
+    # remaining 2 blocks drops the End's tanks exactly once. heat_slots_menu leaves a stone in the
+    # same start's slot and setblock onto an identical state keeps the block entity, so clear first.
+    for pos in chain_positions((10, TOP, 2), "north", 3):
+        game.set(pos, "minecraft:air")
+    game.wait(4)
     chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
     start, middle, end = chain
     set_heat_tank(game, start, "input", "oil", 1700)
