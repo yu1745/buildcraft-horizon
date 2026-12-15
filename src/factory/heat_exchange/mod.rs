@@ -835,6 +835,16 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             wake(name, pos);
         }
     }
+    if level.game_time(host).is_some_and(|time| time % 5 == 0) {
+        let pairs = lock(&CONTROLLERS).get(name).map(|controllers| {
+            controllers.endpoints.iter().filter_map(|(&end, &start)| {
+                (end != start).then_some((start, end))
+            }).collect::<Vec<_>>()
+        }).unwrap_or_default();
+        for (start, end) in pairs {
+            process_container_slots(host, level, start, end);
+        }
+    }
     update_open_menus(host, level, name);
 }
 
@@ -1227,19 +1237,15 @@ fn transfer_slot(
     .is_ok()
 }
 
-fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Pos, end: Option<Pos>) {
-    if level.game_time(host).unwrap_or(0) % 5 != 0 {
-        return;
-    }
+fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Pos, end: Pos) {
     let Some(entity) = host.block_entity(level, start) else { return };
-    let slots: [(usize, Option<(Pos, SectionKind, usize, bool)>); 4] = [
-        (0, end.map(|pos| (pos, SectionKind::End, 0, true))),
-        (1, Some((start, SectionKind::Start, 0, true))),
-        (2, end.map(|pos| (pos, SectionKind::End, 1, false))),
-        (3, Some((start, SectionKind::Start, 1, false))),
+    let slots = [
+        (end, SectionKind::End, 0, true),
+        (start, SectionKind::Start, 0, true),
+        (end, SectionKind::End, 1, false),
+        (start, SectionKind::Start, 1, false),
     ];
-    for (slot, target) in slots {
-        let Some((tank_pos, kind, tank_index, empty_item)) = target else { continue };
+    for (slot, (tank_pos, kind, tank_index, empty_item)) in slots.into_iter().enumerate() {
         let Ok(Some(one)) = entity.item_slot(&*host, slot as u32) else { continue };
         if one.count() != 1 {
             continue;
@@ -1364,7 +1370,6 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
         );
     }
     push_outputs(host, level, pos, end, facing);
-    process_container_slots(host, level, pos, end);
     state.tile.start.progress > 0
         || matches!(state.tile.start.progress_state, ProgressState::Preparing | ProgressState::Running)
         || c_out.is_some() || h_out.is_some()
@@ -1398,7 +1403,7 @@ fn find_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Po
 }
 
 /// `ItemHandlerSimple` padding: the host only opens as many slots as the list has.
-fn size_items(host: &mut dyn ServerHost, entity: BlockEntityRef) {
+pub(super) fn size_items(host: &mut dyn ServerHost, entity: BlockEntityRef) {
     if matches!(entity.item_slot(host, 3), Ok(Some(_))) {
         return;
     }
@@ -1615,20 +1620,7 @@ impl BlockPart for Entity {}
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Entity {
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks = true;
-    }
-
-    fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
-        *event.reply = BlockEntityTickReply::Unchanged;
-        crate::gui::menu::grown(host, event);
-        if event.entity.items.iter().any(Option::is_some) {
-            wake(host.dimension(), event.pos);
-        }
-    }
-
     fn block_entity_on_load(&self, mut side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
-        gui_menu::on_load(side.reborrow(), event);
         if let HostSide::Server(host) = &mut side {
             let host = &mut **host;
             let Some(level) = event.entity.level(&*host) else { return };
