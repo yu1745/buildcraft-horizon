@@ -177,8 +177,14 @@ impl Menu for Panel {
                     if word(11) == i as i32 + 1 {
                         ui.sprite(rect, TEXTURES[3], [196., 1., 16., 16.])
                     }
-                    if let Some(b) = BOARDS.get(index) {
-                        let stack = recipes::board_stack(ui.host(), b);
+                    static ICONS_BOARD: OnceLock<Vec<Option<ItemStack>>> = OnceLock::new();
+                    let icons = ICONS_BOARD.get_or_init(|| {
+                        BOARDS
+                            .iter()
+                            .map(|b| recipes::board_stack(ui.host(), b))
+                            .collect()
+                    });
+                    if let Some(stack) = icons.get(index).cloned() {
                         ui.clickable_preview(Id(1 + i as u16), rect, stack);
                     }
                 }

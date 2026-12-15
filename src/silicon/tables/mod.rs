@@ -108,8 +108,9 @@ impl Machine {
                 Tag::String(self.recipe.as_str().into()),
             ),
             3 => {
-                util::put(data, "selectedOption", Tag::Int(self.selected));
-                util::put(data, "selectedPage", Tag::Int(self.page));
+                let (page, slot) = logic::program_state(self.page, Some(self.selected));
+                util::put(data, "selectedOption", Tag::Int(slot));
+                util::put(data, "selectedPage", Tag::Int(page));
                 util::put(data, "program", Tag::String(self.recipe.as_str().into()));
             }
             _ => {}
@@ -129,9 +130,12 @@ pub(super) fn load(host: &dyn ServerHost, kind: usize, nbt: &Compound) -> TableR
             .map(|i| crate::gui::ghost::load(host, nbt, "blueprint", i))
             .collect()
     }
-    if kind == 3 && nbt.contains_key(&"selectedOption".into()) {
-        m.selected = util::int(nbt, "selectedOption");
-        m.page = util::int(nbt, "selectedPage").clamp(0, 21);
+    if kind == 3 {
+        (m.page, m.selected) = logic::program_state(
+            util::int(nbt, "selectedPage"),
+            nbt.contains_key(&"selectedOption".into())
+                .then(|| util::int(nbt, "selectedOption")),
+        );
         m.recipe = util::text(nbt, "program").unwrap_or_default();
     }
     r.other = Some(m);
@@ -233,6 +237,13 @@ pub(super) fn tick(
         return TableOutcome::Gone;
     };
     if r.inventory_dirty {
+        if m.owner.is_empty() {
+            m.owner = host
+                .block_entity(level, pos)
+                .and_then(|e| e.data(host))
+                .and_then(|nbt| util::text(&nbt, "Owner"))
+                .unwrap_or_default();
+        }
         let Some(items) = read(host, level, pos, r.items.len()) else {
             return if host.block_entity(level, pos).is_some() {
                 TableOutcome::Active

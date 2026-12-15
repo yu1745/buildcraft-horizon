@@ -191,3 +191,27 @@ fn chained_materials() {
     );
     assert_eq!(CRAFT * 2, 1_000_000_000);
 }
+
+/// 选项按页和页内下标存盘。无选择也要保留当前页，非法页不能映射到其它有效配方。
+pub fn program_state(page: i32, slot: Option<i32>) -> (i32, i32) {
+    if !(0..=21).contains(&page) {
+        return (0, -1);
+    }
+    (
+        page,
+        slot.filter(|s| selection(page, *s, 512).is_some())
+            .unwrap_or(-1),
+    )
+}
+
+#[test]
+fn program_roundtrip() {
+    for index in 0..512 {
+        let (page, slot) = program_state(index / 24, Some(index % 24));
+        assert_eq!(selection(page, slot, 512), Some(index as usize));
+    }
+    assert_eq!(program_state(3, None), (3, -1));
+    assert_eq!(program_state(21, Some(8)), (21, -1));
+    assert_eq!(program_state(-2, Some(2)), (0, -1));
+    assert_eq!(program_state(22, Some(0)), (0, -1));
+}
