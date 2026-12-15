@@ -237,3 +237,6 @@ fn laser_table_base_matches_the_port_and_ledger_rounding() {
 
 #[path = "../src/silicon/tables/logic.rs"]
 mod machines;
+
+#[path = "../src/silicon/json.rs"]
+mod json;

@@ -757,7 +757,7 @@ fn ensure_table_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> b
 fn load_table_runtime(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<TableRuntime> {
     let entity = host.block_entity(level, pos)?;
     let nbt = entity.data(&*host)?;
-    if let Some(kind) = tables::kind(host, level, pos) { return Some(tables::load(kind, &nbt)); }
+    if let Some(kind) = tables::kind(host, level, pos) { return Some(tables::load(host,kind, &nbt)); }
     let recipes = load_recipes(host);
     let items = read_table_items(host, entity);
     let items_ready = items.is_some();
@@ -1947,6 +1947,7 @@ pub fn level_unloaded(name: &str) {
 }
 
 pub fn server_stopped() {
+    tables::recipes::invalidate();
     LASERS.lock().unwrap().clear();
     TABLES.lock().unwrap().clear();
     PENDING_TABLES.lock().unwrap().clear();
@@ -2007,6 +2008,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
 /// Data or tags reloaded: rebuild the recipe cache and let loaded tables load their saved states
 /// again against the new recipe table.
 pub fn tags_updated() {
+    tables::recipes::invalidate();
     *RECIPES.lock().unwrap() = None;
     for level in TABLES.lock().unwrap().values_mut() {
         for (pos, runtime) in &mut level.tables {
@@ -2039,6 +2041,9 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
         match event.command.literals.get(2).map(String::as_str) {
             Some("state") => {
                 let runtime = ensure_table(host, level, pos).ok_or("no assembly table there")?;
+                if let Some(machine) = &runtime.other {
+                    return Ok(format!("table pos={pos:?} power={} target={} {}",runtime.base.power,runtime.base.target,machine.describe(&runtime.items)));
+                }
                 let entries: Vec<String> = runtime
                     .state
                     .entries

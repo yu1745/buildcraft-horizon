@@ -136,12 +136,14 @@ impl Hooks for BuildCraft {
         core::register_model_properties(event);
         builders::items::register_model_properties(event);
         robotics::register_model_properties(event);
+        event.properties.push(silicon::tables::recipes::PROPERTY.into());
     }
 
     fn item_model_range_property(&self, _: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
         core::model_property(event);
         builders::items::model_property(event);
         robotics::model_property(event);
+        if event.property == silicon::tables::recipes::PROPERTY { event.value = silicon::tables::recipes::board(event.stack).color_value(); }
     }
 
     /// The robotics creative tab's robot stacks carry per-board and per-charge custom data.
@@ -151,6 +153,7 @@ impl Hooks for BuildCraft {
         event: &mut BuildCreativeModeTabContentsEvent<'_>,
     ) {
         robotics::creative_tab_contents(host, event);
+        silicon::tables::recipes::creative(host,event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
