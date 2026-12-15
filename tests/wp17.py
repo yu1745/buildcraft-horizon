@@ -845,6 +845,10 @@ def median(values):
 def profile(game, ticks):
     game.bc("perf", ticks)
     game.wait(ticks + 10)
+    return profile_report(game, ticks)
+
+
+def profile_report(game, ticks):
     line = game.bc("perf")
     hooks = {}
     for name, calls, total, mean in re.findall(
@@ -852,7 +856,9 @@ def profile(game, ticks):
     ):
         hooks[name] = {"calls": int(calls), "total_ms": float(total), "mean_us": float(mean)}
     match = re.search(r"ticks=(\d+)", line)
-    return {"ticks": int(match.group(1)) if match else ticks, "line": line, "hooks": hooks}
+    if not match or int(match.group(1)) != ticks or "running=false" not in line:
+        raise RuntimeError(f"性能窗口未完成或长度不符：{line}")
+    return {"ticks": ticks, "line": line, "hooks": hooks}
 
 
 def bench(game, seconds=3):
@@ -882,6 +888,11 @@ def perf(game, checks):
     game.raw("fill", -40, TOP - 1, -40, 40, TOP - 1, 40, "minecraft:stone", timeout=60)
     game.raw("fill", -40, TOP, -40, 40, TOP + 14, 40, "minecraft:air", timeout=60)
     game.wait(10)
+    empty_windows = [profile(game, 200) for _ in range(3)]
+    game.raw("camera", "pose", 0, TOP + 55, 0, 0, 89, timeout=30)
+    game.wait(10)
+    empty_frames = [bench(game, 3) for _ in range(3)]
+    game.raw("camera", "off", timeout=30)
 
     distillers = [
         (-21 + column * 6, TOP, 12 + row * 5)
@@ -991,9 +1002,18 @@ def perf(game, checks):
                 median(p95) <= 5.0,
                 {"p95_ms": p95, "median": median(p95), "windows": frames})
     game.shot("perf-working.png")
+    combined_windows = []
+    for _ in range(3):
+        load_heat()
+        load_distillers()
+        game.wait(4)
+        combined_windows.append(profile(game, 40))
     game.raw("camera", "off", timeout=30)
     game.wait(2)
     (EVIDENCE / "perf.json").write_text(json.dumps({
+        "empty": {"windows": empty_windows, "ms_per_tick": [tick_ms(window)[0] for window in empty_windows],
+                  "frames": empty_frames, "p95_ms": [frame["frame_p95_ms"] for frame in empty_frames]},
+        "combined": {"windows": combined_windows},
         "distillers": {"windows": distiller_windows, "ms_per_tick": distiller_ms,
                        "median": median(distiller_ms), "threshold": 1.0},
         "heat_exchangers": {"windows": heat_windows, "ms_per_tick": heat_ms,
