@@ -733,6 +733,7 @@ def perf(g,c,diagnose=False):
     import wp21
     wp21.EVIDENCE=OUT
     g.new_world('perf')
+    g.command('kill @e[type=!minecraft:player]')
     g.raw('options-set','inactivityFpsLimit','minimized')
     g.stand(1.5,200,17.5)
     g.raw('camera','pose',1.5,209,22,180,30)
@@ -744,7 +745,7 @@ def perf(g,c,diagnose=False):
         g.wait(ticks+5)
         line=g.bc('perf')
         assert f'ticks={ticks} running=false' in line,line
-        client={'render_level_stage','submit_custom_geometry','client_tick_post','block_entity_submit'}
+        client={'render_level_stage','submit_custom_geometry','client_tick_post','gui_render_post','block_entity_submit'}
         costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
         assert 'level_tick_post' in costs,line
         return dict(total=sum(costs.values()),hooks=costs,line=line)
@@ -794,6 +795,7 @@ def perf(g,c,diagnose=False):
         if diagnose:
             sections(g,'busy')
         busy=profile()
+        g.say("作业完整钩子 " + busy["line"])
         if window==0:
             g.shot('flying.png')
         if diagnose:

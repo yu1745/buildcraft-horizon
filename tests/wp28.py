@@ -442,7 +442,7 @@ def perf(g,c):
         g.wait(ticks+5)
         line=g.bc('perf')
         assert f'ticks={ticks} running=false' in line,line
-        client={'render_level_stage','submit_custom_geometry','client_tick_post','block_entity_submit'}
+        client={'render_level_stage','submit_custom_geometry','client_tick_post','gui_render_post','block_entity_submit'}
         costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
         assert 'level_tick_post' in costs,line
         # block_highlight 在词汇表明确是客户端钩子，同时保留原始混合口径。

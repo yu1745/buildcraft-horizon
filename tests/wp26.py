@@ -1548,7 +1548,7 @@ def perf(game, checks):
     moving = profile()
     bench = game.bench(5)
     stats = game.clocks(2)
-    client_only = {"render_level_stage", "submit_custom_geometry", "client_tick_post"}
+    client_only = {"render_level_stage", "submit_custom_geometry", "client_tick_post", "gui_render_post"}
     # mob_despawn is the 200 vanilla pigs' hook, present identically in the baseline; the moving
     # robot claim is about the server hooks that scale with robots (entity_tick_pre and the
     # mod's per-level/per-block callbacks).

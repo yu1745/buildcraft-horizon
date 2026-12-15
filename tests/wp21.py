@@ -1937,7 +1937,7 @@ def diff_ratio(first, second):
 
 CLIENT_HOOKS = {
     "block_entity_client_tick", "block_entity_render_bounding_box", "block_entity_submit",
-    "block_entity_data_received", "client_tick_post", "render_level_stage",
+    "block_entity_data_received", "client_tick_post", "gui_render_post", "render_level_stage",
     "submit_custom_geometry", "block_highlight", "client_chunk_unload",
 }
 
