@@ -587,29 +587,41 @@ def machine_output(g, src, item):
     check('背包收到 ' + item, count(g, item) == 1, g.raw('inventory')['counts'])
 
 
-def work_ticks(g, ticks):
-    # 加速途中控制台可能只回空 chat。只轮询游戏时间，不重复发送 sprint。
-    def gametime():
-        for line in g.command('time query gametime'):
-            match = re.search(r'The game time is (\d+)', line)
-            if match:
-                return int(match[1])
-        return None
+def gametime(g):
+    for line in g.command('time query gametime'):
+        match = re.search(r'The game time is (\d+)', line)
+        if match:
+            return int(match[1])
+    return None
 
-    start = gametime()
-    assert start is not None, '无法读取加速前游戏时间'
-    reply = g.command(f'tick sprint {ticks}')
-    assert 'The game is sprinting' in reply, reply
-    deadline = time.monotonic() + 240
-    while time.monotonic() < deadline:
-        time.sleep(.5)
-        now = gametime()
-        if now is not None and now >= start + ticks:
-            g.wait(5)
-            return
-        if g.stopped_groups():
-            raise AssertionError('加速时停组')
-    raise AssertionError(f'未完成 {ticks} 刻加速')
+
+def run_machines(g, ticks, ready):
+    # 长时间无上限 sprint 会让集成端掉线。限速运行并用游戏刻校验，
+    # 只改变每秒刻数，原料、燃料、配方、能耗和各机每刻上限均不改动。
+    before = gametime(g)
+    assert before is not None, '无法读取加速前游戏时间'
+    reply = g.command('tick rate 200')
+    try:
+        assert reply and '200' in reply[0], reply
+        deadline = time.monotonic() + 1200
+        while time.monotonic() < deadline:
+            time.sleep(2 if ticks < 10000 else 10)
+            now = gametime(g)
+            if g.stopped_groups():
+                raise AssertionError('加速时停组')
+            if now is not None and (ready() or now - before >= ticks):
+                return
+        raise AssertionError('未能读取到结束刻')
+    finally:
+        g.command('tick rate 20')
+
+
+def wait_output(g, pos, slot, item, ticks):
+    def ready():
+        stack = g.slots(pos)[slot] or {}
+        return stack.get('item') == item and stack.get('count') == 1
+    run_machines(g, ticks, ready)
+    check('加工完成 ' + item, ready(), [g.slots(pos), g.bc('silicon', 'state', *pos)])
 
 
 def chipset_batch(g, fixture=False):
@@ -662,24 +674,12 @@ def chipset_batch(g, fixture=False):
     expected = {'buildcraftsilicon:redstone_chipset/'+k: n for k,n in
                 [('red', 1), ('diamond', 2), ('iron', 1), ('gold', 1)]}
     expected['buildcraftsilicon:redstone_crystal'] = 1
-    # 长时间无上限 sprint 会让集成端掉线。限速运行并用游戏刻校验，
-    # 只改变每秒刻数，原料、燃料、配方、能耗和各机每刻上限均不改动。
-    before = int(re.search(r'The game time is (\d+)', g.command('time query gametime')[0])[1])
-    reply = g.command('tick rate 200')
-    assert reply and '200' in reply[0], reply
-    try:
-        deadline = time.monotonic() + 1200
-        while time.monotonic() < deadline:
-            time.sleep(10)
-            actual = wp22.counts(g, chest)
-            now = g.command('time query gametime')
-            g.say(f"组装进度 {now} {actual} {g.bc('silicon', 'state', *table)}")
-            if actual == expected or g.stopped_groups():
-                break
-            if now and int(re.search(r'The game time is (\d+)', now[0])[1]) - before > 140000:
-                break
-    finally:
-        g.command('tick rate 20')
+    def ready():
+        actual = wp22.counts(g, chest)
+        g.say(f"组装进度 {actual} {g.bc('silicon', 'state', *table)}")
+        return actual == expected
+    run_machines(g, 140000, ready)
+    actual = wp22.counts(g, chest)
     check('六件组装产物数量精确', actual == expected, actual)
     check('组装台原料耗尽', not wp22.counts(g, table), g.slots(table))
     g.stand(19.5, Y, 12.5)
@@ -725,7 +725,7 @@ def board_job(g, fixture=False):
     g.shot('program.png')
     base.close_menu(g)
     g.set(17, Y, 5, 'minecraft:redstone_block')
-    work_ticks(g, 3450)
+    wait_output(g, programmer, 1, BOARD, 5000)
     use_face(g, programmer, ROBOT, 'south')
     machine_output(g, 301, BOARD)
     use_face(g, integration, ROBOT, 'south')
@@ -734,7 +734,7 @@ def board_job(g, fixture=False):
     state = g.bc('silicon', 'state', *integration)
     check('机器人装板需求 5000 MJ', 'target=5000000000' in state, state)
     base.close_menu(g)
-    work_ticks(g, 5300)
+    wait_output(g, integration, 9, ROBOT, 7000)
     use_face(g, integration, z.MAP, 'south')
     g.shot('integrated.png')
     machine_output(g, 309, ROBOT)
