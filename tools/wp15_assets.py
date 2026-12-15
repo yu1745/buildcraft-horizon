@@ -53,3 +53,12 @@ for filename,k in [('data/buildcraftcore/horizon/creative_tab/main.json','items'
         if key not in doc[k]:
             doc[k].append(key)
     save(filename,doc)
+# 放置顺序任意。方块形状阶段只能读标签，下一刻能力复查才有事务上下文。
+for kind,names in [('fluids',['pump','flood_gate']),('items',['mining_well'])]:
+    path=Path(f'data/buildcrafttransport/tags/block/pipe_connects/{kind}.json')
+    doc=json.loads(path.read_text())
+    for name in names:
+        key='buildcraftfactory:'+name
+        if key not in doc['values']:
+            doc['values'].append(key)
+    save(path,doc)

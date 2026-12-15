@@ -203,6 +203,15 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
     if old.block() == new.block() {
         return;
     }
+    // 先铺管、后放机器时，管原来的连接掩码还不包含新机器所在面。
+    if [b, w, g].contains(&old.block()) || [b, w, g].contains(&new.block()) {
+        for side in 0..6 {
+            let q = near(p, side);
+            if crate::transport::kind_at_level(name, q).is_some() {
+                crate::transport::recheck(name, q);
+            }
+        }
+    }
     if [b, w, g].contains(&old.block()) {
         hot::miner_removed(name, p);
         CLEANUP

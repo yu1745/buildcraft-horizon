@@ -106,10 +106,13 @@ def pump(g,c):
     g.set(p,PUMP)
     g.wait(32)
     scene(g,'pump-short',(6,67,5),(9.5,65.5,8.5))
+    connected=wp10.probe(g,pipe)
+    c.that('先铺管后放泵双向连通',connected.get('conn')=='0b110000',connected)
     power(g,p,8)
     g.wait(65)
     amount=info(g,t)
     left=wp10.probe(g,pipe)
+    c.that('熔岩抽取后泵内为空',miner(g,p)['operations']==1 and api.contents(g,p)[0]['tank'][1]==0,(miner(g,p),api.contents(g,p)))
     c.that('熔岩经流体管送达且无残留',amount.get('fluid')=='minecraft:lava' and amount.get('amount')==1000 and left.get('total')==0 and api.contents(g,p)[0]['tank'][1]==0 and g.block(q)==AIR,(amount,left))
     # 四源方池的井口本身满足再生条件
     g.raw('fill',-3,64,6,0,64,9,'minecraft:stone')
