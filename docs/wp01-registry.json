@@ -64,7 +64,7 @@
    "id": "buildcraftbuilders:frame",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:quarry",
@@ -2380,6 +2380,7 @@
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
     "buildcraftbuilders:replacer",
+    "buildcraftbuilders:frame",
     "buildcraftbuilders:quarry",
     "buildcraftfactory:autoworkbench_item",
     "buildcraftfactory:mining_well",
@@ -5906,7 +5907,7 @@
     "buildcrafttransport:clay_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5990,7 +5991,7 @@
     "buildcrafttransport:cobblestone_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6078,7 +6079,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6132,7 +6133,7 @@
     "buildcrafttransport:diamond_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6243,7 +6244,7 @@
     "buildcrafttransport:diamond_wood_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6315,7 +6316,7 @@
     "minecraft:lapis_block"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6328,7 +6329,7 @@
     "buildcrafttransport:emzuli_item"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6398,7 +6399,7 @@
     "buildcrafttransport:gold_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6509,7 +6510,7 @@
     "buildcrafttransport:iron_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6596,7 +6597,7 @@
     "minecraft:yellow_stained_glass"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6639,7 +6640,7 @@
     "buildcrafttransport:structure"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6709,7 +6710,7 @@
     "buildcrafttransport:quartz_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6835,7 +6836,7 @@
     "buildcrafttransport:sandstone_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6948,7 +6949,7 @@
     "buildcrafttransport:stone_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7049,7 +7050,7 @@
     "minecraft:gravel"
    ],
    "missing": [],
-   "now": "可导入",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7076,7 +7077,7 @@
     "buildcrafttransport:void_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7175,7 +7176,7 @@
     "buildcrafttransport:wood_fluid"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7720,6 +7721,7 @@
    "buildcraftbuilders:builder",
    "buildcraftbuilders:filler",
    "buildcraftbuilders:filler_planner",
+   "buildcraftbuilders:frame",
    "buildcraftbuilders:library",
    "buildcraftbuilders:marker_construction",
    "buildcraftbuilders:quarry",
@@ -8370,6 +8372,23 @@
    "buildcraftsilicon:wire/red",
    "buildcraftsilicon:wire/white",
    "buildcraftsilicon:wire/yellow",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",

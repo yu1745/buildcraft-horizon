@@ -30,6 +30,13 @@ for block in ["frame", "quarry"]:
         copy(f.relative_to(src))
 for name in ["quarry", "quarry_redstone", "frame/base", "frame/connection"]:
     copy(a / f"models/block/{name}.json")
+copy(a / "models/item/frame.json")
+write(a / "items/frame.json", {"model": {"type": "minecraft:model", "model": "buildcraftbuilders:item/frame"}})
+write(d / "horizon/item/frame.json", {
+    "template": "minecraft:iron_block",
+    "block": "buildcraftbuilders:frame",
+    "components": {"minecraft:item_name": {"translate": "block.buildcraftbuilders.frame"}},
+})
 copy(a / "models/item/quarry.json")
 write(
     a / "items/quarry.json", {"model": {"type": "minecraft:model", "model": "buildcraftbuilders:item/quarry"}}
