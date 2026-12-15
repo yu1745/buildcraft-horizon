@@ -9,7 +9,7 @@ use mod_api::*;
 use crate::fluid::store as fluid_store;
 use crate::fluid::table;
 use crate::gui::data;
-use crate::gui::frame::{Button, Fill, Menu, Tip, Ui};
+use crate::gui::frame::{Button, Menu, Tip, Ui};
 use crate::gui::help::Help;
 use crate::gui::ledger::Ledger;
 use crate::gui::pos::Rect;

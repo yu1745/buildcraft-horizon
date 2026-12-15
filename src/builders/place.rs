@@ -13,6 +13,22 @@ use super::snapshot::nbt::Nbt;
 use super::snapshot::rules;
 use super::snapshot::schematic::{self, BlockKind, SchematicBlock};
 
+pub fn can_excavate(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
+    let Some(state) = level.block_state(host, pos) else { return false };
+    let Some(name) = host.block_state_string(state) else { return false };
+    let (id, _) = rules::split_state(&name);
+    !is_air_name(&name) && !schematic::is_privileged(&id)
+        && !matches!(id.as_str(), "minecraft:water" | "minecraft:lava")
+        && host.fluid_key(&id).is_none()
+}
+
+pub fn excavate(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<Vec<ItemStack>> {
+    if !level.is_loaded(&*host, pos) || !can_excavate(&*host, level, pos) {
+        return None;
+    }
+    level.destroy_block(host, pos, true, None, true).ok().flatten()
+}
+
 /// What a cell looked like before a placement, kept only while a transaction may still roll back.
 pub struct Before {
     pub pos: Pos,

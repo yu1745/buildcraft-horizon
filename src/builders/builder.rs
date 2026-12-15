@@ -15,11 +15,9 @@ use crate::core::marker;
 use crate::energy::MjHandler;
 use crate::fluid::store::{self as fluid_store, MachineSpec, TankSpec};
 use crate::fluid::store::FluidId;
-use crate::fluid::tank::TankManager;
-use crate::gui::data;
 use crate::inventory::handler::{Access, Part};
 use crate::inventory::host::{self, HandlerSpec, Layout};
-use crate::mj::{MjBattery, MICRO};
+use crate::mj::MjBattery;
 use crate::util::Pos;
 
 use super::items;
@@ -941,16 +939,6 @@ fn insert_drop(host: &mut dyn ServerHost, level: LevelRef, at: Pos, items: &mut 
     }
 }
 
-fn block_is_unbreakable(host: &dyn Host, name: &str) -> bool {
-    let (id, _) = rules::split_state(name);
-    schematic::is_privileged(&id)
-}
-
-fn block_is_fluid(host: &dyn Host, name: &str) -> bool {
-    let (id, _) = rules::split_state(name);
-    id == "minecraft:water" || id == "minecraft:lava" || host.fluid_key(&id).is_some()
-}
-
 fn init_runtime(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -991,11 +979,6 @@ fn init_runtime(
     let palette_len = snapshot.palette.len();
     let mut battery = read_battery(nbt);
     let mut pending_power_refund = saved_power_refund(nbt);
-    let mut placed = long(nbt, PLACED_COUNT);
-    let mut broken = long(nbt, BROKEN_COUNT);
-    let mut skipped = long(nbt, SKIPPED_COUNT);
-    let mut stuck = long(nbt, STUCK_COUNT);
-    let _ = (&mut placed, &mut broken, &mut skipped, &mut stuck);
     // A reloaded job refunds every saved reservation and rechecks the live world. This is the
     // same rule as `SnapshotBuilder.deserializeNBT`; no stale target is trusted.
     if pending_power_refund > 0 {
@@ -1524,9 +1507,7 @@ fn add_break_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
         if !level.is_loaded(&*host, pos) {
             continue;
         }
-        let Some(world) = level.block_state(&*host, pos) else { continue };
-        let Some(name) = host.block_state_string(world) else { continue };
-        if block_is_fluid(&*host, &name) || block_is_unbreakable(&*host, &name) {
+        if !place::can_excavate(&*host, level, pos) {
             continue;
         }
         runtime.break_tasks.push(BreakTask { pos, power: 0, reserved: 0 });
@@ -1665,21 +1646,8 @@ fn execute_break(
     items: &mut [Option<ItemStack>],
     task: BreakTask,
 ) -> bool {
-    let before = level.block_state(&*host, task.pos);
-    let Some(state) = before else {
-        runtime.queue_power_refund(task.reserved);
-        return false;
-    };
-    let Some(name) = host.block_state_string(state) else {
-        runtime.queue_power_refund(task.reserved);
-        return false;
-    };
-    if block_is_fluid(&*host, &name) || block_is_unbreakable(&*host, &name) {
-        runtime.queue_power_refund(task.reserved);
-        return false;
-    }
-    match level.destroy_block(&mut *host, task.pos, true, None, true) {
-        Ok(Some(drops)) => {
+    match place::excavate(host, level, task.pos) {
+        Some(drops) => {
             for stack in drops {
                 insert_drop(host, level, runtime.pos, items, stack);
             }
@@ -2680,7 +2648,6 @@ fn tick_builder(
     let key = (dimension.clone(), at);
     let item_key = items.get(SNAPSHOT_SLOT).and_then(Option::as_ref).and_then(|stack| items::key_of(&*host, stack));
     let inserted_creative = creative_opener_for(&*host, &dimension, at);
-    let existing_hash = RUNTIMES.lock().ok().and_then(|map| map.get(&key).map(|runtime| runtime.hash));
     let new_hash = item_key.as_ref().map(|(_, key)| key.hash);
     let mut changed = false;
     let mut runtime = RUNTIMES.lock().ok().and_then(|mut map| {

@@ -58,11 +58,32 @@ impl Surface {
             self.occupied = (0..snapshot.cells())
                 .map(|index| visible(snapshot, pending, index))
                 .collect();
+            let [width, height, depth] = snapshot.size.map(|edge| edge as usize);
+            let plane = width * height;
             for index in 0..self.occupied.len() {
-                if self.occupied[index] {
-                    self.count += 1;
-                    self.refresh(snapshot, base, turns, sides, index);
+                if !self.occupied[index] {
+                    continue;
                 }
+                self.count += 1;
+                let column = index % width;
+                let row = index / width % height;
+                let layer = index / plane;
+                if column > 0
+                    && column + 1 < width
+                    && row > 0
+                    && row + 1 < height
+                    && layer > 0
+                    && layer + 1 < depth
+                    && self.occupied[index - 1]
+                    && self.occupied[index + 1]
+                    && self.occupied[index - width]
+                    && self.occupied[index + width]
+                    && self.occupied[index - plane]
+                    && self.occupied[index + plane]
+                {
+                    continue;
+                }
+                self.refresh(snapshot, base, turns, sides, index);
             }
             return;
         }

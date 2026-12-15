@@ -189,7 +189,7 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
         self.worlds.append(name)
-        for text in ("gamerule minecraft:spawn_mobs false", "gamerule minecraft:doMobSpawning false",
+        for text in ("gamerule minecraft:spawn_mobs false",
                      f"fill -16 {TOP - 1} -16 40 {TOP - 1} 40 minecraft:stone",
                      f"fill -16 {TOP} -16 40 {TOP + 12} 40 minecraft:air"):
             self.command(text)
@@ -1889,7 +1889,7 @@ def screen_crop(path, box, scale=2):
         return image.convert("RGB").crop((x, y, min(image.width, x + width), min(image.height, y + height)))
 
 
-def diff_ratio(first, second, tolerance=0):
+def diff_ratio(first, second):
     if first.size != second.size:
         return 1.0
     total = first.width * first.height
@@ -1898,7 +1898,7 @@ def diff_ratio(first, second, tolerance=0):
     changed = sum(
         1
         for a, b in zip(first.getdata(), second.getdata())
-        if max(abs(a[channel] - b[channel]) for channel in range(3)) > tolerance
+        if a != b
     )
     return changed / total
 
@@ -1983,8 +1983,8 @@ def slowest_hook(summary, names=None):
         hook: row for hook, row in summary["hooks"].items()
         if names is None or hook in names
     }
-    if not rows:
-        return None, {"calls": 0, "total_ms": 0.0, "peak_ms": 0.0}
+    if not rows or not any(row["calls"] > 0 for row in rows.values()):
+        raise SystemExit("modprofile 没有记录到 BuildCraft 回调")
     hook, row = max(rows.items(), key=lambda item: item[1]["peak_ms"])
     return hook, row
 
@@ -2054,8 +2054,8 @@ def camera_pose(game, eye, target):
 def ghost(game, checks):
     """1024/4096/16384-cell ghosts: frames, callback peaks, screenshots, disappearance."""
     game.new_world("ghost")
-    game.command("gamerule minecraft:doDaylightCycle false")
-    game.command("gamerule minecraft:doWeatherCycle false")
+    game.command("gamerule minecraft:advance_time false")
+    game.command("gamerule minecraft:advance_weather false")
     game.command("weather clear")
     game.command("time set 6000")
     game.raw("options-set", "enableVsync", "false", timeout=20)
@@ -2103,18 +2103,11 @@ def ghost(game, checks):
         click_widget(game, blueprint_slot, "slot-300")
         close_menu(game)
         game.wait(25)
-        summary = profile_stop(game, f"ghost-{cells}-profile.json", before)
         state = builder_state(game, builder)
         checks.that(f"ghost {cells}: the client cached the snapshot and the builder holds every cell",
                     f"cells={cells}" in ack and "ok=1" in ack
                     and state.get("kind") == "blueprint" and state.get("cells") == str(cells),
                     f"ack={ack} state={state}")
-        peak_hook, peak_row = slowest_hook(summary)
-        checks.that(f"ghost {cells}: the slowest callback stays under 50 ms",
-                    summary["dropped"] == 0 and peak_row["peak_ms"] < 50.0,
-                    f"peak={peak_hook}:{peak_row['peak_ms']:.2f}ms dropped={summary['dropped']} "
-                    f"hooks={json.dumps(summary['hooks'], sort_keys=True)}")
-
         low, high = blueprint_box(state)
         center = [(low[axis] + high[axis] + 1) / 2.0 for axis in range(3)]
         span = max(high[axis] - low[axis] + 1 for axis in range(3))
@@ -2129,6 +2122,11 @@ def ghost(game, checks):
         game.wait(14)
         shot = game.shot(f"wp21-ghost-{cells}.png")
         windows = [game.bench(2) for _ in range(3)]
+        summary = profile_stop(game, f"ghost-{cells}-profile.json", before)
+        peak_hook, peak_row = slowest_hook(summary)
+        checks.that(f"ghost {cells}: the slowest callback stays under 50 ms",
+                    summary["dropped"] == 0 and peak_row["peak_ms"] < 50.0,
+                    f"peak={peak_hook}:{peak_row['peak_ms']:.2f}ms dropped={summary['dropped']}")
         p95s = [window["frame_p95_ms"] for window in windows]
         median_p95 = statistics.median(p95s)
         results[str(cells)] = {
@@ -2156,7 +2154,6 @@ def ghost(game, checks):
         visible_diff = diff_ratio(
             screen_crop(shot, roi, scale=1),
             screen_crop(removed, roi, scale=1),
-            tolerance=2,
         )
         checks.that(f"ghost {cells}: taking the blueprint out removes the preview",
                     removed_state.get("kind") == "none" and visible_diff > 0.05,
@@ -2182,7 +2179,6 @@ def ghost(game, checks):
                 built_diff = diff_ratio(
                     screen_crop(built_shot, roi, scale=1),
                     screen_crop(removed, roi, scale=1),
-                    tolerance=2,
                 )
                 checks.that("ghost 1024: the completed build replaces the translucent preview with blocks",
                             final.get("done") == "true" and final.get("kind") == "none" and built_diff > 0.05,
@@ -2193,7 +2189,6 @@ def ghost(game, checks):
                 cleared_diff = diff_ratio(
                     screen_crop(cleared_shot, roi, scale=1),
                     screen_crop(removed, roi, scale=1),
-                    tolerance=2,
                 )
                 checks.that("ghost 1024: after completion and clearing the blocks no ghost remains",
                             cleared_diff < 0.02, f"diff={cleared_diff:.3f}")
@@ -2204,10 +2199,10 @@ def ghost(game, checks):
 def perf(game, checks):
     """Idle builders, a full-speed 16³ build, and a 64³ blueprint's callbacks across a reload."""
     game.new_world("perf-idle")
+    idle_world = game.worlds[-1]
     game.command("gamerule minecraft:random_tick_speed 0")
-    game.command("gamerule minecraft:doFireTick false")
-    game.command("gamerule minecraft:doDaylightCycle false")
-    game.command("gamerule minecraft:doWeatherCycle false")
+    game.command("gamerule minecraft:advance_time false")
+    game.command("gamerule minecraft:advance_weather false")
     game.command("weather clear")
     game.command("time set 6000")
     idle_positions = [(-10 + index * 4, TOP, 16) for index in range(8)]
@@ -2416,8 +2411,15 @@ def perf(game, checks):
     # mod's group.
     game.quit()
     game.start()
+    game.open_world(idle_world)
+    before = profile_start(game)
     game.open_world(world)
     game.wait(100)
+    restart_profile = profile_stop(game, "perf64-restart-profile.json", before)
+    restart_hook, restart_row = slowest_hook(restart_profile)
+    checks.that("perf: fresh-process reload stays under 50 ms",
+                restart_profile["dropped"] == 0 and restart_row["peak_ms"] < 50.0,
+                f"peak={restart_hook}:{restart_row['peak_ms']:.2f}ms dropped={restart_profile['dropped']}")
     new_process_state = builder_state(game, big_table)
     checks.that("perf: a new process reloads the 64x64x64 builder without stopping the mod",
                 new_process_state.get("kind") == "blueprint"
@@ -2432,6 +2434,7 @@ def perf(game, checks):
             "insert": insert_profile,
             "running": running_profiles,
             "reload": reload_profile,
+            "restart": restart_profile,
             "after_reload_stats": stats,
             "new_process_state": new_process_state,
         },
@@ -2635,10 +2638,10 @@ def gui(game, checks):
     game.raw("container", *chest, "minecraft:stone", 2, timeout=30)
     game.set(*wood_pipe, "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
     game.set(*stone_pipe, "buildcrafttransport:pipe_holder[kind=stone_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
-    game.set(*engine, "buildcraftcore:engine[type=stone]")
+    game.set(*engine, "buildcraftcore:engine[type=wood]")
     game.set(engine[0] + 1, TOP, engine[2], "minecraft:redstone_block")
     game.wait(10)
-    game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
+    game.bc("pipe", "dir", *wood_pipe, "east")
     wait_done(game, pipe_builder, checks, "gui pipe supply", limit=400, keep_full=True)
     chest_slots = game.slots(chest)
     checks.that("gui: a wooden item pipe feeds the builder from a chest",
@@ -2646,6 +2649,28 @@ def gui(game, checks):
                 and all(not stack for stack in chest_slots)
                 and drop_counts(game, 24).get("minecraft:stone", 0) == 0,
                 f"state={builder_state(game, pipe_builder)} chest={chest_slots} drops={drop_counts(game, 24)}")
+
+    source = (3, TOP, 7)
+    pump = (2, TOP, 7)
+    outlet = (1, TOP, 7)
+    receiver = (0, TOP, 7)
+    motor = (2, TOP + 1, 7)
+    game.set(*source, "buildcraftfactory:tank")
+    game.set(*pump, "buildcrafttransport:pipe_holder[kind=wood_fluid]")
+    game.set(*outlet, "buildcrafttransport:pipe_holder[kind=gold_fluid]")
+    game.set(*receiver, f"{BUILDER}[facing=south]")
+    game.set(*motor, "buildcraftcore:engine[type=stone]")
+    game.set(3, TOP + 1, 7, "minecraft:redstone_block")
+    game.wait(10)
+    game.bc("pipe", "dir", *pump, "east")
+    game.bc("fluid", "put", *source, "water", 1000)
+    game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
+    wait_for(game, lambda: tank_fluid(game, receiver) == 1000, limit=60, step=10)
+    delivered = tank_fluid(game, receiver)
+    source_info = game.bc("tank", "info", *source)
+    checks.that("gui: a powered fluid pipe transfers one bucket into the builder",
+                delivered == 1000 and "column=empty:0/" in source_info and engine_pushed(game, motor) == 1000000,
+                f"builder={delivered} source={source_info} engine={game.bc('engine', *motor)}")
 
 
 def main():
@@ -2676,6 +2701,8 @@ def main():
     finally:
         game.quit()
         game.stop()
+        checks.that("client: no stopped mod group across all processes", game.stopped_groups() == 0,
+                    game.stopped_groups())
         for result in checks.results:
             game.log.write(json.dumps(result, ensure_ascii=False) + "\n")
         game.log.close()
