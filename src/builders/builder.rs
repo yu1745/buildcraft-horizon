@@ -883,31 +883,26 @@ fn insert_stack_into_slots(
     })
 }
 
-fn drain_fluids(host: &mut dyn ServerHost, pos: Pos, wanted: &[rules::FluidAmount]) -> bool {
-    let contents = fluid_store::contents(host, pos, tank_spec());
-    for need in wanted {
-        let fluid = normalize_fluid(&need.fluid);
-        let available: u64 = contents
-            .iter()
-            .filter(|(held, _)| held.as_ref().is_some_and(|held| held.0 == fluid))
-            .map(|(_, amount)| *amount)
-            .sum();
-        if available < u64::from(need.amount) {
-            return false;
-        }
-    }
-    for need in wanted {
-        let count = need.amount;
-        let _ = fluid_store::edit(host, pos, tank_spec(), |tanks| {
-            let stack = crate::fluid::tank::Stack {
+fn drain_fluids(
+    host: &mut dyn ServerHost,
+    pos: Pos,
+    wanted: &[rules::FluidAmount],
+) -> Option<Vec<(String, Option<fluid_store::GameStack>)>> {
+    fluid_store::edit(host, pos, tank_spec(), |tanks| {
+        let before = tanks.save();
+        for need in wanted {
+            let stack = fluid_store::GameStack {
                 fluid: FluidId::new(&need.fluid),
                 components: None,
-                amount: u64::from(count),
+                amount: u64::from(need.amount),
             };
-            let _ = tanks.drain_fluid(&stack, false);
-        });
-    }
-    true
+            if tanks.drain_fluid(&stack, false).map_or(0, |taken| taken.amount) != stack.amount {
+                tanks.load(&before);
+                return None;
+            }
+        }
+        Some(before)
+    })?
 }
 
 fn insert_drop(host: &mut dyn ServerHost, level: LevelRef, at: Pos, items: &mut [Option<ItemStack>], stack: ItemStack) {
@@ -1306,7 +1301,6 @@ fn place_requirements(
     items: &[Option<ItemStack>],
     index: usize,
 ) -> Option<(Vec<rules::Stack>, Vec<rules::FluidAmount>, Option<String>)> {
-    let need_material = runtime.need_material;
     match runtime.kind {
         Kind::Template => {
             let selector = template_selector(&*host, items, &runtime.reserved_items)?;
@@ -1323,7 +1317,6 @@ fn place_requirements(
             // container itself is placed (`BlueprintBuilder.hasEnoughToPlaceItems`).
             let items = turned.place_items.clone();
             let fluids = turned.fluids.clone();
-            let _ = need_material;
             Some((items, fluids, None))
         }
     }
@@ -1523,10 +1516,6 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
             skipped = format!("no_requirements@{index}");
             continue;
         };
-        if runtime.kind == Kind::Blueprint {
-            // `place_requirements` returns the palette's full list, including deferred items;
-            // the availability check above already proved it can be paid.
-        }
         let pos = match runtime.world_of(index) {
             Some(pos) => pos,
             None => continue,
@@ -1629,26 +1618,6 @@ fn take_place_items(
     Some(taken)
 }
 
-fn refill_fluids(host: &mut dyn ServerHost, pos: Pos, fluids: &[rules::FluidAmount]) {
-    let _ = fluid_store::edit(host, pos, tank_spec(), |tanks| {
-        for fluid in fluids {
-            let mut stack = crate::fluid::tank::Stack {
-                fluid: FluidId::new(&fluid.fluid),
-                components: None,
-                amount: u64::from(fluid.amount),
-            };
-            let filled = tanks.fill(&stack, false);
-            stack.amount = stack.amount.saturating_sub(filled);
-            if stack.amount > 0 {
-                // Tanks cannot hold the whole refund right now; keep the rest in the world
-                // rather than dropping it. A full tank is the only way here and the caller
-                // runs before any new fluid is drawn, so this is a defensive fallback.
-                let _ = stack;
-            }
-        }
-    });
-}
-
 fn air_at(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
     level
         .block_state(host, pos)
@@ -1708,13 +1677,17 @@ fn execute_place(
     let Some(turned) = turned_block(host, runtime, palette_index) else { return false };
     let block = turned.block.clone();
     let fluids = turned.fluids.clone();
+    let mut previous_tanks = None;
     let taken = if runtime.need_material {
         let Some(stacks) = take_place_items(host, level, runtime.pos, items, &task.items) else {
             return false;
         };
-        if !fluids.is_empty() && !drain_fluids(host, runtime.pos, &fluids) {
-            refund_item_stacks(host, level, runtime.pos, items, stacks);
-            return false;
+        if !fluids.is_empty() {
+            previous_tanks = drain_fluids(host, runtime.pos, &fluids);
+            if previous_tanks.is_none() {
+                refund_item_stacks(host, level, runtime.pos, items, stacks);
+                return false;
+            }
         }
         Some(stacks)
     } else {
@@ -1723,7 +1696,9 @@ fn execute_place(
     if !place::place_transaction(host, level, pos, &block) {
         if let Some(stacks) = taken {
             refund_item_stacks(host, level, runtime.pos, items, stacks);
-            refill_fluids(host, runtime.pos, &fluids);
+            if let Some(before) = previous_tanks {
+                let _ = fluid_store::edit(host, runtime.pos, tank_spec(), |tanks| tanks.load(&before));
+            }
         }
         return false;
     }
@@ -2694,42 +2669,18 @@ fn tick_builder(
             }
         }
     }
-    let mut config_changed = false;
     let now_need_material = flag(nbt, NEED_MATERIAL, runtime.need_material);
     let now_can_rotate = flag(nbt, CAN_ROTATE, runtime.can_rotate);
     let now_can_excavate = flag(nbt, CAN_EXCAVATE, runtime.can_excavate);
-    if runtime.need_material != now_need_material {
+    if runtime.need_material != now_need_material || runtime.can_excavate != now_can_excavate {
         runtime.need_material = now_need_material;
-        config_changed = true;
-    }
-    if runtime.can_excavate != now_can_excavate {
         runtime.can_excavate = now_can_excavate;
-        if !runtime.can_excavate {
-            let mut refund = 0i64;
-            for task in runtime.break_tasks.drain(..) {
-                refund = refund.saturating_add(task.reserved);
-            }
-            if refund > 0 {
-                runtime.queue_power_refund(refund);
-            }
-        }
-        // Changing excavation invalidates checks and queued work (`forceRecheckCurrentTask`).
-            let draining: Vec<HostPlaceTask> = runtime.place_tasks.drain(..).collect();
-            for task in draining {
-            runtime.release_place_reservation(&task);
-            if task.task.reserved > 0 {
-                runtime.queue_power_refund(task.task.reserved);
-            }
-        }
         reset_for_base(runtime);
-        config_changed = true;
     }
     if runtime.can_rotate != now_can_rotate {
         runtime.can_rotate = now_can_rotate;
         configure_base(host, runtime, at, facing);
-        config_changed = true;
     }
-    let _ = config_changed;
     let state = level.block_state(&*host, at);
     let installed = flag(nbt, REDSTONE_MODULE, false)
         || state

@@ -302,12 +302,11 @@ pub fn is_built(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, block: &Sc
             .is_some_and(|name| is_air_name(&name));
     }
     if block.kind == BlockKind::Fluid {
+        if block.is_flowing {
+            return true;
+        }
         let Some(state) = level.block_state(&*host, pos) else { return false };
         let Some(name) = host.block_state_string(state) else { return false };
-        if block.is_flowing {
-            return name.starts_with(&format!("{}[", block.block_id()))
-                || name == block.block_id();
-        }
         return name == block.state;
     }
     let Some(actual) = level.block_state(&*host, pos).and_then(|state| host.block_state_string(state)) else {
