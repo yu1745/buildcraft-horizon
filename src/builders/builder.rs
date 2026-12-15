@@ -6,7 +6,7 @@
 //! a snapshot key changes or the chunk loads; each active builder keeps one decoded `Arc`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use mod_api::*;
@@ -63,7 +63,6 @@ const BREAK_TASKS: &str = "breakTasks";
 const PLACE_TASKS: &str = "placeTasks";
 const CURRENT_CHECK_INDEX: &str = "currentCheckIndex";
 const PENDING_MASK: &str = "Pending";
-const NEED_SYNC: &str = "NeedSync";
 const DONE: &str = "Done";
 const PAUSED: &str = "Paused";
 const STATUS: &str = "Status";
@@ -414,6 +413,7 @@ struct Runtime {
     order_stage: u8,
     order_state: task::OrderState,
     check_results: Vec<u8>,
+    pending_mask: Vec<u8>,
     unknown: usize,
     correct: usize,
     to_break: usize,
@@ -508,6 +508,14 @@ impl Runtime {
         if let Some(slot) = self.check_results.get_mut(index) {
             *slot = next;
         }
+        if let Some(byte) = self.pending_mask.get_mut(index / 8) {
+            let bit = 1u8 << (index % 8);
+            if next == task::CHECK_CORRECT {
+                *byte &= !bit;
+            } else {
+                *byte |= bit;
+            }
+        }
         self.display_dirty = true;
     }
 
@@ -528,6 +536,7 @@ impl Runtime {
 
 static RUNTIMES: LazyLock<Mutex<BTreeMap<(String, Pos), Runtime>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static RUNTIMES_ANY: AtomicBool = AtomicBool::new(false);
 static CHANGED: LazyLock<Mutex<Vec<(String, Pos)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// Players who opened a builder menu (from `player_container_open`/`close`). A snapshot
 /// inserted while one is open is attributed to them, so the creative waiver matches BCCE's
@@ -535,16 +544,47 @@ static CHANGED: LazyLock<Mutex<Vec<(String, Pos)>>> = LazyLock::new(|| Mutex::ne
 /// materials.
 static OPENERS: LazyLock<Mutex<BTreeMap<(String, Pos), Vec<u128>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static OPENERS_ANY: AtomicBool = AtomicBool::new(false);
+
+fn menu_open_for(dimension: &str, at: Pos) -> bool {
+    if !OPENERS_ANY.load(Ordering::Relaxed) {
+        return false;
+    }
+    OPENERS.lock().is_ok_and(|openers| {
+        if openers.is_empty() {
+            return false;
+        }
+        openers.get(&(dimension.to_owned(), at)).is_some_and(|players| !players.is_empty())
+    })
+}
+
+fn creative_opener_for(host: &dyn ServerHost, dimension: &str, at: Pos) -> bool {
+    if !OPENERS_ANY.load(Ordering::Relaxed) {
+        return false;
+    }
+    OPENERS.lock().is_ok_and(|openers| {
+        if openers.is_empty() {
+            return false;
+        }
+        openers.get(&(dimension.to_owned(), at)).is_some_and(|players| {
+            players
+                .iter()
+                .any(|player| host.player(*player).is_some_and(|player| player.is_creative(host) == Some(true)))
+        })
+    })
+}
 
 pub fn reset() {
     if let Ok(mut runtimes) = RUNTIMES.lock() {
         runtimes.clear();
+        RUNTIMES_ANY.store(false, Ordering::Relaxed);
     }
     if let Ok(mut changed) = CHANGED.lock() {
         changed.clear();
     }
     if let Ok(mut openers) = OPENERS.lock() {
         openers.clear();
+        OPENERS_ANY.store(false, Ordering::Relaxed);
     }
 }
 
@@ -555,9 +595,11 @@ pub fn on_block_placed(dimension: &str, pos: Pos) {
 pub fn clear_at(dimension: &str, pos: Pos) {
     if let Ok(mut runtimes) = RUNTIMES.lock() {
         runtimes.remove(&(dimension.to_owned(), pos));
+        RUNTIMES_ANY.store(!runtimes.is_empty(), Ordering::Relaxed);
     }
     if let Ok(mut openers) = OPENERS.lock() {
         openers.remove(&(dimension.to_owned(), pos));
+        OPENERS_ANY.store(!openers.is_empty(), Ordering::Relaxed);
     }
 }
 
@@ -583,6 +625,9 @@ pub fn block_changed(dimension: &str, pos: Pos) {
 /// Apply queued world changes once per level tick. No block scanning happens in `block_changed`
 /// itself; this drains at most 64 entries and invalidates only builders whose box contains them.
 pub fn world_tick(host: &mut dyn ServerHost) {
+    if CHANGED.lock().is_ok_and(|changed| changed.is_empty()) {
+        return;
+    }
     let dimension = host.dimension().to_owned();
     let batch: Vec<Pos> = {
         let Ok(mut changed) = CHANGED.lock() else { return };
@@ -941,6 +986,11 @@ fn init_runtime(
     let high = [low[0] + size[0] - 1, low[1] + size[1] - 1, low[2] + size[2] - 1];
     let cells = snapshot.cells();
     let palette_len = snapshot.palette.len();
+    let mut pending_mask = vec![0xFFu8; cells.div_ceil(8)];
+    if cells % 8 != 0 {
+        let last = pending_mask.len() - 1;
+        pending_mask[last] = (1u8 << (cells % 8)) - 1;
+    }
     let mut battery = read_battery(nbt);
     let mut pending_power_refund = saved_power_refund(nbt);
     let mut placed = long(nbt, PLACED_COUNT);
@@ -976,6 +1026,7 @@ fn init_runtime(
         order_stage: 0,
         order_state: task::OrderState::default(),
         check_results: vec![task::CHECK_UNKNOWN; cells],
+        pending_mask,
         unknown: cells,
         correct: 0,
         to_break: 0,
@@ -1456,6 +1507,9 @@ fn add_break_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
         }
         return;
     }
+    if runtime.to_break == 0 {
+        return;
+    }
     let Some(orders) = runtime.orders.as_ref() else { return };
     let active = runtime.active_break_indices();
     let (found, cursor) = task::pending_slice(
@@ -1483,6 +1537,9 @@ fn add_break_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
 
 fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Runtime, items: &[Option<ItemStack>]) {
     if runtime.can_excavate && !runtime.break_tasks.is_empty() {
+        return;
+    }
+    if runtime.to_place == 0 {
         return;
     }
     let active = runtime.active_place_indices();
@@ -2358,10 +2415,17 @@ fn client_structure_hash(runtime: &Runtime) -> u64 {
             mix_i64(&mut hash, i64::from(value));
         }
     }
+    hash
+}
+
+fn client_progress_hash(runtime: &Runtime) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix_bytes(&mut hash, &runtime.pending_mask);
     for task in &runtime.break_tasks {
         for value in task.pos {
             mix_i64(&mut hash, i64::from(value));
         }
+        hash = (hash ^ task.power as u64).wrapping_mul(0x100_0000_01b3);
     }
     for task in &runtime.place_tasks {
         for value in task.task.pos {
@@ -2374,31 +2438,25 @@ fn client_structure_hash(runtime: &Runtime) -> u64 {
         if let Some(item) = &task.template_item {
             mix_bytes(&mut hash, item.as_bytes());
         }
-    }
-    hash
-}
-
-fn client_progress_hash(runtime: &Runtime, pending: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    mix_bytes(&mut hash, pending);
-    for task in &runtime.break_tasks {
-        hash = (hash ^ task.power as u64).wrapping_mul(0x100_0000_01b3);
-    }
-    for task in &runtime.place_tasks {
         hash = (hash ^ task.task.power as u64).wrapping_mul(0x100_0000_01b3);
     }
     hash
 }
 
 fn maybe_sync_client(host: &mut dyn ServerHost, at: Pos, runtime: &mut Runtime, nbt: &mut Compound) {
-    let pending = pending_mask(runtime);
-    let progress = client_progress_hash(runtime, &pending);
     let structure = client_structure_hash(runtime);
     let structure_changed = runtime.last_structure_hash != structure;
-    let progress_changed = runtime.last_pending_hash != progress;
     let due = runtime.last_sync_tick < 0 || runtime.ticks - runtime.last_sync_tick >= 10;
-    if structure_changed || (progress_changed && due) {
-        nbt.insert(PENDING_MASK.into(), Tag::ByteArray(pending));
+    if !structure_changed && !due {
+        return;
+    }
+    let progress = client_progress_hash(runtime);
+    if !structure_changed && progress == runtime.last_pending_hash {
+        runtime.last_structure_hash = structure;
+        return;
+    }
+    {
+        nbt.insert(PENDING_MASK.into(), Tag::ByteArray(runtime.pending_mask.clone()));
         let level = host.level(&runtime.dimension);
         let breaks = level
             .map(|level| client_break_tag(&*host, level, runtime))
@@ -2416,18 +2474,6 @@ fn maybe_sync_client(host: &mut dyn ServerHost, at: Pos, runtime: &mut Runtime, 
         runtime.last_structure_hash = structure;
         runtime.last_sync_tick = runtime.ticks;
     }
-}
-
-fn pending_mask(runtime: &Runtime) -> Vec<u8> {
-    let mut mask = vec![0u8; runtime.cells().div_ceil(8)];
-    for (index, result) in runtime.check_results.iter().enumerate() {
-        if *result != task::CHECK_CORRECT {
-            if let Some(byte) = mask.get_mut(index / 8) {
-                *byte |= 1u8 << (index % 8);
-            }
-        }
-    }
-    mask
 }
 
 fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
@@ -2483,7 +2529,6 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
     );
     put_hash(nbt, runtime.hash);
     put_text(nbt, "OwnerName", "");
-    nbt.remove(&NEED_SYNC.into());
 }
 
 fn reset_for_base(runtime: &mut Runtime) {
@@ -2630,21 +2675,20 @@ fn tick_builder(
     facing: u8,
     nbt: &mut Compound,
     items: &mut Vec<Option<ItemStack>>,
-) -> (bool, Vec<i32>) {
+    menu_open: bool,
+) -> (bool, Option<Vec<i32>>) {
     let dimension = host.dimension().to_owned();
     let key = (dimension.clone(), at);
     let item_key = items.get(SNAPSHOT_SLOT).and_then(Option::as_ref).and_then(|stack| items::key_of(&*host, stack));
-    let inserted_creative = OPENERS.lock().ok().is_some_and(|openers| {
-        openers.get(&key).is_some_and(|players| {
-            players
-                .iter()
-                .any(|player| host.player(*player).is_some_and(|player| player.is_creative(&*host) == Some(true)))
-        })
-    });
+    let inserted_creative = creative_opener_for(&*host, &dimension, at);
     let existing_hash = RUNTIMES.lock().ok().and_then(|map| map.get(&key).map(|runtime| runtime.hash));
     let new_hash = item_key.as_ref().map(|(_, key)| key.hash);
     let mut changed = false;
-    let mut runtime = RUNTIMES.lock().ok().and_then(|mut map| map.remove(&key));
+    let mut runtime = RUNTIMES.lock().ok().and_then(|mut map| {
+        let runtime = map.remove(&key);
+        RUNTIMES_ANY.store(!map.is_empty(), Ordering::Relaxed);
+        runtime
+    });
     if runtime.as_ref().is_some_and(|runtime| Some(runtime.hash) != new_hash) {
         if let Some(old) = runtime.take() {
             let mut state = old;
@@ -2664,6 +2708,7 @@ fn tick_builder(
     }
     if item_key.is_none() {
         let was_active = snapshot_type_of(nbt).is_some();
+        let had_runtime = runtime.is_some();
         if let Some(mut old) = runtime.take() {
             let mut refund = old.pending_power_refund;
             for task in old.break_tasks.drain(..) {
@@ -2690,8 +2735,10 @@ fn tick_builder(
             nbt.remove(&SNAP_KEY.into());
             changed = true;
         }
-        if host.set_block_property(at, "snapshot_type", "none") {
-            changed = true;
+        if had_runtime || was_active {
+            if host.set_block_property(at, "snapshot_type", "none") {
+                changed = true;
+            }
         }
         if was_active {
             put_flag(nbt, PAUSED, false);
@@ -2699,8 +2746,8 @@ fn tick_builder(
             put_int(nbt, STATUS, -1);
             host.block_entity_sync(at);
         }
-        put_flag(nbt, NEED_SYNC, true);
-        return (changed, crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
+        let menu = menu_open.then(|| crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
+        return (changed, menu);
     }
     if let Some(active) = runtime.as_mut() {
         // The MJ capability writes straight into the block entity's saved compound
@@ -2723,7 +2770,8 @@ fn tick_builder(
             put_text(nbt, SNAPSHOT_TYPE, snapshot_type_name(Some(kind)));
             put_hash(nbt, key_item.hash);
             put_int(nbt, STATUS, -1);
-            return (true, crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
+            let menu = menu_open.then(|| crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
+            return (true, menu);
         };
         let _ = host.set_block_property(at, "snapshot_type", snapshot_type_name(Some(kind)));
         nbt.remove(&BUILDER_STATE.into());
@@ -2923,7 +2971,6 @@ fn tick_builder(
                 } else {
                     true
                 };
-                refresh_display(host, level, runtime, false);
                 if runtime.unknown == 0 && runtime.correct == runtime.cells()
                     && runtime.break_tasks.is_empty()
                     && runtime.place_tasks.is_empty()
@@ -2946,12 +2993,20 @@ fn tick_builder(
     }
     write_builder_state(nbt, runtime);
     maybe_sync_client(host, at, runtime, nbt);
-    let view = menu_view(runtime);
-    let menu = crate::builders::builder_gui::menu_data(host, at, nbt, items, Some(&view));
+    if menu_open {
+        refresh_display(host, level, runtime, false);
+    }
+    let menu = if menu_open {
+        let view = menu_view(runtime);
+        Some(crate::builders::builder_gui::menu_data(host, at, nbt, items, Some(&view)))
+    } else {
+        None
+    };
     (changed, menu)
     };
     if let Ok(mut map) = RUNTIMES.lock() {
         map.insert(key, rt_owned);
+        RUNTIMES_ANY.store(true, Ordering::Relaxed);
     }
     (changed, menu)
 }
@@ -2959,9 +3014,11 @@ fn tick_builder(
 pub fn level_loaded(dimension: &str) {
     if let Ok(mut runtimes) = RUNTIMES.lock() {
         runtimes.retain(|(dim, _), _| dim != dimension);
+        RUNTIMES_ANY.store(!runtimes.is_empty(), Ordering::Relaxed);
     }
     if let Ok(mut openers) = OPENERS.lock() {
         openers.retain(|(dim, _), _| dim != dimension);
+        OPENERS_ANY.store(!openers.is_empty(), Ordering::Relaxed);
     }
 }
 
@@ -2974,6 +3031,7 @@ pub fn container_opened(dimension: &str, pos: Pos, player: u128, menu: &str) {
         if !players.contains(&player) {
             players.push(player);
         }
+        OPENERS_ANY.store(!openers.is_empty(), Ordering::Relaxed);
     }
 }
 
@@ -2988,6 +3046,7 @@ pub fn container_closed(dimension: &str, pos: Pos, player: u128, menu: &str) {
                 openers.remove(&(dimension.to_owned(), pos));
             }
         }
+        OPENERS_ANY.store(!openers.is_empty(), Ordering::Relaxed);
     }
 }
 
@@ -3265,8 +3324,20 @@ impl BlockEntityPart for BuilderEntity {
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         *event.reply = BlockEntityTickReply::Unchanged;
         let at = event.pos;
+        let idle_candidate = event.entity.items.get(SNAPSHOT_SLOT).and_then(Option::as_ref).is_none()
+            && (event.entity.nbt.is_empty()
+                || (snapshot_type_of(&event.entity.nbt).is_none()
+                    && !event.entity.nbt.contains_key(&BUILDER_STATE.into())));
+        if idle_candidate
+            && !RUNTIMES_ANY.load(Ordering::Relaxed)
+            && !OPENERS_ANY.load(Ordering::Relaxed)
+        {
+            crate::gui::menu::grown(&*host, event);
+            return;
+        }
         let dimension = host.dimension().to_owned();
         let Some(level) = host.level(&dimension) else { return };
+        let menu_open = menu_open_for(&dimension, at);
         let facing = level
             .block_state(&*host, at)
             .and_then(|state| facing_of(&*host, state))
@@ -3276,16 +3347,18 @@ impl BlockEntityPart for BuilderEntity {
         if items.len() < SLOTS {
             items.resize(SLOTS, None);
         }
-        let (changed, data) = tick_builder(&mut *host, level, at, facing, &mut nbt, &mut items);
+        let (changed, data) = tick_builder(&mut *host, level, at, facing, &mut nbt, &mut items, menu_open);
         crate::gui::menu::grown(&*host, event);
         let payload_changed = changed
             || nbt != event.entity.nbt
-            || data != event.entity.data
+            || data.as_ref().is_some_and(|data| *data != event.entity.data)
             || items != event.entity.items;
         if payload_changed {
             event.entity.items = items;
             event.entity.nbt = nbt;
-            event.entity.data = data;
+            if let Some(data) = data {
+                event.entity.data = data;
+            }
             *event.reply = BlockEntityTickReply::Changed;
         }
     }
@@ -3438,7 +3511,9 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
 /// The 24 requirement display cells and four fluids, as the GUI receives them (`bc builder display`).
 pub fn debug_display(host: &mut dyn ServerHost, at: Pos) -> String {
     let dimension = host.dimension().to_owned();
-    let Some(runtime) = RUNTIMES.lock().ok().and_then(|map| map.get(&(dimension, at)).map(|runtime| {
+    let Some(level) = host.level(&dimension) else { return "none".into() };
+    let Some(runtime) = RUNTIMES.lock().ok().and_then(|mut map| map.get_mut(&(dimension, at)).map(|runtime| {
+        refresh_display(host, level, runtime, false);
         (runtime.display_items.clone(), runtime.display_fluids.clone())
     })) else {
         return "none".into();

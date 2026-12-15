@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import signal
+import statistics
 import subprocess
 import sys
 import time
@@ -55,6 +56,8 @@ PARTS = {
     "external": ("external:", ("wp21-external-",)),
     "path": ("path:", ("wp21-path-",)),
     "gui": ("gui:", ("wp21-gui-",)),
+    "ghost": ("ghost", ("wp21-ghost-",)),
+    "perf": ("perf:", ("wp21-perf-",)),
 }
 
 
@@ -1886,14 +1889,553 @@ def screen_crop(path, box, scale=2):
         return image.convert("RGB").crop((x, y, min(image.width, x + width), min(image.height, y + height)))
 
 
-def diff_ratio(first, second):
+def diff_ratio(first, second, tolerance=0):
     if first.size != second.size:
         return 1.0
     total = first.width * first.height
     if not total:
         return 0.0
-    changed = sum(1 for a, b in zip(first.getdata(), second.getdata()) if a != b)
+    changed = sum(
+        1
+        for a, b in zip(first.getdata(), second.getdata())
+        if max(abs(a[channel] - b[channel]) for channel in range(3)) > tolerance
+    )
     return changed / total
+
+
+SERVER_HOOKS = {
+    "block_changed",
+    "block_drops",
+    "level_tick_post",
+    "level_load",
+    "level_save",
+    "chunk_sent",
+    "chunk_unload",
+    "level_unload",
+    "server_stopping",
+    "server_stopped",
+    "player_advancement_progress",
+    "menu_extra_data",
+    "menu_closed",
+    "player_container_open",
+    "player_container_close",
+    "block_entity_tick",
+    "block_entity_update_tag",
+    "run_mod_command",
+    "use_item_on_block",
+    "right_click_block",
+}
+
+
+def profile_start(game):
+    """Starts `/modprofile` and returns the profile filenames already present."""
+    before = {path.name for path in (game.dir / "profiles").glob("modprofile-*.json")}
+    chat = game.raw("command", "modprofile start", timeout=30).get("chat", [])
+    text = " ".join(str(line) for line in chat)
+    if "error" in text.lower() or "already" in text.lower() or "failed" in text.lower():
+        raise SystemExit(f"modprofile start failed: {text}")
+    return before
+
+
+def summarize_profile(path):
+    """The newest /modprofile JSON: per-hook calls, total ms, peak ms and dropped samples."""
+    data = json.loads(Path(path).read_text())
+    hooks = {}
+    dropped = 0
+    for thread in data.get("threads", []):
+        markers = thread.get("markers", {})
+        index = markers.get("schema", {}).get("data")
+        if index is None:
+            continue
+        for marker in markers.get("data", []):
+            entry = marker[index]
+            if not isinstance(entry, dict):
+                continue
+            dropped = max(dropped, int(entry.get("droppedCalls", 0)))
+            if entry.get("type") != "HorizonModAggregate" or entry.get("mod") != "buildcraft":
+                continue
+            hook = entry.get("hook", "")
+            row = hooks.setdefault(hook, {"calls": 0, "total_ms": 0.0, "peak_ms": 0.0})
+            row["calls"] += int(entry.get("count", 0))
+            row["total_ms"] += int(entry.get("totalNs", 0)) / 1e6
+            row["peak_ms"] = max(row["peak_ms"], int(entry.get("maxNs", 0)) / 1e6)
+    return {"dropped": dropped, "hooks": hooks}
+
+
+def profile_stop(game, filename, before):
+    """Stops `/modprofile`, saves the new export under evidence/wp21, and summarizes it."""
+    chat = game.raw("command", "modprofile stop", timeout=120).get("chat", [])
+    files = [
+        path for path in (game.dir / "profiles").glob("modprofile-*.json")
+        if path.name not in before
+    ]
+    if not files:
+        raise SystemExit(f"modprofile stop wrote no new file: {' '.join(str(line) for line in chat)}")
+    latest = max(files, key=lambda path: path.stat().st_mtime)
+    shutil.copy2(latest, EVIDENCE / filename)
+    summary = summarize_profile(latest)
+    summary["file"] = filename
+    return summary
+
+
+def slowest_hook(summary, names=None):
+    rows = {
+        hook: row for hook, row in summary["hooks"].items()
+        if names is None or hook in names
+    }
+    if not rows:
+        return None, {"calls": 0, "total_ms": 0.0, "peak_ms": 0.0}
+    hook, row = max(rows.items(), key=lambda item: item[1]["peak_ms"])
+    return hook, row
+
+
+def perf_session(game, ticks):
+    """Runs `bc perf <ticks>` on the server and returns the finished report line."""
+    game.bc("perf", ticks)
+    game.wait(ticks + 4)
+    report = ""
+    for _ in range(4):
+        report = game.bc("perf")
+        if "running=false" in report:
+            return report
+        game.wait(5)
+    return report
+
+
+def parse_perf_report(report):
+    match = re.search(r"ticks=(\d+) running=(true|false)", report)
+    if not match:
+        raise SystemExit(f"unreadable bc perf report: {report}")
+    hooks = {}
+    if "mods=[" in report:
+        body = report.split("mods=[", 1)[1].rsplit("]", 1)[0]
+        for part in body.split("; "):
+            item = re.match(r"(\S+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", part.strip())
+            if item:
+                hooks[item.group(1)] = {
+                    "calls": int(item.group(2)),
+                    "total_ms": float(item.group(3)),
+                    "mean_us": float(item.group(4)),
+                }
+    return int(match.group(1)), match.group(2) == "true", hooks
+
+
+def server_tick_cost(report):
+    ticks, running, hooks = parse_perf_report(report)
+    server = {hook: row for hook, row in hooks.items() if hook in SERVER_HOOKS}
+    total = sum(row["total_ms"] for row in server.values())
+    return {
+        "ticks": ticks,
+        "running": running,
+        "ms_per_tick": total / max(1, ticks),
+        "hooks": server,
+        "all_hooks": hooks,
+    }
+
+
+def wait_snapshot_ack(game, cells, limit=160):
+    """Polls the client's last snapshot acknowledgement until this cell count arrives."""
+    ack = ""
+    for _ in range(limit):
+        game.wait(4)
+        ack = game.bc("snapshot", "client")
+        if f"cells={cells}" in ack and "ok=1" in ack:
+            return ack
+    return ack
+
+
+def camera_pose(game, eye, target):
+    delta = [target[axis] - eye[axis] for axis in range(3)]
+    yaw = math.degrees(math.atan2(-delta[0], delta[2])) % 360
+    pitch = -math.degrees(math.atan2(delta[1], math.hypot(delta[0], delta[2])))
+    game.raw("camera", "pose", *(f"{value:.3f}" for value in eye), f"{yaw:.3f}", f"{pitch:.3f}", timeout=30)
+
+
+def ghost(game, checks):
+    """1024/4096/16384-cell ghosts: frames, callback peaks, screenshots, disappearance."""
+    game.new_world("ghost")
+    game.command("gamerule minecraft:doDaylightCycle false")
+    game.command("gamerule minecraft:doWeatherCycle false")
+    game.command("weather clear")
+    game.command("time set 6000")
+    game.raw("options-set", "enableVsync", "false", timeout=20)
+    game.raw("options-set", "maxFps", "60", timeout=20)
+    game.raw("key", "f1", "tap", timeout=30)
+    table = (10, TOP, 34)
+    make_architect(game, table)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    results = {}
+
+    for cells, size in ((1024, (8, 8, 16)), (4096, (16, 16, 16)), (16384, (32, 16, 32))):
+        sx, sy, sz = size
+        x0, y0, z0 = 10, TOP, 0
+        x1, y1, z1 = x0 + sx - 1, y0 + sy - 1, z0 + sz - 1
+        game.empty_hand()
+        game.command(f"fill {x0} {y0} {z0} {x1} {y1} {z1} minecraft:stone")
+        game.command(
+            f"data merge block {table[0]} {table[1]} {table[2]} "
+            f"{{Min:[I;{x0},{y0},{z0}],Max:[I;{x1},{y1},{z1}],Valid:1b,MarkerBox:0b}}"
+        )
+        game.wait(4)
+        game.empty_hand()
+        used = scan_one(game, table, timeout=120)
+        checks.that(f"ghost {cells}: the {sx}x{sy}x{sz} blueprint scans", used is not None, used)
+        if used is None:
+            return
+        game.command(f"fill {x0} {y0} {z0} {x1} {y1} {z1} minecraft:air")
+        game.wait(8)
+
+        # Profile the whole arrival: cache fetch and decode, the shared 3D scene, and inserting
+        # the blueprint into the builder (the ghost face list is built once when it arrives).
+        game.raw("options-set", "maxFps", "60", timeout=20)
+        before = profile_start(game)
+        click_widget(game, "slot-301", "slot-0")
+        close_menu(game)
+        ack = wait_snapshot_ack(game, cells)
+        game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
+        open_builder(game, builder, face)
+        blueprint_slot, _ = slot_with_item(game, BLUEPRINT)
+        if blueprint_slot is None:
+            checks.that(f"ghost {cells}: the used blueprint is in the player's inventory", False,
+                        game.raw("inventory", timeout=30)["counts"])
+            return
+        click_widget(game, blueprint_slot, "slot-300")
+        close_menu(game)
+        game.wait(25)
+        summary = profile_stop(game, f"ghost-{cells}-profile.json", before)
+        state = builder_state(game, builder)
+        checks.that(f"ghost {cells}: the client cached the snapshot and the builder holds every cell",
+                    f"cells={cells}" in ack and "ok=1" in ack
+                    and state.get("kind") == "blueprint" and state.get("cells") == str(cells),
+                    f"ack={ack} state={state}")
+        peak_hook, peak_row = slowest_hook(summary)
+        checks.that(f"ghost {cells}: the slowest callback stays under 50 ms",
+                    summary["dropped"] == 0 and peak_row["peak_ms"] < 50.0,
+                    f"peak={peak_hook}:{peak_row['peak_ms']:.2f}ms dropped={summary['dropped']} "
+                    f"hooks={json.dumps(summary['hooks'], sort_keys=True)}")
+
+        low, high = blueprint_box(state)
+        center = [(low[axis] + high[axis] + 1) / 2.0 for axis in range(3)]
+        span = max(high[axis] - low[axis] + 1 for axis in range(3))
+        eye = [
+            center[0] + span * 0.9,
+            center[1] + span * 0.8,
+            center[2] + span * 1.4,
+        ]
+        camera_pose(game, eye, center)
+        game.wait(12)
+        game.raw("options-set", "maxFps", "240", timeout=20)
+        game.wait(14)
+        shot = game.shot(f"wp21-ghost-{cells}.png")
+        windows = [game.bench(2) for _ in range(3)]
+        p95s = [window["frame_p95_ms"] for window in windows]
+        median_p95 = statistics.median(p95s)
+        results[str(cells)] = {
+            "size": list(size),
+            "frames": windows,
+            "median_p95_ms": median_p95,
+            "profile": summary,
+        }
+        checks.that(f"ghost {cells}: three frame windows were measured",
+                    all(window["frames"] > 20 for window in windows),
+                    f"p95={p95s} median={median_p95:.2f}")
+        if cells == 16384:
+            checks.that("ghost 16384: frame time p95 is at or below 10 ms (median of 3 windows)",
+                        median_p95 <= 10.0, f"p95={p95s} median={median_p95:.2f}")
+
+        # Take the blueprint out with a real click and check that the ghost is gone.
+        game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
+        open_builder(game, builder, face)
+        click_widget(game, "slot-300", "slot-0")
+        close_menu(game)
+        game.wait(12)
+        removed_state = builder_state(game, builder)
+        removed = game.shot(f"wp21-ghost-{cells}-removed.png")
+        roi = (180, 180, 900, 480)
+        visible_diff = diff_ratio(
+            screen_crop(shot, roi, scale=1),
+            screen_crop(removed, roi, scale=1),
+            tolerance=2,
+        )
+        checks.that(f"ghost {cells}: taking the blueprint out removes the preview",
+                    removed_state.get("kind") == "none" and visible_diff > 0.05,
+                    f"state={removed_state} diff={visible_diff:.3f}")
+
+        if cells == 1024:
+            # Put the blueprint back, build it for real, then remove the blocks: the built box
+            # is opaque in the screenshot, and clearing it matches the no-blueprint screenshot,
+            # so no ghost remains after completion either.
+            game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
+            open_builder(game, builder, face)
+            blueprint_slot, _ = slot_with_item(game, BLUEPRINT)
+            checks.that("ghost 1024: the blueprint is back in the player's inventory", blueprint_slot is not None,
+                        blueprint_slot)
+            if blueprint_slot is not None:
+                click_widget(game, blueprint_slot, "slot-300")
+                close_menu(game)
+                supply(game, builder, "minecraft:stone", cells)
+                charge_full(game, builder)
+                wait_done(game, builder, checks, "ghost 1024 build", limit=1200, keep_full=True)
+                final = builder_state(game, builder)
+                built_shot = game.shot("wp21-ghost-1024-built.png")
+                built_diff = diff_ratio(
+                    screen_crop(built_shot, roi, scale=1),
+                    screen_crop(removed, roi, scale=1),
+                    tolerance=2,
+                )
+                checks.that("ghost 1024: the completed build replaces the translucent preview with blocks",
+                            final.get("done") == "true" and final.get("kind") == "none" and built_diff > 0.05,
+                            f"state={final} diff={built_diff:.3f}")
+                game.command(f"fill {low[0]} {low[1]} {low[2]} {high[0]} {high[1]} {high[2]} minecraft:air")
+                game.wait(10)
+                cleared_shot = game.shot("wp21-ghost-1024-cleared.png")
+                cleared_diff = diff_ratio(
+                    screen_crop(cleared_shot, roi, scale=1),
+                    screen_crop(removed, roi, scale=1),
+                    tolerance=2,
+                )
+                checks.that("ghost 1024: after completion and clearing the blocks no ghost remains",
+                            cleared_diff < 0.02, f"diff={cleared_diff:.3f}")
+
+    (EVIDENCE / "ghost-results.json").write_text(json.dumps(results, indent=2))
+
+
+def perf(game, checks):
+    """Idle builders, a full-speed 16³ build, and a 64³ blueprint's callbacks across a reload."""
+    game.new_world("perf-idle")
+    game.command("gamerule minecraft:random_tick_speed 0")
+    game.command("gamerule minecraft:doFireTick false")
+    game.command("gamerule minecraft:doDaylightCycle false")
+    game.command("gamerule minecraft:doWeatherCycle false")
+    game.command("weather clear")
+    game.command("time set 6000")
+    idle_positions = [(-10 + index * 4, TOP, 16) for index in range(8)]
+    for position in idle_positions:
+        game.set(*position, f"{BUILDER}[facing=south]")
+    game.wait(40)
+    states = [builder_state(game, position) for position in idle_positions]
+    checks.that("perf: eight idle builders are present and idle",
+                all(state.get("kind") == "none" for state in states),
+                [state.get("kind") for state in states])
+    idle_windows = []
+    for index in range(3):
+        report = perf_session(game, 100)
+        window = server_tick_cost(report)
+        window["report"] = report
+        idle_windows.append(window)
+        game.say(f"perf idle window {index + 1}: {window['ms_per_tick']:.4f} ms/tick "
+                 f"ticks={window['ticks']} hooks={window['hooks']}")
+    idle_median = statistics.median(window["ms_per_tick"] for window in idle_windows)
+    checks.that("perf: eight idle builders stay at or below 0.1 ms/tick (median of 3 windows)",
+                all(window["running"] is False and window["ticks"] >= 95 for window in idle_windows)
+                and idle_median <= 0.1,
+                f"median={idle_median:.4f} windows={[window['ms_per_tick'] for window in idle_windows]}")
+
+    # One builder placing a 16x16x16 blueprint at the 512 MJ/tick cap.
+    game.new_world("perf-build")
+    source, size, table = (10, TOP, 0), (16, 16, 16), (10, TOP, 18)
+    x0, y0, z0 = source
+    x1, y1, z1 = x0 + size[0] - 1, y0 + size[1] - 1, z0 + size[2] - 1
+    game.command(f"fill {x0} {y0} {z0} {x1} {y1} {z1} minecraft:stone")
+    make_architect(game, table)
+    game.command(
+        f"data merge block {table[0]} {table[1]} {table[2]} "
+        f"{{Min:[I;{x0},{y0},{z0}],Max:[I;{x1},{y1},{z1}],Valid:1b,MarkerBox:0b}}"
+    )
+    game.wait(4)
+    game.empty_hand()
+    used = scan_one(game, table, timeout=120)
+    checks.that("perf: the 16x16x16 blueprint scans", used is not None, used)
+    if used is None:
+        return
+    click_widget(game, "slot-301", "slot-0")
+    close_menu(game)
+    game.command(f"fill {x0} {y0} {z0} {x1} {y1} {z1} minecraft:air")
+    game.set(*table, "minecraft:air")
+    game.wait(8)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    open_builder(game, builder, face)
+    blueprint_slot, _ = slot_with_item(game, BLUEPRINT)
+    if blueprint_slot is not None:
+        click_widget(game, blueprint_slot, "slot-300")
+    close_menu(game)
+    game.wait(8)
+    state = builder_state(game, builder)
+    checks.that("perf: the builder holds the 16x16x16 blueprint",
+                state.get("kind") == "blueprint" and state.get("cells") == "4096", state)
+    # Let the initial scan finish with no resources, then fill all 27 slots (1,728 stone) and
+    # keep the battery full across each 30-tick window (16,000 MJ > 30 * 512 MJ).
+    charge_full(game, builder)
+    scanned = None
+    for _ in range(120):
+        game.wait(2)
+        scanned = builder_state(game, builder)
+        if scanned.get("unknown") == "0":
+            break
+    checks.that("perf: the 16x16x16 cells are all checked before full-speed placement",
+                scanned is not None and scanned.get("unknown") == "0" and scanned.get("done") == "false",
+                scanned)
+    supply(game, builder, "minecraft:stone", 1728)
+    charged = 0
+    for _ in range(80):
+        charge_full(game, builder)
+        game.wait(3)
+        seen = builder_state(game, builder)
+        if int(seen.get("placed", "0")) > 0:
+            charged = int(seen.get("placed", "0"))
+            break
+    checks.that("perf: the full-speed build begins placing", charged > 0,
+                builder_state(game, builder))
+    build_windows = []
+    for index in range(3):
+        charge_full(game, builder)
+        before = int(builder_state(game, builder).get("placed", "0"))
+        report = perf_session(game, 30)
+        after_state = builder_state(game, builder)
+        window = server_tick_cost(report)
+        window["report"] = report
+        window["placed_before"] = before
+        window["placed_after"] = int(after_state.get("placed", "0"))
+        window["done"] = after_state.get("done")
+        build_windows.append(window)
+        game.say(f"perf build window {index + 1}: {window['ms_per_tick']:.3f} ms/tick "
+                 f"ticks={window['ticks']} placed={before}->{window['placed_after']} hooks={window['hooks']}")
+    build_median = statistics.median(window["ms_per_tick"] for window in build_windows)
+    checks.that("perf: a builder placing 16x16x16 at full speed stays at or below 2 ms/tick "
+                "(median of 3 windows)",
+                all(window["running"] is False and window["ticks"] >= 28
+                    and window["placed_after"] > window["placed_before"]
+                    and window["done"] == "false" for window in build_windows)
+                and build_median <= 2.0,
+                f"median={build_median:.3f} windows="
+                f"{[round(window['ms_per_tick'], 3) for window in build_windows]}")
+
+    # One builder holding a 64x64x64 blueprint, powered and supplied. Every callback (inserting
+    # the blueprint, the snapshot arrival, placements and a save/title/open reload) stays under
+    # 50 ms.
+    game.new_world("perf64")
+    game.raw("options-set", "enableVsync", "false", timeout=20)
+    game.command("forceload add 0 0 63 63")
+    game.wait(100)
+    game.command(f"fill -4 {TOP - 1} 64 10 {TOP - 1} 72 minecraft:stone")
+    game.command(f"fill -4 {TOP} 64 10 {TOP + 4} 72 minecraft:air")
+    for x in range(0, 64, 4):
+        game.command(f"fill {x} {TOP} 0 {x + 3} {TOP + 63} 63 minecraft:stone")
+    big_table = (0, TOP, 66)
+    make_architect(game, big_table)
+    game.command(
+        f"data merge block {big_table[0]} {big_table[1]} {big_table[2]} "
+        f"{{Min:[I;0,{TOP},0],Max:[I;63,{TOP + 63},63],Valid:1b,MarkerBox:0b}}"
+    )
+    game.wait(4)
+    game.empty_hand()
+    started = time.monotonic()
+    used = scan_one(game, big_table, timeout=240)
+    scan_seconds = time.monotonic() - started
+    checks.that("perf: the 64x64x64 blueprint scans", used is not None,
+                f"seconds={scan_seconds:.1f} used={used}")
+    if used is None:
+        return
+    for x in range(0, 64, 4):
+        game.command(f"fill {x} {TOP} 0 {x + 3} {TOP + 63} 63 minecraft:air")
+    game.wait(10)
+    game.raw("options-set", "maxFps", "60", timeout=20)
+    before = profile_start(game)
+    click_widget(game, "slot-301", "slot-0")
+    close_menu(game)
+    ack = wait_snapshot_ack(game, 64 ** 3, limit=220)
+    game.set(*big_table, "minecraft:air")
+    face = place_builder(game, big_table, "south")
+    open_builder(game, big_table, face)
+    blueprint_slot, _ = slot_with_item(game, BLUEPRINT)
+    if blueprint_slot is not None:
+        click_widget(game, blueprint_slot, "slot-300")
+    close_menu(game)
+    game.wait(25)
+    insert_profile = profile_stop(game, "perf64-insert-profile.json", before)
+    state = builder_state(game, big_table)
+    checks.that("perf: the 64x64x64 blueprint is cached and loaded into the builder",
+                "cells=262144" in ack and "ok=1" in ack
+                and state.get("kind") == "blueprint" and state.get("cells") == "262144",
+                f"ack={ack} state={state}")
+    hook, row = slowest_hook(insert_profile)
+    checks.that("perf: inserting the 64x64x64 blueprint keeps every callback under 50 ms",
+                insert_profile["dropped"] == 0 and row["peak_ms"] < 50.0,
+                f"peak={hook}:{row['peak_ms']:.2f}ms dropped={insert_profile['dropped']} "
+                f"hooks={json.dumps(insert_profile['hooks'], sort_keys=True)}")
+    supply(game, big_table, "minecraft:stone", 1728)
+    for _ in range(400):
+        charge_full(game, big_table)
+        game.wait(3)
+        if int(builder_state(game, big_table).get("placed", "0")) > 0:
+            break
+    running_profiles = []
+    for index in range(3):
+        before = profile_start(game)
+        for _ in range(20):
+            charge_full(game, big_table)
+            game.wait(5)
+        running = profile_stop(game, f"perf64-run-{index + 1}-profile.json", before)
+        running_profile_hook, running_row = slowest_hook(running)
+        running_profiles.append({
+            "profile": running,
+            "slowest": [running_profile_hook, running_row["peak_ms"]],
+        })
+        game.say(f"perf64 run window {index + 1}: slowest={running_profile_hook}:"
+                 f"{running_row['peak_ms']:.2f}ms dropped={running['dropped']} "
+                 f"hooks={json.dumps(running['hooks'], sort_keys=True)}")
+    checks.that("perf: a powered and supplied 64x64x64 builder keeps every callback under 50 ms",
+                all(row["profile"]["dropped"] == 0 and row["slowest"][1] < 50.0
+                    for row in running_profiles),
+                f"windows={[row['slowest'] for row in running_profiles]}")
+
+    # Save and quit to the title, then open the same world again: the reload reconstructs the
+    # runtime and re-sends the snapshot to the client. /modprofile stays active across the
+    # title screen, so this window covers the load callbacks on both sides.
+    world = game.worlds[-1]
+    before = profile_start(game)
+    game.title()
+    game.raw("open", world, 0, "creative", timeout=120)
+    game.hdb.loaded(300)
+    game.wait(100)
+    reload_profile = profile_stop(game, "perf64-reload-profile.json", before)
+    reload_state = builder_state(game, big_table)
+    reload_hook, reload_row = slowest_hook(reload_profile)
+    checks.that("perf: reopening the world with the 64x64x64 builder keeps every callback under 50 ms",
+                reload_state.get("kind") == "blueprint" and reload_state.get("cells") == "262144"
+                and reload_profile["dropped"] == 0 and reload_row["peak_ms"] < 50.0,
+                f"state={reload_state} peak={reload_hook}:{reload_row['peak_ms']:.2f}ms "
+                f"dropped={reload_profile['dropped']} "
+                f"hooks={json.dumps(reload_profile['hooks'], sort_keys=True)}")
+    stats = game.bc("stats")
+    game.say(f"perf64 after reload stats={stats}")
+
+    # A completely new process must also reload the builder and continue without stopping the
+    # mod's group.
+    game.quit()
+    game.start()
+    game.open_world(world)
+    game.wait(100)
+    new_process_state = builder_state(game, big_table)
+    checks.that("perf: a new process reloads the 64x64x64 builder without stopping the mod",
+                new_process_state.get("kind") == "blueprint"
+                and new_process_state.get("cells") == "262144"
+                and game.stopped_groups() == 0,
+                f"state={new_process_state} stopped={game.stopped_groups()}")
+    (EVIDENCE / "perf-results.json").write_text(json.dumps({
+        "idle": {"median_ms_per_tick": idle_median, "windows": idle_windows},
+        "build16": {"median_ms_per_tick": build_median, "windows": build_windows},
+        "perf64": {
+            "scan_seconds": scan_seconds,
+            "insert": insert_profile,
+            "running": running_profiles,
+            "reload": reload_profile,
+            "after_reload_stats": stats,
+            "new_process_state": new_process_state,
+        },
+    }, indent=2))
 
 
 def slot_with_item(game, item):
