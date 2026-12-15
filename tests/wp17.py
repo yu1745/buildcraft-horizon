@@ -96,7 +96,7 @@ class Game:
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(120)
         for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
-                           ("maxFps", "260"), ("lang", "en_us")):
+                           ("maxFps", "260"), ("inactivityFpsLimit", "minimized"), ("lang", "en_us")):
             try:
                 self.raw("options-set", key, value, timeout=20)
             except SOCKET_ERRORS:
@@ -516,8 +516,17 @@ def advancement(game, checks):
                 and "has_all_oil_products" not in one_criteria
                 and refine is not None and refine.get("done") is False,
                 {"criteria": sorted(one_criteria), "done": refine.get("done") if refine else None})
-    for product in products[1:]:
+    for product in products[1:-1]:
         game.give(f"buildcraftenergy:{product}_bucket", select=False)
+    game.wait(5)
+    _, saved = advancement_state(game)
+    partial = saved["buildcraftenergy:refine_and_redefine"]
+    checks.that("advancement: nine buckets still lack gaseous fuel and do not finish the advancement",
+                partial["done"] is False
+                and all(f"{product}_cool_bucket" in partial["criteria"] for product in products[:-1])
+                and "fuel_gaseous_cool_bucket" not in partial["criteria"]
+                and "has_all_oil_products" not in partial["criteria"], partial)
+    game.give(f"buildcraftenergy:{products[-1]}_bucket", select=False)
     game.wait(10)
     after, saved = advancement_state(game)
     refine = saved.get("buildcraftenergy:refine_and_redefine")
@@ -889,7 +898,9 @@ def perf(game, checks):
     game.wait(10)
     checks.that("perf: 32 distillers and 16 five-section chains are placed",
                 len(distillers) == 32 and len(chains) == 16
-                and all(game.block(pos) == DISTILLER for pos in distillers),
+                and all(game.block(pos).split("[")[0] == DISTILLER for pos in distillers)
+                and all(len(chain) == 5 and all(game.block(pos).split("[")[0] == HEAT
+                                                for pos in chain) for chain in chains),
                 {"distillers": len(distillers), "chains": len(chains)})
 
     def load_distillers():
