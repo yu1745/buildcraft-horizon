@@ -720,7 +720,11 @@ def sections(g,tag):
     data=dict(renders=renders,counts=labels,ms_per_tick={k:v/12e6 for k,v in costs.items()},rows=rows)
     (OUT/f'sections-{tag}.json').write_text(json.dumps(data,indent=2))
     g.say(str((tag,labels,data['ms_per_tick'])))
-    assert labels['level_end']==12 and labels['begin']==labels['end'] and (labels['begin']==0 if tag=='idle' else labels['begin']>0),labels
+    assert labels['level_end']==12 and labels['begin']==labels['end'],labels
+    if tag=='idle':
+        assert labels['begin']==0 and renders[0]=='robot_submits Some(0)',data
+    else:
+        assert labels['begin']>0 and renders[0].startswith('robot_submits Some(') and renders[0]!='robot_submits Some(0)',data
 
 
 def perf(g,c,diagnose=False):
@@ -744,6 +748,13 @@ def perf(g,c,diagnose=False):
         costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
         assert 'level_tick_post' in costs,line
         return dict(total=sum(costs.values()),hooks=costs,line=line)
+    def clear_scene():
+        g.command(f'kill @e[type={base.ROBOT_KIND}]')
+        g.raw('fill',-9,200,1,10,202,20,'minecraft:air')
+        g.wait(5)
+        g.command('kill @e[type=minecraft:item]')
+        g.wait(40)
+        c.that('空场不残留机器人',not base.robot_list(g),base.robot_list(g))
     for window in range(1 if diagnose else 3):
         empty=profile()
         ids=[]
@@ -789,6 +800,8 @@ def perf(g,c,diagnose=False):
             g.say(str(dict(busy=busy['hooks'])))
             (OUT/'diagnosis.json').write_text(json.dumps(dict(empty=empty,idle=idle,offscreen=offscreen,busy=busy),indent=2))
             g.raw('camera','off')
+            # diagnose 与 perf 在同一进程使用同一存档，诊断也必须清掉场景。
+            clear_scene()
             return
         # 原生 profiler 每线程只有 4096 个记录。拆成总计 60 tick 的短段，全取最大值。
         peaks=[]
@@ -805,12 +818,7 @@ def perf(g,c,diagnose=False):
         samples.append(dict(empty=empty,idle=idle,busy=busy,bench=bench,peak=peak,hook=hook,dropped=dropped))
         (OUT/'windows.json').write_text(json.dumps(samples,indent=2))
         g.say(f"窗口 {window+1} 空场 {empty['total']:.5f} 空闲 {idle['total']:.5f} 作业 {busy['total']:.5f} ms/tick 帧 p95 {bench['frame_p95_ms']} ms")
-        g.command(f'kill @e[type={base.ROBOT_KIND}]')
-        g.raw('fill',-9,200,1,10,202,20,'minecraft:air')
-        g.wait(5)
-        g.command('kill @e[type=minecraft:item]')
-        g.wait(40)
-        c.that('空场不残留机器人',not base.robot_list(g),base.robot_list(g))
+        clear_scene()
     costs=[s['busy']['total'] for s in samples]
     delta=[s['idle']['total']-s['empty']['total'] for s in samples]
     frames=[s['bench']['frame_p95_ms'] for s in samples]
