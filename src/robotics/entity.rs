@@ -518,6 +518,11 @@ pub fn with_book_in<R>(
     let mut book = before.clone();
     let answer = edit(&mut book);
     if book != before {
+        for (&key, station) in &book.stations {
+            if before.station_state(key) != station.state(true) {
+                super::station::refresh(dimension, key.pos);
+            }
+        }
         store_book_in(host, dimension, &book);
     }
     answer
@@ -542,6 +547,11 @@ pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
     let mut book = before.clone();
     book.init_restored_deadlines(now.saturating_add(RESTORED_LEASE_GRACE_TICKS));
     if book != before {
+        for (&key, station) in &book.stations {
+            if before.station_state(key) != station.state(true) {
+                super::station::refresh(dimension, key.pos);
+            }
+        }
         store_book_in(host, dimension, &book);
     }
 }
@@ -1017,11 +1027,16 @@ pub fn station_state_in(
     dimension: &str,
     key: StationKey,
 ) -> StationState {
-    let book = book_snapshot_in(host, dimension);
-    book.stations.get(&key).map_or(StationState::None, |station| station.state(true))
+    if let Ok(books) = BOOKS.lock() && let Some(book) = books.get(dimension) {
+        return book.station_state(key);
+    }
+    load_book_in(host, dimension).station_state(key)
 }
 
 pub fn ensure_station_in(host: &mut dyn ServerHost, dimension: &str, key: StationKey) {
+    if BOOKS.lock().ok().is_some_and(|books| books.get(dimension).is_some_and(|book| book.stations.contains_key(&key))) {
+        return;
+    }
     with_book_in(host, dimension, |book| book.register_station(key));
 }
 

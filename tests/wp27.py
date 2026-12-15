@@ -324,12 +324,19 @@ def perf(g,c):
         c.that('20 台同时作业',len(active)==20 and all(r['dock']=='none' and r['energy']<100000 for r in active),
                [(r['dock'],r['energy']) for r in active])
         busy=profile()
-        before=wp21.profile_start(g)
+        # 原生 profiler 每线程只有 4096 个记录。拆成总计 60 tick 的短段，全取最大值。
+        peaks=[]
+        dropped=0
+        for segment in range(20):
+            before=wp21.profile_start(g)
+            g.wait(3)
+            snapshot=wp21.profile_stop(g,f'peak-{window}-{segment}.json',before)
+            peaks.append(wp21.slowest_hook(snapshot))
+            dropped+=snapshot['dropped']
+        hook,peak=max(peaks,key=lambda pair:pair[1]['peak_ms'])
         bench=g.bench(3)
-        snapshot=wp21.profile_stop(g,f'peak-{window}.json',before)
-        hook,peak=wp21.slowest_hook(snapshot)
-        c.that('峰值低于 50 ms 且无丢样',peak['peak_ms']<50 and snapshot['dropped']==0,(hook,peak))
-        samples.append(dict(empty=empty,idle=idle,busy=busy,bench=bench,peak=peak,hook=hook))
+        c.that('峰值低于 50 ms 且无丢样',peak['peak_ms']<50 and dropped==0,(hook,peak,dropped))
+        samples.append(dict(empty=empty,idle=idle,busy=busy,bench=bench,peak=peak,hook=hook,dropped=dropped))
         (OUT/'windows.json').write_text(json.dumps(samples,indent=2))
         g.say(f"窗口 {window+1} 空场 {empty['total']:.5f} 空闲 {idle['total']:.5f} 作业 {busy['total']:.5f} ms/tick 帧 p95 {bench['frame_p95_ms']} ms")
         g.command(f'kill @e[type={base.ROBOT_KIND}]')
