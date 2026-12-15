@@ -127,37 +127,34 @@ def named_models(node, models=None, textures=None):
     return models, textures
 
 
+def asset_path(name, folder, extension, assets=None):
+    """Unqualified resource locations default to Minecraft, including parent IDs."""
+    namespace, _, path = name.rpartition(":")
+    if not namespace or namespace == "minecraft":
+        assets = game_dir("wp01").parent / "resources/assets"
+        namespace = "minecraft"
+    return (assets or ROOT / "assets") / namespace / folder / (path + extension)
+
+
 def texture_path(name):
-    """Where a texture id's PNG lives in the package, or None."""
-    namespace, _, path = name.partition(":")
-    found = ROOT / "assets" / namespace / "textures" / (path + ".png")
-    return found if found.exists() else None
+    found = asset_path(name, "textures", ".png")
+    return found if found.is_file() else None
 
 
-def model_textures(model):
-    """The textures a model file names, by walking its parent chain (a model id already carries
-    its `item/` or `block/` folder)."""
-    if not model:
-        return []
-    namespace, _, path = model.partition(":")
-    seen, found = set(), []
-    pending = [path]
-    while pending:
-        current = pending.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        candidate = ROOT / "assets" / namespace / "models" / (current + ".json")
-        if not candidate.exists():
-            continue
+def model_textures(model, assets=None):
+    """Walk item and block parents, keeping the child's bindings on overrides."""
+    seen, bindings = set(), {}
+    while model:
+        candidate = asset_path(model, "models", ".json", assets)
+        if candidate in seen or not candidate.is_file():
+            break
+        seen.add(candidate)
         data = json.loads(candidate.read_text())
-        found += [texture for texture in (data.get("textures") or {}).values()
-                  if isinstance(texture, str) and not texture.startswith("#")]
-        parent = (data.get("parent") or "").split(":")[-1]
-        if parent and parent not in ("item/generated", "item/handheld", "builtin/generated",
-                                     "block/block", "block/cube_all", "block/cube"):
-            pending.append(parent)
-    return found
+        for key, texture in (data.get("textures") or {}).items():
+            bindings.setdefault(key, texture)
+        model = data.get("parent")
+    return [texture for texture in bindings.values()
+            if isinstance(texture, str) and not texture.startswith("#")]
 
 
 def screen_of(game):
@@ -451,9 +448,8 @@ def items(game, checks):
         textures = list(own)
         for model in models:
             textures += model_textures(model)
-        # A `minecraft:` texture is the game's own, not the package's.
         absent = sorted({texture for texture in textures
-                         if not texture.startswith("minecraft:") and texture_path(texture) is None})
+                         if texture_path(texture) is None})
         # A `neoforge:fluid_container` names its textures and needs no model id at all: Horizon
         # resolves that type itself (`horizon-assets` item_model.rs).
         if definition is None or not (models or own):
@@ -475,7 +471,7 @@ def items(game, checks):
                 not unknown, unknown[:8])
     checks.that("items: every one has an item definition with a model", not missing_model,
                 missing_model[:8])
-    checks.that("items: every model's textures resolve to a PNG in the package",
+    checks.that("items: every model's textures resolve to a packaged or vanilla PNG",
                 not missing_texture, missing_texture[:8])
     checks.that("items: every one has an English and a Chinese name", not missing_name,
                 missing_name[:8])
@@ -1271,7 +1267,9 @@ def main():
 # original only if its bytes match the independently materialised BCCE file.
 ICON_HASHES = ROOT / "tests/wp01-icons.json"
 VANILLA_MATERIALS = {"buildcraftcompat:mj_converter": "minecraft:block/iron_block",
-                     "buildcraftsilicon:plug/facade": "minecraft:block/stone"}
+                     "buildcraftsilicon:plug/facade": "minecraft:block/stone",
+                     "buildcraftcore:spring_oil": "minecraft:block/bedrock",
+                     "buildcraftcore:spring_water": "minecraft:block/bedrock"}
 GATE = "buildcraftsilicon:plug/gate/"
 
 
@@ -1287,8 +1285,7 @@ def icon_source(item, originals):
         textures.extend(model_textures(model))
     if item in VANILLA_MATERIALS:
         material = VANILLA_MATERIALS[item]
-        png = game_dir("wp01").parent / "resources/assets/minecraft/textures" / (material.split(":")[1] + ".png")
-        return png if material in textures and png.is_file() else None
+        return texture_path(material) if material in textures else None
     if item.startswith(GATE):
         variant = item.removeprefix(GATE)
         if models != [f"buildcraftsilicon:block/gate/{variant}_west"]:
