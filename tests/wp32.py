@@ -366,16 +366,228 @@ def chain(g):
     g.shot('quarry.png')
 
 
+class Strict:
+    def that(self, label, ok, detail=None):
+        check(label, ok, detail)
+
+
+def window(g, ticks):
+    assert g.bc('perf', ticks) == f'profiling {ticks} ticks'
+    g.wait(ticks + 4)
+    line = g.bc('perf')
+    match = re.search(r'level_tick_post calls=(\d+) total_ms=([\d.]+)', line)
+    assert match and line.startswith(f'ticks={ticks} running=false'), line
+    return dict(raw=line, ticks=ticks, calls=int(match[1]), ms=float(match[2]) / ticks)
+
+
+def engines(g, y):
+    import wp11
+    for z in range(10):
+        g.raw('fill', 0, y, z, 18, y, z, 'minecraft:redstone_block')
+        for x in range(0, 20, 2):
+            g.raw('setblock', x, y+1, z, 'buildcraftcore:engine[type=wood,facing=up]')
+            g.raw('setblock', x, y+2, z, 'buildcraftcompat:mj_converter')
+    g.wait(30)
+    amounts = [wp11.converter(g, (x, y+2, 0))['fe'] for x in range(0, 20, 2)]
+    check('100 台引擎供能，抽查首行十台', all(x > 0 for x in amounts), amounts)
+
+
+def network(g, kind, n, floor):
+    import wp10
+    import wp11
+    tier = n // 500
+    ys = range(floor, floor + tier * 3, 3)
+    if kind == 'item':
+        rings = [(8*x, y, 6*z) for y in ys for x in range(5) for z in range(5)]
+        for x, y, z in rings:
+            for z0 in (z, z+4):
+                g.raw('fill', x, y, z0, x+6, y, z0, STONE_PIPE)
+            for x0 in (x, x+6):
+                g.raw('fill', x0, y, z+1, x0, y, z+3, STONE_PIPE)
+        g.wait(40)
+        for x, y, z in rings:
+            assert 'injected' in g.bc('inject', x, y, z, 'up', 40, 'minecraft:gold_ingot', 10)
+        g.wait(10)
+        def verify():
+            stats = g.bc('stats')
+            check('物品环总量及掉落', f'pipes={n} items={2*n} ' in stats and ' dropped=0 ' in stats, stats)
+        verify()
+        return verify
+    fluid = kind == 'fluid'
+    rows = [(y, z) for y in ys for z in range(0, 50, 2)]
+    for y, z in rows:
+        g.raw('fill', 0, y, z, 19, y, z, wp11.pipe('gold_fluid' if fluid else 'cobblestone_power'))
+        g.raw('setblock', 20, y, z, wp10.TANK if fluid else wp11.CONVERTER)
+    g.wait(40)
+    stats = g.bc('fpipe' if fluid else 'ppipe', 'stats')
+    check('管数 ' + kind, f'pipes={n} ' in stats, stats)
+    if fluid:
+        # 分散注入，避免把数千次控制调用计入采样窗口。
+        for x in (19, 12, 6, 0):
+            for y, z in rows:
+                g.bc('fpipe', 'seed', x, y, z, 'water', 1000)
+        def verify():
+            stats = g.bc('fpipe', 'stats')
+            amounts = [wp10.tank(g, (20, y, z))['amount'] for y, z in rows]
+            check('各排末端储罐收到水', all(x > 0 for x in amounts), [stats, amounts])
+    else:
+        load = g.bc('ppipe', 'load', 0, floor, 0, 0, ys[-1], 48, 'west', 100, 249)
+        check('每排独立动力源', f'count={len(rows)} ' in load, load)
+        g.wait(32)
+        def verify():
+            amounts = [wp11.converter(g, (20, y, z))['fe'] for y, z in rows]
+            check('各排末端收到动力', all(x > 0 for x in amounts), amounts)
+    return verify
+
+
+def robots(g):
+    import wp26
+    for x in range(-9, 11):
+        p = x, 201, 1
+        g.raw('setblock', x, 200, 1, 'minecraft:barrel')
+        g.raw('setblock', *p, wp26.PIPE)
+        g.bc('plug', *p, 'up', wp26.STATION)
+        rid = wp26.spawn(g, (x, 202, 1), 'lumberjack', 100000)
+        g.bc('robot', 'dock', rid, *p, 'up')
+        g.bc('robot', 'area', rid, x, 202, 1, x, 202, 20)
+    g.wait(20)
+    g.raw('fill', -9, 202, 19, 10, 202, 20, 'minecraft:oak_log')
+    for x in range(-9, 11):
+        g.raw('container', x, 200, 1, 'minecraft:iron_axe', 1)
+    for _ in range(30):
+        g.wait(3)
+        active = wp26.robot_list(g)
+        if len(active) == 20 and all(r['dock'] == 'none' for r in active):
+            break
+    check('20 台机器人同时离站耗能', len(active) == 20 and all(
+        r['dock'] == 'none' and r['energy'] < 100000 for r in active), active)
+
+
+def builder(g, mixed):
+    at = (-14, Y, 0) if mixed else (0, Y, 2)
+    table = (10, Y, 18)
+    g.command(f'fill 10 {Y} 0 25 {Y+15} 15 minecraft:stone')
+    base.make_architect(g, table)
+    g.command(f'data merge block 10 {Y} 18 {{Min:[I;10,{Y},0],Max:[I;25,{Y+15},15],Valid:1b,MarkerBox:0b}}')
+    g.wait(4)
+    g.empty_hand()
+    assert base.scan_one(g, table, timeout=120) is not None
+    base.click_widget(g, 'slot-301', 'slot-0')
+    base.close_menu(g)
+    g.command(f'fill 10 {Y} 0 25 {Y+15} 15 minecraft:air')
+    g.set(*table, 'minecraft:air')
+    face = base.place_builder(g, at, 'south')
+    base.open_builder(g, at, face)
+    slot, _ = base.slot_with_item(g, base.BLUEPRINT)
+    base.click_widget(g, slot, 'slot-300')
+    base.close_menu(g)
+    g.wait(8)
+    base.charge_full(g, at)
+    for _ in range(120):
+        g.wait(2)
+        state = base.builder_state(g, at)
+        if state.get('unknown') == '0':
+            break
+    check('建造者已扫描蓝图', state.get('cells') == '4096' and state.get('unknown') == '0', state)
+    return at
+
+
+def perf(g, only=None):
+    import wp22
+    base.EVIDENCE = E / 'perf'
+    base.EVIDENCE.mkdir(exist_ok=True)
+    scenes = ['engines', 'item500', 'item2000', 'fluid500', 'fluid2000',
+              'power500', 'power2000', 'robots', 'quarry', 'builder', 'mixed']
+    errors = []
+    for name in only or scenes:
+        try:
+            g.new_world('wp32-' + name)
+            g.command('gamerule minecraft:random_tick_speed 0')
+            g.command('gamerule minecraft:mob_drops false')
+            g.command('kill @e[type=!minecraft:player]')
+            g.raw('options-set', 'maxFps', 60)
+            g.stand(12.5, Y, 13.5)
+            g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
+            g.wait(40)
+            ticks = 30 if name in ('robots', 'builder', 'mixed') else 60
+            record = dict(empty=[window(g, ticks) for _ in range(3)], load=[], peaks=[])
+            verify = None
+            if name == 'mixed':
+                network(g, 'item', 500, Y+30)
+                network(g, 'fluid', 500, Y+33)
+                network(g, 'power', 500, Y+36)
+            if name in ('engines', 'mixed'):
+                engines(g, Y+24)
+            if name.startswith(('item', 'fluid', 'power')):
+                kind, n = re.fullmatch(r'(item|fluid|power)(\d+)', name).groups()
+                verify = network(g, kind, int(n), Y+1)
+            if name in ('quarry', 'mixed'):
+                g.raw('camera', 'off')
+                g.command(f'fill 0 {Y-5} 0 31 {Y-2} 31 minecraft:stone')
+                wp22.mark(g, Strict(), 32, 32)
+                wp22.machine(g, Strict())
+                g.set(*wp22.BOX, 'minecraft:chest')
+                wp22.power(g)
+                wp22.wait_state(g, lambda v: v.get('phase') == 2 and v.get('mined', 0) > 0, 900)
+                g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
+            if name in ('builder', 'mixed'):
+                g.raw('camera', 'off')
+                at = builder(g, name == 'mixed')
+                g.raw('camera', 'pose', 12, Y+15, 13, 0, -60)
+            if name in ('robots', 'mixed'):
+                robots(g)
+            if name == 'mixed':
+                for z in range(0, 50, 2):
+                    g.bc('fpipe', 'seed', 0, Y+33, z, 'water', 1000)
+                feed = g.bc('ppipe', 'load', 0, Y+36, 0, 0, Y+36, 48, 'west', 100, 249)
+                check('混合场动力源', 'count=25 ' in feed, feed)
+            if name in ('builder', 'mixed'):
+                base.supply(g, at, 'minecraft:stone', 1728)
+            for index in range(3):
+                if name in ('builder', 'mixed'):
+                    base.charge_full(g, at)
+                    before = int(base.builder_state(g, at)['placed'])
+                if name in ('quarry', 'mixed'):
+                    mined = wp22.state(g)['mined']
+                record['load'].append(window(g, ticks))
+                if name in ('quarry', 'builder', 'mixed'):
+                    start = base.profile_start(g)
+                    g.wait(3)
+                    profile = base.profile_stop(g, f'{name}-{index}.json', start)
+                    peak = base.slowest_hook(profile)
+                    check('峰值采样完整', profile['dropped'] == 0 and peak[1]['peak_ms'] < 100, peak)
+                    record['peaks'].append(peak)
+                if name in ('builder', 'mixed'):
+                    after = int(base.builder_state(g, at)['placed'])
+                    check('建造者采样期间放置', after > before, [before, after])
+                if name in ('quarry', 'mixed'):
+                    after = wp22.state(g)['mined']
+                    check('采石场采样期间挖掘', after > mined, [mined, after])
+            if verify:
+                verify()
+            record['delta'] = statistics.median(a['ms'] - b['ms'] for a, b in zip(record['load'], record['empty']))
+            (base.EVIDENCE / (name + '.json')).write_text(json.dumps(record, indent=2))
+            g.say(f"{name} 三窗增量 {record['delta']:.6f} ms/tick")
+        except (Exception, SystemExit):
+            errors.append(name)
+            g.say(traceback.format_exc())
+            if g.stopped_groups():
+                raise
+            g.shot(name + '-failure.png')
+    if errors:
+        raise AssertionError(errors)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', default='wp32')
-    parser.add_argument('--only', default='chain,slots,icon,multi')
+    parser.add_argument('--only', default='chain,perf,slots,icon,multi')
     args = parser.parse_args()
     if args.task != 'wp32' or os.environ.get('BC_TASK') != args.task:
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'chain': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'perf': perf, 'chain': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / part
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
