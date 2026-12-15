@@ -45,11 +45,16 @@ class Game(wp17.Game):
 
     def page(self, entry, spread, *contains):
         # F4 只读当前跨页的元素，标题、正文、配方来自同一次排版。
+        previous = self.raw("chat-log 1").get("chat", [])
         self.do("key f4 tap")
         chat = self.raw("chat-log 1").get("chat", [])
         line = str(chat[0]) if chat else ""
         expected = f"WP29 {self.lang} {entry} {spread}/"
-        check(expected, expected in line and all(t in line for t in contains), line)
+        check(
+            expected,
+            chat != previous and expected in line and all(t in line for t in contains),
+            line,
+        )
         return line
 
     def close_book(self):
@@ -58,11 +63,18 @@ class Game(wp17.Game):
     def compare(self, name, source):
         self.do("scroll-at 4 5 0")
         actual = self.shot(name + ".png")
+        if name == "recipe":
+            # 先记录未经修改的封面对照，再对同一张截图检验木齿轮页。
+            self.measure("recipe-vs-cover", BASE / source, actual)
+            source = ROOT / "tests/wp29-wood.png"
+        self.measure(name, BASE / source, actual)
+
+    def measure(self, name, reference, actual):
         metrics = OUT / (name + ".json")
         subprocess.run(
             [
                 ROOT / "tools/ui-compare",
-                BASE / source,
+                reference,
                 actual,
                 OUT / (name + "-compare.png"),
                 "--body",
@@ -109,14 +121,18 @@ class Game(wp17.Game):
             stdout=subprocess.DEVNULL,
         )
         rects = json.loads(metrics.read_text())["rects"]
-        # BCCE 没有正文截图。正文对照完整书册和四条边，另验实际配方。
         score = rects[0]["pixel_match"]
-        if name == "recipe":
+        if name != "recipe-vs-cover":
+            check(name + " 整册匹配率", score >= 0.97, score)
+        if name.startswith("recipe"):
             weights = [3860, 2270, 2270, 4246]
             score = sum(w * r["pixel_match"] for w, r in zip(weights, rects[1:])) / sum(
                 weights
             )
-        check(name + " 匹配率", score >= 0.97, score)
+            if name == "recipe":
+                check(name + " 四边匹配率", score >= 0.97, score)
+            else:
+                print("跨内容对照，封面对正文四边匹配率", score, flush=True)
 
 
 def recipe(line, rid):

@@ -161,7 +161,7 @@ pub enum Kind {
     Text,
     Rich(Vec<(String, u8)>),
     Code,
-    Heading(u32),
+    Heading(u32, i32),
     Sub,
     Entry(S),
     Link(S),
@@ -301,7 +301,7 @@ impl Book {
                 layout
                     .tabs
                     .push((label.into(), color, layout.pages.len() - 1));
-                layout.add(Kind::Heading(color), 16, label, 19, None);
+                layout.add(Kind::Heading(color, 16), 16, label, 19, None);
             }
             if sort != 2 && prev != (chapter, sub) {
                 let label = self.label(&format!(
@@ -362,7 +362,7 @@ fn width(s: &str) -> f32 {
         .map(|c| match c {
             'i' | '!' | '.' | ',' | ':' | ';' | '\'' | '|' => 2.,
             'l' | '`' => 3.,
-            ' ' | 'I' | '[' | ']' | 't' | '(' | ')' => 4.,
+            ' ' | '"' | '*' | '{' | '}' | 'I' | '[' | ']' | 't' | '(' | ')' => 4.,
             'f' | 'k' | '<' | '>' => 5.,
             '@' | '~' => 7.,
             c if c.is_ascii() => 6.,
@@ -371,11 +371,33 @@ fn width(s: &str) -> f32 {
         .sum()
 }
 fn wrapped(s: &str, w: i32) -> Vec<String> {
-    crate::gui::help::wrap(s, w as f32, &mut width)
+    // Font.split 在恰好填满一行时仍保留最后一个完整单词。
+    let mut rest = s;
+    let mut lines = vec![];
+    while !rest.is_empty() {
+        let mut used = 0.;
+        let mut space = None;
+        let mut end = rest.len();
+        for (i, c) in rest.char_indices() {
+            if c == ' ' && i > 0 {
+                space = Some(i);
+            }
+            used += width(&rest[i..i + c.len_utf8()]);
+            if used > w as f32 {
+                end = space
+                    .unwrap_or(i)
+                    .max(rest.chars().next().unwrap().len_utf8());
+                break;
+            }
+        }
+        lines.push(rest[..end].to_owned());
+        rest = rest[end..].trim_start();
+    }
+    lines
 }
 impl Layout {
     fn heading(&mut self, s: &str, level: usize, color: &mut usize) {
-        let indent = level.min(3) as i32 * 7;
+        let indent = (level.min(3) as i32 * 7).min(20);
         let lines = wrapped(s, 144 - indent);
         self.ensure(36.max(lines.len() as i32 * 11 + 6).min(190));
         let c = COLORS[*color % 3];
@@ -385,7 +407,11 @@ impl Layout {
         }
         for (i, line) in lines.iter().enumerate() {
             self.add(
-                if i == 0 { Kind::Heading(c) } else { Kind::Sub },
+                if i == 0 {
+                    Kind::Heading(c, (lines.len() as i32 * 11 + 6).clamp(16, 190 - self.y))
+                } else {
+                    Kind::Sub
+                },
                 12 + indent,
                 line,
                 11,

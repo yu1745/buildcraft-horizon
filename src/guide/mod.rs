@@ -153,7 +153,12 @@ pub fn key(screen: &ScreenView<'_>, key: &str) -> bool {
         let r = &mut s.reader;
         match key.trim_start_matches("key.keyboard.") {
             "escape" => return false,
-            "f4" => s.report = Some(render::describe(r)),
+            "f4" => {
+                static REPORT_ID: std::sync::atomic::AtomicU32 =
+                    std::sync::atomic::AtomicU32::new(0);
+                let id = REPORT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                s.report = Some(format!("[{id}] {}", render::describe(r)));
+            }
             "backspace" if r.focus => r.filter(None),
             "enter" if r.focus => r.focus = false,
             _ if r.focus => return true,

@@ -72,7 +72,7 @@ impl Canvas<'_> {
             None,
         );
     }
-    fn bar(&mut self, x: i32, y: i32, w: i32, c: u32, tab: bool) {
+    fn bar(&mut self, x: i32, y: i32, w: i32, c: u32, tab: bool, height: i32) {
         // 原版同时用着色器和顶点色调制纹理。
         let square = |v: u32| ((v & 255).pow(2) + 127) / 255;
         let c = 0xff000000 | square(c >> 16) << 16 | square(c >> 8) << 8 | square(c);
@@ -85,11 +85,18 @@ impl Canvas<'_> {
             if w <= 0 {
                 continue;
             }
-            for (v, y) in [(56, y), (80, y + 8)] {
+            for (v, y, src_h, h) in [
+                (56, y, 8, 8),
+                (64, y + 8, 16, height - 16),
+                (80, y + height - 8, 8, 8),
+            ] {
+                if h == 0 {
+                    continue;
+                }
                 self.d.sprite(
                     ICONS,
-                    [u as f32, v as f32, s as f32, 8.],
-                    self.area(x, y, w, 8).array(),
+                    [u as f32, v as f32, s as f32, src_h as f32],
+                    self.area(x, y, w, h).array(),
                     Some(c),
                 );
             }
@@ -227,13 +234,18 @@ impl Canvas<'_> {
             );
             self.center(23, y, 168, &t, if hover { LINK } else { INK });
         }
-        self.center(
-            197,
-            108,
-            168,
-            b.label("contents.loaded_modules"),
-            0xff17120e,
-        );
+        let heading = b.label("contents.loaded_modules");
+        let width = self.d.text_width(heading) as i32 + heading.chars().count() as i32;
+        let area = self.area(197 + (168 - width) / 2, 108, width, 9);
+        let mut style = mod_api::text::TextStyle::default();
+        style.bold = Some(true);
+        let _ = self.d.gui_paint(&[GuiDraw::Text {
+            text: Text::literal(heading.to_owned()).with_style(style),
+            x: area.x as i32,
+            y: area.y as i32,
+            color: 0xff17120e,
+            shadow: false,
+        }]);
         self.center(197, 120, 168, "BuildCraft", INK);
     }
     fn line(&mut self, b: &Book, base: i32, l: &Line) {
@@ -242,14 +254,9 @@ impl Canvas<'_> {
         let mut color = INK;
         let mut underline = false;
         match l.kind {
-            Kind::Heading(c) => {
-                self.bar(
-                    base + 7 + (l.x - 16).max(0),
-                    y - 4,
-                    144 - (l.x - 16).max(0),
-                    c,
-                    false,
-                );
+            Kind::Heading(c, height) => {
+                let indent = if height == 16 { 0 } else { l.x - 12 };
+                self.bar(base + 7 + indent, y - 4, 144 - indent, c, false, height);
                 underline = true;
             }
             Kind::Sub => underline = true,
@@ -471,7 +478,7 @@ pub(super) fn paint(
         } else {
             0
         };
-        c.bar(-w - ext - 1, y - 4, w + 12 + ext, color, true);
+        c.bar(-w - ext - 1, y - 4, w + 12 + ext, color, true, 16);
         c.text(-w - ext + 5, y, w, label, INK, true);
     }
     for (x, u, dir, enabled) in [(23, 23, -1, first > 0), (347, 0, 1, first + 2 < count)] {
