@@ -50,7 +50,7 @@ impl host::Container for Context {
         true
     }
     fn redstone_input(&mut self, h: &mut dyn ServerHost, side: Option<u8>) -> i32 {
-        let mut read = |s: usize| {
+        let read = |s: usize| {
             self.level
                 .signal(h, plug::offset(self.pos, s), Direction::ALL[s])
                 .unwrap_or(0)
@@ -100,6 +100,9 @@ impl Pluggable for Gate {
     }
     fn ticking(&self) -> bool {
         true
+    }
+    fn needs_tick(&self, data: &Compound) -> bool {
+        !data.is_empty()
     }
     fn connects_redstone(&self, _: Option<usize>) -> bool {
         true

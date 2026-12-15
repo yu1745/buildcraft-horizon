@@ -78,6 +78,8 @@ pub trait Pluggable: Send + Sync {
     fn watches_neighbours(&self) -> bool {
         false
     }
+    /// 配置变更会重新登记。空门可以完全退出调度。
+    fn needs_tick(&self, _data: &Compound) -> bool { self.ticking() }
     /// The block models it is drawn with, each written for the west face as BCCE's plug models
     /// are. They are baked turned to every face, and [`Pluggable::draw`] draws the one of its own.
     fn models(&self) -> &'static [&'static str] {
@@ -394,7 +396,7 @@ impl Fittings {
 
     /// Whether it holds a pluggable that ticks.
     pub fn ticking(&self) -> bool {
-        self.plugs.iter().flatten().any(|plug| plug.def.ticking())
+        self.plugs.iter().flatten().any(|plug| plug.def.needs_tick(&plug.data))
     }
 
     /// Whether it holds a pluggable that watches its neighbours.
@@ -693,7 +695,8 @@ fn forget(level: &mut Level, pos: Pos) {
 /// again when it began or stopped holding one.
 fn track(level: &mut Level, pos: Pos, held_wire: bool) {
     let Some(fittings) = level.pipes.get(&pos) else { return };
-    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking(), fittings.watching());
+    // 最后一扇门拆下或清空后，仍需一次清零和邻居通知。
+    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking() || fittings.redstone != [0; 6] && level.tickers.contains(&pos), fittings.watching());
     if wire != held_wire {
         if wire {
             level.seeds.insert(pos);
@@ -911,6 +914,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         for (pos, before, after) in results {
             let Some(entry) = table.pipes.get_mut(&pos) else { continue };
             entry.redstone = after.redstone;
+            let done = !entry.ticking() && entry.redstone == [0; 6];
             if before.plugs != after.plugs || before.outputs != after.outputs {
                 entry.plugs = after.plugs.clone();
                 entry.outputs = after.outputs;
@@ -922,6 +926,9 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                     }
                 }
                 queue_write(table, pos);
+            }
+            if done {
+                table.tickers.remove(&pos);
             }
             if before.redstone != after.redstone {
                 notify.push(pos);

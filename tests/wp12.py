@@ -3,6 +3,8 @@
 import argparse
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 import wp08 as pipes
 from wp08 import TOP, STONE_PIPE, face_point, plug_face_point, gained
@@ -38,6 +40,18 @@ class Game(pipes.Game):
         return self.shot(name+".png")
 
 
+def compare(c, tag):
+    base = pipes.ROOT.parent / "ui-baseline/bcce/gate"
+    metrics = E / f"{tag}.json"
+    subprocess.run([sys.executable,pipes.ROOT / "tools/ui-compare",base / f"{tag}-window.png",
+                    E / f"{tag}.png", E / f"{tag}-compare.png", "--baseline-screen",base,
+                    "--current-body","232","112","176","135","--metrics",metrics,
+                    "--rect","0","0","176","135","--rect","61","16","54","18"],
+                   check=True)
+    for rect in json.loads(metrics.read_text())["rects"]:
+        c.that(f"门界面 {tag} 与基线一致",rect["within_8"] >= 0.97,rect)
+
+
 def basic(g, c):
     g.new_world("gate")
     g.raw("setblock", *P, STONE_PIPE)
@@ -65,6 +79,8 @@ def basic(g, c):
     g.raw("scroll-at", 120,80,0)
     g.shot("active.png")
     g.raw("close")
+    compare(c,"empty")
+    compare(c,"active")
     g.wait(4)
     g.command("data get block 0 %d 0"%TOP)
     dark=g.view("dark")
