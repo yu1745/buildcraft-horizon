@@ -964,6 +964,12 @@ def perf(g, only=None):
             if name in ('builder', 'mixed'):
                 base.supply(g, at, 'minecraft:stone', 1728)
             for index in range(3):
+                if name == 'mixed' and index > 0:
+                    # 混合场两窗之间另有原生峰值采样。给每排末端管补半桶，
+                    # 在计时开始前完成，按刷新计数验证每窗确有流动。
+                    for z in range(0, 50, 2):
+                        answer = g.bc('fpipe', 'seed', 19, Y+33, z, 'water', 500)
+                        assert 'seeded 500 mB' in answer, (z, answer)
                 if name in ('builder', 'mixed'):
                     base.charge_full(g, at)
                     before = int(base.builder_state(g, at)['placed'])
