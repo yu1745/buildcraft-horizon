@@ -1487,6 +1487,10 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),
     };
+    if crate::config::get().robot_trace {
+        crate::util::log(host, format_args!("[BCCE/Robot] id={} board={} battery={} asleep={} station={:?}",
+            hot.state.robot_id, hot.state.board_id, hot.state.battery.stored, hot.state.asleep, hot.state.linked_station));
+    }
     if let Some(living) = host.living(entity)
         && living.health(&*host).is_some_and(|health| health <= 0.0)
     {

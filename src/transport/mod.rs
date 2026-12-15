@@ -880,7 +880,7 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
         }
     }
     // BCCE's idle draw: a push with nothing to suck still takes one MJ.
-    accepted.unwrap_or_else(|| micro.min(sim::MJ_PER_ITEM))
+    accepted.unwrap_or_else(|| micro.min(crate::config::get().extraction_item))
 }
 
 /// The test's `bc pipe power`: the same MJ entry an engine's push uses. Answers the power left.
@@ -1291,6 +1291,10 @@ impl BlockEntityPart for PipeEntity {
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
         let name = kind_of_state(host, event.state);
+        let distance = crate::config::get().pipe_distance;
+        if distance != 64 && host.camera().is_some_and(|camera| {
+            (0..3).map(|i| (f64::from(event.pos[i]) + 0.5 - camera.position[i]).powi(2)).sum::<f64>() > f64::from(distance * distance)
+        }) { return }
         if let Some(params) = power::params_named(name) {
             power::render::submit(host, event.draw, event.pos, event.state, params);
             return;

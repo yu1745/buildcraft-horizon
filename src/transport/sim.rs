@@ -699,7 +699,11 @@ impl<S: Stack> Net<S> {
         if !MATERIALS[kind as usize].extracts || micro <= 0 {
             return micro;
         }
-        let max = u32::try_from(micro / MJ_PER_ITEM).unwrap_or(u32::MAX);
+        #[cfg(test)]
+        let cost = MJ_PER_ITEM;
+        #[cfg(not(test))]
+        let cost = crate::config::get().extraction_item;
+        let max = u32::try_from(micro / cost).unwrap_or(u32::MAX);
         if max == 0 {
             return micro;
         }
@@ -724,7 +728,7 @@ impl<S: Stack> Net<S> {
             self.push(pos, item, started);
         }
         let _ = moved;
-        micro - i64::from(taken).saturating_mul(MJ_PER_ITEM)
+        micro - i64::from(taken).saturating_mul(cost)
     }
 
     /// `PipeBehaviourWoodDiamond.extractItems`: one item of the filter it is on, by its mode. What

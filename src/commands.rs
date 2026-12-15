@@ -468,6 +468,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let answer: Answer = match what {
         "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
+        "configstate" => Ok(crate::config::status()),
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
@@ -1167,6 +1168,7 @@ fn command_answer(host: &mut dyn ServerHost, what: &str, answer: Answer) -> Flow
 /// Registers every usage (`Hooks::register_commands`). Operators only: they are a test's tools.
 pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
+        "bc configstate",
         "bc stats",
         "bc perf <ticks:integer>",
         "bc perf",

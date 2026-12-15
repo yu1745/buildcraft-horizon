@@ -59,6 +59,7 @@ pub fn set_fluid(host: &dyn Host, stack: &ItemStack, id: &str, amount: u32) -> O
 /// BCCE's `addFluidDrops`: `amount` mB as shards of up to 500, the last one carrying the rest.
 /// The caller adds them to whatever drops it is building.
 pub fn add_fluid_drops(host: &dyn Host, id: &str, mut amount: u32, out: &mut Vec<ItemStack>) {
+    if !crate::config::get().shards { return }
     let Some(item) = items::FRAGILE_KEY.get().copied() else { return };
     let empty = ItemStack::of(item);
     let mut emitted = 0;

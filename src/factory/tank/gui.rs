@@ -3,7 +3,7 @@
 
 use mod_api::*;
 
-use crate::factory::tank::{self, BLOCK, CAPACITY, FLUID_SLOTS, MENU, OWNER_SLOTS};
+use crate::factory::tank::{self, BLOCK, FLUID_SLOTS, MENU, OWNER_SLOTS};
 use crate::fluid::{store, table};
 use crate::gui::frame::{Menu, Tip, Ui};
 use crate::gui::help::Help;
@@ -167,7 +167,7 @@ fn transfer(host: &mut dyn ServerHost, player: PlayerRef, pos: util::Pos, held: 
 /// `one` emptied into the tank: what is left of it, and the fluid. All of what the container gives
 /// for the room there is must go in.
 fn pour(host: &mut dyn ServerHost, pos: util::Pos, one: &ItemStack, creative: bool) -> Option<(Option<ItemStack>, String)> {
-    let space = u64::from(CAPACITY).saturating_sub(tank::local_amount(host, pos));
+    let space = u64::from(crate::config::get().tank_capacity).saturating_sub(tank::local_amount(host, pos));
     if space == 0 {
         return None;
     }

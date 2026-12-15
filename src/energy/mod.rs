@@ -553,6 +553,7 @@ fn iron_spec() -> &'static store::MachineSpec {
 
 fn load_engine(nbt: &Compound, kind: Kind) -> Engine {
     let mut engine = Engine::new(kind);
+    engine.stirling_explodes = crate::config::get().stirling_explodes;
     engine.heat = util::double(nbt, "Heat").unwrap_or(engine::MIN_HEAT);
     engine.power = util::long(nbt, "Power");
     engine.progress = util::float(nbt, "Progress");
@@ -1726,7 +1727,7 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
             ExplosionInteraction::Block,
             ExplosionSettings {
                 calculator: Some(ExplosionCalculator {
-                    explodes_blocks: true,
+                    explodes_blocks: crate::config::get().block_damage,
                     damages_entities: true,
                     knockback_multiplier: None,
                     immune_blocks: None,

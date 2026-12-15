@@ -456,6 +456,11 @@ pub struct Pipe<F: Fluid> {
 
 impl<F: Fluid> Pipe<F> {
     pub fn new(params: Params) -> Self {
+        #[cfg(not(test))]
+        let params = {
+            let transfer = params.transfer / 10 * crate::config::get().fluid_rate;
+            Params { transfer, capacity: (transfer * params.delay).max(1000), ..params }
+        };
         let filters = match params.router {
             Router::Diamond => 6 * 9,
             Router::WoodDiamond => 9,

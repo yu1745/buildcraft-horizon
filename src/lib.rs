@@ -309,6 +309,22 @@ impl Hooks for BuildCraft {
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
+    fn server_about_to_start(&self, host: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
+        config::start(host);
+    }
+
+    fn setting_changed(&self, host: &mut dyn ClientHost, _: &mut SettingChangedEvent<'_>) {
+        config::load(host);
+    }
+
+    fn key_mapping_pre(&self, _: &mut dyn ClientHost, event: &mut KeyMappingPreEvent<'_>) -> Flow {
+        if event.pressed && event.mapping == "buildcraft:open_configuration" {
+            config::command("bc config");
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
         transport::stopping(host);
@@ -340,6 +356,7 @@ impl Hooks for BuildCraft {
 
     fn client_level_load(&self, host: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         config::load(host);
+        config::entering(host);
         transport::client::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
@@ -426,14 +443,17 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if config::scroll(host, event.screen, event.scroll[1]) { return Flow::Cancel; }
         if gui::scrolled(host, event.screen, event.scroll, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if config::key(host, event.screen, event.key) { return Flow::Cancel; }
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if config::typed(host, event.screen, event.c) { return Flow::Cancel; }
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -558,7 +578,7 @@ impl Hooks for BuildCraft {
     /// `/bc lag <ticks>` typed by the player, answered on the client: how far behind the server
     /// the items in pipes are drawn.
     fn client_chat(&self, _: &mut dyn ClientHost, event: &mut ClientChatEvent<'_>) -> Flow {
-        let lag = event.message.trim().strip_prefix("/bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
+        let lag = event.message.trim().strip_prefix("bc lag").map(str::trim).and_then(|word| word.trim().parse::<i64>().ok());
         match lag {
             Some(lag) => {
                 transport::client::set_lag(lag);

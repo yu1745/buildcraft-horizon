@@ -15,7 +15,7 @@ use crate::gui::ledger::Ledger;
 use crate::gui::pos::Rect;
 use crate::gui::widget::Id;
 use crate::util::Pos;
-use crate::factory::heat_exchange::logic::{SectionKind, DEFAULT_WARMUP, TANK_CAPACITY};
+use crate::factory::heat_exchange::logic::{SectionKind};
 
 const PANEL: &str = "buildcraftfactory:gui/heat_exchanger";
 const SIZE: [f32; 2] = [176.0, 171.0];
@@ -115,7 +115,7 @@ impl Menu for HeatMenu {
         let state = packed >> 7;
         if (1..=3).contains(&state) {
             let frames = (packed & 127).clamp(0, 120);
-            let progress = (frames as f32 / DEFAULT_WARMUP as f32).clamp(0.0, 1.0);
+            let progress = (frames as f32 / crate::config::get().heat_warmup as f32).clamp(0.0, 1.0);
             let left = if state == 3 {
                 ((1.0 - progress) * WIPE_WIDTH).round()
             } else {
@@ -287,10 +287,10 @@ fn tank_room(host: &mut dyn ServerHost, pos: Pos, kind: SectionKind, tank_index:
     let held = stored_fluid(&stored, name);
     let room = match held {
         Some(stack) if stack.fluid == *fluid && stack.components == *components => {
-            u64::from(TANK_CAPACITY).saturating_sub(stack.amount)
+            u64::from(crate::config::get().heat_capacity).saturating_sub(stack.amount)
         }
         Some(_) => 0,
-        None => u64::from(TANK_CAPACITY),
+        None => u64::from(crate::config::get().heat_capacity),
     };
     room
 }

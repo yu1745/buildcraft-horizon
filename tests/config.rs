@@ -1,0 +1,94 @@
+#[path = "../src/config/model.rs"]
+mod model;
+use model::*;
+#[test]
+fn schema_matches_each_bcce_row() {
+    let rows: Vec<_> = include_str!("../docs/wp30.md")
+        .lines()
+        .filter(|l| l.starts_with("|buildcraft"))
+        .collect();
+    let mut keys = std::collections::BTreeSet::new();
+    assert_eq!(rows.len(), 257);
+    assert_eq!(rows.len(), DEFS.len());
+    for (row, d) in rows.iter().zip(DEFS) {
+        let r: Vec<_> = row.split('|').collect();
+        assert!(keys.insert(d.host_key()));
+        assert_eq!(d.key, r[1]);
+        assert_eq!(d.default, if r[3] == "\"\"" { "" } else { r[3] });
+        assert_eq!(d.client(), r[5] == "客户端");
+        assert_eq!(
+            d.policy,
+            match r[6] {
+                "立即" => Policy::Live,
+                "重进" => Policy::World,
+                "重启" => Policy::Restart,
+                _ => panic!(),
+            }
+        );
+        assert!(d.validate(d.default).is_some(), "{}", d.key);
+        assert_eq!(d.decode(&d.encode(d.default)), d.validate(d.default));
+        assert!(!d.category.is_empty() && d.tab() < 3 && d.lang().starts_with("config."));
+        match d.kind {
+            Kind::Int(a, b) => {
+                assert_eq!(format!("{a}..{b}"), r[4]);
+                assert!(d.validate(&(b + 1).to_string()).is_none());
+                assert!(d.validate(&(a - 1).to_string()).is_none())
+            }
+            Kind::Decimal(a, b) => {
+                let (lo, hi) = r[4].split_once("..").unwrap();
+                assert_eq!((a, b), (lo.parse().unwrap(), hi.parse().unwrap()));
+                for bad in ["NaN", "inf", "1e999", "-1"] {
+                    assert!(d.validate(bad).is_none())
+                }
+            }
+            Kind::Bool => assert!(d.validate("1").is_none()),
+            Kind::Choice(c) => {
+                assert_eq!(c, r[4]);
+                assert!(d.validate("???").is_none())
+            }
+            Kind::Str => assert!(d.validate(&"字".repeat(4097)).is_none()),
+        }
+    }
+}
+#[test]
+fn persistence_and_legacy() {
+    let mut v = defaults();
+    v.insert(AUTO, "false".into());
+    v.insert(NOTIFY, "false".into());
+    for client in [true, false] {
+        let copy = parse(&serialize(&v, client), client);
+        for d in DEFS.iter().filter(|d| d.client() == client) {
+            assert_eq!(copy[d.key], d.validate(&v[d.key]).unwrap())
+        }
+    }
+    let c = parse(
+        "enabled=false\nbuildcraftcore\\:display/useBucketsFlow=true\nbuildcraftcore:display/useBucketsStatic=false",
+        true,
+    );
+    assert_eq!(c[AUTO], "false");
+    assert_eq!(c["buildcraftcore:display/fluidVolumeUnit"], "MILLIBUCKETS");
+    assert_eq!(
+        parse(
+            "enabled=false\nbuildcraftcore:display/updates/automaticCheck=true",
+            true
+        )[AUTO],
+        "true"
+    );
+    let s = parse(
+        "buildcraftcore:general/chunkLoadLevel=ALL_TILES\nbuildcraft:balance/robot/panel/enabled=false\nbuildcraftcore:general/updateFactor=12",
+        false,
+    );
+    assert_eq!(s["buildcraftcore:general/chunkLoadLevel"], "SELF_TILES");
+    assert_eq!(s["buildcraftrobotics:general/robotPanelEnabled"], "false");
+    assert_eq!(s["buildcraftcore:general/updateFactor"], "10");
+}
+#[test]
+fn balance_switches_are_independent() {
+    let mut v = defaults();
+    let k = "buildcraft:balance/machine/buildcraftfactory/distiller/max_work_mj_per_tick";
+    v.insert(k, "12.0".into());
+    v.insert(ROBOT, "true".into());
+    assert_eq!(effective(&v)[k], "6.0");
+    v.insert(MACHINE, "true".into());
+    assert_eq!(effective(&v)[k], "12.0");
+}

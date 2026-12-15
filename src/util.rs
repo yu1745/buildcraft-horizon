@@ -131,6 +131,15 @@ pub fn heat_number(celsius: f64) -> String {
     if !celsius.is_finite() {
         return "--".to_owned();
     }
+    #[cfg(test)]
+    let unit = 0;
+    #[cfg(not(test))]
+    let unit = crate::config::get().temperature;
+    let (celsius, suffix) = match unit {
+        1 => (celsius + 273.15, "K"),
+        2 => (celsius * 1.8 + 32.0, "°F"),
+        _ => (celsius, "°C"),
+    };
     let spelled = format!("{celsius}");
     let negative = spelled.starts_with('-');
     let unsigned = spelled.trim_start_matches('-');
@@ -156,9 +165,9 @@ pub fn heat_number(celsius: f64) -> String {
         value => format!("{value:02}"),
     };
     if fraction.is_empty() {
-        format!("{sign}{whole} °C")
+        format!("{sign}{whole} {suffix}")
     } else {
-        format!("{sign}{whole}.{fraction} °C")
+        format!("{sign}{whole}.{fraction} {suffix}")
     }
 }
 

@@ -160,7 +160,8 @@ impl Menu for Stone {
             ("gui.stored", util::filled(Some(t.get("buildcraft.mj.static.long")), "buildcraft.mj.static.long", &util::mj_number(menu.power))),
             ("gui.heat", util::heat_number(menu.heat)),
         ];
-        ui.ledger(Ledger::power(ENGINE_POWER_KEY, &Ledger::engine_icon(menu.stage, menu.pumping), &|key| t.get(key), &rows));
+        let rows = if crate::config::get().hide_power { &rows[2..] } else { &rows[..] };
+        ui.ledger(Ledger::power(ENGINE_POWER_KEY, &Ledger::engine_icon(menu.stage, menu.pumping), &|key| t.get(key), rows));
         ui.help_ledger();
     }
 }

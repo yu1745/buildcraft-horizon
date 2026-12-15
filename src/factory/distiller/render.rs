@@ -7,7 +7,6 @@ use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
 
-use crate::factory::distiller::logic::TANK_CAPACITY;
 use crate::factory::distiller::{block, VISIBLE, Visible};
 use crate::factory::model::expr::Value;
 use crate::factory::model::varmodel::{self, Instance, Model};
@@ -193,12 +192,12 @@ pub fn submit(_: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     if entry.levels.visual_key() != util::long(&event.entity.nbt, "BcVisual") as u32 { return }
     let light = event.draw.light();
     event.draw.set_light(light | 0xf000);
-    for (name, (min, max)) in ["in", "gasOut", "liquidOut"].into_iter().zip(base_boxes()) {
+    for (i, (name, (min, max))) in ["in", "gasOut", "liquidOut"].into_iter().zip(base_boxes()).enumerate() {
         let Some(stack) = super::stored_stack(&entry.levels, name) else { continue };
         let id = &stack.fluid.0;
         let Some(look) = render::look(id) else { continue };
         let (mut min, mut max) = rotate_box(min, max, entry.steps);
-        (min[1], max[1]) = geom::tank_level(table::is_gas(id), stack.amount as f64 / f64::from(TANK_CAPACITY), min[1], max[1]);
+        (min[1], max[1]) = geom::tank_level(table::is_gas(id), stack.amount as f64 / f64::from(crate::config::get().distiller_tanks[i]), min[1], max[1]);
         render::prism(event.draw, &look, min, max, 0);
     }
     event.draw.set_light(light);

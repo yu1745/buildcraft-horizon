@@ -21,6 +21,12 @@ pub type Pos = [i32; 3];
 
 /// `BCCoreConfig.markerMaxDistance`'s default, in blocks.
 pub const MAX_DISTANCE: i32 = 64;
+fn max_distance() -> i32 {
+    #[cfg(test)]
+    { MAX_DISTANCE }
+    #[cfg(not(test))]
+    { crate::config::get().marker_range }
+}
 
 /// Which kind of marker graph this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -427,7 +433,7 @@ impl Graph {
                     if taken.contains(&axis) {
                         continue;
                     }
-                    for step in 1..=MAX_DISTANCE {
+                    for step in 1..=max_distance() {
                         let mut probe = from;
                         probe[axis] += sign * step;
                         if self.has_marker(probe) {
@@ -441,7 +447,7 @@ impl Graph {
                 valid
             }
             Kind::Path => {
-                let limit = i64::from(MAX_DISTANCE) * i64::from(MAX_DISTANCE);
+                let limit = i64::from(max_distance()) * i64::from(max_distance());
                 self.markers
                     .iter()
                     .copied()
@@ -637,7 +643,7 @@ impl Graph {
 fn can_create_volume(from: Pos, to: Pos, markers: &BTreeSet<Pos>) -> bool {
     let Some(axis) = direct_axis(from, to) else { return false };
     let sign = (to[axis] - from[axis]).signum();
-    for step in 1..=MAX_DISTANCE {
+    for step in 1..=max_distance() {
         let mut probe = from;
         probe[axis] += sign * step;
         if probe == to {
