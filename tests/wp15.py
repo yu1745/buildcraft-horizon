@@ -338,7 +338,67 @@ def dimensions(g,c):
     c.that('下界写回标记已消费',marker.endswith(' 0b'),marker)
 
 
-RUN={'smoke':smoke,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
+def perf(g,c):
+    """16 台泵预充满电，红石同步启动。满电可连续抽五刻，测量其中三刻。"""
+    import wp21
+    wp21.EVIDENCE=E
+    g.new_world('wp15-perf')
+    g.raw('fill',2,64,2,7,64,7,WATER)
+    g.camera((9,70,-3),(5,66,5))
+    g.wait(50)
+    at=[(x,68,z) for x in range(3,7) for z in range(3,7)]
+    def layer(y,block):
+        g.raw('fill',3,y,3,6,y,6,block)
+    def sample(ticks):
+        report=api.profile(g,ticks)
+        return {'ticks':ticks,'hooks':{k:v['total_ms'] for k,v in report['hooks'].items()},
+                'ms':api.tick_ms(report)[0]}
+    raw=[]
+    for i in range(3):
+        layer(69,AIR)
+        layer(68,AIR)
+        g.wait(40)
+        empty=sample(60)
+        empty_frame=api.bench(g)
+        layer(68,PUMP+'[redstone_module=true]')
+        layer(69,'minecraft:redstone_block')
+        g.wait(48)
+        idle=sample(60)
+        frame=api.bench(g)
+        if i==0:
+            g.shot('pumps16.png')
+        layer(69,AIR)
+        g.wait(3)
+        for p in at:
+            if 'accepted=50000000' not in g.bc('mj','push',*p,'up',50_000_000):
+                raise RuntimeError(f'预充失败 {p}')
+        g.wait(5)
+        layer(69,'minecraft:redstone_block')
+        full=sample(3)
+        rows=[miner(g,p) for p in at]
+        ticks=[[r[0] for r in d['trace']] for d in rows]
+        c.that(f'窗口{i+1}十六台同步满速五刻',len(ticks[0])==5 and all(t==list(range(ticks[0][0],ticks[0][0]+5)) for t in ticks)
+               and all(d['paid']==50_000_000 and d['energy']==0 and d['operations']==5 for d in rows),ticks)
+        raw.append(dict(empty=empty,empty_frame=empty_frame,frame=frame,full=full,idle=idle,delta=idle['ms']-empty['ms'],ticks=ticks))
+    before=wp21.profile_start(g)
+    layer(69,AIR)
+    layer(68,AIR)
+    g.wait(8)
+    layer(68,PUMP+'[redstone_module=true]')
+    for p in at:
+        g.bc('mj','push',*p,'up',50_000_000)
+    layer(69,'minecraft:redstone_block')
+    g.wait(50)
+    profile=wp21.profile_stop(g,'peaks.json',before)
+    hook,cost=wp21.slowest_hook(profile)
+    (E/'perf.json').write_text(json.dumps(dict(samples=raw,profile=profile),indent=2))
+    c.that('峰值低于50毫秒且无丢样',cost['peak_ms']<50 and profile['dropped']==0,(hook,cost))
+    for label,values,limit in [('空闲增量',[r['delta'] for r in raw],0.1),('满速总量',[r['full']['ms'] for r in raw],1),('帧时间p95',[r['frame']['frame_p95_ms'] for r in raw],5)]:
+        c.that(label,api.median(values)<=limit,{'windows':values,'median':api.median(values),'limit':limit})
+    g.camera_off()
+
+
+RUN={'smoke':smoke,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')
