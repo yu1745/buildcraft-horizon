@@ -9,6 +9,7 @@ pub struct Entry {
     pub listed: bool,
     pub item: S,
     pub statement: S,
+    pub nbt: S,
     pub title: S,
     pub body: S,
 }
@@ -55,7 +56,7 @@ impl Recipe {
         let result = Stack::parse(f.next()?)?;
         let slots = f
             .map(|s| {
-                if s.is_empty() {
+                if s == "-" {
                     Some(None)
                 } else {
                     Stack::parse(s).map(Some)
@@ -98,8 +99,8 @@ impl Book {
             by_item: BTreeMap::new(),
         };
         for row in pages.lines() {
-            let mut fields = row.splitn(8, '\t');
-            let [id, kind, group, listed, item, statement, title, body] =
+            let mut fields = row.splitn(9, '\t');
+            let [id, kind, group, listed, item, statement, nbt, title, body] =
                 std::array::from_fn(|_| fields.next().unwrap_or(""));
             if id.is_empty() || book.by_id.contains_key(id) {
                 continue;
@@ -116,6 +117,7 @@ impl Book {
                 listed: listed == "1",
                 item,
                 statement,
+                nbt,
                 title,
                 body,
             });
@@ -157,6 +159,7 @@ pub enum Action {
 #[derive(Debug)]
 pub enum Kind {
     Text,
+    Rich(Vec<(String, u8)>),
     Code,
     Heading(u32),
     Sub,
@@ -388,6 +391,29 @@ impl Layout {
         self.y += 7;
     }
 }
+fn inline(mut raw: &str) -> (String, Vec<u8>) {
+    let mut plain = String::new();
+    let mut styles = vec![];
+    let mut style = 0;
+    while !raw.is_empty() {
+        if let Some((tag, bit)) = [("<bold>", 1), ("</bold>", 1), ("<code>", 2), ("</code>", 2)]
+            .into_iter()
+            .find(|(t, _)| raw.starts_with(t))
+        {
+            if tag.starts_with("</") {
+                style &= !bit
+            } else {
+                style |= bit
+            }
+            raw = &raw[tag.len()..];
+        } else if let Some(c) = raw.chars().next() {
+            plain.push(c);
+            styles.resize(plain.len(), style);
+            raw = &raw[c.len_utf8()..];
+        }
+    }
+    (plain, styles)
+}
 struct Document<'a> {
     book: &'a Book,
     layout: Layout,
@@ -580,11 +606,29 @@ impl Document<'_> {
                 target = Some(Action::Link(to.into()));
                 text = format!("{pre}{label}{post}");
             }
-            for tag in ["<bold>", "</bold>", "<code>", "</code>"] {
-                text = text.replace(tag, "");
-            }
-            for line in wrapped(&text, 168) {
-                self.layout.add(Kind::Text, 0, &line, 10, target.clone());
+            // 两种正文实际使用的行内样式。按字节保留格式边界，换行后切回 UTF-8 片段。
+            let (plain, styles) = inline(&text);
+            let mut cursor = 0;
+            for line in wrapped(&plain, 168) {
+                let start = cursor + plain.get(cursor..)?.find(&line)?;
+                cursor = start + line.len();
+                let mut runs = Vec::<(String, u8)>::new();
+                for (i, c) in line.char_indices() {
+                    let style = *styles.get(start + i)?;
+                    if let Some((s, last)) = runs.last_mut()
+                        && *last == style
+                    {
+                        s.push(c)
+                    } else {
+                        runs.push((c.to_string(), style))
+                    }
+                }
+                let kind = if runs.iter().any(|r| r.1 != 0) {
+                    Kind::Rich(runs)
+                } else {
+                    Kind::Text
+                };
+                self.layout.add(kind, 0, &line, 10, target.clone());
             }
             self.layout.y += 2;
         }

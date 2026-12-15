@@ -134,13 +134,22 @@ impl Canvas<'_> {
             GuiDraw::Pop,
         ]);
     }
-    fn item(&mut self, x: i32, y: i32, id: &str, count: u32, link: bool) {
+    fn item(&mut self, x: i32, y: i32, id: &str, count: u32, nbt: &str, link: bool) {
         let area = self.area(x, y, 16, 16);
         if let Some(key) = Identifier::parse(id)
             .ok()
             .and_then(|id| self.host.item_key(&id))
-            && let Some(stack) = ItemStack::new(key, count)
+            && let Some(stack) = if nbt.is_empty() {
+                ItemStack::new(key, count)
+            } else {
+                self.host.item_from_snbt(&format!(
+                    r#"{{id:"{id}",count:{count},components:{{"minecraft:custom_data":{nbt}}}}}"#
+                ))
+            }
         {
+            if area.contains(self.mouse) {
+                self.tip = Some(self.host.hover_name(&stack));
+            }
             let label = (count > 1).then(|| count.to_string());
             self.d
                 .gui_draw_item_with(&stack, [area.x, area.y], label.as_deref());
@@ -148,9 +157,7 @@ impl Canvas<'_> {
             self.d.fill(area.grow(-2.).array(), 0xff9dd5c0);
             self.d.fill(area.grow(-4.).array(), 0xff202020);
         }
-        if area.contains(self.mouse) {
-            self.tip = Some(id.into());
-        }
+
         if link && !id.is_empty() {
             self.hits.push((area, Action::Link(id.into())));
         }
@@ -172,12 +179,20 @@ impl Canvas<'_> {
                         y + 1 + (i / cols) as i32 * 18,
                         id,
                         s.count,
+                        s.nbt,
                         true,
                     );
                 }
             }
         }
-        self.item(x + w - 21, y + 19, r.result.id, r.result.count, true);
+        self.item(
+            x + w - 21,
+            y + 19,
+            r.result.id,
+            r.result.count,
+            r.result.nbt,
+            true,
+        );
         if r.assembly && self.area(x + 50, y + 4, 6, 46).contains(self.mouse) {
             self.tip = Some(format!("{} MJ", r.energy as f64 / 1e6));
         }
@@ -246,7 +261,7 @@ impl Canvas<'_> {
                         self.d
                             .sprite(st.icon(), [0., 0., 16., 16.], rect.array(), None);
                     } else {
-                        self.item(base + 14, y - 5, e.item, 1, false);
+                        self.item(base + 14, y - 5, e.item, 1, e.nbt, false);
                     }
                 }
             }
@@ -262,7 +277,7 @@ impl Canvas<'_> {
                     color = LINK;
                 }
                 if !id.is_empty() {
-                    self.item(base + 1, y + 1, id, 1, false);
+                    self.item(base + 1, y + 1, id, 1, "", false);
                 }
             }
             Kind::Code => {
@@ -271,6 +286,29 @@ impl Canvas<'_> {
                 color = 0xff716355;
             }
             Kind::Error => color = 0xffaa2222,
+            Kind::Rich(ref runs) => {
+                let mut rich = Text::literal("");
+                for (part, bits) in runs {
+                    let mut style = mod_api::text::TextStyle::default();
+                    style.bold = Some(bits & 1 != 0);
+                    if bits & 2 != 0 {
+                        style.color = Some("dark_aqua".into());
+                    }
+                    rich = rich.append(Text::literal(part.clone()).with_style(style));
+                }
+                let area = self.area(x, y, 168, 10);
+                if let Some(action) = &l.action {
+                    self.hits.push((area, action.clone()));
+                }
+                let _ = self.d.gui_paint(&[GuiDraw::Text {
+                    text: rich,
+                    x: area.x as i32,
+                    y: area.y as i32,
+                    color: INK,
+                    shadow: false,
+                }]);
+                return;
+            }
             Kind::Text => {
                 if l.action.is_some() {
                     color = LINK;
