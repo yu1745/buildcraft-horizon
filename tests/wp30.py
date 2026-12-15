@@ -183,40 +183,42 @@ def compare(g):
 
 
 def perf(g):
+    """相同构建、世界和默认值，首次空场与重新载入默认文件成对。"""
     import hashlib
     import json
     import re
-    import shutil
     import statistics
     import wp21
     wp21.EVIDENCE = E
     mod = g.dir / "horizon-mods/buildcraft.hmod"
-    original = mod.read_bytes()
-    base = (wp03.ROOT / "wp30-base.hmod").read_bytes()
-    assert original != base
-    numbers = {}
+    digest = hashlib.sha256(mod.read_bytes()).hexdigest()
+    server = g.dir / "config/buildcraft/server-defaults.properties"
+    assert not server.exists()
+    numbers = {"empty": [], "defaults": []}
     peaks = []
+    reports = []
+    g.say(f"同一构建 sha256={digest}")
     try:
-        for i, contents in enumerate((original, base)):
-            label = ("wp30", "ab5f66b")[i]
-            g.say(f"{label} sha256={hashlib.sha256(contents).hexdigest()}")
-            if i:
-                mod.write_bytes(contents)
-                shutil.rmtree(g.dir / ".horizon-cache", ignore_errors=True)
-            g.start()
-            if i:
+        g.start()
+        world = g.new_world("perf")
+        for label in numbers:
+            if label == "defaults":
                 g.open_world(world)
-            else:
-                world = g.new_world("perf")
+            g.command("gamerule minecraft:spawn_mobs false")
+            g.command("kill @e[type=!minecraft:player]")
             g.raw("options-set", "maxFps", "60")
             g.stand(0, 200, 0)
             g.wait(100)
-            numbers[label] = []
+            state(g, notify="true")
+            saved = server.read_bytes()
+            if label == "empty":
+                initial = saved
+            assert initial == saved
             for n in range(3):
                 g.command("bc perf 200")
                 g.wait(210)
                 line = " ".join(g.command("bc perf"))
-                # 两种分析器互斥。短窗口单独采峰值，避免宿主样本缓冲区溢出。
+                reports.append(line)
                 before = wp21.profile_start(g)
                 g.wait(5)
                 report = wp21.profile_stop(g, f"{label}-{n}.json", before)
@@ -229,14 +231,15 @@ def perf(g):
                 ms = totals["level_tick_post"] / 200
                 numbers[label].append(ms)
                 g.say(f"{label} {n} level_tick_post={ms} ms/tick 峰值 {hook} {row['peak_ms']} ms")
-            g.quit()
+        g.quit()
     finally:
         g.stop()
-        mod.write_bytes(original)
-        shutil.rmtree(g.dir / ".horizon-cache", ignore_errors=True)
-    delta = statistics.median(numbers["wp30"]) - statistics.median(numbers["ab5f66b"])
-    g.say(f"中位差 {delta} ms/tick 最大回调 {max(peaks)} ms")
-    (E / "perf.json").write_text(json.dumps(dict(numbers, delta=delta, peaks=peaks), indent=2))
+    assert hashlib.sha256(mod.read_bytes()).hexdigest() == digest
+    pairs = [a-b for a, b in zip(numbers["defaults"], numbers["empty"])]
+    delta = statistics.median(pairs)
+    g.say(f"配对差中位数 {delta} ms/tick 最大回调 {max(peaks)} ms")
+    record = dict(numbers, delta=delta, differences=pairs, peaks=peaks, reports=reports, sha256=digest)
+    (E / "perf.json").write_text(json.dumps(record, indent=2))
     assert delta <= 0.02 and max(peaks) < 50
 
 
