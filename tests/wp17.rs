@@ -29,11 +29,11 @@ fn all_imported_recipes_match_their_fluid_and_energy_balances() {
         assert_eq!(found.unwrap().id, row.id);
     }
     for row in set.distiller.iter().filter(|row| row.enabled) {
-        let found = set.find_distill(&row.input.fluid).unwrap();
+        let (found, identity) = set.distill_match(&row.input.fluid).unwrap();
         assert_eq!(found.id, row.id);
-        let identity = found.identity();
+        assert_eq!(identity, row.identity());
         let job = DistillJob {
-            key: &identity,
+            key: identity,
             input_fluid: &found.input.fluid,
             input_mb: found.input.mb,
             gas: found.gas.as_ref().map(|gas| (gas.fluid.as_str(), gas.mb)),

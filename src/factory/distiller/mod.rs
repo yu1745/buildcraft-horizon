@@ -320,13 +320,12 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
     let mut state = load_state(host, pos);
     let previous = state.clone();
 
-    let recipe = input.fluid.and_then(|fluid| set.find_distill(fluid));
-    let identity = recipe.map(|recipe| recipe.identity()).unwrap_or_default();
+    let recipe = input.fluid.and_then(|fluid| set.distill_match(fluid));
 
     let result = match recipe {
-        Some(recipe) => {
+        Some((recipe, identity)) => {
             let job = DistillJob {
-                key: &identity,
+                key: identity,
                 input_fluid: input.fluid.unwrap_or(&recipe.input.fluid),
                 input_mb: recipe.input.mb,
                 gas: recipe.gas.as_ref().map(|gas| (gas.fluid.as_str(), gas.mb)),
@@ -358,7 +357,7 @@ fn tick_one(host: &mut dyn ServerHost, pos: Pos, set: &recipe_host::Set, time: i
         ),
     };
 
-    if result.completed && let Some(recipe) = recipe {
+    if result.completed && let Some((recipe, _)) = recipe {
         let mut next = store::Stored::default();
         for (name, amount, product) in [
             ("in", result.input_after, None),

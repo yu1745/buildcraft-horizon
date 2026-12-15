@@ -145,6 +145,7 @@ pub struct HeatRecipe {
 pub struct RecipeSet {
     pub distiller: Vec<DistillRecipe>,
     pub heat: Vec<HeatRecipe>,
+    distill_keys: Vec<String>,
     distill_by_fluid: BTreeMap<String, Vec<usize>>,
     heating_by_fluid: BTreeMap<String, Vec<usize>>,
     cooling_by_fluid: BTreeMap<String, Vec<usize>>,
@@ -158,6 +159,7 @@ impl RecipeSet {
     }
 
     fn index(&mut self) {
+        self.distill_keys = self.distiller.iter().map(DistillRecipe::identity).collect();
         self.distill_by_fluid.clear();
         self.heating_by_fluid.clear();
         self.cooling_by_fluid.clear();
@@ -195,21 +197,24 @@ impl RecipeSet {
     }
 
     pub fn find_distill(&self, fluid: &str) -> Option<&DistillRecipe> {
-        let key = canonical_fluid(fluid);
-        let index = *self.distill_by_fluid.get(&key)?.first()?;
-        self.distiller.get(index)
+        self.distill_match(fluid).map(|(recipe, _)| recipe)
+    }
+
+    pub fn distill_match(&self, fluid: &str) -> Option<(&DistillRecipe, &str)> {
+        let index = Self::first(&self.distill_by_fluid, fluid)?;
+        Some((&self.distiller[index], &self.distill_keys[index]))
+    }
+
+    fn first(index: &BTreeMap<String, Vec<usize>>, fluid: &str) -> Option<usize> {
+        index.get(fluid).or_else(|| index.get(&canonical_fluid(fluid)))?.first().copied()
     }
 
     pub fn find_heating(&self, fluid: &str) -> Option<&HeatRecipe> {
-        let key = canonical_fluid(fluid);
-        let index = *self.heating_by_fluid.get(&key)?.first()?;
-        self.heat.get(index)
+        self.heat.get(Self::first(&self.heating_by_fluid, fluid)?)
     }
 
     pub fn find_cooling(&self, fluid: &str) -> Option<&HeatRecipe> {
-        let key = canonical_fluid(fluid);
-        let index = *self.cooling_by_fluid.get(&key)?.first()?;
-        self.heat.get(index)
+        self.heat.get(Self::first(&self.cooling_by_fluid, fluid)?)
     }
 
     pub fn disabled_distill(&self) -> impl Iterator<Item = &DistillRecipe> {
