@@ -220,3 +220,80 @@ fn shared_navigation_expires_on_change_and_tick() {
     assert!(n.open(p, || true));
     assert_eq!(n.grant(), 8);
 }
+
+#[test]
+fn idle_and_return_do_not_claim_scan_or_path_budget() {
+    struct Idle;
+    impl World for Idle {
+        fn candidate(&self, _: Pos) -> Option<u16> {
+            panic!("空闲时搜索目标")
+        }
+        fn open(&self, _: Pos) -> bool {
+            panic!("空闲时查询方块")
+        }
+        fn scan_limit(&self) -> usize {
+            panic!("空闲时领取扫描预算")
+        }
+        fn path_budget(&self) -> usize {
+            panic!("空闲时领取路径预算")
+        }
+    }
+    let mut w = Worker::default();
+    let mut leases = Leases::default();
+    let mut job = Job::default();
+    let low = Input {
+        energy: 19000,
+        ..input(11, [0; 3])
+    };
+    assert_eq!(w.tick(&Idle, &mut leases, &mut job, low), Action::Wait);
+    for _ in 0..20 {
+        assert!(!w.ready(&leases));
+        assert_eq!(
+            w.tick(&Idle, &mut leases, &mut job, input(11, [0; 3])),
+            Action::Wait
+        );
+    }
+    job.abort();
+    assert_eq!(
+        w.tick(&Idle, &mut leases, &mut job, input(11, [0; 3])),
+        Action::Dock
+    );
+    assert!(!job.returning);
+}
+
+#[test]
+fn repeated_action_stops_when_target_disappears() {
+    struct Moving(bool);
+    impl World for Moving {
+        fn candidate(&self, _: Pos) -> Option<u16> {
+            self.0.then_some(11)
+        }
+        fn open(&self, _: Pos) -> bool {
+            true
+        }
+        fn repeated_action(&self) -> bool {
+            true
+        }
+    }
+    let target = [4, 1, -3];
+    let mut w = Worker::default();
+    let mut leases = Leases::default();
+    let mut job = Job {
+        work: Some(target),
+        ..Default::default()
+    };
+    let actions: Vec<_> = (1..=16)
+        .filter(|_| {
+            w.tick(&Moving(true), &mut leases, &mut job, input(1, [4, 1, -2]))
+                == Action::Harvest(target)
+        })
+        .collect();
+    assert_eq!(actions, [3, 16]);
+    assert!(leases.owns(1, target));
+    assert_eq!(
+        w.tick(&Moving(false), &mut leases, &mut job, input(1, [4, 1, -2])),
+        Action::Wait
+    );
+    assert!(job.returning && job.work.is_none() && job.progress == 0);
+    assert!(leases.acquire(2, target));
+}
