@@ -19,10 +19,6 @@ use crate::util::Pos;
 use mod_api::*;
 
 static VISUAL_TOKEN: AtomicU64 = AtomicU64::new(1);
-pub static COMPUTE_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn compute_only() -> bool {
-    COMPUTE_ONLY.load(Ordering::Relaxed)
-}
 
 #[derive(Default)]
 struct Animations {

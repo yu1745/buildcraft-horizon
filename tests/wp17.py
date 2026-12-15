@@ -937,18 +937,8 @@ def perf(game, checks):
         grid(ends, "output", "empty")
 
     # Server windows: distillers alone, then chains alone, then everything idle.
-    def compute(load):
-        load()
-        game.wait(2)
-        game.bc("refinery", *stills, "benchmark", "mode", 1)
-        window = profile(game, 80)
-        game.bc("refinery", *stills, "benchmark", "mode", 0)
-        return window
-
-    dry_stills, dry_heat = [], []
     distiller_windows = []
     for _ in range(3):
-        dry_stills.append(compute(load_distillers))
         load_distillers()
         game.wait(2)
         # 80 ticks x 6 MJ/t leaves 53% of the 1024 MJ battery, so every tick runs at full power.
@@ -971,7 +961,6 @@ def perf(game, checks):
                 all(info["state"] == 2 for info in warm), [info["state"] for info in warm])
     heat_windows = []
     for _ in range(3):
-        dry_heat.append(compute(load_heat))
         load_heat()
         game.wait(2)
         heat_windows.append(profile(game, 80))
@@ -979,14 +968,6 @@ def perf(game, checks):
         checks.that("perf: every chain transferred at least 1600 mB on both sides",
                     min(products) >= 1600, products)
     heat_ms = [tick_ms(window)[0] for window in heat_windows]
-    comparison = {}
-    for label, windows in (("distill_compute", dry_stills), ("distill_write", distiller_windows),
-                           ("heat_compute", dry_heat), ("heat_write", heat_windows)):
-        values = [tick_ms(window)[0] for window in windows]
-        comparison[label] = dict(ms_per_tick=values, median=median(values), windows=windows)
-        game.say(f"{label} {values}")
-    (EVIDENCE / "attachment-comparison.json").write_text(json.dumps(comparison, indent=2))
-    return game.worlds[-1]
     checks.that("perf: 16 full-load five-section heat exchangers stay under 1 ms/tick (median of 3)",
                 median(heat_ms) <= 1.0,
                 {"ms_per_tick": heat_ms, "median": median(heat_ms),
