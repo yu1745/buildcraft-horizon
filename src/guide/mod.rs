@@ -24,6 +24,10 @@ impl ItemPart for Guide {
         if let HostSide::Client(_) = host {
             *PENDING.lock().unwrap() = Some((event.hand, wire::read(event.stack)));
             guide::show("buildcraft:contents");
+        } else if let HostSide::Server(h) = host
+            && let Some(player) = h.player(event.player)
+        {
+            crate::energy::advance::grant_player(h, player, "buildcraftcore:guide");
         }
         Some(InteractionResult::Success)
     }

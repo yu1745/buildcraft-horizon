@@ -9,18 +9,14 @@
 |方块实体类型|36|36|0|0|
 |菜单|29|29|0|0|
 |配方|325|325|0|0|
-|进度|192|185|0|7|
+|进度|192|189|0|3|
 |语句与图案|182|151|0|31|
 |实体|1|1|0|0|
 
 ## 缺失清单
 
-- 进度 `buildcraftcore:guide`
-- 进度 `buildcraftcore:list`
 - 进度 `buildcraftenergy:fine_riches`
 - 进度 `buildcraftenergy:sticky_dipping`
-- 进度 `buildcrafttransport:colorful_electricial`
-- 进度 `buildcrafttransport:logic_transportation`
 - 进度 `buildcrafttransport:too_many_pipe_filters`
 - 语句与图案 `BCBuildersStatements.PATTERN_ARC`
 - 语句与图案 `BCBuildersStatements.PATTERN_CIRCLE`
@@ -734,8 +730,8 @@
 |`buildcraftbuilders:start_of_something_big`|已移植|同名声明|
 |`buildcraftcore:free_power`|已移植|同名声明|
 |`buildcraftcore:gears`|已移植|同名声明|
-|`buildcraftcore:guide`|缺失|未找到对应注册|
-|`buildcraftcore:list`|缺失|未找到对应注册|
+|`buildcraftcore:guide`|已移植|同名声明|
+|`buildcraftcore:list`|已移植|同名声明|
 |`buildcraftcore:markers`|已移植|同名声明|
 |`buildcraftcore:path_markers`|已移植|同名声明|
 |`buildcraftcore:recipe/buildcraft.core/engine_redstone`|已移植|同名声明|
@@ -865,9 +861,9 @@
 |`buildcraftsilicon:recipe/plugs/plug_gate_create/nether_brick_no_modifier`|已移植|同名声明|
 |`buildcrafttransport:all_plugged_up`|已移植|同名声明|
 |`buildcrafttransport:categorizing_with_colors`|已移植|同名声明|
-|`buildcrafttransport:colorful_electricial`|缺失|未找到对应注册|
+|`buildcrafttransport:colorful_electricial`|已移植|同名声明|
 |`buildcrafttransport:extended_logic`|已移植|同名声明|
-|`buildcrafttransport:logic_transportation`|缺失|未找到对应注册|
+|`buildcrafttransport:logic_transportation`|已移植|同名声明|
 |`buildcrafttransport:pipe_diversification`|已移植|同名声明|
 |`buildcrafttransport:pipe_dream`|已移植|同名声明|
 |`buildcrafttransport:pipe_fanatic`|已移植|同名声明|

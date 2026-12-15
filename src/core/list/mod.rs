@@ -165,6 +165,7 @@ impl ItemPart for Sheet {
             return Some(InteractionResult::Success);
         };
         let p = h.player(e.player)?;
+        crate::energy::advance::grant_player(h, p, "buildcraftcore:list");
         let slot = crate::core::hand_slot(h, &p, e.hand)?;
         let stack = held(h, p, slot)?;
         let key = h.menu_keys().into_iter().find(|k| k.id(&*h) == ID)?;

@@ -501,8 +501,21 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
             return (None, format!("left alone, corner {part} of {at:?} holds a wire already"));
         }
         next.wires[part] = colour;
+        // BlockPipeHolder.activatePipe 检查角点的六个邻接位置，包括本管的三条边。
+        let connected = (0..6).any(|face| {
+            let (step, neighbour) = geom::wire_offset(part, face);
+            if step == [0; 3] {
+                next.wires[neighbour] == colour
+            } else {
+                let pos = std::array::from_fn(|i| at[i] + step[i]);
+                plug::fittings(&name, pos).is_some_and(|f| f.wires[neighbour] == colour)
+            }
+        });
         let edit = Edit { pos: at, next, join: None, cost: Some((click.player, click.hand)) };
         let held = commit(host, level, &name, &edit);
+        if held && connected {
+            crate::energy::advance::grant_player(host, player, "buildcrafttransport:logic_transportation");
+        }
         return (held.then_some(InteractionResult::Success), if held { format!("a wire on corner {part} of {at:?}: {:?} entered by side {}", aimed.target, aimed.face) } else { format!("the pipe at {at:?} could not be written") });
     }
     // The pipe's own behaviour: a wrench turns a directional pipe or cycles a colour; the three
