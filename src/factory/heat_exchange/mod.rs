@@ -457,6 +457,7 @@ static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String:
 struct Controllers {
     endpoints: BTreeMap<Pos, Pos>,
     active: BTreeSet<Pos>,
+    containers: BTreeSet<Pos>,
 }
 
 static CONTROLLERS: LazyLock<Mutex<BTreeMap<String, Controllers>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -488,6 +489,7 @@ fn loaded_remove(dimension: &str, pos: Pos) {
     if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension) {
         controllers.endpoints.retain(|at, start| *at != pos && *start != pos);
         controllers.active.remove(&pos);
+        controllers.containers.remove(&pos);
     }
 }
 
@@ -603,6 +605,7 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
         for at in chain {
             controllers.endpoints.remove(at);
             controllers.active.remove(at);
+            controllers.containers.remove(at);
         }
     }
     let states: Vec<TileState> = chain.iter().map(|pos| load_state(host, *pos)).collect();
@@ -709,6 +712,7 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 controllers.endpoints.insert(start_pos, start_pos);
                 controllers.endpoints.insert(end_pos, start_pos);
                 controllers.active.insert(start_pos);
+                controllers.containers.insert(start_pos);
             }
             for pos in chain {
                 store::refresh(host, *pos);
@@ -838,14 +842,19 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             wake(name, pos);
         }
     }
-    if level.game_time(host).is_some_and(|time| time % 5 == 0) {
+    let watching = lock(&CONTROLLERS).get(name).is_some_and(|known| !known.containers.is_empty());
+    if watching && level.game_time(host).is_some_and(|time| time % 5 == 0) {
         let pairs = lock(&CONTROLLERS).get(name).map(|controllers| {
             controllers.endpoints.iter().filter_map(|(&end, &start)| {
-                (end != start).then_some((start, end))
+                (end != start && controllers.containers.contains(&start)).then_some((start, end))
             }).collect::<Vec<_>>()
         }).unwrap_or_default();
         for (start, end) in pairs {
-            process_container_slots(host, level, start, end);
+            if !process_container_slots(host, level, start, end)
+                && let Some(known) = lock(&CONTROLLERS).get_mut(name)
+            {
+                known.containers.remove(&start);
+            }
         }
     }
     update_open_menus(host, level, name);
@@ -902,6 +911,7 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(controllers) = lock(&CONTROLLERS).get_mut(dimension) {
         controllers.endpoints.retain(|at, start| !inside(at) && !inside(start));
         controllers.active.retain(|pos| !inside(pos));
+        controllers.containers.retain(|pos| !inside(pos));
     }
     *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
     render::forget_chunk(chunk);
@@ -1240,8 +1250,9 @@ fn transfer_slot(
     .is_ok()
 }
 
-fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Pos, end: Pos) {
-    let Some(entity) = host.block_entity(level, start) else { return };
+fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Pos, end: Pos) -> bool {
+    let Some(entity) = host.block_entity(level, start) else { return false };
+    let mut occupied = false;
     let slots = [
         (end, SectionKind::End, 0, true),
         (start, SectionKind::Start, 0, true),
@@ -1250,11 +1261,13 @@ fn process_container_slots(host: &mut dyn ServerHost, level: LevelRef, start: Po
     ];
     for (slot, (tank_pos, kind, tank_index, empty_item)) in slots.into_iter().enumerate() {
         let Ok(Some(one)) = entity.item_slot(&*host, slot as u32) else { continue };
+        occupied = true;
         if one.count() != 1 {
             continue;
         }
         let _ = transfer_slot(host, &one, tank_pos, kind, tank_index, empty_item, entity, slot as u32);
     }
+    occupied || entity.viewers(host).is_some_and(|viewers| !viewers.is_empty())
 }
 
 fn apply_transfer(host: &mut dyn ServerHost, start: Pos, end: Pos, transfer: &HeatTransfer<'_>,
@@ -1447,6 +1460,9 @@ fn open_start_menu(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, player:
         let _ = entity.set_data_slots(host, data);
     }
     size_items(host, entity);
+    if let Some(known) = lock(&CONTROLLERS).get_mut(host.dimension()) {
+        known.containers.insert(start);
+    }
     player.open_menu(host, entity) == Ok(true)
 }
 

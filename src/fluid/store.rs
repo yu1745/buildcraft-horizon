@@ -482,7 +482,9 @@ fn tell(host: &mut dyn ServerHost, pos: Pos) {
     if TOLD.set(host, holder(pos), stored).is_ok()
         && let Some(level) = host.level(host.dimension())
         && let Some(block) = level.block(host, pos)
-        && (block == crate::factory::distiller::block() || block == crate::factory::heat_exchange::block())
+        && ((block == crate::factory::distiller::block()
+                && !crate::factory::distiller::read_visible(host, pos).active)
+            || block == crate::factory::heat_exchange::block())
     {
         crate::factory::bump_visual(host, level, pos);
     }
