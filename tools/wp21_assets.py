@@ -142,6 +142,13 @@ def generate(output: Path):
     if BUILDER not in table["items"]:
         table["items"].append(BUILDER)
     files[tab] = json_bytes(table)
+    for kind in ("items", "fluids"):
+        tag = Path(f"data/buildcrafttransport/tags/block/pipe_connects/{kind}.json")
+        if (output / tag).is_file():
+            contents = load_json((output / tag).read_bytes())
+            if BUILDER not in contents["values"]:
+                contents["values"].append(BUILDER)
+            files[tag] = json_bytes(contents)
     return files
 
 

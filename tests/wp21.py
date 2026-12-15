@@ -1438,9 +1438,8 @@ def unload(game, checks):
     frozen_a = builder_state(game, builder)
     game.wait(40)
     frozen_b = builder_state(game, builder)
-    checks.that("unload: nothing progresses while the chunk is unloaded",
-                frozen_a.get("placed") == frozen_b.get("placed")
-                and frozen_a.get("spent") == frozen_b.get("spent"),
+    checks.that("unload: the unloaded chunk releases the runtime and stays unloaded",
+                frozen_a.get("kind") == frozen_b.get("kind") == "unloaded" and chunk_unloaded(game, builder),
                 f"a={frozen_a} b={frozen_b}")
     game.command("gamemode creative")
     game.stand(8.5, TOP, 12.5)
@@ -2103,6 +2102,7 @@ def ghost(game, checks):
         click_widget(game, blueprint_slot, "slot-300")
         close_menu(game)
         game.wait(25)
+        summary = profile_stop(game, f"ghost-{cells}-profile.json", before)
         state = builder_state(game, builder)
         checks.that(f"ghost {cells}: the client cached the snapshot and the builder holds every cell",
                     f"cells={cells}" in ack and "ok=1" in ack
@@ -2121,12 +2121,19 @@ def ghost(game, checks):
         game.raw("options-set", "maxFps", "240", timeout=20)
         game.wait(14)
         shot = game.shot(f"wp21-ghost-{cells}.png")
-        windows = [game.bench(2) for _ in range(3)]
-        summary = profile_stop(game, f"ghost-{cells}-profile.json", before)
-        peak_hook, peak_row = slowest_hook(summary)
+        windows = []
+        rendering = []
+        for index in range(3):
+            before = profile_start(game)
+            game.wait(5)
+            rendering.append(profile_stop(game, f"ghost-{cells}-view-{index + 1}.json", before))
+            windows.append(game.bench(2))
+        samples = [summary, *rendering]
+        peak_hook, peak_row = max((slowest_hook(sample) for sample in samples), key=lambda row: row[1]["peak_ms"])
+        dropped = sum(sample["dropped"] for sample in samples)
         checks.that(f"ghost {cells}: the slowest callback stays under 50 ms",
-                    summary["dropped"] == 0 and peak_row["peak_ms"] < 50.0,
-                    f"peak={peak_hook}:{peak_row['peak_ms']:.2f}ms dropped={summary['dropped']}")
+                    dropped == 0 and peak_row["peak_ms"] < 50.0,
+                    f"peak={peak_hook}:{peak_row['peak_ms']:.2f}ms dropped={dropped}")
         p95s = [window["frame_p95_ms"] for window in windows]
         median_p95 = statistics.median(p95s)
         results[str(cells)] = {
@@ -2134,6 +2141,7 @@ def ghost(game, checks):
             "frames": windows,
             "median_p95_ms": median_p95,
             "profile": summary,
+            "rendering": rendering,
         }
         checks.that(f"ghost {cells}: three frame windows were measured",
                     all(window["frames"] > 20 for window in windows),
@@ -2516,6 +2524,7 @@ def gui(game, checks):
         return
     click_widget(game, "slot-301", "slot-0")
     close_menu(game)
+    game.give("minecraft:stone", 24, select=False)
     game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
     open_builder(game, builder, face)
     blueprint_slot, blueprint_widget = slot_with_item(game, BLUEPRINT)
@@ -2569,6 +2578,7 @@ def gui(game, checks):
     game.raw("scroll-at", 620, 30, 0, timeout=30)
     game.wait(3)
     stone_slot, _ = slot_with_item(game, "minecraft:stone")
+    checks.that("gui: the resource tooltip has a real stone stack", stone_slot is not None, stone_slot)
     if stone_slot is not None:
         click_widget(game, stone_slot, "slot-301")
         game.raw("scroll-at", 620, 30, 0, timeout=30)
@@ -2674,13 +2684,17 @@ def gui(game, checks):
     game.set(3, TOP + 1, 7, "minecraft:redstone_block")
     game.wait(10)
     game.bc("pipe", "dir", *pump, "east")
-    game.bc("fluid", "put", *source, "water", 1000)
+    initial = game.bc("fluid", "put", *source, "water", 1000)
+    checks.that("gui: the source tank starts with one bucket", "put=1000" in initial, initial)
     game.raw("container", *motor, "minecraft:coal", 8, timeout=30)
     wait_for(game, lambda: tank_fluid(game, receiver) == 1000, limit=60, step=10)
     delivered = tank_fluid(game, receiver)
     source_info = game.bc("tank", "info", *source)
+    pipes = [game.bc("fpipe", *pos) for pos in (pump, outlet)]
+    game.say(f"供液管线 {pipes} 接收端 {game.bc('fluid', 'contents', *receiver)}")
     checks.that("gui: a powered fluid pipe transfers one bucket into the builder",
-                delivered == 1000 and "column=empty:0/" in source_info and engine_pushed(game, motor) == 1000000,
+                delivered == 1000 and "column=empty:0/" in source_info and engine_pushed(game, motor) == 1000000
+                and all("total=0 " in pipe for pipe in pipes),
                 f"builder={delivered} source={source_info} engine={game.bc('engine', *motor)}")
 
 

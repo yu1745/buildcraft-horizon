@@ -263,6 +263,7 @@ impl Hooks for BuildCraft {
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
+        builders::builder::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -445,6 +446,7 @@ impl Hooks for BuildCraft {
     }
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
+        builders::ghost::forget_chunk(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));

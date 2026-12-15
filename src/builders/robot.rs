@@ -481,12 +481,10 @@ fn exact_requirements(supplied: &[Stack], expected: &[Stack]) -> bool {
 
 fn execute_inner<V: RobotBuilderView>(
     view: &mut V,
-    robot: u64,
     task: &RobotBuildTask,
     cargo: &mut Cargo,
 ) -> Outcome {
-    let _ = robot;
-    if !view.can_robots_build() || !view.contains(task.target) {
+    if !view.can_robots_build() || !view.contains(task.target) || task.target == view.builder_pos() {
         return Outcome::Failed;
     }
     let builder = view.builder_pos();
@@ -518,7 +516,7 @@ fn execute_inner<V: RobotBuilderView>(
             if result != task::CHECK_TO_PLACE || !view.can_place(task.target) || !view.is_ready_to_place(task.target) {
                 return Outcome::Failed;
             }
-            if view.requires_fluid(task.target) {
+            if view.requires_fluid(task.target) || !task.fluids.is_empty() {
                 return Outcome::Failed;
             }
             let canonical = if view.need_material() {
@@ -558,7 +556,10 @@ pub fn execute_task<V: RobotBuilderView>(
     task: &RobotBuildTask,
     cargo: &mut Cargo,
 ) -> Outcome {
-    let outcome = execute_inner(view, robot, task, cargo);
+    if reservations.owner(task.target).is_some_and(|owner| owner != robot) {
+        return Outcome::Failed;
+    }
+    let outcome = execute_inner(view, task, cargo);
     reservations.release(robot, Some(task.target));
     outcome
 }

@@ -582,8 +582,18 @@ pub fn reset() {
     }
 }
 
-pub fn on_block_placed(dimension: &str, pos: Pos) {
-    let _ = (dimension, pos);
+pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
+    let unloaded = |name: &str, at: Pos| name == dimension && [at[0] >> 4, at[2] >> 4] == chunk;
+    if RUNTIMES_ANY.load(Ordering::Relaxed) {
+        let mut runtimes = RUNTIMES.lock().unwrap();
+        runtimes.retain(|(name, at), _| !unloaded(name, *at));
+        RUNTIMES_ANY.store(!runtimes.is_empty(), Ordering::Relaxed);
+    }
+    if OPENERS_ANY.load(Ordering::Relaxed) {
+        let mut openers = OPENERS.lock().unwrap();
+        openers.retain(|(name, at), _| !unloaded(name, *at));
+        OPENERS_ANY.store(!openers.is_empty(), Ordering::Relaxed);
+    }
 }
 
 pub fn clear_at(dimension: &str, pos: Pos) {
@@ -3348,7 +3358,9 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
         );
     }
     let Some(level) = host.level(&dimension) else { return "none".into() };
-    let data = host.block_entity(level, at).and_then(|entity| entity.data(host)).unwrap_or_default();
+    let Some(data) = host.block_entity(level, at).and_then(|entity| entity.data(host)) else {
+        return "kind=unloaded".into();
+    };
     let battery = read_battery(&data);
     let low = position(&data, LOW).unwrap_or([0; 3]);
     let high = position(&data, HIGH).unwrap_or([0; 3]);

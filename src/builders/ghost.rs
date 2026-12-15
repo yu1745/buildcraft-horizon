@@ -202,6 +202,15 @@ pub fn client_reset() {
     reset();
 }
 
+pub fn forget_chunk(chunk: [i32; 2]) {
+    let mut machines = MACHINES.lock().unwrap();
+    let before = machines.len();
+    machines.retain(|at, _| [at[0] >> 4, at[2] >> 4] != chunk);
+    if machines.len() != before {
+        VIEW.lock().unwrap().key = None;
+    }
+}
+
 /// `standalone_models`: the translucent cube used by the small-ghost tier.
 pub fn standalone_models(event: &mut StandaloneModelsEvent<'_>) {
     event.models.push(GHOST_MODEL.to_owned());
@@ -723,7 +732,8 @@ pub fn data_received(host: &dyn ClientHost, event: &mut BlockEntityDataReceivedE
 /// `block_entity_client_tick`: ask for a snapshot that has not arrived, and build the ghost as
 /// soon as it does. A refused key is remembered by `client_snapshots` and not asked again.
 pub fn client_tick_at(host: &mut dyn ClientHost, at: Pos, nbt: &Compound) {
-    if let Some(content_hash) = hash(nbt)
+    if matches!(text(nbt, SNAPSHOT_TYPE).as_deref(), Some("blueprint" | "template"))
+        && let Some(content_hash) = hash(nbt)
         && client_snapshots::cached(&content_hash).is_none()
         && !client_snapshots::is_refused(&content_hash)
     {
@@ -735,6 +745,19 @@ pub fn client_tick_at(host: &mut dyn ClientHost, at: Pos, nbt: &Compound) {
 /// `client_tick_post`: ensures scenes exist for snapshots fetched for held items so the item
 /// tooltip can draw without a host.
 pub fn client_tick(host: &mut dyn ClientHost) {
+    {
+        let mut machines = MACHINES.lock().unwrap();
+        if !machines.is_empty()
+            && let Some(level) = host.local_player().and_then(|player| player.level(&*host))
+            && let Some(block) = host.block_key(super::builder::BLOCK)
+        {
+            let before = machines.len();
+            machines.retain(|at, _| level.block_state(&*host, *at).is_some_and(|state| state.block() == block));
+            if before != machines.len() {
+                VIEW.lock().unwrap().key = None;
+            }
+        }
+    }
     for content_hash in client_snapshots::cached_hashes() {
         let known = SCENES.lock().ok().is_some_and(|scenes| scenes.contains_key(&(content_hash, 0)));
         if !known {
@@ -926,9 +949,7 @@ pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
     // `keep()` also freezes the model path. Skip it while a moving item or robot depends on a
     // progress value that changes between server updates, and while the snapshot is still
     // arriving (its arrival is not a block entity change).
-    if machine.has_snapshot && !dynamic && machine.model_mode && !machine.model_cells.is_empty() {
-        event.draw.keep();
-    } else if machine.has_snapshot && !dynamic && !machine.model_mode && machine.surface.count() > 0 {
+    if machine.has_snapshot && !dynamic && machine.surface.count() > 0 {
         event.draw.keep();
     }
 }

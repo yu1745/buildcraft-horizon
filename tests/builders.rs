@@ -967,6 +967,9 @@ fn robot_execute_commits_noops_and_rejects_forged_tasks() {
     let tasks = robot::reserve_batch(&mut view, &mut reservations, 1, None, 4, 64, 128, 1);
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].target, [1, 0, 0]);
+    assert_eq!(robot::execute_task(&mut view, &mut reservations, 2, &tasks[0], &mut cargo), robot::Outcome::Failed);
+    assert_eq!(reservations.owner([1, 0, 0]), Some(1));
+    assert_eq!(view.cell([1, 0, 0]).world, "air");
     assert_eq!(robot::execute_task(&mut view, &mut reservations, 1, &tasks[0], &mut cargo), robot::Outcome::Committed);
     assert_eq!(view.cell([1, 0, 0]).world, "glass");
     assert_eq!(cargo.count(&stack("minecraft:glass", 1)), 1);
