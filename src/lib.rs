@@ -52,6 +52,9 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| builders::quarry::register(r));
         let ready = ready.and_then(|()| builders::filler::register(r));
         let ready = ready.and_then(|()| builders::replacer::register(r));
+        let ready = ready.and_then(|()| robotics::zone::register(r));
+        let ready = ready.and_then(|()| core::list::register(r));
+        let ready = ready.and_then(|()| robotics::requester::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
@@ -190,6 +193,7 @@ impl Hooks for BuildCraft {
         // Package 01's brush, then package 05's buckets.
         match host {
             HostSide::Client(host) => {
+                if robotics::zone::click(HostSide::Client(&mut *host), event) { return Flow::Cancel; }
                 if matches!(core::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -220,6 +224,7 @@ impl Hooks for BuildCraft {
                 fluid::util::right_click_block(HostSide::Client(host), event)
             }
             HostSide::Server(host) => {
+                if robotics::zone::click(HostSide::Server(&mut *host), event) { return Flow::Cancel; }
                 if matches!(core::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -247,6 +252,7 @@ impl Hooks for BuildCraft {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let name = event.dimension.key().id();
+        robotics::zone::block_changed(&name,pos);
         core::marker::block_changed(&name, pos, event.old, event.new);
         chunkload::block_changed(&name, pos, event.old, event.new);
         let pipe = (event.new.block() == transport::block_key()).then(|| {
@@ -298,6 +304,8 @@ impl Hooks for BuildCraft {
         silicon::level_tick_post(host, level, &name);
         if name=="minecraft:overworld" { robotics::profile::mark(host,"other"); }
         robotics::level_tick_post(host, level, &name);
+        robotics::zone::tick(host,level,&name);
+        robotics::requester::tick(host,level,&name);
         robotics::profile::end(host,&name);
     }
 
@@ -323,6 +331,7 @@ impl Hooks for BuildCraft {
 
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
+        if let HostSide::Server(h)=&host {core::list::reload(&**h);}
         if matches!(&host, HostSide::Server(_)) {
             factory::recipes_reloaded();
             factory::workbench::reload();
@@ -340,7 +349,13 @@ impl Hooks for BuildCraft {
         factory::hot::miner_unwatch(host, event.chunk);
     }
 
+    fn chunk_load(&self, _: &mut dyn ServerHost, event: &mut ChunkLoadEvent<'_>) {
+        robotics::zone::changed(event.dimension,event.chunk);
+    }
+
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        robotics::zone::changed(event.dimension,event.chunk);
+        robotics::requester::forget(Some(event.dimension),Some(event.chunk));
         robotics::driver::forget_sides(event.dimension);
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
@@ -420,6 +435,9 @@ impl Hooks for BuildCraft {
         silicon::gate::reset();
         silicon::server_stopped();
         robotics::server_stopped();
+        robotics::zone::reset_server();
+        robotics::requester::forget(None,None);
+        core::list::reset();
         builders::reset();
         builders::quarry::world::reset();
         builders::filler::planner::reset();
@@ -443,6 +461,7 @@ impl Hooks for BuildCraft {
         guide::reset();
         fluid::client_level();
         robotics::client_reset();
+        robotics::zone::reset();
         energy::client_reset();
         factory::client_level();
         factory::pump::render::forget(None);
@@ -462,6 +481,8 @@ impl Hooks for BuildCraft {
         transport::menu::closed(host, event);
         silicon::gate::closed(event);
         builders::filler::planner::close(event);
+        core::list::close(event);
+        robotics::zone::close(event.uuid);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
@@ -480,6 +501,7 @@ impl Hooks for BuildCraft {
         factory::client_level();
         factory::pump::render::forget(None);
         robotics::client_reset();
+        robotics::zone::reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
         builders::quarry::render::reset();
@@ -494,6 +516,7 @@ impl Hooks for BuildCraft {
     }
 
     fn player_container_close(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerCloseEvent<'_>) {
+        if event.menu == robotics::zone::MENU { robotics::zone::close(event.player); }
         if let Some(pos) = event.pos {
             builders::builder::container_closed(event.dimension, pos, event.player, event.menu);
             builders::replacer::session(event.dimension, pos, event.player, event.menu, false);
@@ -503,6 +526,8 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if robotics::zone::pressed(event) { return Flow::Cancel; }
+        if core::list::click(host,event.screen,event.button){return Flow::Cancel;}
         if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
         if guide::click(event.screen, event.button) { return Flow::Cancel; }
         if config::click(host, event.screen) { return Flow::Cancel; }
@@ -519,6 +544,7 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if robotics::zone::released(event) { return Flow::Cancel; }
         if builders::builder_gui::mouse_released(event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -526,6 +552,7 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if robotics::zone::dragged(event) { return Flow::Cancel; }
         if builders::builder_gui::mouse_dragged(event.screen, event.button, event.delta) {
             return Flow::Cancel;
         }
@@ -535,6 +562,7 @@ impl Hooks for BuildCraft {
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
         if guide::scroll(event.screen, event.scroll[1]) { return Flow::Cancel; }
         if config::scroll(host, event.screen, event.scroll[1]) { return Flow::Cancel; }
+        if robotics::zone::scrolled(event) { return Flow::Cancel; }
         if gui::scrolled(host, event.screen, event.scroll, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -542,6 +570,8 @@ impl Hooks for BuildCraft {
         if compat::screen::key(event.screen, event.key) { return Flow::Cancel; }
         if guide::key(event.screen, event.key) { return Flow::Cancel; }
         if config::key(host, event.screen, event.key) { return Flow::Cancel; }
+        if robotics::zone::input(event.screen,event.key,None,event.modifiers){return Flow::Cancel;}
+        if core::list::input(host,event.screen,event.key,None){return Flow::Cancel;}
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -549,11 +579,14 @@ impl Hooks for BuildCraft {
         if compat::screen::character(event.screen, event.c) { return Flow::Cancel; }
         if guide::character(event.screen, event.c) { return Flow::Cancel; }
         if config::typed(host, event.screen, event.c) { return Flow::Cancel; }
+        if robotics::zone::input(event.screen,"",Some(event.c),event.modifiers){return Flow::Cancel;}
+        if core::list::input(host,event.screen,"",Some(event.c)){return Flow::Cancel;}
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
         gui::closing();
+        robotics::zone::closed();
         transport::menu::reset_cursor();
     }
 
@@ -567,11 +600,13 @@ impl Hooks for BuildCraft {
     fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
         transport::menu::render_background(host, event.draw, event.screen);
         builders::filler::planner::draw(host, event.draw, event.screen);
+        core::list::draw(host,event.draw,event.screen);
     }
 
     /// Help outlines and ghost slots' highlight, over the host's slot items.
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);
+        robotics::zone::foreground(event.draw,event.screen);
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
@@ -599,6 +634,8 @@ impl Hooks for BuildCraft {
         factory::client_tick(host);
         factory::pump::render::tick();
         robotics::client_tick(host);
+        robotics::zone::client_tick(host);
+        core::list::tick(host);
         builders::client_tick(host);
         builders::filler::planner::tick(host);
     }

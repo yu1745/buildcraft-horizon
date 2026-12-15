@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""从物化 BCCE 导入规划器、请求器、列表和处理器配方。"""
+import sys
+sys.dont_write_bytecode = True
+from pathlib import Path
+import runpy
+import subprocess
+from import_resources import json_bytes, load_json, recipe, write
+
+root = Path(__file__).resolve().parents[1]
+common = runpy.run_path(str(root/'tools/import-wp26'))
+res = Path(subprocess.check_output([sys.executable,'-B',str(root/'tools/bcce_source.py')],text=True).strip())/'src/main/resources'
+ns = 'buildcraftrobotics'
+a = Path('assets')/ns
+d = Path('data')/ns
+files = {}
+
+
+def get(path):
+    return load_json(path.read_bytes())
+
+
+def put(path, obj):
+    files[path] = json_bytes(obj)
+
+
+def copy(path):
+    files[path] = (res/path).read_bytes()
+
+
+for name,slots,n in [('zone_planner',3,1),('requester',20,40)]:
+    key=f'block.{ns}.{name}'
+    files.update(common['item_files'](name,key,64))
+    put(d/f'horizon/item/{name}.json',dict(template='minecraft:iron_block',block=ns+':'+name,
+        components={'minecraft:item_name':{'translate':key}}))
+    block=get(root/d/'horizon/block/robot_processor.json')
+    for section in ['state_properties','default_state']:
+        del block[section]['active']
+    block['properties']['requires_tool']=True
+    put(d/f'horizon/block/{name}.json',block)
+    put(d/f'horizon/menu/{name}.json',dict(slots=slots,data_slots=n))
+    for folder in ['blockstates','models/item','models/block']:
+        copy(a/f'{folder}/{name}.json')
+    for path in sorted((res/a/'textures/blocks'/name).glob('*.png')):
+        copy(path.relative_to(res))
+    p=d/f'loot_table/blocks/{name}.json'
+    doc=get(res/p)
+    for pool in doc['pools']:
+        pool['condition']={'type':pool.pop('conditions')[0]['condition']}
+    put(p,doc)
+for name in ['zone_planner','requester','robot_processor']:
+    p=d/f'recipe/{name}.json'
+    put(p,recipe(get(res/p)))
+for name in ['zone_planner','zone_planner_legacy','zone_planner_buttons','eraser','pen','requester_gui']:
+    copy(a/f'textures/gui/{name}.png')
+for name in ['2d_circle','2d_square']:
+    files[a/f'textures/gui/{name}.png']=(res/f'assets/buildcraftbuilders/textures/filler/patterns/{name}.png').read_bytes()
+p=Path('data/minecraft/tags/block/mineable/pickaxe.json')
+doc=get(root/p)
+for name in ['zone_planner','requester']:
+    if ns+':'+name not in doc['values']:
+        doc['values'].append(ns+':'+name)
+put(p,doc)
+for lang,table in common['localizations'](res).items():
+    p=Path(f'assets/buildcraft/lang/{lang}.json')
+    doc=get(root/p)
+    for k,v in table.items():
+        if any(s in k for s in ('zone_planner','requester','gui.list.','help.list.','item.buildcraftcore.list')):
+            doc.setdefault(k,v)
+    put(p,doc)
+core=Path('assets/buildcraftcore')
+for index,dye in enumerate('white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black'.split()):
+    files[a/f'textures/gui/zone_brush_{index}.png']=(root/core/f'textures/item/paintbrush/{dye}.png').read_bytes()
+for name in ['clean','used']:
+    copy(core/f'textures/items/list/{name}.png')
+    copy(core/f'models/item/list_{name}.json')
+put(core/'items/list.json',dict(model=dict(type='minecraft:model',model='buildcraftcore:item/list_clean')))
+put(Path('data/buildcraftcore/horizon/item/list.json'),dict(template='minecraft:paper',max_stack_size=1,
+    components={'minecraft:item_name':{'translate':'item.buildcraftcore.list'}}))
+put(Path('data/buildcraftcore/horizon/menu/list.json'),dict(slots=1,data_slots=0))
+p=Path('data/buildcraftcore/recipe/list.json')
+put(p,recipe(get(res/p)))
+p=Path('data/buildcraftcore/horizon/creative_tab/main.json')
+doc=get(root/p)
+for item in ['buildcraftcore:list',ns+':zone_planner',ns+':requester']:
+    if item not in doc['items']:
+        doc['items'].append(item)
+put(p,doc)
+for form,metals,suffix in [('ingots',['iron','gold','copper','netherite'],'ingot'),('nuggets',['gold','iron'],'nugget')]:
+    for metal in metals:
+        p=Path(f'data/c/tags/item/{form}/{metal}.json')
+        doc=get(root/p) if (root/p).exists() else {'values':[]}
+        item=f'minecraft:{metal}_{suffix}'
+        if item not in doc['values']:
+            doc['values'].append(item)
+        put(p,doc)
+display='buildcraftcore:list_display'
+dc=Path('data/buildcraftcore')
+put(dc/'horizon/block/list_display.json',dict(template='minecraft:iron_block',item=False,properties=dict(requires_tool=True)))
+put(dc/'horizon/item/list_display.json',dict(template='minecraft:iron_block',block=display,components={'minecraft:item_name':{'translate':'block.buildcraftcore.list_display'}}))
+put(dc/'horizon/menu/list_display.json',dict(slots=1,data_slots=37))
+put(core/'blockstates/list_display.json',dict(variants={'':dict(model='buildcraftcore:block/list_display')}))
+put(core/'models/block/list_display.json',dict(parent='minecraft:block/cube_bottom_top',textures=dict(side='buildcraftrobotics:blocks/requester/side',bottom='buildcraftrobotics:blocks/requester/bottom',top='buildcraftcore:items/list/used')))
+put(core/'models/item/list_display.json',dict(parent='buildcraftcore:block/list_display'))
+put(core/'items/list_display.json',dict(model=dict(type='minecraft:model',model='buildcraftcore:item/list_display')))
+put(dc/'recipe/list_display.json',dict(type='minecraft:crafting_shapeless',ingredients=['minecraft:iron_block','minecraft:paper','minecraft:redstone'],result=dict(id=display)))
+put(dc/'loot_table/blocks/list_display.json',dict(type='minecraft:block',pools=[dict(rolls=1,entries=[dict(type='minecraft:item',name=display)])]))
+for key,zh,en in [('block.buildcraftcore.list_display','列表显示器','List Display'),('gui.list.connected','已连接下方请求器','Requester linked'),('gui.list.detached','下方无请求器','No requester below')]:
+    for lang,label in [('zh_cn',zh),('en_us',en)]:
+        import json
+        p=Path(f'assets/buildcraft/lang/{lang}.json')
+        doc=json.loads(files[p])
+        doc[key]=label
+        put(p,doc)
+for p,k in [(dc/'horizon/creative_tab/main.json','items'),(Path('data/minecraft/tags/block/mineable/pickaxe.json'),'values')]:
+    doc=json.loads(files[p])
+    if display not in doc[k]:
+        doc[k].append(display)
+    put(p,doc)
+tags={'minecraft:'+k for k in 'axes pickaxes shovels hoes swords head_armor chest_armor leg_armor foot_armor'.split()}
+for namespace in ['c','forge']:
+    folder=Path(f'data/{namespace}/tags/item')
+    for path in [*(p.relative_to(root) for p in (root/folder).rglob('*.json')),*files]:
+        if path.is_relative_to(folder) and len(path.relative_to(folder).parts)==2:
+            tags.add(namespace+':'+str(path.relative_to(folder).with_suffix('')))
+files[Path('src/core/list/tags.txt')]=('\n'.join(sorted(tags))+'\n').encode()
+for path,data in sorted(files.items()):
+    write(root/path,data)
+write(root/'.bc-generated-wp28.json',json_bytes(sorted(map(str,files))))

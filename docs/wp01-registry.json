@@ -148,7 +148,7 @@
    "id": "buildcraftcore:list",
    "owner": "28",
    "note": "列表",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:fragile_fluid_shard",
@@ -580,13 +580,13 @@
    "id": "buildcraftrobotics:zone_planner",
    "owner": "28",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:requester",
    "owner": "28",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:controller",
@@ -1452,13 +1452,13 @@
    "id": "buildcraftrobotics:zone_planner",
    "owner": "28",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:requester",
    "owner": "28",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:robot_processor",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 71）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 75）",
    "expected": [
     "buildcraftlib:guide",
     "buildcraftcore:wrench",
@@ -2370,6 +2370,7 @@
     "buildcraftcore:paintbrush/magenta",
     "buildcraftcore:paintbrush/orange",
     "buildcraftcore:paintbrush/white",
+    "buildcraftcore:list",
     "buildcraftcore:map_location",
     "buildcraftbuilders:blueprint",
     "buildcraftbuilders:template",
@@ -2391,6 +2392,8 @@
     "buildcraftfactory:water_gel",
     "buildcraftfactory:gel",
     "buildcrafttransport:filtered_buffer",
+    "buildcraftrobotics:zone_planner",
+    "buildcraftrobotics:requester",
     "buildcraftsilicon:laser",
     "buildcraftsilicon:assembly_table",
     "buildcraftsilicon:advanced_crafting_table",
@@ -2972,7 +2975,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4491,7 +4494,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4522,10 +4525,8 @@
     "buildcraftsilicon:redstone_crystal",
     "minecraft:iron_ingot"
    ],
-   "missing": [
-    "buildcraftrobotics:zone_planner"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -4556,7 +4557,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7349,7 +7350,7 @@
   {
    "id": "buildcraftrobotics:blocks/requester",
    "owner": "28",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:blocks/robot_processor",
@@ -7359,7 +7360,7 @@
   {
    "id": "buildcraftrobotics:blocks/zone_planner",
    "owner": "28",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftsilicon:blocks/advanced_crafting_table",
@@ -7546,6 +7547,7 @@
   "items": [
    "buildcraftcompat:mj_converter",
    "buildcraftcompat:propolis",
+   "buildcraftcore:list_display",
    "buildcraftlib:fluid_canister",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
@@ -7584,6 +7586,7 @@
    "buildcraftcompat:mj_converter",
    "buildcraftcore:chunk_probe",
    "buildcraftcore:laser_test",
+   "buildcraftcore:list_display",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
    "buildcraftlib:fluid_small",
@@ -7734,6 +7737,8 @@
    "buildcraftcore:gears/gear_iron",
    "buildcraftcore:gears/gear_stone",
    "buildcraftcore:gears/gear_wood",
+   "buildcraftcore:list",
+   "buildcraftcore:list_display",
    "buildcraftcore:map_location",
    "buildcraftcore:marker_connector",
    "buildcraftcore:paintbrush/black",
@@ -7785,9 +7790,11 @@
    "buildcraftrobotics:controller",
    "buildcraftrobotics:hard_disk",
    "buildcraftrobotics:redstone_board",
+   "buildcraftrobotics:requester",
    "buildcraftrobotics:robot",
    "buildcraftrobotics:robot_processor",
    "buildcraftrobotics:robot_station",
+   "buildcraftrobotics:zone_planner",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -7912,6 +7919,7 @@
    "buildcraftcore:chunk_probe",
    "buildcraftcore:engine",
    "buildcraftcore:laser_test",
+   "buildcraftcore:list_display",
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftcore:spring",
@@ -7934,7 +7942,9 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:requester",
    "buildcraftrobotics:robot_processor",
+   "buildcraftrobotics:zone_planner",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -8019,7 +8029,11 @@
      "buildcraftbuilders:filler_planner",
      "buildcraftbuilders:replacer",
      "buildcraftfactory:autoworkbench_item",
-     "buildcraftfactory:chute"
+     "buildcraftfactory:chute",
+     "buildcraftcore:list",
+     "buildcraftrobotics:zone_planner",
+     "buildcraftrobotics:requester",
+     "buildcraftcore:list_display"
     ]
    },
    "buildcraftcore:pipes": {
@@ -8166,6 +8180,8 @@
    "buildcraftcore:",
    "buildcraftcore:",
    "buildcraftcore:",
+   "buildcraftcore:",
+   "buildcraftcore:",
    "buildcraftcore:black",
    "buildcraftcore:blue",
    "buildcraftcore:brown",
@@ -8204,6 +8220,9 @@
    "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftlib:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
@@ -8426,6 +8445,7 @@
    "buildcraftbuilders:replacer",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:engine",
+   "buildcraftcore:list_display",
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
@@ -8446,7 +8466,9 @@
    "buildcraftlib:gui_demo",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
+   "buildcraftrobotics:requester",
    "buildcraftrobotics:robot_processor",
+   "buildcraftrobotics:zone_planner",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -8468,6 +8490,12 @@
    "c:gears/stone",
    "c:gears/wood",
    "c:gears/wooden",
+   "c:ingots/copper",
+   "c:ingots/gold",
+   "c:ingots/iron",
+   "c:ingots/netherite",
+   "c:nuggets/gold",
+   "c:nuggets/iron",
    "c:tools/wrench",
    "minecraft:enchantable/durability",
    "minecraft:enchantable/mining",
