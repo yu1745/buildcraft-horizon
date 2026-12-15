@@ -8,6 +8,7 @@ pub mod commands;
 pub mod builders;
 pub mod chunkload;
 pub mod compat;
+pub mod config;
 pub mod core;
 pub mod energy;
 pub mod factory;
@@ -29,6 +30,7 @@ struct BuildCraft;
 #[mod_api::horizon_mod]
 impl Hooks for BuildCraft {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        config::register(r);
         let ready = energy::register(r).and_then(|()| transport::register(r));
         let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| silicon::register(r));
@@ -336,7 +338,8 @@ impl Hooks for BuildCraft {
         core::marker::record_advancement(event.advancement, event.criterion, event.progress_type == ProgressType::Grant);
     }
 
-    fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
+    fn client_level_load(&self, host: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
+        config::load(host);
         transport::client::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
@@ -395,6 +398,7 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if config::click(host, event.screen) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -454,7 +458,12 @@ impl Hooks for BuildCraft {
         gui::foreground(host, event.draw, event.screen);
     }
 
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        config::draw(host, event.draw, event.screen);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
+        config::tick(host);
         core::marker::client::refresh(host);
         transport::client::tick();
         transport::fluid::client::tick();
@@ -528,6 +537,7 @@ impl Hooks for BuildCraft {
     /// is answered here, since how a fluid surface is drawn is the client's own choice.
     /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
     fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if config::command(event.command) { return Flow::Cancel; }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;
         }
