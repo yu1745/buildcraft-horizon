@@ -34,6 +34,10 @@ powerpipe() {
     rustc "$rustc" --edition 2024 --test "$root/tests/powerpipe.rs" -o "$out/powerpipe-tests"
     "$out/powerpipe-tests"
 }
+guide() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/guide.rs" -o "$out/guide-tests"
+    "$out/guide-tests"
+}
 gui() {
     rustc "$rustc" --edition 2024 --test "$root/tests/gui.rs" -o "$out/gui-tests"
     "$out/gui-tests"
@@ -143,7 +147,7 @@ wp18() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18|wp16) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18|wp16|guide) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -174,4 +178,5 @@ else
     wp17
     wp18
     wp16
+    guide
 fi

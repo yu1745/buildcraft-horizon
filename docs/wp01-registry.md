@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 146 |
+| 物品 | 186 | 147 |
 | 方块 | 66 | 32 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 242 |
+| 配方 | 325 | 243 |
 | 战利品表 | 32 | 26 |
 | 方块/物品标签 | 16 | 13 |
 
@@ -68,7 +68,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 26 | 2/2 | — |
 | 27 | 4/2 | — |
 | 28 | — | — |
-| 29 | — | — |
+| 29 | 1/1 | — |
 | 31 | — | — |
 
 ## 物品清单
@@ -167,7 +167,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:autoworkbench_item` | 16 | 已有 |  |
 | `buildcraftfactory:water_gel` | 18 | 已有（模型断链） | `BlockWaterGel` 归 18 |
 | `buildcraftfactory:gel` | 18 | 已有（模型断链） | 水凝胶的产物 |
-| `buildcraftlib:guide` | 29 | 无 | 指南书 |
+| `buildcraftlib:guide` | 29 | 已有（模型断链） | 指南书 |
 | `buildcraftrobotics:robot` | 26 | 已有 |  |
 | `buildcraftrobotics:robot_station` | 26 | 已有 |  |
 | `buildcraftrobotics:redstone_board` | 27 | 已有（模型断链） |  |
@@ -340,7 +340,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:main`（itemGroup.buildcraft.main）
 
-- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 70）（本移植的栏是 `buildcraftcore:main`）
+- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 71）（本移植的栏是 `buildcraftcore:main`）
 
 - 1. `buildcraftlib:guide`，2. `buildcraftcore:wrench`，3. `buildcraftcore:marker_connector`，4. `buildcraftsilicon:gate_copier`，5. `buildcraftcore:marker_volume`，6. `buildcraftcore:marker_path`
 - 7. `buildcraftbuilders:marker_construction`，8. `buildcraftcore:engine_redstone`，9. `buildcraftenergy:engine_stone`，10. `buildcraftenergy:engine_iron`，11. `buildcraftcore:engine_creative`，12. `buildcraftenergy:engine_fe`
@@ -731,7 +731,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftcore:list` | `minecraft:crafting_shaped` | `buildcraftcore:list` | 28 | 等 28 | — |
 | `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |
 | `buildcraftrobotics:zone_planner` | `minecraft:crafting_shaped` | `buildcraftrobotics:zone_planner` | 28 | 等 28 | — |
-| `buildcraftlib:guide_book` | `minecraft:crafting_shapeless` | `buildcraftlib:guide` | 29 | 等 29 | — |
+| `buildcraftlib:guide_book` | `minecraft:crafting_shapeless` | `buildcraftlib:guide` | 29 | 已有 | — |
 | `buildcraftcompat:pipe_item_propolis` | `buildcrafttransport:pipe` | `buildcraftcompat:pipe_item_propolis` | 31 | 等 31 | `forestry:propolis` |
 | `buildcraftcore:engine_redstone` | `minecraft:crafting_shaped` | `buildcraftcore:engine_redstone` | R0/07 | 已有 | — |
 | `buildcraftenergy:combustion_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_iron` | R0/07 | 已有 | — |

@@ -1,0 +1,99 @@
+book.meta.name	BuildCraft Guide Book Configuration
+chapter.contents	Contents
+chapter.mod.buildcraft	BuildCraft
+chapter.mod.unknown	Unknown Mod
+chapter.submod.builders	Builders
+chapter.submod.compat	Compat
+chapter.submod.core	Core
+chapter.submod.energy	Energy
+chapter.submod.factory	Factory
+chapter.submod.lib	Lib
+chapter.submod.robotics	Robotics
+chapter.submod.silicon	Silicon
+chapter.submod.transport	Transport
+chapter.submod.unknown	Unknown Module
+chapter.subtype.area	Areas and Paths
+chapter.subtype.automation	Automation
+chapter.subtype.basic	Basic
+chapter.subtype.blueprint	Blueprints and Templates
+chapter.subtype.component	Components
+chapter.subtype.construction	Construction
+chapter.subtype.engine	Engines
+chapter.subtype.fluid	Fluid
+chapter.subtype.gameplay	Gameplay Settings
+chapter.subtype.gear	Gears
+chapter.subtype.item	Item
+chapter.subtype.laser	Laser Machinery
+chapter.subtype.mining	Mining
+chapter.subtype.pipe_fe	FE Transport
+chapter.subtype.pipe_fluid	Fluid Transport
+chapter.subtype.pipe_item	Item Transport
+chapter.subtype.pipe_plug	Pluggables
+chapter.subtype.pipe_power	Power Transport
+chapter.subtype.refining	Refining
+chapter.subtype.resourcepack	Resource Pack
+chapter.subtype.robot	Robots
+chapter.subtype.robot_control	Robot Control
+chapter.subtype.robot_station	Robot Stations
+chapter.subtype.tool	Tools
+chapter.subtype.unknown	Unknown Subtype
+chapter.subtype.unlisted	Other
+chapter.title.gate_base	Gates
+chapter.type.action	Actions
+chapter.type.block	Blocks
+chapter.type.config	Configuration
+chapter.type.guide	Guides
+chapter.type.item	Items
+chapter.type.pipe	Pipes
+chapter.type.trigger	Triggers
+chapter.type.unknown	Unknown Type
+chapter_list	Chapters
+contents.actions	Actions
+contents.all_group	Other
+contents.community_edition	Community Edition
+contents.item_stacks	Items and Blocks
+contents.loaded_modules	Loaded Modules:
+contents.missing_item	Missing item
+contents.missing_link	Missing link
+contents.missing_modules	Missing Modules:
+contents.no_results	No results
+contents.options	Options
+contents.remember_page	Remember page
+contents.search	Search
+contents.show_hints	Show Hints
+contents.show_lore	Show Lore
+contents.title	Contents
+contents.triggers	Triggers
+fallback.active	Guide UI fallback is active on Minecraft 1.21.11.
+fallback.port	Full guide pages are temporarily unavailable while the 1.21.11 document renderer is being ported.
+fallback.status	Hand: %s  Stack: %s
+group.from.buildcraft.area_markers	Area dependent blocks
+group.from.buildcraft.full_power_providers	Full Power Receivers
+group.from.buildcraft.laser_power_providers	Laser Power Receivers
+group.from.buildcraft.pipe_power_providers	Pipe Power Receivers
+group.to.buildcraft.area_markers	Area Markers
+group.to.buildcraft.full_power_providers	Full Power Providers
+group.to.buildcraft.laser_power_providers	Laser Power Providers
+group.to.buildcraft.pipe_power_providers	Pipe Power Providers
+hand.main	Main hand
+hand.off	Off hand
+meta.group.linked_from	Linked From
+meta.group.linking_to	Linked To
+order.alphabetical	Sort Alphabetically
+order.mod_type	Sort by Module
+order.type_subtype	Sort by Type
+page.bcce_settings	BCCE Settings
+page.controller	Robot Controller
+page.gate_setup	Robot Gate Setup
+page.guide_page_format	Guide Page File Format
+page.hard_disk	Hard Disk Drive
+page.json_insn_format	Json Instruction File Format
+page.power_requested	Power Requested
+page.redstone_control_module	Redstone Controlling Module
+page.registry_overview	Json Registry Overview
+page.robot_processor	Robot Control Panel
+recipe.create	Recipe
+recipe.create.plural	Recipes
+recipe.use	Use
+recipe.use.plural	Uses
+too_many_results	Too many results to display: %s

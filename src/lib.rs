@@ -13,6 +13,7 @@ pub mod energy;
 pub mod factory;
 pub mod fluid;
 pub mod gui;
+pub mod guide;
 pub mod inventory;
 pub mod mj;
 pub mod robotics;
@@ -34,6 +35,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| silicon::register(r));
         let ready = ready.and_then(|()| gui::register(r));
+        guide::register(r);
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
@@ -402,6 +404,7 @@ impl Hooks for BuildCraft {
         transport::power::client::reset();
         transport::plug::render::reset();
         gui::reset();
+        guide::reset();
         fluid::client_level();
         robotics::client_reset();
         energy::client_reset();
@@ -434,6 +437,7 @@ impl Hooks for BuildCraft {
         transport::plug::render::reset();
         energy::client_reset();
         gui::reset();
+        guide::reset();
         fluid::client_level();
         core::marker::client_reset();
         factory::client_level();
@@ -463,6 +467,7 @@ impl Hooks for BuildCraft {
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
         if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
+        if guide::click(event.screen, event.button) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -490,14 +495,17 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if guide::scroll(event.screen, event.scroll[1]) { return Flow::Cancel; }
         if gui::scrolled(host, event.screen, event.scroll, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if guide::key(event.screen, event.key) { return Flow::Cancel; }
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if guide::character(event.screen, event.c) { return Flow::Cancel; }
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
@@ -523,6 +531,10 @@ impl Hooks for BuildCraft {
         gui::foreground(host, event.draw, event.screen);
     }
 
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        guide::draw(host, event);
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         core::marker::client::refresh(host);
         transport::client::tick();
@@ -531,6 +543,7 @@ impl Hooks for BuildCraft {
         transport::power::client::tick();
         transport::menu::client_tick(host);
         gui::tick(host);
+        guide::tick(host);
         fluid::client_tick_post(host);
         factory::client_tick(host);
         factory::pump::render::tick();

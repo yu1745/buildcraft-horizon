@@ -556,7 +556,7 @@
    "id": "buildcraftlib:guide",
    "owner": "29",
    "note": "指南书",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:robot",
@@ -2335,8 +2335,9 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 70）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 71）",
    "expected": [
+    "buildcraftlib:guide",
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
     "buildcraftsilicon:gate_copier",
@@ -4195,7 +4196,7 @@
     "minecraft:paper"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7772,6 +7773,7 @@
    "buildcraftlib:fluid_tank",
    "buildcraftlib:fluid_totalcap",
    "buildcraftlib:gui_demo",
+   "buildcraftlib:guide",
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
    "buildcraftrobotics:hard_disk",
@@ -7938,6 +7940,7 @@
     "title": "itemGroup.buildcraft.main",
     "icon": "buildcraftcore:wrench",
     "items": [
+     "buildcraftlib:guide",
      "buildcraftcore:marker_volume",
      "buildcraftcore:marker_path",
      "buildcraftcore:volume_box",
@@ -8187,6 +8190,7 @@
    "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftfactory:",
+   "buildcraftlib:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",

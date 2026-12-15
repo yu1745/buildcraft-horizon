@@ -472,6 +472,8 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "pipe_draw" => Ok(transport::client::batch::stats()),
         "pipe_trace" => { transport::profile::start(); Ok("pipe_trace 40".into()) },
         "oiltrace" => crate::worldgen::trace(host, event.command.literals.get(2).map(String::as_str)),
+        "guidetrace" => host.event_trace_start(None, 4096).map(|_| "trace started".into()).map_err(|e| format!("{e:?}")),
+        "guidedrain" | "guidepeak" => crate::guide::peak(host, what == "guidepeak"),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
             Some(ticks) => integer(Some(ticks)).and_then(|ticks| {
@@ -1188,6 +1190,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc oiltrace start",
         "bc oiltrace take",
         "bc oiltrace stop",
+        "bc guidetrace",
+        "bc guidedrain",
+        "bc guidepeak",
         "bc perf <ticks:integer>",
         "bc perf",
         "bc inject <pos:block_pos> <side:word> <count:integer> <item:item> <speed:integer>",
