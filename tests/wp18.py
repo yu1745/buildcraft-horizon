@@ -118,6 +118,7 @@ def dump(name, obj):
 
 
 def pregen(g, radius=528):
+    g.raw("options-set", "chatVisibility", "0")
     reply = g.raw("command", f"pregen start {radius} square 0 0")
     g.say(str(reply))
     assert "chunk" in str(reply).lower(), reply
@@ -128,6 +129,8 @@ def pregen(g, radius=528):
             match = re.search(r"Done.*?(\d+) of (\d+) chunks .*?([\d.]+) chunks/s", line)
             if match:
                 assert int(match[1]) == int(match[2]) == (2 * (radius // 16) + 1) ** 2
+                g.say(line)
+                g.raw("options-set", "chatVisibility", "2")
                 return 1000 / float(match[3])
     raise AssertionError("预生成未完成")
 
