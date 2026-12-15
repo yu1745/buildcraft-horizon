@@ -302,13 +302,8 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
             return;
         }
         super::hot::POWER.put(host.dimension(), pos, want);
-        if old.active != want.active
-            || (!want.active && want.power_average == 0 && old.power_average != 0)
-        {
-            let dimension = host.dimension();
-            if let Some(level) = host.level(&dimension) {
-                crate::factory::bump_visual(host, level, pos);
-            }
+        if let Some(level) = host.level(host.dimension()) {
+            crate::factory::bump_visual(host, level, pos);
         }
     }
 }

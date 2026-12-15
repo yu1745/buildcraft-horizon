@@ -427,11 +427,13 @@ impl Hooks for BuildCraft {
     fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         transport::plug::render::standalone_models(&mut event.forms);
         transport::body::standalone_models(&mut event.forms);
+        factory::distiller::render::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
         transport::body::baked(host);
+        factory::distiller::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
@@ -457,6 +459,9 @@ impl Hooks for BuildCraft {
 
     /// Volume boxes after translucent terrain: their outline and mounted add-on handles.
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        if event.stage == RenderLevelStage::AfterOpaqueBlocks {
+            factory::distiller::render::draw_bars(event.draw);
+        }
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {
             core::marker::client::render_boxes(host, event.draw);
             builders::scan_visual::render_boxes(host, event.draw);

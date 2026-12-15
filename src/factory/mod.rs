@@ -55,6 +55,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         }
         ANIMATIONS.lock().unwrap().ready.insert(pos);
     }
+    distiller::render::animate(host);
 }
 
 pub fn client_chunk_unloaded(chunk: [i32; 2]) {

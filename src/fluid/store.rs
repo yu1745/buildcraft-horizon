@@ -493,16 +493,30 @@ fn dirty(host: &dyn ServerHost, pos: Pos) {
 /// Bring what the clients are told of the machine at `pos` up to date with what it holds.
 fn tell(host: &mut dyn ServerHost, pos: Pos) {
     let told = TOLD.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
-    let stored = held_at(host, pos).unwrap_or_default();
+    let mut stored = held_at(host, pos).unwrap_or_default();
+    let level = host.level(host.dimension());
+    let block = level.and_then(|level| level.block(host, pos));
+    let capacity = if block == Some(crate::factory::distiller::block()) {
+        crate::factory::distiller::logic::TANK_CAPACITY
+    } else if block == Some(crate::factory::heat_exchange::block()) {
+        crate::factory::heat_exchange::logic::TANK_CAPACITY
+    } else { 0 };
+    // 仅量化客户端显示副本，空罐与满罐各保留一个端点。
+    if capacity != 0 {
+        let cap = u64::from(capacity);
+        for (_, stack) in &mut stored.tanks {
+            if let Some(stack) = stack && stack.amount > 0 && stack.amount < cap {
+                let step = ((stack.amount * 64 + cap / 2) / cap).clamp(1, 63);
+                stack.amount = (step * cap + 32) / 64;
+            }
+        }
+    }
     if told == stored {
         return;
     }
     if TOLD.set(host, holder(pos), stored).is_ok()
-        && let Some(level) = host.level(host.dimension())
-        && let Some(block) = level.block(host, pos)
-        && ((block == crate::factory::distiller::block()
-                && !crate::factory::distiller::read_visible(host, pos).active)
-            || block == crate::factory::heat_exchange::block())
+        && capacity != 0
+        && let Some(level) = level
     {
         crate::factory::bump_visual(host, level, pos);
     }

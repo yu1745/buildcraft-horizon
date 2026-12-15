@@ -8,10 +8,10 @@ use std::sync::{LazyLock, Mutex};
 use mod_api::*;
 
 use crate::factory::distiller::logic::TANK_CAPACITY;
-use crate::factory::distiller::{block, read_visible, Visible};
+use crate::factory::distiller::{block, VISIBLE, Visible};
 use crate::factory::model::expr::Value;
 use crate::factory::model::varmodel::{self, Instance, Model};
-use crate::fluid::render;
+use crate::fluid::{geom, render, store, table};
 use crate::util::{self, Pos};
 
 const DISTILLER_MODEL: &str = include_str!("../../models/fixtures/distiller.json");
@@ -25,20 +25,37 @@ unsafe impl<T> Sync for Shared<T> {}
 struct Entry {
     visible: Visible,
     instance: Shared<Instance>,
-    state: f64,
-    previous: f64,
+    steps: usize,
+    levels: store::Stored,
+    heights: [f32; 2],
 }
 
+#[derive(Default)]
 struct Cache {
     model: Option<Shared<Model>>,
     entries: HashMap<Pos, Entry>,
-    baked: HashMap<(usize, i32, u64, u64), Vec<Vec<varmodel::Quad>>>,
-    partial: u32,
+    bars: [Option<ModelRef>; 7],
+    batches: [Vec<ModelInstance>; 7],
+    changed: bool,
 }
 
-static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache {
-    model: None, entries: HashMap::new(), baked: HashMap::new(), partial: 0,
-}));
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+
+pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
+    for power in 0..=6 {
+        forms.push(StandaloneModelForm::Combined {
+            id: format!("buildcraftfactory:distiller_bar/{power}"),
+            parts: vec![format!("buildcraftfactory:block/distiller_bar_{power}")],
+        });
+    }
+}
+
+pub fn baked(host: &mut dyn ClientHost) {
+    lock().bars = std::array::from_fn(|power| {
+        Identifier::parse(&format!("buildcraftfactory:distiller_bar/{power}"))
+            .ok().and_then(|id| host.render_assets().model(&id).ok())
+    });
+}
 
 fn lock() -> std::sync::MutexGuard<'static, Cache> {
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -47,16 +64,18 @@ fn lock() -> std::sync::MutexGuard<'static, Cache> {
 pub fn reset() {
     let mut cache = lock();
     cache.entries.clear();
-    cache.baked.clear();
+    cache.batches.iter_mut().for_each(Vec::clear);
 }
 
 pub fn forget_chunk(chunk: [i32; 2]) {
-    lock().entries.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
+    let mut cache = lock();
+    cache.changed = true;
+    cache.entries.retain(|pos, _| [pos[0] >> 4, pos[2] >> 4] != chunk);
 }
 
 pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
-    render::client_tick(host, pos, block());
-    let visible = read_visible(host, pos);
+    let levels = store::told(host, pos).unwrap_or_default();
+    let visible = VISIBLE.get_existing(host, Holder::BlockEntity(pos)).ok().flatten().unwrap_or_default();
     let states = host.block_states();
     let facing = state
         .property(&states, "facing")
@@ -65,27 +84,77 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
         .and_then(util::direction)
         .unwrap_or(util::direction("west").unwrap_or(4));
     let mut cache = lock();
-    let Cache { model, entries, .. } = &mut *cache;
+    let Cache { model, entries, changed, .. } = &mut *cache;
     if model.is_none() {
         if let Ok(loaded) = varmodel::load(DISTILLER_MODEL, &|_| None) {
             *model = Some(Shared(loaded));
         }
     }
     let Some(model) = model.as_ref().map(|shared| &shared.0) else { return };
-    let entry = entries.entry(pos).or_insert_with(|| Entry {
-        visible: Visible { active: false, power_average: 0, power_max: 6 },
-        instance: Shared(Instance::new(model)),
-        state: 0.0,
-        previous: 0.0,
+    let steps = match facing { 2 => 1, 5 => 2, 3 => 3, _ => 0 };
+    let entry = entries.entry(pos).or_insert_with(|| {
+        *changed = true;
+        Entry { visible, instance: Shared(Instance::new(model)), steps, levels: Default::default(), heights: [0.; 2] }
     });
+    *changed |= entry.steps != steps || entry.visible != visible;
+    entry.steps = steps;
+    entry.levels = levels;
     entry.visible = visible;
     entry.instance.0.set("active", Value::Bool(visible.active));
     entry.instance.0.set("power_average", Value::Long(i64::from(visible.power_average)));
     entry.instance.0.set("power_max", Value::Long(i64::from(visible.power_max.max(1))));
     entry.instance.0.set("direction", Value::Enum(&crate::factory::model::expr::FACING, facing as u8));
-    entry.instance.0.tick(model);
-    entry.previous = entry.state;
-    entry.state = entry.instance.0.value(model, "state").and_then(|value| value.as_f64()).unwrap_or(0.0);
+}
+
+// 两根条共用一份烘焙几何。BC8 变量每客户端刻推进一次，位移精度为 1/16 纹素。
+pub fn animate(host: &dyn ClientHost) {
+    let mut cache = lock();
+    let Cache { model, entries, batches, changed, .. } = &mut *cache;
+    let Some(model) = model.as_ref().map(|shared| &shared.0) else { return };
+    let Some(level) = host.level(host.dimension()) else { return };
+    entries.retain(|pos, entry| {
+        if level.block(host, *pos) != Some(block()) {
+            *changed = true;
+            return false;
+        }
+        if entry.visible.active || entry.heights != [0.; 2] {
+            entry.instance.0.tick(model);
+            let values = entry.instance.0.values(model);
+            let heights = ["y1", "y2"].map(|name| {
+                let y = model.names.iter().position(|key| key == name)
+                    .and_then(|i| values[i].as_f64()).unwrap_or_default();
+                (y * 192.).round() as f32 / 256.
+            });
+            *changed |= heights != entry.heights;
+            entry.heights = heights;
+        }
+        true
+    });
+    if !std::mem::take(changed) { return }
+    batches.iter_mut().for_each(Vec::clear);
+    for (pos, entry) in entries.iter() {
+        let v = entry.visible;
+        let power = if v.power_average <= 0 { 0 } else { (v.power_average * 6 / v.power_max.max(1)).clamp(1, 6) };
+        let (c, s) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)][entry.steps];
+        for (z, y) in [0.75, 0.].into_iter().zip(entry.heights) {
+            let mut bar = ModelInstance::at(pos.map(f64::from), 0xffffffff);
+            bar.transform = [
+                c, 0., -s, (1. - c + s) * 0.5 - s * z,
+                0., 1., 0., y,
+                s, 0., c, (1. - c - s) * 0.5 + c * z,
+            ];
+            batches[power as usize].push(bar);
+        }
+    }
+}
+
+pub fn draw_bars(draw: &mut dyn WorldDrawContext) {
+    let cache = lock();
+    for (model, batch) in cache.bars.iter().zip(&cache.batches) {
+        if let Some(model) = model && !batch.is_empty() {
+            let _ = draw.draw_model_instances(*model, batch);
+        }
+    }
 }
 
 /// Rotate a box `steps` clockwise quarter turns about the block's centre, as `RenderDistiller`'s
@@ -117,52 +186,22 @@ fn base_boxes() -> [([f64; 3], [f64; 3]); 3] {
     ]
 }
 
-pub fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-    let ready = crate::factory::track(event.pos, event.state);
-    let partial = event.draw.partial();
-    let states = host.block_states();
-    let facing = event
-        .state
-        .property(&states, "facing")
-        .ok()
-        .flatten()
-        .and_then(util::direction)
-        .unwrap_or(util::direction("west").unwrap_or(4));
-    // Steps clockwise from west: west=0, north=1, east=2, south=3.
-    let steps = match facing {
-        2 => 1, // north
-        5 => 2, // east
-        3 => 3, // south
-        _ => 0, // west
-    };
-
+pub fn submit(_: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
+    if !crate::factory::track(event.pos, event.state) { return }
+    let cache = lock();
+    let Some(entry) = cache.entries.get(&event.pos) else { return };
+    if entry.levels.visual_key() != util::long(&event.entity.nbt, "BcVisual") as u32 { return }
     let light = event.draw.light();
     event.draw.set_light(light | 0xf000);
-    let stopped = {
-        let mut cache = lock();
-        if cache.partial != partial.to_bits() {
-            cache.baked.clear();
-            cache.partial = partial.to_bits();
-        }
-        let Cache { model, entries, baked, .. } = &mut *cache;
-        let Some(entry) = entries.get(&event.pos) else { return };
-        let Some(shared) = model.as_ref() else { return };
-        let key = (steps, entry.visible.power_average, entry.previous.to_bits(), entry.state.to_bits());
-        let quads = baked.entry(key).or_insert_with(|| entry.instance.0.bake(&shared.0, partial).unwrap_or_default());
-        for quad in quads.iter().flatten() {
-            let corners = quad.corners.map(|corner| corner.map(|value| value / 16.0));
-            let _ = event.draw.quad(&quad.sprite, corners, quad.uv, quad.colour);
-        }
-        !entry.visible.active && entry.previous == 0.0 && entry.state == 0.0
-    };
-    let boxes = base_boxes();
-    for (index, (min, max)) in boxes.iter().enumerate() {
-        let (min, max) = rotate_box(*min, *max, steps);
-        render::tank(&mut *event.draw, event.pos, index, TANK_CAPACITY, min, max, 0);
+    for (name, (min, max)) in ["in", "gasOut", "liquidOut"].into_iter().zip(base_boxes()) {
+        let Some(stack) = super::stored_stack(&entry.levels, name) else { continue };
+        let id = &stack.fluid.0;
+        let Some(look) = render::look(id) else { continue };
+        let (mut min, mut max) = rotate_box(min, max, entry.steps);
+        (min[1], max[1]) = geom::tank_level(table::is_gas(id), stack.amount as f64 / f64::from(TANK_CAPACITY), min[1], max[1]);
+        render::prism(event.draw, &look, min, max, 0);
     }
     event.draw.set_light(light);
-    if stopped && ready && render::ready_to_keep(event.pos, util::long(&event.entity.nbt, "BcVisual") as u32) {
-        crate::factory::settled(event.pos);
-        event.draw.keep();
-    }
+    crate::factory::settled(event.pos);
+    event.draw.keep();
 }
