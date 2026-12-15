@@ -237,7 +237,11 @@ def breaks(g):
         g.give(block)
         g.place(P,block)
         assert g.block(P).split('[')[0]==block
+        nbt=g.command('data get block 2 64 2')[-1]
+        assert 'Owner' in nbt and base.player_name(g) in nbt
+        assert g.raw('container',*P)['slots']==[None]*(10 if block==B else 4)
         g.raw('container',*P,PLANK,5)
+        assert stacks(g,P)==[(PLANK,5)]
         g.stand(2,64,5)
         g.command('kill @e[type=minecraft:item]')
         g.give('minecraft:diamond_pickaxe')
@@ -245,7 +249,10 @@ def breaks(g):
         assert g.aim(P).get('pos')==list(P)
         g.raw('mouse','left','down')
         try:
-            g.wait(35)
+            for _ in range(10):
+                g.wait(4)
+                if g.block(P)=='minecraft:air':
+                    break
         finally:
             g.raw('mouse','left','up')
         g.wait(4)

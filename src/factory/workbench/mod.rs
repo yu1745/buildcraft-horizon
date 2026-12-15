@@ -183,6 +183,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
                 continue;
             };
             let Some(n) = e.data(h) else { continue };
+            size_slots(h, e, 9);
             m.plan = load(h, l, &n);
             m.owner = util::text(&n, "Owner");
             m.dirty = false;
@@ -362,6 +363,21 @@ impl Menu for Bench {
         changed
     }
 }
+// merge_data 与读档都会截去末尾空槽，必须在菜单打开前就恢复自动化可见的长度。
+pub(super) fn size_slots(h: &mut dyn ServerHost, e: BlockEntityRef, last: u32) {
+    if matches!(e.item_slot(h, last), Ok(None) | Err(_)) {
+        let Some(filler) = Identifier::parse("minecraft:stone")
+            .ok()
+            .and_then(|id| h.item_key(&id))
+        else {
+            return;
+        };
+        let _ = h.transaction(|h, t| {
+            e.set_item_slot(h, t, last, ItemStack::new(filler, 1))?;
+            e.set_item_slot(h, t, last, None)
+        });
+    }
+}
 pub(super) fn open(
     h: &mut dyn ServerHost,
     c: &BlockClick<'_>,
@@ -369,13 +385,7 @@ pub(super) fn open(
 ) -> Option<InteractionResult> {
     let l = h.player(c.player)?.level(h)?;
     let e = h.block_entity(l, c.pos)?;
-    if matches!(e.item_slot(h, last), Ok(None) | Err(_)) {
-        let filler = h.item_key(&Identifier::parse("minecraft:stone").ok()?)?;
-        let _ = h.transaction(|h, t| {
-            e.set_item_slot(h, t, last, ItemStack::new(filler, 1))?;
-            e.set_item_slot(h, t, last, None)
-        });
-    }
+    size_slots(h, e, last);
     gui::menu::open(h, c, l)
 }
 #[mod_api::horizon_part]
@@ -479,6 +489,12 @@ impl ItemPart for Owner {
             h,
             Compound::from([("Owner".into(), Tag::String(name.as_str().into()))]),
         );
+        let last = if l.block(h, e.pos) == KEY.get().copied() {
+            9
+        } else {
+            3
+        };
+        size_slots(h, be, last);
     }
 }
 pub(super) fn award(h: &mut dyn ServerHost, owner: &mut Option<String>, id: &str) {

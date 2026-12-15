@@ -239,6 +239,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
                 continue;
             };
             let Some(n) = e.data(h) else { continue };
+            workbench::size_slots(h, e, 3);
             m.owner = util::text(&n, "Owner");
             m.filter = ghost::load(h, &n, "Filter", 0);
             let mut data = vec![];
