@@ -1,7 +1,7 @@
 """WP15 实机验收，仅由 bc103 调度。"""
 import argparse
 import json
-from pathlib import Path
+from contextlib import suppress
 import wp17 as api
 from wp14 import info
 
@@ -228,6 +228,14 @@ class Game(api.Game):
         return super().raw(*words,timeout=timeout)
 
 
+class Checks(api.Checks):
+    def that(self,name,ok,detail=""):
+        super().that(name,ok,detail)
+        if not ok and self.game.running():
+            with suppress(Exception,SystemExit):
+                self.game.shot(f'failure-{len(self.results)}.png')
+
+
 def clicks(g,c):
     g.new_world('wp15-clicks')
     for x,block in [(1,PUMP),(5,WELL),(9,GATE)]:
@@ -276,6 +284,25 @@ def persist(g,c):
     g.set(q,WATER)
     g.set((5,64,4),WATER)
     g.set(p,PUMP)
+    w=(8,69,4)
+    gate=(11,65,4)
+    g.set((8,64,4),'minecraft:stone')
+    g.set(w,WELL)
+    g.bc('mj','push',*w,'up',31_111_111)
+    g.set(gate,GATE)
+    g.set((10,65,4),'minecraft:redstone_block')
+    g.stand(11,64,7)
+    for item in ('buildcraftcore:wrench','minecraft:water_bucket'):
+        g.give(item)
+        c.aimed('存盘前瞄准闸门南面 '+item,gate)
+        g.raw('mouse','right','click')
+        g.wait(4)
+    def auxiliary(label):
+        d=miner(g,w)
+        c.that(label+'井保留目标和余功',d['received']==d['progress']==31_111_111 and d['target']==(8,64,4) and d['len']==5 and d['operations']==0 and g.block((8,65,4))==TUBE,d)
+        v=miner(g,gate)
+        c.that(label+'闸门保留闭面和罐量',v['open']==53 and v['operations']==0 and api.contents(g,gate)[0]['tank']==(WATER,1000,2000),v)
+    auxiliary('离开前')
     g.bc('mj','txn',*p,'up',17_000_000)
     c.that('回滚不留下能量和计数',miner(g,p)['received']==0 and miner(g,p)['energy']==0)
     g.bc('mj','push',*p,'up',13_456_789)
@@ -291,10 +318,12 @@ def persist(g,c):
     g.wait(20)
     c.that('区块卸载钩子实际执行',miner(g,p)['unloads']>=1,miner(g,p))
     c.that('区块回来后精确保留',state()==expected,state())
+    auxiliary('卸载再回来')
     g.title()
     g.stop()
     g.start()
     g.open_world(world)
+    auxiliary('新进程')
     c.that('新进程还原余功、目标、管长和流体',state()==expected,state())
     g.bc('mj','push',*p,'up',6_543_211)
     g.wait(3)
@@ -444,11 +473,15 @@ if __name__=='__main__':
     (E/'client.log').unlink(missing_ok=True)
     with (E/'run.log').open('w') as log:
         g=Game(args.task,log)
-        c=api.Checks(g)
+        c=Checks(g)
         try:
             g.start()
             for part in args.only.split(','):
                 RUN[part](g,c)
+        except (Exception,SystemExit):
+            with suppress(Exception,SystemExit):
+                g.shot('exception.png')
+            raise
         finally:
             g.quit()
             (E/'client.pid').unlink(missing_ok=True)
