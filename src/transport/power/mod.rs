@@ -24,7 +24,7 @@ use crate::energy::mj::MjToFeAutoConverter;
 use crate::energy::{MjHandler, MJ};
 use mod_api::{EnergyHandler, ENERGY};
 use crate::mj::MICRO_PER_FE;
-use crate::transport::{behaviour, kind_of_state, plug, sim as items_sim};
+use crate::transport::{kind_of_state, plug, sim as items_sim};
 use crate::util::Pos;
 
 pub use sim::{params_named, Params, PowerPipe};
@@ -189,12 +189,13 @@ struct Entry {
     neighbours: [Neighbour; 6],
     neighbours_valid: bool,
     filled: Option<u8>,
+    sinks: u8,
     dirty_save: bool,
 }
 
 impl Entry {
     fn new(pipe: PowerPipe, connected: u8) -> Self {
-        Self { pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, filled: None, dirty_save: false }
+        Self { pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, filled: None, sinks: 0, dirty_save: false }
     }
 }
 
@@ -339,7 +340,11 @@ fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> O
 
 fn refresh_neighbours(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut Entry) {
     let connected = entry.connected;
+    entry.sinks = 0;
     for side in 0..6usize {
+        if entry.pipe.medium() == sim::Medium::Mj && plug::mj_handler(plug_at(level, pos, side)).is_some() {
+            entry.sinks |= 1 << side;
+        }
         entry.neighbours[side] = if connected & (1 << side) == 0 {
             Neighbour::None
         } else {
@@ -500,13 +505,8 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     let mut server = lock();
     let table = server.level(&name);
     table.last_hash.insert(pos, save_hash(&entry.pipe));
-    let active = !entry.pipe.is_idle() || entry.connected != 0;
     table.pipes.insert(pos, entry);
-    if active {
-        table.awake.insert(pos);
-    } else {
-        table.awake.remove(&pos);
-    }
+    table.awake.insert(pos);
 }
 
 pub fn set_connections(name: &str, pos: Pos, mask: u8) {
@@ -515,8 +515,8 @@ pub fn set_connections(name: &str, pos: Pos, mask: u8) {
     if let Some(entry) = table.pipes.get_mut(&pos) {
         entry.connected = mask;
         entry.neighbours_valid = false;
+        table.awake.insert(pos);
     }
-    table.awake.insert(pos);
 }
 
 pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
@@ -534,6 +534,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
     }
     match kind.and_then(sim::params_named) {
         Some(params) => {
+            server.gone.remove(&(name.to_owned(), pos));
             let same = server.level(name).pipes.get(&pos).is_some_and(|entry| entry.pipe.params().name == params.name);
             if same {
                 if let Some(entry) = server.level(name).pipes.get_mut(&pos) {
@@ -615,16 +616,6 @@ pub fn stopped() {
 
 fn plug_at(level: LevelRef, pos: Pos, side: usize) -> BlockSide {
     BlockSide { level, pos, side: Some(Direction::ALL[side]) }
-}
-
-fn simulate_mj_insert(host: &mut dyn ServerHost, handler: &Capability<dyn MjHandler>, amount: i64) -> i64 {
-    let simulated: Result<i64, i64> = host.transaction(|host, tx| {
-        let got = handler.insert(host, tx, amount);
-        Err(got)
-    });
-    match simulated {
-        Ok(value) | Err(value) => value.max(0).min(amount),
-    }
 }
 
 fn simulate_fe_insert(host: &mut dyn ServerHost, handler: &Capability<dyn EnergyHandler>, amount: u32) -> u32 {
@@ -748,10 +739,19 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let idle = entry.pipe.is_idle();
             if !idle {
                 let connected = entry.connected;
+                let sinks = entry.sinks;
                 let neighbours = entry.neighbours;
                 match &mut entry.pipe {
                     PowerPipe::Mj(pipe) => {
                         let mut send = |face: usize, offered: i64| -> i64 {
+                            if sinks & (1 << face) != 0 {
+                                let Some(handler) = plug::mj_handler(plug_at(level, *pos, face)) else { return 0 };
+                                if !handler.can_insert() {
+                                    return 0;
+                                }
+                                return host.transaction(|host, tx| Ok::<i64, ()>(handler.insert(host, tx, offered)))
+                                    .unwrap_or(0).clamp(0, offered);
+                            }
                             if connected & (1 << face) == 0 || offered <= 0 {
                                 return 0;
                             }
@@ -770,15 +770,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                                     delivered
                                 }
                                 Neighbour::Mj | Neighbour::Fe => {
-                                    if let Some(handler) = plug::mj_handler(plug_at(level, *pos, face)) {
-                                        if !handler.can_insert() {
-                                            return 0;
-                                        }
-                                        return host
-                                            .transaction(|host, tx| Ok::<i64, ()>(handler.insert(host, tx, offered)))
-                                            .unwrap_or(0)
-                                            .clamp(0, offered);
-                                    }
                                     if plug::blocking(name, *pos) >> face & 1 != 0 {
                                         return 0;
                                     }
@@ -869,7 +860,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 entries.push(wire_entry);
             }
             flush(server.level(name), *pos, &mut entry);
-            let wants = !entry.pipe.is_idle() || entry.connected != 0;
+            let wants = !entry.pipe.is_idle() || entry.connected != 0 || entry.sinks != 0;
             server.level(name).pipes.insert(*pos, entry);
             if wants {
                 server.level(name).awake.insert(*pos);
@@ -962,6 +953,15 @@ fn poll_local_consumers(
     let connected = entry.connected;
     let neighbours = entry.neighbours;
     for face in 0..6usize {
+        if entry.sinks & (1 << face) != 0 {
+            if let PowerPipe::Mj(pipe) = &mut entry.pipe
+                && let Some(handler) = plug::mj_handler(plug_at(level, pos, face))
+                && handler.can_insert()
+            {
+                pipe.request_power(now, face, handler.requested(host));
+            }
+            continue;
+        }
         if connected & (1 << face) == 0 {
             continue;
         }
@@ -973,18 +973,12 @@ fn poll_local_consumers(
         let dir = Some(crate::fluid::util::direction(face ^ 1));
         match &mut entry.pipe {
             PowerPipe::Mj(pipe) => {
-                let requested = if let Some(handler) = plug::mj_handler(plug_at(level, pos, face)) {
-                    if handler.can_insert() {
-                        (handler.capacity(host) - handler.amount(host)).max(0)
-                    } else {
-                        0
-                    }
-                } else if plug::blocking(name, pos) >> face & 1 != 0 {
+                let requested = if plug::blocking(name, pos) >> face & 1 != 0 {
                     0
                 } else if neighbour == Neighbour::Mj {
                     match level.capability(host, &MJ, at, dir) {
                         Some(handler) if handler.can_insert() => {
-                            (handler.capacity(host) - handler.amount(host)).max(0)
+                            handler.requested(host)
                         }
                         _ => 0,
                     }
@@ -1547,8 +1541,26 @@ pub fn seed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, amou
 /// ticks, as a source that never runs dry would.
 pub fn feed(now: i64, name: &str, pos: Pos, side: u8, amount: i64, ticks: i64) -> Result<(), String> {
     let mut server = lock();
-    server.feeds.push(Feed { level: name.to_owned(), pos, side, amount, until: now + ticks });
+    server.feeds.retain(|feed| feed.level != name || feed.pos != pos);
+    server.feeds.push(Feed { level: name.to_owned(), pos, side, amount, until: now + ticks + 1 });
     Ok(())
+}
+
+pub fn load_region(now: i64, name: &str, start: Pos, end: Pos, side: u8, percent: i64, ticks: i64) -> usize {
+    let mut server = lock();
+    let Some(table) = server.known(name) else { return 0 };
+    let inside = |pos: Pos| (0..3).all(|axis| (start[axis]..=end[axis]).contains(&pos[axis]));
+    let feeds: Vec<_> = table.pipes.iter()
+        .filter(|(pos, _)| inside(**pos))
+        .map(|(&pos, entry)| Feed {
+            level: name.to_owned(), pos, side,
+            amount: entry.pipe.max_power() * percent.clamp(0, 100) / 100,
+            until: now + ticks + 1,
+        }).collect();
+    let count = feeds.len();
+    server.feeds.retain(|feed| feed.level != name || !inside(feed.pos));
+    server.feeds.extend(feeds);
+    count
 }
 
 pub fn force_shift(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, shift: u8) -> Result<(), String> {

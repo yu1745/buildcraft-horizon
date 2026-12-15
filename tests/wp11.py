@@ -66,7 +66,7 @@ KINDS = [
     ("diamond_fe", "fe", 2_560, 1_000),
     ("diamond_wood_fe", "fe", 2_560, 1_000),
 ]
-PARTS = ("smoke", "rates", "loss", "account", "connect", "chain", "split", "fe", "wrench", "txn",
+PARTS = ("smoke", "rates", "loss", "account", "engines", "connect", "chain", "split", "fe", "wrench", "txn",
          "recipes", "persist", "unload", "dims", "render", "perf")
 
 
@@ -272,9 +272,11 @@ class Game:
         clock = {key: float(value) for key, value in re.findall(r"(\w+)=([\d.]+)", line.rsplit("|", 1)[-1])}
         return {"line": line, "clock": clock}
 
-    def profile(self, ticks=200):
+    def profile(self, ticks=200, frames=None):
         self.bc("perf", ticks)
-        self.wait(ticks + 10)
+        if frames is not None:
+            frames.append(self.bench())
+        self.wait(ticks + 10 if frames is None else ticks - 80)
         report = None
         for _ in range(40):
             lines = self.raw("command", "bc perf", timeout=120).get("chat") or []
@@ -379,6 +381,8 @@ def run_part(game, checks, part):
         part_loss(game, checks)
     elif part == "account":
         part_account(game, checks)
+    elif part == "engines":
+        part_engines(game, checks)
     elif part == "connect":
         part_connect(game, checks)
     elif part == "chain":
@@ -475,6 +479,9 @@ def run_rate_case(game, checks, kind, medium, base, ppm, name, loss=False):
     if loss:
         state = probe(game, pos)
         lost, remainder = divmod(base * ppm, 1_000_000)
+        if medium == "mj" and delivered < base - lost:
+            consumed = (delivered * 1_000_000 + 999_999 - ppm) // (1_000_000 - ppm)
+            lost = consumed - delivered
         checks.that(f"ledger.{kind}", delivered + held(state) + lost == base
                     and state["rem"] == (remainder if medium == "fe" else 0),
                     {"input": base, "delivered": delivered, "lost": lost, "state": state["line"]})
@@ -583,6 +590,39 @@ def part_account(game, checks):
                 {"after": after["line"], "resumed": resumed["line"]})
 
 
+def part_engines(game, checks):
+    game.new_world("engines")
+    for kind, row in (("stone", 0), ("iron", 4), ("converter", 8)):
+        source = (0, TOP, row)
+        game.setblock(source, CONVERTER if kind == "converter" else f"{ENGINE}[type={kind},facing=east]")
+        game.setblock((1, TOP, row), pipe("wood_power"))
+        game.setblock((2, TOP, row), pipe("gold_power"))
+        game.setblock((3, TOP, row), "buildcraftenergy:mj_dynamo[facing=east]")
+        game.setblock((3, TOP - 1, row), "minecraft:redstone_block")
+        game.setblock((4, TOP, row), CONVERTER)
+        if kind == "stone":
+            game.raw("container", *source, "minecraft:coal", 1)
+        elif kind == "iron":
+            game.bc("engine_tank", *source, 0, "oil", 1000)
+            game.bc("engine_tank", *source, 1, "water", 1000)
+        else:
+            set_converter(game, source, 500)
+        if kind != "converter":
+            game.setblock((0, TOP - 1, row), "minecraft:redstone_block")
+    game.wait(160)
+    for kind, row in (("stone", 0), ("iron", 4), ("converter", 8)):
+        source = (0, TOP, row)
+        output = converter(game, (4, TOP, row))["fe"]
+        details = {"output_fe": output, "dynamo": game.bc("dynamo", 3, TOP, row),
+                   "wood": probe(game, (1, TOP, row))["line"], "gold": probe(game, (2, TOP, row))["line"]}
+        if kind == "converter":
+            details["source"] = converter(game, source)
+            checks.that("engines.wood_extracts_passive_mj", details["source"]["fe"] == 0 and output == 500, details)
+        else:
+            details["engine"] = engine_line(game, source)
+            checks.that(f"engines.{kind}_runs_dynamo", details["engine"]["pushed"] > 0 and output > 0, details)
+
+
 def part_connect(game, checks):
     game.new_world("connect")
     y = TOP
@@ -655,24 +695,27 @@ def part_chain(game, checks):
     # the head at its full 4 MJ/t: energy now takes 64 ticks to cross the chain.
     game.wait(80)
     set_converter(game, (length, y, 0), 0)
-    game.bc("ppipe", "feed", 0, y, 0, "west", 4_000_000, 320)
+    feed = game.bc("ppipe", "feed", 0, y, 0, "west", 4_000_000, 160)
+    start = int(re.search(r"tick=(\d+)", feed)[1])
+
+    def meter():
+        line = game.bc("ppipe", "meter", length, y, 0)
+        return int(re.search(r"tick=(\d+)", line)[1]) - start, int(re.search(r"fe=(\d+)/", line)[1])
+
     game.wait(58)
-    early = converter(game, (length, y, 0))["fe"]
-    game.wait(10)
-    mid = converter(game, (length, y, 0))["fe"]
+    samples = [meter()]
+    while samples[-1][0] < 68:
+        samples.append(meter())
+    first = next(((tick, fe) for tick, fe in samples if fe > 0), None)
+    tick_a, steady_a = samples[-1]
     game.wait(20)
-    steady_a = converter(game, (length, y, 0))["fe"]
-    game.wait(20)
-    steady_b = converter(game, (length, y, 0))["fe"]
-    rate = (steady_b - steady_a) / 20.0
+    tick_b, steady_b = meter()
+    rate = (steady_b - steady_a) / (tick_b - tick_a)
     checks.that("chain.first_arrival_after_demand_and_energy",
-                early == 0 and mid > 0, {"tick118": early, "tick130": mid})
+                first == (64, 40) and (63, 0) in samples, {"samples": samples, "first": first})
     checks.that("chain.steady_rate_is_one_pipe_capacity", abs(rate - 40.0) <= 1.0,
                 {"fe_per_tick": rate, "a": steady_a, "b": steady_b,
                  "head": probe(game, (0, y, 0))["line"], "tail": probe(game, (length - 1, y, 0))["line"]})
-    # Stop feeding (the feeder expires); drain the pipeline so the world is clean.
-    game.wait(130)
-    game.bc("ppipe", "stats")
 
 
 def part_split(game, checks):
@@ -978,46 +1021,37 @@ def camera(game, at, point):
 def part_render(game, checks):
     game.new_world("render")
     y = TOP
-    # Two rows of nine: MJ in front (z=0), FE behind (z=3). Each pipe has converters on five
-    # output faces (up, down, north, south, east) so a full-rate pipe has 50 000 FE of sink room,
-    # enough for the ten-tick display average even at diamond's 2 560 FE/t.
     pipes = []
-    converter_cells = []
     for row, medium in enumerate(("mj", "fe")):
-        z = row * 3
+        height = y + 2 + row * 4
         for index in range(9):
-            x = index * 2
+            x = index * 3
             kind = [k for k, m, _, _ in KINDS if m == medium][index]
             base = [entry for entry in KINDS if entry[0] == kind][0][2]
-            pos = (x, y, z)
+            pos = (x, height, 0)
             game.setblock(pos, pipe(kind))
-            for cell in ((x, y + 1, z), (x, y - 1, z), (x, y, z - 1), (x, y, z + 1), (x + 1, y, z)):
-                game.setblock(cell, CONVERTER)
-                converter_cells.append(cell)
+            for cell in ((x, height + 1, 0), (x, height - 1, 0), (x, height, -1),
+                         (x - 1, height, 0), (x + 1, height, 0)):
+                game.setblock(cell, f"{ENGINE}[type=fe,facing=north]")
             pipes.append((kind, medium, base, pos))
     game.wait(12)
-    cam_at = (8.0, y + 4.0, 13.0)
-    camera(game, cam_at, (8.0, y + 0.5, 1.5))
+    camera(game, (12.5, y + 4.5, 13.5), (12.5, y + 4.5, 0.5))
     game.raw("time", 6000, timeout=30)
     game.wait(6)
-    game.shot("render-load-0.png")
-
-    # Reset every converter in one fill, so all pipes see empty sinks at once.
-    x0, x1 = 0, 17
-    z0, z1 = -1, 4
-    y0, y1 = y - 1, y + 1
-    game.raw("fill", x0, y0, z0, x1, y1, z1, CONVERTER, timeout=60)
-    game.wait(3)
-    for label, share in (("25", 0.25), ("100", 1.0)):
-        for kind, medium, base, pos in pipes:
-            amount = max(1, int(base * share))
-            game.bc("ppipe", "feed", *pos, "west", amount, 160)
-        game.raw("fill", x0, y0, z0, x1, y1, z1, CONVERTER, timeout=60)
-        game.wait(10)
-        info = game.raw("command", f"bc ppipe client {pipes[0][3][0]} {pipes[0][3][1]} {pipes[0][3][2]}", timeout=30)["chat"][-1]
+    for label in (0, 25, 100):
+        if label:
+            load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 14)
+            checks.that(f"render.load_{label}_sources", "count=18 " in load, load)
+            game.wait(13)
         game.shot(f"render-load-{label}.png")
-        checks.that(f"render.load_{label}_display", "display=" in info, info)
-        game.wait(30)
+        values = {}
+        for kind, medium, base, pos in pipes:
+            line = game.bc("ppipe", "client", *pos)
+            match = re.search(r"display=(\[[^]]+\])", line)
+            values[kind] = max(json.loads(match[1])) if match else -1
+        checks.that(f"render.load_{label}_display",
+                    all(value > 0 if label else value == 0 for value in values.values()), values)
+        game.wait(24)
 
     # Both flow directions on one pipe: eastwards (feed west, sink east) and westwards (feed
     # east, sink west) show opposite flow signs on the two faces.
@@ -1025,17 +1059,20 @@ def part_render(game, checks):
     game.setblock(pos, pipe("gold_power"))
     setup_converter(game, (1, y, 9))
     setup_converter(game, (-1, y, 9))
+    camera(game, (0.5, y + 1.2, 12.5), (0.5, y + 0.5, 9.5))
     game.wait(8)
     game.bc("ppipe", "feed", *pos, "west", 16_000_000, 40)
     game.wait(10)
     forward = game.raw("command", f"bc ppipe client {pos[0]} {pos[1]} {pos[2]}", timeout=30)["chat"][-1]
+    game.shot("render-forward.png")
     game.wait(50)
     game.bc("ppipe", "feed", *pos, "east", 16_000_000, 40)
-    game.wait(10)
+    game.wait(16)
     reverse = game.raw("command", f"bc ppipe client {pos[0]} {pos[1]} {pos[2]}", timeout=30)["chat"][-1]
+    game.shot("render-reverse.png")
     checks.that("render.flow_direction_reaches_client",
-                "flow=[0, 0, 0, 0, 1, -1]" in forward.replace(" ", "") or "flow=[0, 0, 0, 0, 1, -1]" in forward
-                or "flow=[0,0,0,0,1,-1]" in forward,
+                "flow=[0,0,0,0,1,-1]" in forward.replace(" ", "")
+                and "flow=[0,0,0,0,-1,1]" in reverse.replace(" ", ""),
                 {"forward": forward, "reverse": reverse})
 
     # The limiter's seven textures: a close camera on an iron_power pipe.
@@ -1049,7 +1086,8 @@ def part_render(game, checks):
         game.wait(8)
         game.shot(f"render-iron-shift{shift}.png")
         texts.append(game.raw("command", f"bc ppipe client {iron[0]} {iron[1]} {iron[2]}", timeout=30)["chat"][-1])
-    checks.that("render.shift_textures_set", probe(game, iron).get("shift") == 6, probe(game, iron)["line"])
+    checks.that("render.shift_textures_set", probe(game, iron).get("shift") == 6
+                and all(f"limit={shift}" in text for shift, text in enumerate(texts)), {"client": texts})
     game.raw("camera", "off", timeout=30)
     game.wait(2)
 
@@ -1057,21 +1095,37 @@ def part_perf(game, checks):
     game.new_world("perf")
     game.raw("fill", -16, TOP - 1, -12, 40, TOP - 1, 60, "minecraft:stone", timeout=90)
     game.raw("fill", -16, TOP, -12, 40, TOP + 12, 60, "minecraft:air", timeout=90)
-    camera(game, (-2.0, TOP + 10, 0.0), (-20.0, TOP + 30.0, -30.0))
+    camera(game, (19.5, TOP + 24, 21.5), (19.5, TOP, 13.5))
     ticks = 200
 
     def hook_ms(profile):
         match = re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)", profile["report"])
         if match is None:
-            return 0.0
+            raise RuntimeError(profile["report"])
         return float(match[2]) / ticks
+
+    frames = []
 
     def windows(count=3, with_clock=False):
         runs, clocks = [], []
-        for _ in range(count):
-            runs.append(game.profile(ticks))
+        for index in range(count):
+            if with_clock:
+                for block in ("minecraft:stone", CONVERTER):
+                    game.raw("fill", 0, TOP - 1, 4, 38, TOP - 1, 22, block)
+                game.wait(6)
+                load = game.bc("ppipe", "load", 0, TOP, 4, 38, TOP, 22, "west", 100, 245)
+                checks.that(f"perf.window_{index}_200_sources", "count=200 " in load, load)
+                game.wait(14)
+                if index == 0:
+                    game.shot("perf-200-power-pipes.png")
+            runs.append(game.profile(ticks, frames if with_clock else None))
             if with_clock:
                 clocks.append(game.stats()["clock"])
+                state = game.bc("ppipe", "region", 0, TOP, 4, 38, TOP, 22)
+                sink = converter(game, (38, TOP - 1, 22))
+                checks.that(f"perf.window_{index}_full_rate", 8000 <= sink["fe"] < 10000
+                            and "count=200 micro=0 " in state, {"sample": sink, "region": state})
+                game.wait(30)
         values = [hook_ms(run) for run in runs]
         ordered = sorted(values)
         return {"runs": [{"report": run["report"], "ms_per_tick": value} for run, value in zip(runs, values)],
@@ -1089,29 +1143,15 @@ def part_perf(game, checks):
     for pos in isolated[:200]:
         game.setblock(pos, "minecraft:air")
 
-    # 200 fully loaded pipes: each cobblestone power pipe carries its own full 4 MJ/t into its own
-    # converter (40 FE/t, 8 000 FE over the 200-tick window, well inside the converter's 10 000).
-    rows = []
-    for z in range(4, 24, 2):
-        for x in range(0, 40, 2):
-            pos = (x, TOP, z)
-            game.setblock(pos, pipe("cobblestone_power"))
-            setup_converter(game, (x + 1, TOP, z))
-            rows.append(pos)
-    game.wait(20)
-    for pos in rows[:200]:
-        game.bc("ppipe", "feed", *pos, "west", 4_000_000, 500)
-    game.wait(15)
+    for pos in isolated:
+        game.setblock(pos, pipe("cobblestone_power"))
     flowing = windows(with_clock=True)
     flowing_ms = flowing["median_ms"]
     rows_stats = game.bc("ppipe", "stats")
     checks.that("perf.flowing_200_under_1ms", flowing_ms <= 1.0,
                 {"stats": rows_stats, "median_ms": flowing_ms, "values": flowing["values"], "clocks": flowing["clocks"]})
-    camera(game, (-2.0, TOP + 10, 4.0), (10.0, TOP, 14.0))
-    game.wait(10)
-    frames = game.bench()
-    checks.that("perf.frame_p95_under_5ms", frames["frame_p95_ms"] <= 5.0,
-                {"frames": frames, "p95": frames["frame_p95_ms"]})
+    median = sorted(frame["frame_p95_ms"] for frame in frames)[1]
+    checks.that("perf.frame_p95_under_5ms", median <= 5.0, {"frames": frames, "p95": median})
     game.raw("camera", "off", timeout=30)
 
 
@@ -1125,6 +1165,8 @@ def main():
         if part not in PARTS:
             raise SystemExit(f"unknown part {part}")
     EVIDENCE.mkdir(parents=True, exist_ok=True)
+    for name in ("client.log", "commands.log"):
+        (EVIDENCE / name).unlink(missing_ok=True)
     game = Game(args.task)
     checks = Checks(game)
     try:

@@ -1574,6 +1574,21 @@ mod tests {
     }
 
     #[test]
+    fn blocking_plug_can_request_on_an_unjoined_face_and_get_a_partial_delivery() {
+        let mut pipe = mj("gold_power");
+        pipe.request_power(1, 2, 700_000);
+        pipe.sections[4].internal_next_power = 900_000;
+        pipe.step(2);
+        assert_eq!(pipe.transfer_queries(1 << 4), [0, 0, 0, 0, 700_000, 0]);
+        pipe.distribute_power(|face, offered| {
+            assert_eq!((face, offered), (2, 700_000));
+            300_000
+        });
+        assert_eq!(pipe.sections[2].debug_output, 300_000);
+        assert_eq!(pipe.sections[4].internal_power, 600_000);
+    }
+
+    #[test]
     fn mj_distribution_with_loss_consumes_the_gross_input_for_a_full_delivery() {
         let mut pipe = mj("gold_power");
         pipe.set_loss_enabled(true);

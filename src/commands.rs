@@ -744,6 +744,24 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
         "ppipe" => match event.command.literals.get(2).map(String::as_str) {
+            Some("load") => (|| -> Answer {
+                let start = block_pos(argument("pos"))?;
+                let end = block_pos(argument("end"))?;
+                let side = side(word(argument("side"))?)?;
+                let percent = i64::from(integer(argument("percent"))?);
+                let ticks = i64::from(integer(argument("ticks"))?);
+                let level = level(host)?;
+                let now = level.game_time(host).ok_or("no clock")?;
+                let count = transport::power::load_region(now, &host.dimension(), start, end, side, percent, ticks);
+                Ok(format!("count={count} tick={now}"))
+            })(),
+            Some("meter") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let level = level(host)?;
+                let now = level.game_time(host).ok_or("no clock")?;
+                let line = mj_line(host, level, pos)?;
+                Ok(format!("tick={now} {line}"))
+            })(),
             Some("region") => (|| -> Answer {
                 let start = block_pos(argument("pos"))?;
                 let end = block_pos(argument("end"))?;
@@ -768,7 +786,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let level = level(host)?;
                 let name = level.dimension().id(&*host).ok_or("no level")?;
                 let now = level.game_time(host).unwrap_or(0);
-                transport::power::feed(now, &name, pos, side, amount, ticks).map(|()| format!("feeding {amount} x {ticks} ticks"))
+                transport::power::feed(now, &name, pos, side, amount, ticks).map(|()| format!("feeding {amount} x {ticks} ticks tick={now}"))
             })(),
             Some("abort") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
@@ -1051,6 +1069,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe stats",
         "bc ppipe <pos:block_pos>",
         "bc ppipe region <pos:block_pos> <end:block_pos>",
+        "bc ppipe load <pos:block_pos> <end:block_pos> <side:word> <percent:integer> <ticks:integer>",
+        "bc ppipe meter <pos:block_pos>",
         "bc ppipe seed <pos:block_pos> <side:word> <amount:integer>",
         "bc ppipe feed <pos:block_pos> <side:word> <amount:integer> <ticks:integer>",
         "bc ppipe abort <pos:block_pos> <side:word> <amount:integer>",
