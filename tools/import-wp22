@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 资源生成采石场及框架。"""
+from pathlib import Path
+import json,shutil,subprocess
+root=Path(__file__).resolve().parents[1]
+src=Path(subprocess.check_output(['python3','-B',root/'tools/bcce_source.py'],text=True).strip())/'src/main/resources'
+a=Path('assets/buildcraftbuilders')
+d=Path('data/buildcraftbuilders')
+def write(path,obj):
+    out=root/path
+    out.parent.mkdir(parents=True,exist_ok=True)
+    out.write_text(json.dumps(obj,indent=2,ensure_ascii=False)+'\n')
+def copy(path):
+    (root/path).parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(src/path,root/path)
+for block in ['frame','quarry']:
+    copy(a/f'blockstates/{block}.json')
+    for f in (src/a/'textures/blocks'/block).rglob('*.png'):
+        copy(f.relative_to(src))
+for name in ['quarry','quarry_redstone','frame/base','frame/connection']:
+    copy(a/f'models/block/{name}.json')
+copy(a/'models/item/quarry.json')
+write(a/'items/quarry.json',{'model':{'type':'minecraft:model','model':'buildcraftbuilders:item/quarry'}})
+for kind in ['block','item']:
+    obj=json.loads((root/d/f'horizon/{kind}/builder.json').read_text().replace('builders:builder','builders:quarry').replace('builders.builder','builders.quarry'))
+    if kind=='block':
+        del obj['state_properties']['snapshot_type'],obj['default_state']['snapshot_type']
+        obj['properties'].update(hardness=5,requires_tool=True)
+    write(d/f'horizon/{kind}/quarry.json',obj)
+write(d/'loot_table/blocks/quarry.json',json.loads((root/d/'loot_table/blocks/builder.json').read_text().replace('builders:builder','builders:quarry')))
+dirs=['down','up','north','south','west','east']
+props=['connected_'+n for n in dirs]+['waterlogged']
+shapes={}
+for mask in range(64):
+    boxes=[[.25,.25,.25,.75,.75,.75]]
+    for i,axis in enumerate([1,1,2,2,0,0]):
+        if mask>>i&1:
+            box=boxes[0].copy()
+            box[axis]=.75 if i%2 else 0
+            box[axis+3]=1 if i%2 else .25
+            boxes.append(box)
+    shapes[','.join(f'{key}={str(bool(mask>>i&1)).lower()}' for i,key in enumerate(props[:-1]))]=boxes
+write(d/'horizon/block/frame.json',dict(template='minecraft:iron_block',item=False,properties=dict(hardness=.25,explosion_resistance=3.,occludes=False,requires_tool=False),state_properties={p:{'type':'boolean'} for p in props},default_state={p:'false' for p in props},shapes=shapes,collision_shapes=shapes))
