@@ -354,7 +354,7 @@ def springs(g):
 
     assert g.command("bc oiltrace start")[-1] == "started"
     g.wait(6)
-    trace(g)
+    assert "block_entity_tick" in trace(g)
     assert not filled()
     g.put((8, 181, 6), "minecraft:stone")
     samples = []
@@ -385,7 +385,9 @@ def idle(g):
             "总量": sum(
                 v
                 for k, v in hooks.items()
-                if not k.startswith(("client_", "render_", "draw_", "screen_", "gui_"))
+                if not k.startswith(
+                    ("client_", "render_", "draw_", "screen_", "gui_", "submit_", "block_highlight")
+                )
             )
             / 120,
             "钩子": hooks,
@@ -422,7 +424,7 @@ def gel(g):
     assert g.command("bc oiltrace start")[-1] == "started"
     g.command("gamerule minecraft:random_tick_speed 512")
     g.wait(4)
-    trace(g)
+    assert "random_tick" in trace(g)
     g.wait(196)
     g.command("gamerule minecraft:random_tick_speed 0")
     cells = g.scan(7, 180, 4, 9, 180, 6)
@@ -436,6 +438,7 @@ def gel(g):
     g.command("gamerule minecraft:random_tick_speed 512")
     g.wait(90)
     assert "gelling_0" in g.block_at((7, 180, 6))
+    g.command("gamerule minecraft:random_tick_speed 0")
     g.hold("minecraft:diamond_pickaxe")
     g.look(180, 60)
     g.wait(4)
@@ -444,6 +447,16 @@ def gel(g):
     g.wait(18)
     g.raw("mouse left up")
     g.wait(15)
+    assert g.raw("inventory")["counts"].get("buildcraftfactory:gel") == 1
+    # 同一工具挖未完成的邻格。这次不能多掉一份凝胶。
+    g.look(135, 50)
+    g.wait(4)
+    assert g.raw("state")["looking_at"]["block"]["pos"] == [7, 180, 6]
+    g.raw("mouse left down")
+    g.wait(18)
+    g.raw("mouse left up")
+    g.wait(15)
+    assert "water_gel" not in g.block_at((7, 180, 6))
     assert g.raw("inventory")["counts"].get("buildcraftfactory:gel") == 1
 
 
@@ -481,7 +494,7 @@ def fire(g):
             cells = g.scan(10, 180, 10, 25, 180, 25)
             lost.append(256 - sum(v == fluid + "[level=0]" for v in cells.values()))
         target = (10 if name == "oil" else 60) / 250
-        g.say(f"{name} 首刻烧掉 {lost} 比例 {sum(lost)/1024} 目标 {target}")
+        g.say(f"{name} 首刻烧掉 {lost} 比例 {sum(lost) / 1024} 目标 {target}")
         result[name] = {"过程": samples, "首刻烧掉": lost, "目标": target}
         dump("燃烧", result)
         assert abs(sum(lost) - 1024 * target) <= 4 * (1024 * target * (1 - target)) ** 0.5, lost
