@@ -117,9 +117,7 @@ fn second_half_state(state: &str) -> Option<String> {
     if id.ends_with("_bed") && properties.get("part").is_some_and(|part| part == "foot") {
         return Some(modified_state(state, "part", "head"));
     }
-    if (id.ends_with("_door") || id.contains("tall_") || id.contains("large_"))
-        && properties.get("half").is_some_and(|half| half == "lower")
-    {
+    if schematic::second_half(state) == Some([0, 1, 0]) {
         return Some(modified_state(state, "half", "upper"));
     }
     None
@@ -206,7 +204,9 @@ pub fn can_survive(host: &dyn Host, level: LevelRef, pos: Pos, state: &str) -> b
             }
         }
     }
-    if needs_ground(&id) {
+    if (needs_ground(&id) && !needs_wall(&id))
+        || schematic::second_half(state) == Some([0, 1, 0])
+    {
         let below = [pos[0], pos[1] - 1, pos[2]];
         if block_is_empty(host, level, below) {
             return false;
@@ -224,7 +224,6 @@ pub fn can_survive(host: &dyn Host, level: LevelRef, pos: Pos, state: &str) -> b
             }
         }
     }
-    let _ = facing_offset;
     true
 }
 
@@ -461,6 +460,9 @@ fn place_two_halves(
         return false;
     };
     let second_pos = [pos[0] + step[0], pos[1] + step[1], pos[2] + step[2]];
+    if !level.is_loaded(&*host, second_pos) || !block_is_empty(&*host, level, pos) {
+        return false;
+    }
     let Some(second_state) = second_half_state(&block.state) else {
         return false;
     };

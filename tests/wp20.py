@@ -1744,6 +1744,47 @@ def single(game, checks):
     checks.that("single: a sneak click clears the recording (the next click records instead of placing)",
                 game.block(14, TOP, 18) == "minecraft:air", game.block(14, TOP, 18))
 
+    for item, first, second, offset, row in (
+        ("minecraft:red_bed", "[facing=east,part=foot,occupied=false]",
+         "[facing=east,part=head,occupied=false]", (1, 0, 0), 3),
+        ("minecraft:oak_door", "[facing=north,half=lower,hinge=left,open=false,powered=false]",
+         "[facing=north,half=upper,hinge=left,open=false,powered=false]", (0, 1, 0), 8),
+        ("minecraft:sunflower", "[half=lower]", "[half=upper]", (0, 1, 0), 12),
+    ):
+        origin = (5, TOP, row)
+        target = (18, TOP, row)
+        partner = tuple(value + step for value, step in zip(target, offset))
+        other = tuple(value + step for value, step in zip(origin, offset))
+        if item == "minecraft:sunflower":
+            for column in (5, 18):
+                game.set(column, TOP - 1, row, "minecraft:dirt")
+        game.set(*origin, item + first)
+        game.set(*other, item + second)
+        expected = [game.block(*origin), game.block(*other)]
+        clear_schematic()
+        record(origin, (5.5, TOP, row + 2.5))
+        game.give(item, 1)
+        game.raw("select", SCHEMATIC, timeout=30)
+        game.wait(2)
+        if item == "minecraft:red_bed":
+            game.set(19, TOP - 1, row, "minecraft:air")
+            move(18.5, TOP, row + 2.5)
+            hit = game.aim((18, TOP - 1, row), "up")
+            before = inventory()
+            game.click()
+            game.wait(6)
+            checks.that("single: 床头缺支撑时保留物品且两格都为空",
+                        hit.get("pos") == [18, TOP - 1, row] and before == inventory()
+                        and before.get(item) == 1 and game.block(*target) == game.block(*partner) == "minecraft:air",
+                        (hit, before, inventory(), game.block(*target), game.block(*partner)))
+            game.set(19, TOP - 1, row, "minecraft:stone")
+        before, after = place(target, (18.5, TOP, row + 2.5))
+        actual = [game.block(*target), game.block(*partner)]
+        checks.that(f"single: {item} 两半均与来源一致且只扣一件",
+                    all(state.startswith(item + "[") for state in expected) and actual == expected
+                    and before.get(item) == 1 and after.get(item, 0) == 0 and after.get(SCHEMATIC) == 1,
+                    (actual, expected, before, after))
+
 
 def save(game, checks, reenter):
     if reenter:

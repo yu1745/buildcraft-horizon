@@ -837,12 +837,6 @@ impl<'a> Ui<'a> {
         });
     }
 
-    /// A 3D scene drawn inside `rect` of the panel (BCCE's `GuiIcon` + `BlueprintRenderer`
-    /// previews): the caller builds the scene once and varies `view` while dragging.
-    pub fn scene(&mut self, rect: Rect, scene: &Scene, view: SceneView) -> Result<(), SceneError> {
-        self.draw.draw_scene(rect.on_screen(self.client.panel_origin()), scene, view)
-    }
-
     /// A 3D scene in `rect`, converting the GUI framework's `[x, y, w, h]` into the host's
     /// `draw_scene` corner form `[x0, y0, x1, y1]`. WP21's builder panel is the first caller
     /// needing this; the host's `DrawContext::draw_scene` documents `(x0, y0, x1, y1)`.
