@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 130 |
+| 物品 | 186 | 131 |
 | 方块 | 66 | 18 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 204 |
+| 配方 | 325 | 206 |
 | 战利品表 | 32 | 17 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -52,7 +52,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 10 | 12/12 | — |
 | 11 | 18/18 | — |
 | 12 | 7/7 | — |
-| 13 | 6/5 | — |
+| 13 | 6/6 | — |
 | 14 | 1/1 | 1/1 |
 | 15 | — | — |
 | 16 | — | — |
@@ -198,7 +198,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:filtered_buffer` | 09 | 已有（模型断链） |  |
 | `buildcrafttransport:waterproof` | 10 | 已有（模型断链） | 流体管的防水剂 |
 | `buildcrafttransport:plug_blocker` | 08 | 已有 |  |
-| `buildcrafttransport:plug_power_adaptor` | 13 | 无 |  |
+| `buildcrafttransport:plug_power_adaptor` | 13 | 已有 |  |
 | `buildcrafttransport:wire/white` | 08 | 已有（模型断链） |  |
 | `buildcrafttransport:wire/orange` | 08 | 已有（模型断链） |  |
 | `buildcrafttransport:wire/magenta` | 08 | 已有（模型断链） |  |
@@ -371,7 +371,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:plugs`（itemGroup.buildcraft.plugs）
 
-- 图标：`buildcrafttransport:plug_blocker`；条目 23 个物品；现在：不一致（图标 buildcrafttransport:plug_blocker，条目 22）（本移植的栏是 `buildcrafttransport:plugs`）
+- 图标：`buildcrafttransport:plug_blocker`；条目 23 个物品；现在：一致（本移植的栏是 `buildcrafttransport:plugs`）
 
 - 1. `buildcrafttransport:plug_blocker`，2. `buildcrafttransport:plug_power_adaptor`，3. `buildcrafttransport:wire/black`，4. `buildcrafttransport:wire/red`，5. `buildcrafttransport:wire/green`，6. `buildcrafttransport:wire/brown`
 - 7. `buildcrafttransport:wire/blue`，8. `buildcrafttransport:wire/purple`，9. `buildcrafttransport:wire/cyan`，10. `buildcrafttransport:wire/light_gray`，11. `buildcrafttransport:wire/gray`，12. `buildcrafttransport:wire/pink`
@@ -526,8 +526,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:plug_gate_create/nether_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 已有 | — |
 | `buildcraftsilicon:special/gate_logic_change` | `buildcraftsilicon:gate_logic_change` | `None` | 12 | 已有 | — |
 | `buildcraftsilicon:special/facade` | `buildcraftsilicon:facade` | `None` | 13 | 自定义（buildcraftsilicon:facade） | — |
-| `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 自定义（buildcraftsilicon:facade_swap） | — |
-| `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 等 13 | — |
+| `buildcraftsilicon:special/facade_swap` | `buildcraftsilicon:facade_swap` | `None` | 13 | 已有 | — |
+| `buildcrafttransport:plug_power_adaptor` | `minecraft:crafting_shaped` | `buildcrafttransport:plug_power_adaptor` | 13 | 已有 | — |
 | `buildcraftfactory:tank` | `minecraft:crafting_shaped` | `buildcraftfactory:tank` | 14 | 已有 | — |
 | `buildcraftfactory:flood_gate` | `minecraft:crafting_shaped` | `buildcraftfactory:flood_gate` | 15 | 等 15 | — |
 | `buildcraftfactory:mining_well` | `minecraft:crafting_shaped` | `buildcraftfactory:mining_well` | 15 | 等 15 | — |

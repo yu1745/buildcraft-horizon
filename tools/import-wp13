@@ -36,9 +36,12 @@ write(path, recipe(load_json((root / path).read_bytes())))
 write("data/buildcraftsilicon/recipe/special/facade_swap.json", {"type": "buildcraftsilicon:facade_swap"})
 tab = Path("data/buildcrafttransport/horizon/creative_tab/plugs.json")
 data = json.loads(tab.read_text())
-if key not in data["items"]:
-    data["items"].append(key)
-    write(tab, data)
+# BCCE 按染料的旧伤害值排列管线，动力适配器紧接堵头。
+wires = ["buildcrafttransport:wire/"+d for d in
+         "black red green brown blue purple cyan light_gray gray pink lime yellow light_blue magenta orange white".split()]
+first = ["buildcrafttransport:plug_blocker", key, *wires]
+data["items"] = first + [i for i in data["items"] if i not in first]
+write(tab, data)
 for code in ["en_us", "zh_cn"]:
     path = Path(f"assets/buildcraft/lang/{code}.json")
     table = json.loads(path.read_text())
