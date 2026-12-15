@@ -2,6 +2,7 @@
 //! and End, and the client-side progress clock that mirrors BCCE's section tick.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use mod_api::*;
@@ -21,6 +22,7 @@ struct Anim {
 }
 
 static ANIMS: LazyLock<Mutex<BTreeMap<Pos, Anim>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static SPAWN_SEED: AtomicU64 = AtomicU64::new(0x9e37_79b9_7f4a_7c15);
 
 fn lock() -> std::sync::MutexGuard<'static, BTreeMap<Pos, Anim>> {
     ANIMS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -56,45 +58,97 @@ pub fn client_tick(host: &mut dyn ClientHost, pos: Pos, state: BlockState) {
     }
     render::client_tick(host, pos, block());
     let visible = read_visible(host, pos);
-    let mut cache = lock();
-    if visible.kind == 0 {
-        cache.remove(&pos);
-        return;
-    }
-    let entry = cache.entry(pos).or_insert(Anim::default());
-    let fresh = entry.kind != visible.kind
-        || entry.middle_count != visible.middle_count
-        || entry.end != visible.end
-        || entry.state != visible.state;
-    if fresh {
-        *entry = Anim {
-            kind: visible.kind,
-            middle_count: visible.middle_count,
-            end: visible.end,
-            state: visible.state,
-            progress: visible.progress,
-        };
-    }
-    match entry.state {
-        1 | 2 => {
-            if entry.progress < DEFAULT_WARMUP {
-                entry.progress += 1;
-            }
-            if entry.progress >= DEFAULT_WARMUP {
-                entry.progress = DEFAULT_WARMUP;
-                entry.state = 2;
-            }
+    let facing = facing_of(host, state);
+    let running = {
+        let mut cache = lock();
+        if visible.kind == 0 {
+            cache.remove(&pos);
+            return;
         }
-        3 => {
-            if entry.progress > 0 {
-                entry.progress -= 1;
-            }
-            if entry.progress <= 0 {
-                entry.progress = 0;
-                entry.state = 0;
-            }
+        let entry = cache.entry(pos).or_insert(Anim::default());
+        let fresh = entry.kind != visible.kind
+            || entry.middle_count != visible.middle_count
+            || entry.end != visible.end
+            || entry.state != visible.state;
+        if fresh {
+            *entry = Anim {
+                kind: visible.kind,
+                middle_count: visible.middle_count,
+                end: visible.end,
+                state: visible.state,
+                progress: visible.progress,
+            };
         }
-        _ => {}
+        match entry.state {
+            1 | 2 => {
+                if entry.progress < DEFAULT_WARMUP {
+                    entry.progress += 1;
+                }
+                if entry.progress >= DEFAULT_WARMUP {
+                    entry.progress = DEFAULT_WARMUP;
+                    entry.state = 2;
+                }
+            }
+            3 => {
+                if entry.progress > 0 {
+                    entry.progress -= 1;
+                }
+                if entry.progress <= 0 {
+                    entry.progress = 0;
+                    entry.state = 0;
+                }
+            }
+            _ => {}
+        }
+        (entry.state == 2 && entry.end != [0, 0, 0]).then_some(entry.end)
+    };
+    if let (Some(end), Some(facing)) = (running, facing) {
+        spawn_particles(host, pos, end, facing);
+    }
+}
+
+fn jitter(seed: &mut u64) -> f64 {
+    *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    ((*seed >> 11) as f64 / (1u64 << 53) as f64) - 0.5
+}
+
+fn center(pos: Pos) -> [f64; 3] {
+    [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5]
+}
+
+/// BCCE's `ExchangeSectionStart.spewForth`: two particles half a step apart, starting one block
+/// out along `normal` with velocity `0.4 * normal`, each with a small random spread.
+fn spew(host: &mut dyn ClientHost, key: ParticleKey, from: [f64; 3], normal: [i32; 3], seed: &mut u64) {
+    let vec = [f64::from(normal[0]), f64::from(normal[1]), f64::from(normal[2])];
+    let base = [from[0] + vec[0], from[1] + vec[1], from[2] + vec[2]];
+    let motion = [vec[0] * 0.4, vec[1] * 0.4, vec[2] * 0.4];
+    let options = ParticleOptions::simple(key);
+    let (mut x, mut y, mut z) = (base[0], base[1], base[2]);
+    for index in 0..2 {
+        let dx = motion[0] + jitter(seed) * 0.1;
+        let dy = motion[1] + jitter(seed) * 0.1;
+        let dz = motion[2] + jitter(seed) * 0.1;
+        let interp = f64::from(index) / 2.0;
+        x -= dx * interp;
+        y -= dy * interp;
+        z -= dz * interp;
+        let _ = host.add_particle(&options, [x, y, z], [dx, dy, dz]);
+    }
+}
+
+fn spawn_particles(host: &mut dyn ClientHost, start: Pos, end: Pos, facing: Face) {
+    let c_in = render::shown(end, 0, 1.0);
+    let h_in = render::shown(start, 0, 1.0);
+    let mut seed = SPAWN_SEED.fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed);
+    if c_in.as_ref().is_some_and(|(id, _, _)| id == "minecraft:lava")
+        && let Some(key) = crate::factory::heat_exchange::smoke_key()
+    {
+        spew(host, key, center(start), facing.clockwise().normal(), &mut seed);
+    }
+    if h_in.as_ref().is_some_and(|(id, _, _)| id == "minecraft:water")
+        && let Some(key) = crate::factory::heat_exchange::cloud_key()
+    {
+        spew(host, key, center(end), [0, 1, 0], &mut seed);
     }
 }
 

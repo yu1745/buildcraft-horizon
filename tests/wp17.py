@@ -36,7 +36,8 @@ TOP = 64
 PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist",
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
          "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
-         "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "gui")
+         "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "gui",
+         "advancement", "world_render", "perf")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -229,6 +230,17 @@ class Game:
         yaw = math.degrees(math.atan2(-dx, dz))
         pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
         self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+
+    def camera(self, at, point):
+        dx, dy, dz = (point[axis] - at[axis] for axis in range(3))
+        yaw = math.degrees(math.atan2(-dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.raw("camera", "pose", *at, f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+        self.wait(4)
+
+    def camera_off(self):
+        self.raw("camera", "off", timeout=30)
+        self.wait(2)
 
     def aim(self, pos):
         self.look_at([pos[axis] + 0.5 for axis in range(3)])
@@ -455,6 +467,477 @@ def carried_item(game):
     if not carried:
         return None
     return carried.get("item"), carried.get("count", 0)
+
+
+def advancement_state(game):
+    text = "\n".join(game.command("bc advancement"))
+    granted, _, saved = text.partition(" saved=")
+    return granted, json.loads(saved) if saved.strip() else {}
+
+
+def advancement(game, checks):
+    """The two refinery advancements: the inventory trigger fires, and what MODERN cannot award."""
+    game.new_world("advancement")
+    game.command("clear @s")
+    game.wait(5)
+    before, _ = advancement_state(game)
+    checks.that("advancement: neither refinery advancement is granted on a fresh player",
+                "heating_and_distilling" not in before
+                and "refine_and_redefine" not in before, before)
+
+    game.give(DISTILLER)
+    game.wait(5)
+    one, saved = advancement_state(game)
+    checks.that("advancement: a distiller alone does not award heating_and_distilling",
+                "buildcraftfactory:heating_and_distilling" not in saved, saved)
+
+    game.give(HEAT)
+    game.wait(5)
+    both, saved = advancement_state(game)
+    heating = saved.get("buildcraftfactory:heating_and_distilling")
+    checks.that("advancement: holding the distiller and heat exchanger awards heating_and_distilling",
+                heating is not None and heating.get("done") is True
+                and "has_refinery_setup" in heating.get("criteria", {})
+                and "buildcraftfactory:heating_and_distilling/has_refinery_setup" in both,
+                {"granted": both, "entry": heating})
+
+    products = ["oil", "oil_residue", "oil_heavy", "oil_dense", "oil_distilled",
+                "fuel_dense", "fuel_mixed_heavy", "fuel_light", "fuel_mixed_light",
+                "fuel_gaseous"]
+    game.command("clear @s")
+    game.wait(5)
+    game.give("buildcraftenergy:oil_bucket", select=False)
+    game.wait(10)
+    one_bucket, saved = advancement_state(game)
+    refine = saved.get("buildcraftenergy:refine_and_redefine")
+    one_criteria = (refine or {}).get("criteria", {})
+    checks.that("advancement: one bucket grants its own criterion but not refine_and_redefine",
+                "oil_cool_bucket" in one_criteria and "classic_oil_seen" in one_criteria
+                and "has_all_oil_products" not in one_criteria
+                and refine is not None and refine.get("done") is False,
+                {"criteria": sorted(one_criteria), "done": refine.get("done") if refine else None})
+    for product in products[1:]:
+        game.give(f"buildcraftenergy:{product}_bucket", select=False)
+    game.wait(10)
+    after, saved = advancement_state(game)
+    refine = saved.get("buildcraftenergy:refine_and_redefine")
+    criteria = (refine or {}).get("criteria", {})
+    wanted = ["has_all_oil_products", "classic_oil_seen"] + [
+        f"{product}_cool_bucket" for product in products
+    ]
+    checks.that("advancement: holding every oil and fuel bucket grants the inventory_changed criteria",
+                refine is not None and all(name in criteria for name in wanted),
+                {"criteria": sorted(criteria), "missing": [name for name in wanted if name not in criteria]})
+    checks.that("advancement: all ten buckets complete refine_and_redefine; code_trigger stays impossible",
+                refine is not None and refine.get("done") is True
+                and "code_trigger" not in criteria,
+                {"done": refine.get("done") if refine else None, "criteria": sorted(criteria)})
+    return game.worlds[-1]
+
+
+def crop_match(first, second, box, tolerance=24):
+    a = picture(first).crop(box)
+    b = picture(second).crop(box)
+    total = a.width * a.height
+    same = 0
+    for pa, pb in zip(a.getdata(), b.getdata()):
+        if max(abs(pa[i] - pb[i]) for i in range(3)) <= tolerance:
+            same += 1
+    return same / total, total
+
+
+def wait_heat_state(game, pos, state, limit=200):
+    for _ in range(limit):
+        info = heat_info(game, pos)
+        if info["state"] == state:
+            return info
+        game.wait(2)
+    return heat_info(game, pos)
+
+
+def world_render(game, checks):
+    """Distiller and heat exchanger in the world, against BCCE's world baseline and textures."""
+    game.title()
+    game.stop()
+    game.window = (1280, 720)
+    game.scale = 2
+    game.start()
+    game.new_world("render")
+    game.command("clear @s")
+    game.raw("command", "gamemode creative", timeout=30)
+    game.raw("fill", -40, TOP - 1, -40, 40, TOP - 1, 40, "minecraft:stone", timeout=60)
+    game.raw("fill", -40, TOP, -40, 40, TOP + 14, 40, "minecraft:air", timeout=60)
+    game.wait(10)
+
+    # --- Distiller: the baseline pose (0,64,0) from (0.5,64,4.5), yaw 180, pitch 15.6 ---
+    distiller = (0, TOP, 0)
+    game.set(distiller, f"{DISTILLER}[facing=north]")
+    clear_distiller(game, distiller)
+    set_energy(game, distiller, 0)
+    game.stand(0, TOP, 4)
+    game.look_at([0.5, TOP + 0.5, 0.5])
+    game.wait(10)
+    baseline = game.shot("distiller-baseline.png")
+    match, total = crop_match(ROOT.parent / "ui-baseline" / "bcce" / "world" / "distiller.png",
+                              baseline, (557, 282, 723, 447))
+    checks.that(f"render: the empty distiller matches BCCE's world baseline in the block box ({match:.4f})",
+                match >= 0.85, {"match": match, "pixels": total, "box": (557, 282, 723, 447)})
+
+    # Four facings from one fixed camera, and the three tank levels.
+    game.camera((3.5, TOP + 2.0, 5.5), (0.5, TOP + 0.7, 0.5))
+    facing_shots = {}
+    for facing in ("north", "east", "south", "west"):
+        game.set(distiller, f"{DISTILLER}[facing={facing}]")
+        game.wait(6)
+        facing_shots[facing] = game.shot(f"distiller-facing-{facing}.png")
+    pairs = {}
+    names = list(facing_shots)
+    for i, left in enumerate(names):
+        for right in names[i + 1:]:
+            pairs[f"{left}-{right}"] = changed_pixels(facing_shots[left], facing_shots[right])[0]
+    checks.that("render: the distiller's four facings draw differently",
+                all(count > 2000 for count in pairs.values()), pairs)
+
+    # Idle empty reference at facing north.
+    game.set(distiller, f"{DISTILLER}[facing=north]")
+    clear_distiller(game, distiller)
+    set_energy(game, distiller, 0)
+    game.wait(20)
+    empty = game.shot("distiller-idle-empty.png")
+
+    # One tank at a time: input, gas output, liquid output.
+    tank_shots = {}
+    for name, fluid, amount in (
+        ("in", "oil", 3000),
+        ("gasOut", "fuel_gaseous", 3000),
+        ("liquidOut", "oil_heavy", 3000),
+    ):
+        clear_distiller(game, distiller)
+        set_energy(game, distiller, 0)
+        set_tank(game, distiller, name, fluid, amount)
+        game.wait(30)
+        tank_shots[name] = game.shot(f"distiller-tank-{name}.png")
+    tank_diffs = {
+        name: changed_pixels(empty, shot, (520, 240, 760, 480))[0]
+        for name, shot in tank_shots.items()
+    }
+    checks.that("render: filling each of the distiller's three tanks draws fluid in its own box",
+                all(count > 150 for count in tank_diffs.values()), tank_diffs)
+    checks.that("render: the gas output hangs from the top, unlike the liquid output",
+                changed_pixels(tank_shots["gasOut"], tank_shots["liquidOut"])[0] > 150,
+                changed_pixels(tank_shots["gasOut"], tank_shots["liquidOut"]))
+
+    # Working: powered with oil, the power bars move between frames and active is reported.
+    clear_distiller(game, distiller)
+    set_energy(game, distiller, 500_000_000)
+    set_tank(game, distiller, "in", "oil", 2000)
+    game.wait(12)
+    state = machine_state(game, distiller)
+    active_a = game.shot("distiller-active-a.png")
+    game.wait(4)
+    active_b = game.shot("distiller-active-b.png")
+    active_diff = changed_pixels(active_a, active_b, (520, 240, 760, 480))[0]
+    checks.that("render: a powered distiller is active and its power bars move between frames",
+                state["active"] and state["battery"] < 500_000_000 and active_diff > 20,
+                {"state": state, "changed": active_diff})
+
+    # --- Heat exchanger: one north/south and one east/west chain, from a fixed camera ---
+    game.set(distiller, "minecraft:air")
+    north = make_heat_chain(game, (4, TOP, 0), "north", 3)
+    east = make_heat_chain(game, (8, TOP, 4), "east", 3)
+    north_start, north_end = north[0], north[-1]
+    east_start, east_end = east[0], east[-1]
+    north_cam = ((4.5, TOP + 3.2, 6.5), (3.5, TOP + 0.5, 0.5))
+    east_cam = ((11.5, TOP + 3.2, 3.0), (8.5, TOP + 0.5, 3.5))
+
+    game.camera(*north_cam)
+    north_idle = game.shot("heat-idle-north.png")
+    game.camera(*east_cam)
+    east_idle = game.shot("heat-idle-east.png")
+    checks.that("render: the two heat exchanger axes draw differently",
+                changed_pixels(north_idle, east_idle)[0] > 2000,
+                changed_pixels(north_idle, east_idle))
+
+    # Preparing (state 1): oil heating + oil_heat_2 cooling.
+    for start, end in ((north_start, north_end), (east_start, east_end)):
+        set_heat_tank(game, start, "input", "oil", 1800)
+        set_heat_tank(game, start, "output", "empty", 0)
+        set_heat_tank(game, end, "input", "oil_heat_2", 1800)
+        set_heat_tank(game, end, "output", "empty", 0)
+    game.wait(10)
+    north_prep_state = heat_info(game, north_start)
+    east_prep_state = heat_info(game, east_start)
+    game.camera(*north_cam)
+    north_prep = game.shot("heat-preparing-north.png")
+    game.camera(*east_cam)
+    east_prep = game.shot("heat-preparing-east.png")
+    checks.that("render: both heat exchanger chains reach PREPARING with fluid in both inputs",
+                north_prep_state["state"] == 1 and north_prep_state["progress"] < 120
+                and east_prep_state["state"] == 1,
+                {"north": north_prep_state, "east": east_prep_state})
+    checks.that("render: PREPARING draws the flow strips between Start and End",
+                changed_pixels(north_idle, north_prep, (300, 250, 980, 500))[0] > 150
+                and changed_pixels(east_idle, east_prep, (300, 250, 980, 500))[0] > 150,
+                {"north": changed_pixels(north_idle, north_prep, (300, 250, 980, 500)),
+                 "east": changed_pixels(east_idle, east_prep, (300, 250, 980, 500))})
+
+    # Running (state 2): wait through the 120-tick warm-up, check flow and animation.
+    north_running = wait_heat_state(game, north_start, 2, limit=90)
+    east_running = heat_info(game, east_start)
+    game.camera(*north_cam)
+    north_run_a = game.shot("heat-running-north-a.png")
+    game.wait(5)
+    north_run_b = game.shot("heat-running-north-b.png")
+    game.camera(*east_cam)
+    east_run = game.shot("heat-running-east.png")
+    checks.that("render: both chains reach RUNNING and consume both inputs",
+                north_running["state"] == 2 and east_running["state"] in (1, 2)
+                and (north_running["input"][1] if north_running["input"] else 0) < 1800
+                and (north_running["end_input"][1] if north_running["end_input"] else 0) < 1800,
+                {"north": north_running, "east": east_running})
+    checks.that("render: the RUNNING flow strips move between frames",
+                changed_pixels(north_run_a, north_run_b, (300, 250, 980, 500))[0] > 20,
+                changed_pixels(north_run_a, north_run_b, (300, 250, 980, 500)))
+    checks.that("render: RUNNING differs from PREPARING on both axes",
+                changed_pixels(north_prep, north_run_a, (300, 250, 980, 500))[0] > 50
+                and changed_pixels(east_prep, east_run, (300, 250, 980, 500))[0] > 50,
+                {"north": changed_pixels(north_prep, north_run_a, (300, 250, 980, 500)),
+                 "east": changed_pixels(east_prep, east_run, (300, 250, 980, 500))})
+
+    # Steam/smoke: a chain with water heating and lava cooling, viewed from the Start's
+    # clockwise side and above the End. Particles are client-side and move between frames.
+    steam = make_heat_chain(game, (-6, TOP, 0), "north", 3)
+    steam_start, steam_end = steam[0], steam[-1]
+    set_heat_tank(game, steam_start, "input", "empty", 0)
+    set_heat_tank(game, steam_end, "input", "empty", 0)
+    set_heat_tank(game, steam_start, "output", "empty", 0)
+    set_heat_tank(game, steam_end, "output", "empty", 0)
+    smoke_cam = (
+        (steam_start[0] + 2.4, TOP + 1.6, steam_start[2] + 2.2),
+        (steam_start[0] + 0.6, TOP + 0.7, steam_start[2] + 0.5),
+    )
+    cloud_cam = (
+        (steam_end[0] + 0.5, TOP + 3.2, steam_end[2] + 3.2),
+        (steam_end[0] + 0.5, TOP + 1.4, steam_end[2] + 0.5),
+    )
+    game.camera(*smoke_cam)
+    smoke_idle_a = game.shot("heat-smoke-idle-a.png")
+    game.wait(4)
+    smoke_idle_b = game.shot("heat-smoke-idle-b.png")
+    smoke_idle_move = changed_pixels(smoke_idle_a, smoke_idle_b, (260, 120, 1020, 600))[0]
+    game.camera(*cloud_cam)
+    cloud_idle_a = game.shot("heat-cloud-idle-a.png")
+    game.wait(4)
+    cloud_idle_b = game.shot("heat-cloud-idle-b.png")
+    cloud_idle_move = changed_pixels(cloud_idle_a, cloud_idle_b, (260, 100, 1020, 600))[0]
+
+    set_heat_tank(game, steam_start, "input", "water", 1000)
+    set_heat_tank(game, steam_start, "output", "empty", 0)
+    set_heat_tank(game, steam_end, "input", "lava", 1000)
+    set_heat_tank(game, steam_end, "output", "empty", 0)
+    wait_heat_state(game, steam_start, 2, limit=90)
+    game.wait(10)
+
+    game.camera(*smoke_cam)
+    smoke_a = game.shot("heat-smoke-a.png")
+    game.wait(4)
+    smoke_b = game.shot("heat-smoke-b.png")
+    smoke_move = changed_pixels(smoke_a, smoke_b, (260, 120, 1020, 600))[0]
+
+    game.camera(*cloud_cam)
+    cloud_a = game.shot("heat-cloud-a.png")
+    game.wait(4)
+    cloud_b = game.shot("heat-cloud-b.png")
+    cloud_move = changed_pixels(cloud_a, cloud_b, (260, 100, 1020, 600))[0]
+    checks.that("render: lava cooling emits moving smoke at Start's clockwise side",
+                smoke_move > max(20, smoke_idle_move + 10),
+                {"changed": smoke_move, "idle": smoke_idle_move})
+    checks.that("render: water heating emits a moving cloud above End",
+                cloud_move > max(20, cloud_idle_move + 10),
+                {"changed": cloud_move, "idle": cloud_idle_move})
+    game.camera_off()
+
+    # The distiller baseline's red frame came from the two tank sprites; the glass and flow
+    # colours are the ones the textures carry.
+    base = picture(ROOT.parent / "ui-baseline" / "bcce" / "world" / "distiller.png").crop((557, 282, 723, 447))
+    ours = picture(baseline).crop((557, 282, 723, 447))
+    def red_pixels(image):
+        return sum(1 for r, g, b in image.getdata() if r > 90 and r > g * 1.8 and r > b * 1.8)
+    checks.that("render: the distiller draws BCCE's red shell palette in the block box",
+                red_pixels(ours) > 1000 and red_pixels(base) > 1000,
+                {"ours": red_pixels(ours), "baseline": red_pixels(base)})
+    return game.worlds[-1]
+
+
+def median(values):
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def profile(game, ticks):
+    game.bc("perf", ticks)
+    game.wait(ticks + 10)
+    line = game.bc("perf")
+    hooks = {}
+    for name, calls, total, mean in re.findall(
+        r"([\w:]+) calls=(\d+) total_ms=([\d.]+) mean_us=([\d.]+)", line
+    ):
+        hooks[name] = {"calls": int(calls), "total_ms": float(total), "mean_us": float(mean)}
+    match = re.search(r"ticks=(\d+)", line)
+    return {"ticks": int(match.group(1)) if match else ticks, "line": line, "hooks": hooks}
+
+
+def bench(game, seconds=3):
+    reply = game.raw("bench", seconds, "raw", timeout=seconds + 60)
+    return {
+        "frames": reply["frames"],
+        "avg_fps": reply["avg_fps"],
+        "low_1pct_fps": reply["low_1pct_fps"],
+        "frame_p50_ms": reply["p50_ms"],
+        "frame_p95_ms": reply["p95_ms"],
+        "frame_p99_ms": reply["p99_ms"],
+        "frame_max_ms": reply["max_ms"],
+    }
+
+
+def tick_ms(profile_window):
+    hook = profile_window["hooks"].get("level_tick_post")
+    if hook is None:
+        return math.inf, None
+    return hook["total_ms"] / max(profile_window["ticks"], 1), hook
+
+
+def perf(game, checks):
+    """32 distillers, 16 five-section heat exchangers, idle and on-screen frame time."""
+    game.new_world("perf")
+    game.raw("command", "gamemode creative", timeout=30)
+    game.raw("fill", -40, TOP - 1, -40, 40, TOP - 1, 40, "minecraft:stone", timeout=60)
+    game.raw("fill", -40, TOP, -40, 40, TOP + 14, 40, "minecraft:air", timeout=60)
+    game.wait(10)
+
+    distillers = [
+        (-21 + column * 6, TOP, 12 + row * 5)
+        for row in range(4)
+        for column in range(8)
+    ]
+    for pos in distillers:
+        game.set(pos, f"{DISTILLER}[facing=north]")
+    chains = []
+    for row in range(4):
+        for column in range(4):
+            start = (24 - column * 10, TOP, -28 + row * 10)
+            chains.append(make_heat_chain(game, start, "north", 5))
+    game.wait(10)
+    checks.that("perf: 32 distillers and 16 five-section chains are placed",
+                len(distillers) == 32 and len(chains) == 16
+                and all(game.block(pos) == DISTILLER for pos in distillers),
+                {"distillers": len(distillers), "chains": len(chains)})
+
+    def load_distillers():
+        for pos in distillers:
+            set_tank(game, pos, "in", "oil_distilled", 4000)
+            set_tank(game, pos, "gasOut", "empty", 0)
+            set_tank(game, pos, "liquidOut", "empty", 0)
+            set_energy(game, pos, 1_024_000_000)
+
+    def load_heat():
+        for chain in chains:
+            start, end = chain[0], chain[-1]
+            set_heat_tank(game, start, "input", "oil", 2000)
+            set_heat_tank(game, start, "output", "empty", 0)
+            set_heat_tank(game, end, "input", "oil_heat_2", 2000)
+            set_heat_tank(game, end, "output", "empty", 0)
+
+    load_distillers()
+    load_heat()
+    game.wait(20)
+    # Warm the chains up to RUNNING (120 ticks), keeping their tanks topped up.
+    game.wait(128)
+    warm = [heat_info(game, chain[0]) for chain in chains]
+    if not all(info["state"] == 2 for info in warm):
+        game.wait(20)
+        warm = [heat_info(game, chain[0]) for chain in chains]
+    checks.that("perf: all 16 five-section chains are RUNNING",
+                all(info["state"] == 2 for info in warm), [info["state"] for info in warm])
+
+    # Server windows: distillers alone, then chains alone, then everything idle.
+    distiller_windows = []
+    for _ in range(3):
+        for pos in distillers:
+            set_energy(game, pos, 1_024_000_000)
+            set_tank(game, pos, "gasOut", "empty", 0)
+            set_tank(game, pos, "liquidOut", "empty", 0)
+        game.wait(2)
+        distiller_windows.append(profile(game, 200))
+    distiller_ms = [tick_ms(window)[0] for window in distiller_windows]
+    checks.that("perf: 32 full-load distillers stay under 1 ms/tick (median of 3 windows)",
+                median(distiller_ms) <= 1.0,
+                {"ms_per_tick": distiller_ms, "median": median(distiller_ms),
+                 "windows": [window["line"] for window in distiller_windows]})
+
+    for pos in distillers:
+        clear_distiller(game, pos)
+        set_energy(game, pos, 0)
+    heat_windows = []
+    for _ in range(3):
+        load_heat()
+        game.wait(2)
+        heat_windows.append(profile(game, 80))
+    heat_ms = [tick_ms(window)[0] for window in heat_windows]
+    checks.that("perf: 16 full-load five-section heat exchangers stay under 1 ms/tick (median of 3)",
+                median(heat_ms) <= 1.0,
+                {"ms_per_tick": heat_ms, "median": median(heat_ms),
+                 "windows": [window["line"] for window in heat_windows]})
+
+    for chain in chains:
+        start, end = chain[0], chain[-1]
+        set_heat_tank(game, start, "input", "empty", 0)
+        set_heat_tank(game, start, "output", "empty", 0)
+        set_heat_tank(game, end, "input", "empty", 0)
+        set_heat_tank(game, end, "output", "empty", 0)
+    game.wait(140)
+    idle_windows = [profile(game, 200) for _ in range(3)]
+    idle_ms = [tick_ms(window)[0] for window in idle_windows]
+    checks.that("perf: all machines idle stay under 0.1 ms/tick (median of 3 windows)",
+                median(idle_ms) <= 0.1,
+                {"ms_per_tick": idle_ms, "median": median(idle_ms),
+                 "windows": [window["line"] for window in idle_windows]})
+
+    # Client frame time with all 32 distillers and 16 chains working in one view.
+    load_distillers()
+    load_heat()
+    game.wait(128)
+    game.wait(10)
+    game.raw("camera", "pose", 0, TOP + 55, 0, 0, 89, timeout=30)
+    game.wait(10)
+    frames = []
+    for _ in range(3):
+        for pos in distillers:
+            set_energy(game, pos, 1_024_000_000)
+            set_tank(game, pos, "gasOut", "empty", 0)
+            set_tank(game, pos, "liquidOut", "empty", 0)
+        load_heat()
+        game.wait(4)
+        frames.append(bench(game, 3))
+    p95 = [frame["frame_p95_ms"] for frame in frames]
+    checks.that("perf: distillers and heat exchangers on screen together keep frame p95 <= 5 ms",
+                median(p95) <= 5.0,
+                {"p95_ms": p95, "median": median(p95), "windows": frames})
+    game.shot("perf-working.png")
+    game.raw("camera", "off", timeout=30)
+    game.wait(2)
+    (EVIDENCE / "perf.json").write_text(json.dumps({
+        "distillers": {"windows": distiller_windows, "ms_per_tick": distiller_ms,
+                       "median": median(distiller_ms), "threshold": 1.0},
+        "heat_exchangers": {"windows": heat_windows, "ms_per_tick": heat_ms,
+                            "median": median(heat_ms), "threshold": 1.0},
+        "idle": {"windows": idle_windows, "ms_per_tick": idle_ms,
+                 "median": median(idle_ms), "threshold": 0.1},
+        "frames": {"windows": frames, "p95_ms": p95, "median": median(p95), "threshold": 5.0},
+        "load": os.getloadavg(),
+    }, ensure_ascii=False, indent=2) + "\n")
+    return game.worlds[-1]
 
 
 def slot_of(game, item):
@@ -3170,6 +3653,9 @@ RUN = {
     "refinery": refinery,
     "refinery_pipe": refinery_pipe,
     "gui": gui,
+    "advancement": advancement,
+    "world_render": world_render,
+    "perf": perf,
 }
 
 

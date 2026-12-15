@@ -39,6 +39,14 @@ pub fn block() -> BlockKey {
     *BLOCK_KEY.get().expect("the heat exchanger block is registered")
 }
 
+pub(crate) fn smoke_key() -> Option<ParticleKey> {
+    SMOKE.get().copied()
+}
+
+pub(crate) fn cloud_key() -> Option<ParticleKey> {
+    CLOUD.get().copied()
+}
+
 fn spec_start_storage() -> &'static MachineSpec {
     static SPEC: OnceLock<&'static MachineSpec> = OnceLock::new();
     SPEC.get_or_init(|| {
@@ -1314,52 +1322,6 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     }
     push_outputs(host, level, pos, end, facing);
     process_container_slots(host, level, pos, end);
-    if state.tile.start.progress_state == ProgressState::Running
-        && level.game_time(host).unwrap_or(0) % 5 == 0
-    {
-        if let Some(end) = end {
-            let time = level.game_time(host).unwrap_or(0);
-            if c_in.as_ref().is_some_and(|stack| stack.fluid.0 == "minecraft:lava")
-                && let Some(key) = SMOKE.get().copied()
-            {
-                let dir = facing.clockwise();
-                let normal = dir.normal();
-                let at = [
-                    f64::from(pos[0]) + 0.5 + f64::from(normal[0]),
-                    f64::from(pos[1]) + 0.5,
-                    f64::from(pos[2]) + 0.5 + f64::from(normal[2]),
-                ];
-                let _ = level.send_particles(
-                    host,
-                    &ParticleOptions::simple(key),
-                    None,
-                    at,
-                    [0.1, 0.1, 0.1],
-                    0.1,
-                    2,
-                );
-                let _ = time;
-            }
-            if h_in.as_ref().is_some_and(|stack| stack.fluid.0 == "minecraft:water")
-                && let Some(key) = CLOUD.get().copied()
-            {
-                let at = [
-                    f64::from(end[0]) + 0.5,
-                    f64::from(end[1]) + 1.5,
-                    f64::from(end[2]) + 0.5,
-                ];
-                let _ = level.send_particles(
-                    host,
-                    &ParticleOptions::simple(key),
-                    None,
-                    at,
-                    [0.1, 0.1, 0.1],
-                    0.1,
-                    2,
-                );
-            }
-        }
-    }
 }
 
 /// The controller Start of the chain containing `pos`, as `TileHeatExchange.findStart`.

@@ -11,7 +11,21 @@ pub mod recipe;
 pub mod recipe_host;
 pub mod tank;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use mod_api::*;
+
+static VISUAL_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+/// State attachments (`VISIBLE`, `TOLD`) do not advance the client's `ModBlockEntity` revision, so
+/// a block entity that rendered with `draw.keep()` would never redraw when they change. Merging a
+/// changing token into the block entity's saved NBT sends its update tag and advances that revision.
+pub(crate) fn bump_visual(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+    let Some(entity) = host.block_entity(level, pos) else { return };
+    let mut data = Compound::new();
+    crate::util::put(&mut data, "BcVisual", Tag::Long(VISUAL_TOKEN.fetch_add(1, Ordering::Relaxed) as i64));
+    let _ = entity.merge_data(host, data);
+}
 
 /// From `Hooks::register`.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
