@@ -356,8 +356,9 @@ def springs(g):
         return [(x, z) for x, y, z in wells if rows.get((x, y + 1, z)) == SOURCE]
 
     assert g.command("bc oiltrace start")[-1] == "started"
-    g.wait(6)
-    assert "block_entity_tick" in trace(g)
+    for i in range(3):
+        g.wait(2)
+        assert "block_entity_tick" in trace(g, stop=i == 2)
     assert not filled()
     g.put((8, 181, 6), "minecraft:stone")
     samples = []
@@ -452,20 +453,18 @@ def gel(g):
     g.look(180, 60)
     g.wait(4)
     assert g.raw("state")["looking_at"]["block"]["pos"] == [8, 180, 6]
-    g.raw("mouse left down")
-    g.wait(18)
-    g.raw("mouse left up")
-    g.wait(15)
-    assert g.raw("inventory")["counts"].get("buildcraftfactory:gel") == 1
-    # 同一工具挖未完成的邻格。这次不能多掉一份凝胶。
+    # 用玩家的真实挖掘结果分开核对掉落与拾取。掉落物有随机初速度，可能留在坑里。
+    mined = g.raw("break", 8, 180, 6)
+    assert mined["drops"].get("buildcraftfactory:gel") == 1, mined
+    assert g.block_at((8, 180, 6)) == "minecraft:air", mined
     g.look(135, 50)
     g.wait(4)
     assert g.raw("state")["looking_at"]["block"]["pos"] == [7, 180, 6]
-    g.raw("mouse left down")
-    g.wait(18)
-    g.raw("mouse left up")
-    g.wait(15)
+    unready = g.raw("break", 7, 180, 6)
+    assert not unready["drops"].get("buildcraftfactory:gel"), unready
     assert "water_gel" not in g.block_at((7, 180, 6))
+    g.look(180, 60)
+    g.raw("move forward 0.30")
     assert g.raw("inventory")["counts"].get("buildcraftfactory:gel") == 1
 
 

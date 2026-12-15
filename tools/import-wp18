@@ -149,7 +149,8 @@ stages = [
 write(
     "data/buildcraftfactory/horizon/block/water_gel",
     {
-        "template": "minecraft:ice",
+        # 需要随机刻，且采集后不能像冰模板一样留下水。凝胶钩子接管氧化随机刻。
+        "template": "minecraft:copper_block",
         "item": False,
         "properties": {
             "hardness": 3.0,
