@@ -56,6 +56,12 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
         ],
         _ => vec![],
     };
+    for i in params.len()..4 {
+        let r = Rect::new(53. + 18. * i as f32, 39., 18., 18.);
+        for u in [0., 18.] {
+            ui.sprite(r, "buildcraftlib:gui/misc_slots", [u, 0., 18., 18.]);
+        }
+    }
     for (i, key) in params.into_iter().enumerate() {
         let r = Rect::new(54. + 18. * i as f32, 40., 16., 16.);
         ui.hotspot(Id(2 + i as u16), r);
