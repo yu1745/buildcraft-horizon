@@ -644,7 +644,6 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str, tick:i64) {
 }
 
 pub fn mark_touched(entity: EntityRef) {
-    PARKED_CACHE.set(None);
     if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
         hot.parked = 0;
     }
@@ -901,14 +900,12 @@ fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState
 }
 
 fn put_hot(hot: LiveRobot) {
-    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.insert(hot.entity.id(), hot);
     }
 }
 
 fn take_hot(entity: u32) -> Option<LiveRobot> {
-    PARKED_CACHE.set(None);
     robots().lock().ok().and_then(|mut table| table.remove(&entity))
 }
 
@@ -1480,7 +1477,6 @@ pub fn summon_centered(
 }
 
 pub fn clear_all(host: &mut dyn ServerHost) {
-    PARKED_CACHE.set(None);
     let ids: Vec<u32> = robots()
         .lock()
         .map(|table| table.keys().copied().collect())
@@ -1577,7 +1573,6 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
 }
 
 pub fn level_unloaded(dimension: &str) {
-    PARKED_CACHE.set(None);
     let mut gone = Vec::new();
     if let Ok(mut table) = robots().lock() {
         gone.extend(table.values().filter(|hot| hot.dimension == dimension).map(|hot| hot.entity.id()));
@@ -1592,20 +1587,6 @@ pub fn level_unloaded(dimension: &str) {
         map.retain(|(dim, _), _| dim != dimension);
     }
     forget_book(dimension);
-}
-
-/// 只有已知的整组都进入停靠休眠时，才让宿主跳过整批 Pre。
-/// 表为空仍走原来的实体发现路径（tick_pre 可以补入尚无热状态的实体）。
-pub fn all_parked() -> bool {
-    if let Some(answer)=PARKED_CACHE.get() {return answer}
-    let table = robots().lock().unwrap();
-    let answer=!table.is_empty() && table.values().all(|hot| hot.parked > 0);
-    PARKED_CACHE.set(Some(answer));
-    answer
-}
-
-thread_local! {
-    static PARKED_CACHE: Cell<Option<bool>> = const {Cell::new(None)};
 }
 
 /// 原版容器的正常事务提交只登记唤醒，不在通知里递归抽取。兼顾双箱远半边。
@@ -1634,7 +1615,6 @@ pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, 
         Some((hot.entity, hot.state.current_station?, board_by_id(&hot.state.board_id).key))
     }).collect();
     if due.is_empty() {return}
-    PARKED_CACHE.set(None);
     for (entity, key, board) in due {
         let Some(center) = station_center(key) else { continue };
         if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) != Some(true) {
@@ -2127,7 +2107,6 @@ pub fn flush_in(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn reset() {
-    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.clear();
     }
