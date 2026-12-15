@@ -119,8 +119,7 @@ class Game:
         self.process = subprocess.Popen(
             [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"],
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True,
-            env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540",
-                     BC_CLIENT_CPUS=os.environ.get("BC_CLIENT_CPUS", "4-7")))
+            env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540"))
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(120)
         for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
@@ -267,6 +266,11 @@ class Game:
         return {"frames": reply["frames"], "avg_fps": reply["avg_fps"], "low_1pct_fps": reply["low_1pct_fps"],
                 "frame_p50_ms": reply["p50_ms"], "frame_p95_ms": reply["p95_ms"],
                 "frame_p99_ms": reply["p99_ms"], "frame_max_ms": reply["max_ms"]}
+
+    def stats(self):
+        line = self.bc("stats")
+        clock = {key: float(value) for key, value in re.findall(r"(\w+)=([\d.]+)", line.rsplit("|", 1)[-1])}
+        return {"line": line, "clock": clock}
 
     def profile(self, ticks=200):
         self.bc("perf", ticks)
@@ -467,7 +471,13 @@ def run_rate_case(game, checks, kind, medium, base, ppm, name, loss=False):
             expected = base - lost
         else:
             expected = base
-    ok = expected > 0 and abs(delivered - expected) <= max(1, expected * 0.01)
+    ok = expected > 0 and abs(delivered - expected) <= expected * 0.01
+    if loss:
+        state = probe(game, pos)
+        lost, remainder = divmod(base * ppm, 1_000_000)
+        checks.that(f"ledger.{kind}", delivered + held(state) + lost == base
+                    and state["rem"] == (remainder if medium == "fe" else 0),
+                    {"input": base, "delivered": delivered, "lost": lost, "state": state["line"]})
     checks.that(name, ok, {"kind": kind, "expected": expected, "delivered": delivered,
                            "probe": probe(game, pos)["line"], "converter": got["line"]})
     # Reset the pipe for the next case.
@@ -601,6 +611,9 @@ def part_connect(game, checks):
     checks.that("connect.fe_to_fe", pair(pipe("stone_fe"), pipe("stone_fe")), "")
     checks.that("connect.fe_stone_to_cobble", not pair(pipe("stone_fe"), pipe("cobblestone_fe")), "")
     checks.that("connect.fe_to_mj", not pair(pipe("stone_fe"), pipe("gold_power")), "")
+    for kind in ("gold_fe", "gold_power"):
+        for other in ("wood_fluid", "wood_item"):
+            checks.that(f"connect.{kind}_rejects_{other}", not pair(pipe(kind), pipe(other)))
 
     # The engine's facing face only joins a receiving (wooden) MJ pipe.
     game.setblock((0, y, 0), f"{ENGINE}[type=creative,facing=east]")
@@ -710,13 +723,15 @@ def part_split(game, checks):
     game.wait(10)
     game.bc("ppipe", "seed", *ring[0], "west", 64_000_000)
     game.wait(200)
-    # Stop the ring first (remove the sink) so the measurement is not taken while packets move.
+    initial = game.bc("ppipe", "region", *ring[0], *ring[2])
     delivered = converter(game, ring_sink)["fe"] * 100_000
     game.setblock(ring_sink, "minecraft:air")
     game.wait(10)
-    stored = sum(held(probe(game, pos)) for pos in ring)
-    checks.that("split.loop_conserves_energy", stored + delivered == 64_000_000,
-                {"stored": stored, "delivered": delivered, "sum": stored + delivered,
+    final = game.bc("ppipe", "region", *ring[0], *ring[2])
+    stored = int(re.search(r"micro=(\d+)", final)[1])
+    checks.that("split.loop_conserves_energy", initial == final and "count=4 " in final
+                and delivered > 0 and stored + delivered == 64_000_000,
+                {"before": initial, "after": final, "stored": stored, "delivered": delivered, "sum": stored + delivered,
                  "ring": [probe(game, pos)["line"] for pos in ring]})
 
 
@@ -787,7 +802,8 @@ def part_txn(game, checks):
     game.wait(4)
     after = probe(game, pos)
     checks.that("txn.aborted_insert_leaves_pipe_unchanged",
-                held(before) == 0 and held(after) == 0,
+                "inserted=1000000" in reply and held(before) == 0 and held(after) == 0
+                and converter(game, sink)["fe"] == 0,
                 {"reply": reply, "before": before["line"], "after": after["line"]})
     game.bc("mj", "push", *pos, "west", 500_000)
     game.wait(4)
@@ -812,9 +828,7 @@ def part_wrench(game, checks):
     all_ok = True
     details = []
     for shift, mj in expected:
-        if not game.aim(pos):
-            pass
-        game.click()
+        game.click(pos)
         game.wait(3)
         info = probe(game, pos)
         reply = game.raw("messages", 6, timeout=30)
@@ -830,7 +844,7 @@ def part_wrench(game, checks):
     game.setblock(fe_pos, pipe("iron_fe"))
     game.wait(4)
     game.stand(4.5, y, 3.5)
-    game.click()
+    game.click(fe_pos)
     game.wait(3)
     text = json.dumps(game.raw("messages", 6, timeout=30), ensure_ascii=False)
     checks.that("wrench.fe_limit_message", "Set FE limit to 160 FE/t" in text and probe(game, fe_pos).get("shift") == 1,
@@ -1120,6 +1134,9 @@ def main():
             run_part(game, checks, part)
             (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
         game.delete_worlds()
+        game.quit()
+        checks.that("runtime.group_active", "stopped its group" not in (EVIDENCE / "client.log").read_text())
+        (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
     finally:
         failed = checks.failed()
         game.say(f"{len(checks.results) - len(failed)}/{len(checks.results)} checks passed")

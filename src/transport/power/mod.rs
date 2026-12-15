@@ -170,7 +170,6 @@ fn save_hash(pipe: &PowerPipe) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     stored_of(pipe).hash(&mut hasher);
     pipe.limit_shift().hash(&mut hasher);
-    pipe.is_idle().hash(&mut hasher);
     hasher.finish()
 }
 
@@ -189,12 +188,13 @@ struct Entry {
     connected: u8,
     neighbours: [Neighbour; 6],
     neighbours_valid: bool,
+    filled: Option<u8>,
     dirty_save: bool,
 }
 
 impl Entry {
     fn new(pipe: PowerPipe, connected: u8) -> Self {
-        Self { pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, dirty_save: false }
+        Self { pipe, connected, neighbours: [Neighbour::None; 6], neighbours_valid: false, filled: None, dirty_save: false }
     }
 }
 
@@ -307,7 +307,9 @@ fn make_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, params: &'sta
         sim::Medium::Fe => PowerPipe::Fe(sim::FePipe::new(params)),
     };
     pipe.set_loss_enabled(LOSS_ENABLED.load(Ordering::Relaxed));
-    pipe.set_limit_shift(limit_of_host(host, level, pos));
+    if params.limiter {
+        pipe.set_limit_shift(limit_of_host(host, level, pos));
+    }
     load_sections(host, pos, &mut pipe);
     let connected = level.block_state(&*host, pos).map_or(0, |state| mask_of_state(&*host, state));
     Entry::new(pipe, connected)
@@ -525,7 +527,9 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
             if let Some(entry) = table.pipes.get_mut(&at) {
                 entry.neighbours_valid = false;
             }
-            table.awake.insert(at);
+            if table.pipes.contains_key(&at) {
+                table.awake.insert(at);
+            }
         }
     }
     match kind.and_then(sim::params_named) {
@@ -743,7 +747,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let Some(mut entry) = server.level(name).pipes.remove(pos) else { continue };
             let idle = entry.pipe.is_idle();
             if !idle {
-                let medium = entry.pipe.medium();
                 let connected = entry.connected;
                 let neighbours = entry.neighbours;
                 match &mut entry.pipe {
@@ -859,7 +862,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 propagate_power_requests(host, level, name, *pos, now, &mut entry, &mut server);
             }
             let filled = filled_mask(host, level, name, *pos, &entry);
-            if entry.pipe.sync_network(now) {
+            if entry.pipe.sync_network(now) || entry.filled != Some(filled) {
+                entry.filled = Some(filled);
                 let mut wire_entry = wire::Entry::of(*pos, &entry.pipe);
                 wire_entry.filled = filled;
                 entries.push(wire_entry);
@@ -1157,7 +1161,11 @@ pub fn chunk_sent(host: &mut dyn ServerHost, level: LevelRef, name: &str, chunk:
             .pipes
             .iter()
             .filter(|(pos, _)| pos[0] >> 4 == chunk[0] && pos[2] >> 4 == chunk[1])
-            .map(|(pos, entry)| wire::Entry::of(*pos, &entry.pipe))
+            .map(|(pos, entry)| {
+                let mut state = wire::Entry::of(*pos, &entry.pipe);
+                state.filled = entry.filled.unwrap_or_else(|| filled_mask(host, level, name, *pos, entry));
+                state
+            })
             .collect()
     };
     if entries.is_empty() {
@@ -1453,6 +1461,30 @@ pub fn loss_text(kind: &str) -> Option<String> {
 // ---------------------------------------------------------------------------------------
 // Diagnostics and test hooks (`bc ppipe`)
 // ---------------------------------------------------------------------------------------
+
+pub fn region(name: &str, start: Pos, end: Pos) -> String {
+    let mut server = lock();
+    let mut count = 0;
+    let mut micro = 0i64;
+    let mut fe = 0i64;
+    if let Some(table) = server.known(name) {
+        for (pos, entry) in &table.pipes {
+            if (0..3).any(|axis| !(start[axis]..=end[axis]).contains(&pos[axis])) {
+                continue;
+            }
+            count += 1;
+            match &entry.pipe {
+                PowerPipe::Mj(pipe) => micro += pipe.sections.iter().map(|section| {
+                    section.internal_power + section.internal_next_power
+                }).sum::<i64>(),
+                PowerPipe::Fe(pipe) => fe += pipe.sections.iter().map(|section| {
+                    i64::from(section.internal_power) + i64::from(section.internal_next_power)
+                }).sum::<i64>(),
+            }
+        }
+    }
+    format!("count={count} micro={micro} fe={fe}")
+}
 
 pub fn probe(name: &str, pos: Pos) -> Option<String> {
     let mut server = lock();

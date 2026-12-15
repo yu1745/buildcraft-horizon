@@ -744,6 +744,11 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
         "ppipe" => match event.command.literals.get(2).map(String::as_str) {
+            Some("region") => (|| -> Answer {
+                let start = block_pos(argument("pos"))?;
+                let end = block_pos(argument("end"))?;
+                Ok(transport::power::region(&host.dimension(), start, end))
+            })(),
             None => block_pos(argument("pos")).and_then(|pos| {
                 let name = host.dimension();
                 transport::power::probe(&name, pos).ok_or_else(|| "no power pipe there".to_owned())
@@ -792,10 +797,12 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 Ok(format!("save {}", if on { "on" } else { "off" }))
             })(),
             Some("client") => block_pos(argument("pos")).map(|pos| {
-                transport::power::client::details_of(pos).map_or_else(
+                let limit = transport::power::client::limit_of(pos);
+                let details = transport::power::client::details_of(pos).map_or_else(
                     || "client unknown".to_owned(),
                     |(display, flow, offsets, centre)| format!("client display={display:?} flow={flow:?} offsets={offsets:?} centre={centre:?} loss={}", transport::power::client::loss_enabled()),
-                )
+                );
+                format!("{details} limit={limit}")
             }),
             Some("quads") => block_pos(argument("pos")).map(|pos| {
                 transport::power::render::cached_quads(pos).map_or_else(|| "quads unknown".to_owned(), |count| format!("quads {count}"))
@@ -1042,6 +1049,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe quads <pos:block_pos>",
         "bc fpipe stats",
         "bc ppipe <pos:block_pos>",
+        "bc ppipe region <pos:block_pos> <end:block_pos>",
         "bc ppipe seed <pos:block_pos> <side:word> <amount:integer>",
         "bc ppipe feed <pos:block_pos> <side:word> <amount:integer> <ticks:integer>",
         "bc ppipe abort <pos:block_pos> <side:word> <amount:integer>",

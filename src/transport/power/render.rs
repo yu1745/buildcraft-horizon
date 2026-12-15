@@ -55,24 +55,26 @@ fn interp(t: f64, a: f64, b: f64) -> f64 {
     a + (b - a) * t
 }
 
-/// One axis-aligned box's faces, in block coordinates, with BCCE's automatic UVs (each face in
-/// the box's own 0..0.5 coordinates, as `ModelUtil.mapBoxToUvs` reads them).
-fn box_quads(out: &mut Vec<Quad>, min: [f64; 3], max: [f64; 3], skip: u8) {
+/// A box given BCCE's `centre` (block coordinates) and `radius` (half extents): the positions
+/// are the full block coordinates, while the UVs come from the box scaled by 0.5 and moved by
+/// `offset` (`ModelUtil.mapBoxToUvs` on the moved, halved AABB; `createFace` with the unscaled
+/// centre and radius).
+fn power_box(out: &mut Vec<Quad>, centre: [f64; 3], radius: [f64; 3], offset: [f64; 3], skip: u8) {
+    let min = std::array::from_fn::<f64, 3, _>(|axis| centre[axis] - radius[axis]);
+    let max = std::array::from_fn::<f64, 3, _>(|axis| centre[axis] + radius[axis]);
+    let uv_min = std::array::from_fn::<f64, 3, _>(|axis| (centre[axis] - radius[axis]) * 0.5 + offset[axis]);
+    let uv_max = std::array::from_fn::<f64, 3, _>(|axis| (centre[axis] + radius[axis]) * 0.5 + offset[axis]);
     for face in 0..6usize {
         if skip & (1 << face) != 0 {
             continue;
         }
         let Some(quad) = geom::face(face, min, max) else { continue };
-        out.push(Quad { corners: quad.corners.map(|corner| corner.map(|value| value as f32)), uv: quad.uv.map(|value| value as f32) });
+        let Some(uv_quad) = geom::face(face, uv_min, uv_max) else { continue };
+        out.push(Quad {
+            corners: quad.corners.map(|corner| corner.map(|value| value as f32)),
+            uv: uv_quad.uv.map(|value| value as f32),
+        });
     }
-}
-
-/// A box given BCCE's `centre` (block coordinates) and `radius` (half extents), scaled by 0.5 as
-/// the renderer does before mapping the box to UVs; only the draw positions use the full size.
-fn scaled_box(out: &mut Vec<Quad>, centre: [f64; 3], radius: [f64; 3], offset: [f64; 3], skip: u8) {
-    let min = std::array::from_fn::<f64, 3, _>(|axis| (centre[axis] - radius[axis]) * 0.5 + offset[axis]);
-    let max = std::array::from_fn::<f64, 3, _>(|axis| (centre[axis] + radius[axis]) * 0.5 + offset[axis]);
-    box_quads(out, min, max, skip);
 }
 
 /// `renderSidePower`: the box of a connected face, its outer end towards the neighbour.
@@ -90,7 +92,7 @@ fn side_quads(out: &mut Vec<Quad>, side: usize, power: f64, centre_power: f64, o
     radii[sim::axis_of(side)] = 0.125 + centre_radius / 2.0;
     let step = f64::from(sim::AXIS_STEP[side]);
     let moved: [f64; 3] = std::array::from_fn(|axis| f64::from(normal[axis]) * offset * step / 32.0);
-    scaled_box(out, centre, radii, moved, 1 << (side ^ 1));
+    power_box(out, centre, radii, moved, 1 << (side ^ 1));
 }
 
 fn centre_quads(out: &mut Vec<Quad>, power: f64, offset: [f64; 3]) {
@@ -98,7 +100,7 @@ fn centre_quads(out: &mut Vec<Quad>, power: f64, offset: [f64; 3]) {
     let centre = [0.5; 3];
     let radii = [radius; 3];
     let moved: [f64; 3] = std::array::from_fn(|axis| offset[axis] / 32.0);
-    scaled_box(out, centre, radii, moved, 0);
+    power_box(out, centre, radii, moved, 0);
 }
 
 /// One power pipe's column, from `block_entity_submit`.
