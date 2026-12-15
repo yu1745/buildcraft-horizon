@@ -470,7 +470,12 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
     if j.outlets.is_none() || (time + p[0] as i64 + 7 * p[2] as i64).rem_euclid(64) == 0 {
         let mut mask = 0;
         for i in 0..6 {
-            if l.capability(h, &FLUIDS, near(p, i), Some(Direction::ALL[i ^ 1]))
+            // 相邻泵也会暴露流体能力，但其罐只能排出，永远不能接收。
+            let q = near(p, i);
+            if l.block(h, q) == Some(KEYS.get().unwrap()[0]) {
+                continue;
+            }
+            if l.capability(h, &FLUIDS, q, Some(Direction::ALL[i ^ 1]))
                 .is_some()
             {
                 mask |= 1 << i
