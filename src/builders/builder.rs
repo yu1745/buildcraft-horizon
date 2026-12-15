@@ -3400,3 +3400,331 @@ pub fn debug_charge(host: &mut dyn ServerHost, at: Pos, mj: i64) -> Result<Strin
     }
     Ok(format!("charged {micro} microMJ at {at:?}"))
 }
+
+/// 供填充器查询可退预扣额，并把附件中已交付的能量转入电池。
+pub fn filler_reserved(nbt: &Compound) -> i64 {
+    saved_power_refund(nbt)
+}
+
+pub fn credit_filler(nbt: &mut Compound, amount: i64) {
+    let mut battery = read_battery(nbt);
+    let received = amount - battery.add_checking(amount, true);
+    put_battery(nbt, &battery);
+    put_long(nbt, "EnergyReceived", long(nbt, "EnergyReceived").saturating_add(received));
+}
+
+pub fn filler_stored(nbt: &Compound) -> i64 {
+    read_battery(nbt).stored()
+}
+
+pub fn cancel_filler(dimension: &str, at: Pos, nbt: &mut Compound) {
+    clear_at(dimension, at);
+    let reserved = saved_power_refund(nbt);
+    let left = refund_to_battery(nbt, reserved);
+    store_pending_refund(nbt, left);
+    put_flag(nbt, DONE, false);
+}
+
+/// 不经快照库的模板入口。沿用按维度和坐标索引的任务、排序及卸载路径。
+pub fn filler_step(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    at: Pos,
+    nbt: &mut Compound,
+    items: &mut Vec<Option<ItemStack>>,
+    low: Pos,
+    high: Pos,
+    selected: impl Fn(Pos) -> bool,
+) {
+    let key = (host.dimension().to_owned(), at);
+    let old = RUNTIMES.lock().unwrap().remove(&key);
+    let mut owned = old.unwrap_or_else(|| {
+        let size = std::array::from_fn(|i| high[i] - low[i] + 1);
+        let snapshot = Arc::new(Snapshot::template(size, 2));
+        let cells = snapshot.cells();
+        Runtime {
+            dimension: host.dimension().to_owned(),
+            pos: at,
+            hash: [0; 32],
+            kind: Kind::Template,
+            snapshot,
+            path: vec![],
+            base_poses: vec![low],
+            base_index: 0,
+            base: low,
+            turns: 0,
+            low,
+            high,
+            size,
+            positions: None,
+            positions_cursor: 0,
+            orders: None,
+            orders_ready: false,
+            order_stage: 0,
+            order_state: task::OrderState::default(),
+            check_results: vec![task::CHECK_UNKNOWN; cells],
+            pending_mask: task::pending_mask(cells),
+            unknown: cells,
+            correct: 0,
+            to_break: 0,
+            to_place: 0,
+            break_cursor: 0,
+            place_cursor: 0,
+            check_cursor: 0,
+            break_tasks: Vec::new(),
+            place_tasks: Vec::new(),
+            recheck: Vec::new(),
+            recheck_set: BTreeSet::new(),
+            world_changes: Vec::new(),
+            deferred_pending: BTreeSet::new(),
+            deferred_cursor: 0,
+            failed_entities: BTreeSet::new(),
+            entities: vec![],
+            entities_present: vec![],
+            turned: vec![None; 1],
+            need_material: true,
+            can_rotate: false,
+            can_excavate: flag(nbt, CAN_EXCAVATE, true),
+            reserved_items: Vec::new(),
+            reserved_fluids: Vec::new(),
+            pending_power_refund: saved_power_refund(nbt),
+            battery: read_battery(nbt),
+            energy_received: long(nbt, "EnergyReceived").max(0),
+            energy_spent: long(nbt, "EnergySpent").max(0),
+            last_pending_hash: 0,
+            last_structure_hash: 0,
+            last_sync_tick: -100,
+            ticks: 0,
+            display_items: Vec::new(),
+            display_fluids: Vec::new(),
+            display_dirty: true,
+            paused: false,
+            done: false,
+            placed: long(nbt, PLACED_COUNT),
+            broken: long(nbt, BROKEN_COUNT),
+            skipped: long(nbt, SKIPPED_COUNT),
+            stuck: long(nbt, STUCK_COUNT),
+            status: 0,
+            debug_skip: String::new(),
+        }
+    });
+    let runtime = &mut owned;
+    runtime.battery = read_battery(nbt);
+    runtime.energy_received = long(nbt, "EnergyReceived");
+    runtime.flush_power_refund();
+    runtime.ticks += 1;
+    // 分片生成位图，避免一刻计算整个大体积。
+    if runtime.status >= 0 {
+        let end = (runtime.status as usize + 16384).min(runtime.cells());
+        let snapshot = Arc::make_mut(&mut runtime.snapshot);
+        for i in runtime.status as usize..end {
+            if let Some(local) = snap::local_of(snapshot.size, i) {
+                snapshot.set_filled(local, selected(local));
+            }
+        }
+        runtime.status = if end == runtime.cells() {
+            -1
+        } else {
+            end as i32
+        };
+    }
+    if runtime.status < 0 {
+        ensure_orders(runtime, at);
+    }
+    if runtime.orders_ready {
+        for pos in std::mem::take(&mut runtime.world_changes) {
+            if let Some(i) = runtime.index_of_world(pos) {
+                runtime.cancel_tasks_at_world(pos);
+                runtime.update_counts(i, task::CHECK_UNKNOWN);
+            }
+        }
+        let count = runtime.cells();
+        // 模板只区分空气和非空气。一次读出方块键，避免每格反复转成状态字符串。
+        let air = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
+            .map(|name| host.block_key(name));
+        for _ in 0..count.min(if runtime.unknown > 0 { 256 } else { 128 }) {
+            let index = runtime.orders.as_ref().unwrap().check_order[runtime.check_cursor];
+            if let Some(pos) = runtime.world_of(index)
+                && level.is_loaded(&*host, pos)
+                && let Some(key) = level.block(&*host, pos)
+            {
+                let empty = air.contains(&Some(key));
+                let target_air = target_is_air(runtime, index);
+                let next = task::classify(target_air, empty, empty == target_air, empty);
+                runtime.update_counts(index, next);
+            }
+            runtime.check_cursor = (runtime.check_cursor + 1) % count;
+        }
+        // 建造者第零槽是图纸，填充器没有此槽。仅为调用期间借用同一布局。
+        items.insert(0, None);
+        remove_correct_tasks(runtime);
+        add_break_tasks(host, level, runtime);
+        if runtime.place_tasks.len() < task::MAX_QUEUED_TASKS && runtime.to_place > 0
+            && runtime.break_tasks.is_empty()
+        {
+            // 模板任意格都取同一优先级的材料。每种只查一次可用量，仍逐任务预留、提交时扣料。
+            let (found, cursor) = task::pending_slice(
+                &runtime.orders.as_ref().unwrap().place_order, runtime.place_cursor,
+                &runtime.check_results, task::CHECK_TO_PLACE, &runtime.active_place_indices(),
+            );
+            runtime.place_cursor = cursor;
+            let mut selected = None;
+            let mut left = 0;
+            for index in found {
+                if runtime.place_tasks.len() == task::MAX_QUEUED_TASKS {
+                    break;
+                }
+                if left == 0 {
+                    let Some(stack) = template_selector(&*host, items, &runtime.reserved_items) else {
+                        break;
+                    };
+                    left = available_builder_items(&*host, items, &runtime.reserved_items, &stack);
+                    selected = Some(stack);
+                }
+                let Some(pos) = runtime.world_of(index) else { continue };
+                if !level.is_loaded(&*host, pos) || !air_at(&*host, level, pos) {
+                    continue;
+                }
+                let task = HostPlaceTask {
+                    task: PlaceTask { pos, power: 0, reserved: 0 },
+                    items: vec![selected.as_ref().unwrap().clone()],
+                    fluids: Vec::new(), charged: true, template_item: None,
+                };
+                runtime.reserve_place(&task);
+                runtime.place_tasks.push(task);
+                left -= 1;
+            }
+        }
+        let max = task::max_work_power(runtime.battery.stored(), task::BATTERY_CAPACITY);
+        if !runtime.break_tasks.is_empty() {
+            let share = max / runtime.break_tasks.len() as i64;
+            let mut done_breaks = Vec::new();
+            for index in 0..runtime.break_tasks.len() {
+                let task = runtime.break_tasks[index];
+                if !level.is_loaded(&*host, task.pos) {
+                    continue;
+                }
+                let target = {
+                    let Some(world) = level.block_state(&*host, task.pos) else {
+                        continue;
+                    };
+                    let hardness = host.block_states().destroy_speed(world).unwrap_or(0.0);
+                    task::break_target(hardness, 1.0, task::BREAKING_ENERGY_MULTIPLIER)
+                };
+                if runtime.break_tasks[index].advance(target, share, |wanted| {
+                    runtime.battery.extract_between(0, wanted)
+                }) {
+                    done_breaks.push(index);
+                }
+            }
+            for index in done_breaks.into_iter().rev() {
+                let task = runtime.break_tasks.remove(index);
+                if execute_break(host, level, runtime, items, task) {
+                    if let Some(i) = runtime.index_of_world(task.pos) {
+                        let _ = check_cell(host, level, runtime, i);
+                    }
+                } else if let Some(i) = runtime.index_of_world(task.pos) {
+                    let _ = check_cell(host, level, runtime, i);
+                }
+            }
+        }
+        if !runtime.place_tasks.is_empty() {
+            let share = max / runtime.place_tasks.len() as i64;
+            let mut done_places = Vec::new();
+            for index in 0..runtime.place_tasks.len() {
+                let task = runtime.place_tasks[index].task;
+                if !level.is_loaded(&*host, task.pos) {
+                    continue;
+                }
+                let target = task::place_target(at, task.pos);
+                if runtime.place_tasks[index]
+                    .task
+                    .advance(target, share, |wanted| {
+                        runtime.battery.extract_between(0, wanted)
+                    })
+                {
+                    done_places.push(index);
+                }
+            }
+            for index in done_places.into_iter().rev() {
+                let task = runtime.place_tasks.remove(index);
+                let task_pos = task.task.pos;
+                let placed = if !air_at(host, level, task_pos) {
+                    false
+                } else if let Some(block) = task.items.first().and_then(|s| super::filler::simple_block(&s.item)) {
+                    // 普通方块无需模拟点击相邻方块，使用蓝图同一套事务和库存退款。
+                    if let Some(taken) = take_place_items(host, level, at, items, &task.items) {
+                        if place::place_transaction(host, level, task_pos, &block) {
+                            runtime.placed = runtime.placed.saturating_add(1);
+                            true
+                        } else {
+                            refund_item_stacks(host, level, at, items, taken);
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    execute_place(host, level, runtime, items, task.clone())
+                };
+                if placed {
+                    runtime.energy_spent = runtime.energy_spent.saturating_add(task.task.reserved);
+                    runtime.release_place_reservation(&task);
+                    if let Some(i) = runtime.index_of_world(task_pos) {
+                        let _ = check_cell(host, level, runtime, i);
+                    }
+                } else {
+                    cancel_place_task(runtime, task);
+                    if let Some(i) = runtime.index_of_world(task_pos) {
+                        let _ = check_cell(host, level, runtime, i);
+                    }
+                }
+            }
+        }
+
+        items.remove(0);
+        runtime.done = runtime.correct == count
+            && runtime.break_tasks.is_empty()
+            && runtime.place_tasks.is_empty();
+    }
+    write_builder_state(nbt, runtime);
+    put_int(nbt, "ToBreak", runtime.to_break as i32);
+    put_int(nbt, "ToPlace", runtime.to_place as i32);
+    let structure = client_structure_hash(runtime);
+    if runtime.last_structure_hash != structure || runtime.ticks - runtime.last_sync_tick >= 10 {
+        let progress = client_progress_hash(runtime);
+        if runtime.last_structure_hash != structure || runtime.last_pending_hash != progress {
+            nbt.insert("ClientBreak".into(), client_break_tag(host, level, runtime));
+            nbt.insert("ClientPlace".into(), client_place_tag(runtime));
+            host.block_entity_sync(at);
+            runtime.last_structure_hash = structure;
+            runtime.last_pending_hash = progress;
+        }
+        runtime.last_sync_tick = runtime.ticks;
+    }
+    // 循环完成后沿用已建好的位图和排序，等待世界变化，不重新分配整个体积。
+    if !runtime.done || int(nbt, "Mode") == 2 {
+        RUNTIMES.lock().unwrap().insert(key, owned);
+        RUNTIMES_ANY.store(true, Ordering::Relaxed);
+    }
+}
+
+/// 复用建造者控制模块的生存扣料和拆卸返还，状态只存于方块属性。
+pub fn filler_module(host: &mut dyn ServerHost, level: LevelRef, click: &BlockClick<'_>) -> bool {
+    let Some(stack) = click.stack else { return false };
+    let Some(player) = host.player(click.player) else { return false };
+    let installed = crate::util::property(host, level, click.pos, "redstone_module").as_deref() == Some("true");
+    if !installed && stack.item().id(host) == crate::core::items::REDSTONE_CONTROL_MODULE
+        && host.set_block_property(click.pos, "redstone_module", "true")
+    {
+        consume_one_held(host, player, click.hand);
+        true
+    } else if installed && crate::core::wrench::is_wrench(host, stack)
+        && host.set_block_property(click.pos, "redstone_module", "false")
+    {
+        return_module_item(host, level, player, click.pos);
+        true
+    } else {
+        false
+    }
+}

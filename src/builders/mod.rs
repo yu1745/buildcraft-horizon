@@ -95,3 +95,5 @@ pub fn reset() {
     builder_gui::client_reset();
 }
 pub mod quarry;
+pub mod filler;
+pub mod replacer;

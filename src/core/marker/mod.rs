@@ -1116,3 +1116,11 @@ pub fn possible(host: &dyn Host, pos: Pos) -> Vec<Pos> {
 pub fn use_connector(host: &mut dyn ServerHost, player: PlayerRef) -> bool {
     connector_use(host, player)
 }
+
+/// 规划器与标记连接器使用同一条视线、同一组角落命中盒。
+pub fn addon_hit(host: &dyn Host, player: PlayerRef, data: &volume::VolumeData) -> Option<(u128,u8)> {
+    let (eye, direction) = look(host,player)?;
+    data.boxes.iter().filter(|v| !v.is_editing())
+        .filter_map(|v| v.selects_slot(eye,direction).map(|(slot,d)| (v.id,slot,d)))
+        .min_by(|a,b| a.2.total_cmp(&b.2)).map(|(id,slot,_)| (id,slot))
+}

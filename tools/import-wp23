@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""从物化的 BCCE 资源导入填充器系列。"""
+import json, shutil, subprocess
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+src = Path(subprocess.check_output(['python3','-B',root/'tools/bcce_source.py'],text=True).strip())/'src/main/resources'
+ns='buildcraftbuilders'
+def write(p,o):
+    p=root/p
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_text(json.dumps(o,indent=2,ensure_ascii=False)+'\n')
+def copy(p):
+    dest=root/p
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(src/p,dest)
+def machine(name,slots):
+    for sub in ('horizon/block','horizon/item','loot_table/blocks'):
+        f=f'data/{ns}/{sub}/builder.json'
+        obj=json.loads((root/f).read_text().replace('buildcraftbuilders:builder',ns+':'+name).replace('block.buildcraftbuilders.builder','block.'+ns+'.'+name))
+        if sub=='horizon/block':
+            for key in ('state_properties','default_state'):
+                obj[key].pop('snapshot_type')
+        write(f'data/{ns}/{sub}/{name}.json',obj)
+    write(f'data/{ns}/horizon/menu/{name}.json',dict(slots=slots,data_slots=16))
+    write(f'assets/{ns}/items/{name}.json',dict(model=dict(type='minecraft:model',model=f'{ns}:item/{name}')))
+    for part in ('models/item/'+name+'.json','textures/gui/'+name+'.png'):
+        copy(f'assets/{ns}/'+part)
+machine('filler',27)
+for suffix in ('','_redstone'):
+    copy(f'assets/{ns}/models/block/filler/main{suffix}.json')
+for f in (src/f'assets/{ns}/textures/blocks/filler').glob('*.png'):
+    copy(f.relative_to(src))
+write(f'assets/{ns}/blockstates/filler.json',dict(variants={f'facing={face},redstone_module={red}':dict(model=f'{ns}:block/filler/main'+('_redstone' if red=='true' else ''),y=i*90) for i,face in enumerate(['north','east','south','west']) for red in ('true','false')}))
+copy(f'assets/{ns}/textures/gui/filler_buttons.png')
+for sub in ['patterns','parameters']:
+    for f in (src/f'assets/{ns}/textures/filler/{sub}').glob('*.png'):
+        if f.stem.startswith(('2d_','sphere_','axis_','face_','rotation_')): continue
+        dest=root/f'assets/{ns}/textures/gui/wp23'/f.name
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(f,dest)
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    en=json.loads((src/'assets/buildcraft/lang/en_us.json').read_text())
+    obj=json.loads((root/path).read_text())
+    names={'block.buildcraftbuilders.filler':'填充器','item.buildcraftbuilders.filler_planner':'填充规划器','block.buildcraftbuilders.replacer':'替换器','gui.filling.resources':'填充材料','gui.inventory':'物品栏'}
+    names.update({'fillerpattern.'+k:v for k,v in zip('none fill clear box frame flatten horizon cylinder sphere pyramid stairs'.split(),'无 填满 清空 外壳 框架 整平 地平面 圆柱 球体 金字塔 楼梯'.split())})
+    for key,v in names.items():
+        obj.setdefault(key,v if lang=='zh_cn' else en.get(key,key.split('.')[-1].title()))
+    write(path,obj)
+for part in ['models/item/filler_planner.json','textures/gui/filler_planner.png','textures/addons/filler_planner.png']:
+    copy(f'assets/{ns}/'+part)
+write(f'assets/{ns}/items/filler_planner.json',dict(model=dict(type='minecraft:model',model=f'{ns}:item/filler_planner')))
+write(f'data/{ns}/horizon/item/filler_planner.json',dict(template='minecraft:iron_ingot',components={'minecraft:item_name':{'translate':'item.buildcraftbuilders.filler_planner'}},max_stack_size=1))
+write(f'data/{ns}/horizon/menu/filler_planner.json',dict(slots=1,data_slots=0))
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for i,line in enumerate(['在体积框角落使用以安装','使用标记连接器编辑图案','潜行使用标记连接器取回']):
+        k=f'buildcraft.tooltip.filler_planner.{i}'
+        obj.setdefault(k,line if lang=='zh_cn' else en[k])
+    write(path,obj)
+machine('replacer',3)
+path=Path(f'data/{ns}/horizon/block/replacer.json')
+obj=json.loads((root/path).read_text())
+for k in ('state_properties','default_state'):obj[k].pop('redstone_module')
+write(path,obj)
+copy(f'assets/{ns}/models/block/replacer.json')
+for f in (src/f'assets/{ns}/textures/blocks/replacer').glob('*.png'):
+    copy(f.relative_to(src))
+write(f'assets/{ns}/blockstates/replacer.json',dict(variants={f'facing={face}':dict(model=f'{ns}:block/replacer',y=i*90) for i,face in enumerate(['north','east','south','west'])}))
+write(f'data/{ns}/horizon/menu/replacer.json',dict(slots=3,data_slots=118))
+from import_resources import recipe
+names=['filler','filler_planner','replacer']
+for name in names:
+    f=Path(f'data/{ns}/recipe/{name}.json')
+    write(f,recipe(json.loads((src/f).read_text())))
+for path,key,items in [
+    ('data/buildcraftcore/horizon/creative_tab/main.json','items',names),
+    ('data/minecraft/tags/block/mineable/pickaxe.json','values',['filler','replacer']),
+    ('data/buildcrafttransport/tags/block/pipe_connects/items.json','values',['filler'])]:
+    doc=json.loads((root/path).read_text())
+    for name in items:
+        if ns+':'+name not in doc[key]:doc[key].append(ns+':'+name)
+    write(path,doc)
+f=Path(f'data/{ns}/advancement/building_for_the_future.json')
+doc=json.loads((src/f).read_text())
+# 原父节点由采石场提供。本分支尚未合入 WP22。
+if not (root/'data/buildcraftbuilders/advancement/shaping_the_world.json').exists():
+    doc['parent']='buildcraftcore:markers'
+write(f,doc)
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for suffix,value in [('title','建设未来'),('description','获得填充器')]:
+        k='advancements.buildcraftbuilders.building_for_the_future.'+suffix
+        obj.setdefault(k,value if lang=='zh_cn' else en[k])
+    write(path,obj)
+# 规划器模型使用的纹理需要进入方块图集。
+path=Path(f'assets/{ns}/textures/block/filler_planner.png')
+(root/path).parent.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(src/f'assets/{ns}/textures/addons/filler_planner.png',root/path)
+write(f'assets/{ns}/models/item/filler_planner.json',{'parent':'minecraft:block/cube_all','textures':{'all':ns+':block/filler_planner'}})
+# 两种语言都从原文键导入，英语直接读物化源。
+translations={
+    'tip.filler.excavate.off':'禁止挖掘','tip.filler.excavate.on':'允许挖掘',
+    'tip.filler.invert.off':'不反相','tip.filler.invert.on':'反相',
+    'tip.filler.preview.on':'隐藏图案预览','tip.filler.preview.off':'显示图案预览',
+    'tip.filler.refresh':'重新检查工作区','tip.filler.refresh.cooldown':'%s 秒后可重新检查',
+    'tip.filler.refresh.unavailable':'没有可重新检查的填充任务',
+    'fillerpattern.parameter.filled':'内填','fillerpattern.parameter.filled_outer':'外填',
+    'fillerpattern.parameter.hollow':'空心','gui.buildcraftbuilders.replacer.replace':'替换',
+    'gui.buildcraftbuilders.replacer.remove':'移除','gui.buildcraftbuilders.filler.locked':'已锁定',
+}
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for key,v in translations.items():
+        obj.setdefault(key,v if lang=='zh_cn' else en[key])
+    for key,v in {'on':['On','开启'],'off':['Off','关闭'],'loop':['Loop','循环'],'matches':['%s matches','命中 %s 格'],'mode':['Mode','模式']}.items():
+        obj.setdefault('gui.buildcraftbuilders.wp23.'+key,v[int(lang=='zh_cn')])
+    write(path,obj)
