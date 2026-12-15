@@ -908,6 +908,10 @@ impl<S: Stack> Net<S> {
         }
         let due = match self.pipes.get_mut(&pos) {
             Some(pipe) => {
+                // 未到段末时沿用原向量，不搬动堆叠及其组件。
+                if !pipe.items.iter().any(|item| item.finishes <= now) {
+                    return;
+                }
                 let (due, kept): (Vec<Item<S>>, Vec<Item<S>>) =
                     std::mem::take(&mut pipe.items).into_iter().partition(|item| item.finishes <= now);
                 pipe.items = kept;

@@ -107,10 +107,14 @@ impl Sink for World<'_> {
 
 /// One travelling item as it is saved: its `uid`, its 24 bytes and its stack.
 pub fn item_tag(host: &dyn Host, item: &Item<ItemStack>) -> Tag {
+    encoded_item(item, stack_tag(host, &item.stack))
+}
+
+fn encoded_item(item: &Item<ItemStack>, stack: Tag) -> Tag {
     let mut entry = Compound::new();
     entry.insert("u".into(), Tag::Long(item.uid));
     entry.insert("b".into(), Tag::ByteArray(item.encode().to_vec()));
-    entry.insert("s".into(), stack_tag(host, &item.stack));
+    entry.insert("s".into(), stack);
     Tag::Compound(entry)
 }
 
@@ -125,12 +129,12 @@ pub fn read_item(host: &dyn Host, tag: &Tag) -> Option<Item<ItemStack>> {
 }
 
 /// A pipe as it is saved: its position, the side a wooden pipe faces, and its items.
-fn pipe_tag(host: &dyn Host, pos: Pos, dir: i8, items: &[Item<ItemStack>]) -> Tag {
+fn pipe_tag(pos: Pos, dir: i8, items: &[Item<ItemStack>], encode: &mut impl FnMut(&ItemStack) -> Tag) -> Tag {
     Tag::Compound(
         [
             ("p".into(), Tag::IntArray(pos.to_vec())),
             ("d".into(), Tag::Int(i32::from(dir))),
-            ("items".into(), Tag::List(items.iter().map(|item| item_tag(host, item)).collect())),
+            ("items".into(), Tag::List(items.iter().map(|item| encoded_item(item, encode(&item.stack))).collect())),
         ]
         .into(),
     )
@@ -143,11 +147,11 @@ const PAGE: usize = 200;
 /// Saves the level's pipes that hold something (items, or a wooden pipe's facing): pages under the
 /// level attachment `buildcrafttransport`.
 pub fn save(host: &mut dyn ServerHost, net: &Net<ItemStack>) -> bool {
-    let pipes: Vec<(Pos, i8, Vec<Item<ItemStack>>)> = net
+    let pipes: Vec<(Pos, i8, &[Item<ItemStack>])> = net
         .pipes
         .iter()
         .filter(|(_, pipe)| !pipe.items.is_empty() || pipe.dir >= 0)
-        .map(|(pos, pipe)| (*pos, pipe.dir, pipe.items.clone()))
+        .map(|(pos, pipe)| (*pos, pipe.dir, pipe.items.as_slice()))
         .collect();
     let before = net_pages(host);
     let pages = pipes.len().div_ceil(PAGE).max(1);
@@ -157,12 +161,22 @@ pub fn save(host: &mut dyn ServerHost, net: &Net<ItemStack>) -> bool {
     if !put(host, "items", meta) {
         return false;
     }
+    // 仅本次保存内复用完整堆叠的编码，组件、数量不同则重新编码。
+    let mut last: Option<(ItemStack, Tag)> = None;
     for page in 0..pages {
+        let mut encode = |stack: &ItemStack| {
+            if let Some((previous, tag)) = &last && previous == stack {
+                return tag.clone();
+            }
+            let tag = stack_tag(host, stack);
+            last = Some((stack.clone(), tag.clone()));
+            tag
+        };
         let listed: Vec<Tag> = pipes
             .iter()
             .skip(page * PAGE)
             .take(PAGE)
-            .map(|(pos, dir, items)| pipe_tag(host, *pos, *dir, items))
+            .map(|(pos, dir, items)| pipe_tag(*pos, *dir, items, &mut encode))
             .collect();
         let body = Compound::from([("pipes".into(), Tag::List(listed))]);
         if !put(host, &format!("items_{page}"), body) {
