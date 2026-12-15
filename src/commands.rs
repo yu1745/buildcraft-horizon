@@ -467,7 +467,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         host.level(&name).ok_or_else(|| "no level".to_owned())
     };
     let answer: Answer = match what {
+        "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
+        "pipe_draw" => Ok(transport::client::batch::stats()),
+        "pipe_trace" => { transport::profile::start(); Ok("pipe_trace 40".into()) },
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
             Some(ticks) => integer(Some(ticks)).and_then(|ticks| {
@@ -852,6 +855,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("stats") => Ok(format!("{} {}", transport::power::stats(), transport::power::render::stats())),
             Some(other) => Err(format!("unknown ppipe command {other}")),
         },
+        "pulse_trace" => (|| {
+            let name = event.command.dimension.id(&*host).ok_or("no level")?;
+            Ok(transport::plug::pulse_trace(&name, block_pos(argument("pos"))?))
+        })(),
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => (|| {
             let name = event.command.dimension.id(&*host).ok_or("no level")?;
@@ -1167,6 +1174,8 @@ fn command_answer(host: &mut dyn ServerHost, what: &str, answer: Answer) -> Flow
 pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
         "bc stats",
+        "bc pipe_draw",
+        "bc pipe_trace",
         "bc perf <ticks:integer>",
         "bc perf",
         "bc inject <pos:block_pos> <side:word> <count:integer> <item:item> <speed:integer>",
@@ -1205,6 +1214,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc ppipe client <pos:block_pos>",
         "bc ppipe quads <pos:block_pos>",
         "bc ppipe stats",
+        "bc pulse_trace <pos:block_pos>",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
@@ -1235,6 +1245,8 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc silicon laser <pos:block_pos>",
         "bc dynamo <pos:block_pos>",
         "bc freeze <pos:block_pos>",
+        "bc gate <pos:block_pos> <side:word>",
+        "bc gate <pos:block_pos> <side:word> <config:text>",
         "bc plug <pos:block_pos>",
         "bc plug <pos:block_pos> <side:word> <id:text>",
         "bc wire <pos:block_pos> <corner:integer> <colour:word>",

@@ -19,7 +19,9 @@ pub mod filtered;
 pub mod menu;
 pub mod plug;
 pub mod power;
+pub mod profile;
 pub mod sim;
+pub mod stripes;
 mod wire;
 pub mod world;
 
@@ -75,6 +77,8 @@ const WAKES_A_TICK: usize = 64;
 struct Level {
     name: String,
     net: Net<ItemStack>,
+    // 上次调度结束时，无在途物品、持续行为或待转向管道。
+    quiescent: bool,
     /// Something moved since the last save.
     dirty: bool,
     /// Ticks since the last save.
@@ -83,6 +87,7 @@ struct Level {
     wakes: i32,
     /// Pipes still to tell the clients of (`WAKES_A_TICK` a tick).
     wake_pending: Vec<Pos>,
+    pulse_starts: Vec<Start>,
     /// Pipes placed or changed since the level's last tick, by a way that leaves their
     /// connections to them (`/setblock`, `/fill`, a structure): checked against what their
     /// neighbours hold at that tick, outside the block's own write.
@@ -106,10 +111,12 @@ impl Level {
         Self {
             name: name.to_owned(),
             net: Net::default(),
+            quiescent: false,
             dirty: false,
             idle: 0,
             wakes: 0,
             wake_pending: Vec::new(),
+            pulse_starts: Vec::new(),
             reconnect: BTreeSet::new(),
             starts_last: 0,
             starts_max: 0,
@@ -259,7 +266,7 @@ pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> 
             let material = sim::material(kind);
             sim::MATERIALS[material as usize].extracts
                 || power::params_named(kind).is_some_and(|params| params.extracts)
-                || kind == "obsidian_item"
+                || matches!(kind, "obsidian_item" | "stripes_item")
         }
     })
 }
@@ -327,6 +334,7 @@ pub fn recheck(name: &str, pos: Pos) {
 pub fn set_behaviour(name: &str, pos: Pos, state: &behaviour::State) {
     let _ = with_known(name, |_, level| {
         if let Some(pipe) = level.net.pipes.get_mut(&pos) {
+            level.quiescent = false;
             behaviour::to_pipe(state, pipe);
             pipe.state_dirty = false;
         }
@@ -470,6 +478,8 @@ fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> O
 /// is held while the game is asked or written: a write calls `block_changed` back, which locks it.
 fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
     let Some(me) = level.block_state(host, pos) else { return };
+    // 插件会要求六个邻格重连，不能把箱子和空气写进管网。
+    if me.block() != block_key() { return; }
     let kind_name = kind_of_state(&*host, me);
     let kind = sim::material(kind_name);
     let states = host.block_states();
@@ -610,7 +620,7 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
             let uid = state.net.next_uid;
             state.net.next_uid += 1;
             if let Some(pipe) = state.net.pipes.get_mut(&pos) {
-                pipe.items.push(Item::enter(stack, open, sim::OBSIDIAN_SPEED, now, uid));
+                pipe.items.push(enter(level, pos, stack, open, sim::OBSIDIAN_SPEED, now, uid));
                 state.dirty = true;
                 woke.push(pos);
             }
@@ -624,11 +634,13 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
 /// One level's tick: the pipes gone without their side effects spill, every pipe advances, the
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    profile::begin(host, name);
     plug::tick(host, level, name);
-    let power_only = with_known(name, |server, state| {
+    profile::mark(host, "pulses");
+    let sleeping = with_known(name, |server, state| {
         if !server.gone.is_empty() || !server.sync.is_empty() || state.dirty
             || !state.wake_pending.is_empty() || !state.state_pending.is_empty() || !state.reconnect.is_empty()
-            || !state.net.pipes.values().all(|pipe| pipe.kind == sim::OTHER && pipe.items.is_empty() && !pipe.state_dirty)
+            || !state.quiescent
         {
             return false;
         }
@@ -636,7 +648,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         state.idle = state.idle.saturating_add(1);
         true
     }).unwrap_or(false);
-    if power_only {
+    if sleeping {
+        profile::end(host);
         fluid::tick(host, level, name);
         power::tick(host, level, name);
         return;
@@ -678,7 +691,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             host.block_entity_sync(pos);
         }
     }
-    let (messages, state_writes) = with_level(host, name, |host, server, state| {
+    let (messages, state_writes, actions, heads) = with_level(host, name, |host, server, state| {
         let (mine, rest): (Vec<(String, Pos)>, Vec<(String, Pos)>) =
             std::mem::take(&mut server.gone).into_iter().partition(|(found, _)| found == name);
         server.gone = rest.into_iter().collect();
@@ -691,7 +704,18 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         let before: BTreeSet<Pos> =
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
+        // 换成带数据、染色或特殊模型的货物时，客户端回到完整的物品绘制路径。
+        for start in &state.pulse_starts {
+            if client::batch::cube(&start.item.stack, start.item.colour).is_none() {
+                wake_these.push(start.pos);
+            }
+        }
+        starts.append(&mut state.pulse_starts);
+        profile::mark(host, "prepare");
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
+        profile::mark(host, "transport");
+        state.quiescent = state.net.pipes.values().all(|pipe| pipe.items.is_empty()
+            && !matches!(pipe.kind, sim::STRIPES_ITEM | sim::OBSIDIAN_ITEM | sim::EMZULI_ITEM));
         for pos in state.net.pipes.iter_mut().filter_map(|(pos, pipe)| {
             if pipe.state_dirty {
                 pipe.state_dirty = false;
@@ -714,7 +738,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 break;
             }
         }
-        state.dirty |= !starts.is_empty()
+        state.dirty |= !state.net.work.is_empty() || !starts.is_empty()
             || stats != (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         state.starts_last = starts.len();
         state.starts_max = state.starts_max.max(starts.len());
@@ -729,18 +753,22 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         state.wake_pending = queue.split_off(WAKES_A_TICK.min(queue.len()));
         wake_these = queue;
         state.idle += 1;
+        profile::mark(host, "schedule");
         if state.dirty && state.idle >= FLUSH_EVERY && world::save(host, &state.net) {
             state.dirty = false;
             state.idle = 0;
         }
-        (Message::pack(host, &starts, FRAME_STARTS, false), writes)
+        profile::mark(host, "save");
+        (Message::pack(host, &starts, FRAME_STARTS, false), writes, std::mem::take(&mut state.net.work), std::mem::take(&mut state.net.heads))
     })
     .unwrap_or_default();
+    profile::mark(host, "pack");
     for (pos, pipe) in state_writes {
         if !behaviour::store(host, level, pos, &pipe) {
             let _ = with_known(name, |_, state| state.state_pending.insert(pos));
         }
     }
+    stripes::tick(host, level, name, actions, heads);
     collisions(host, level, name, now);
     fluid::tick(host, level, name);
     power::tick(host, level, name);
@@ -763,6 +791,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.bytes_total += bytes * players.len().max(1);
         });
     }
+    profile::end(host);
 }
 
 /// The power an engine pushed into the wooden pipe at `pos` of `level`, spent at once on items
@@ -775,6 +804,7 @@ pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64,
         let empty = state.net.pipe(pos).is_none_or(|pipe| pipe.items.is_empty());
         let left = state.net.powered(pos, now, micro, execute, &mut world::World { host, level }, &mut starts);
         state.dirty |= execute;
+        state.quiescent &= !execute;
         Spent { micro: micro.saturating_sub(left).max(0), woke: execute && empty && !starts.is_empty() }
     });
     match spent {
@@ -858,7 +888,7 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
                 })
                 .unwrap_or(1);
                 if let Some(part) = stack.with_count(taken) {
-                    let item = Item::enter(part, open, sim::OBSIDIAN_SPEED, now, uid);
+                    let item = enter(level, pos, part, open, sim::OBSIDIAN_SPEED, now, uid);
                     let added = with_known(&name, |_, state| {
                         let pipe = state.net.pipes.get_mut(&pos)?;
                         pipe.items.push(item.clone());
@@ -885,6 +915,9 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
 
 /// The test's `bc pipe power`: the same MJ entry an engine's push uses. Answers the power left.
 pub fn power_any(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64) -> i64 {
+    if level.block_state(host, pos).is_some_and(|s| kind_of_state(host,s) == "stripes_item") {
+        return micro - stripes::charge(host, level, pos, micro, true);
+    }
     let obsidian = level.block_state(host, pos).is_some_and(|state| kind_of_state(host, state) == "obsidian_item");
     let fluid = level
         .block_state(host, pos)
@@ -923,6 +956,7 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         let _ = entity.replace_data(host, nbt);
     }
     let _ = with_level(host, &name, |_, _, pipe| {
+        pipe.quiescent = false;
         pipe.net.set_pipe(pos, kind, mask);
         if kind == sim::OBSIDIAN_ITEM {
             pipe.waiting.insert(pos, now + 20);
@@ -944,6 +978,7 @@ pub fn block_changed(name: &str, pos: Pos, pipe: Option<(u8, u8)>) {
     fluid::block_changed(name, pos, pipe.map(|(kind, _)| kind));
     let _ = with_known(name, |server, level| match pipe {
         Some((kind, mask)) => {
+            level.quiescent = false;
             level.net.set_pipe(pos, kind, mask);
             level.reconnect.insert(pos);
         }
@@ -1034,8 +1069,10 @@ pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, st
         let uid = state.net.next_uid;
         match state.net.pipes.get_mut(&pos) {
             Some(pipe) => {
-                pipe.items.push(Item::enter(stack, side, speed, now, uid));
+                pipe.items.push(enter(level, pos, stack, side, speed, now, uid));
+                state.quiescent = false;
                 state.net.next_uid = uid + 1;
+                wake(host, level, state, pos);
                 state.dirty = true;
                 Ok(count)
             }
@@ -1066,7 +1103,8 @@ pub fn inject_item(
         let now = level.game_time(host).unwrap_or(0);
         let count = stack.count();
         let uid = level_state.net.next_uid;
-        pipe.items.push(Item::enter(stack, from % 6, 0.08, now, uid));
+        pipe.items.push(enter(level, pos, stack, from % 6, 0.08, now, uid));
+        level_state.quiescent = false;
         level_state.net.next_uid = uid + 1;
         level_state.dirty = true;
         wake(host, level, level_state, pos);
@@ -1164,6 +1202,7 @@ impl WoodPipe {
     fn push(&self, host: &mut dyn ServerHost, micro: i64, execute: bool, tx: Option<&Transaction>) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
         let Some(kind) = kind_at_level(&name, self.at.pos) else { return 0 };
+        if kind == sim::STRIPES_ITEM { return stripes::charge(host,self.at.level,self.at.pos,micro,execute); }
         if sim::flow(sim::MATERIALS[kind as usize].id) == sim::Flow::Fluid {
             return fluid::spend_mj(host, self.at.level, self.at.pos, micro, execute, tx);
         }
@@ -1256,7 +1295,7 @@ impl BlockEntityPart for PipeEntity {
         // The pipe's own state: its facing, filters, mode and paint. The server's table knows the
         // kind (the block entity does not); a plain pipe has no such key at all.
         let kind = match event.entity.nbt.get(&"kind".into()) {
-            Some(Tag::Byte(kind)) if (0..=27).contains(kind) => Some(*kind as u8),
+            Some(Tag::Byte(kind)) if (0..=28).contains(kind) => Some(*kind as u8),
             _ => kind_at(event.pos),
         };
         if let Some(kind) = kind
@@ -1286,11 +1325,10 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
-        body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        let animated = plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        let name = body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
-        let name = kind_of_state(host, event.state);
         if let Some(params) = power::params_named(name) {
             power::render::submit(host, event.draw, event.pos, event.state, params);
             return;
@@ -1298,7 +1336,8 @@ impl BlockEntityPart for PipeEntity {
         let kind = sim::material(name);
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
         if !fluid {
-            client::submit(event.draw, event.pos);
+            client::submit(event.draw, event.pos, animated);
+            return;
         }
         fluid::render::submit(host, event.draw, event.pos, event.state);
     }
@@ -1324,14 +1363,17 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     power::register_payload(r);
     filtered::register(r)?;
     menu::register(r)?;
+    client::batch::register(r);
     plug::register(r);
+    stripes::direction::register();
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
         plug::mj_handler(at)
-            .or_else(|| {
+            .or_else(|| { if plug::blocks_mj(at) { None } else {
                 let kind = sim::material(kind_of_state(host, state));
-                (sim::MATERIALS[kind as usize].extracts || kind == sim::OBSIDIAN_ITEM)
+                (sim::MATERIALS[kind as usize].extracts || matches!(kind, sim::OBSIDIAN_ITEM | sim::STRIPES_ITEM))
                     .then(|| Box::new(WoodPipe { at }) as Box<dyn MjHandler>)
-            })
+            } })
+
     });
     *PIPE_ITEMS.lock().unwrap() = KINDS
         .iter()
@@ -1409,4 +1451,34 @@ impl ItemPart for PipeItem {
             u32::MAX,
         ));
     }
+}
+
+/// 复用引擎的抽取入口，单发必须先能完整收下。
+pub fn pulse(pipe: &mut plug::Pipe<'_>, single: bool) -> bool {
+    let (level, pos) = (pipe.level(), pipe.pos());
+    let at = BlockSide { level, pos, side: None };
+    let receiver = WoodPipe { at };
+    let kind=pipe.kind();
+    let host = pipe.host();
+    if kind=="wood_item" {
+        // 单件费用正好是 1 MJ，木管只能全收或全拒。活动活塞保持 submit，
+        // 首段直接并入本刻的物品消息，无需额外写一次唤醒计数。
+        let Some(name)=level_name(host,level) else{return false};
+        let now=level.game_time(host).unwrap_or_default();
+        return with_known(&name,|_,state|{
+            profile::mark(host, "pull");
+            let left=state.net.powered(pos,now,MICRO,true,&mut world::World{host,level},&mut state.pulse_starts);
+            profile::mark(host, "pulled");
+            if left==0 {state.dirty=true; state.quiescent=false;}
+            left==0
+        }).unwrap_or(false)
+    }
+    if single && receiver.push(host, MICRO, false, None) != MICRO { return false; }
+    power_any(host, level, pos, MICRO) == 0
+}
+
+fn enter(level: LevelRef, pos: Pos, stack: ItemStack, side: u8, speed: f32, now: i64, uid: i64) -> Item<ItemStack> {
+    let mut item = Item::enter(stack, side, speed, now, uid);
+    if let Some(lens) = plug::lens(level, pos, side) { item.colour = lens.paint(None); }
+    item
 }

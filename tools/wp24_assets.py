@@ -97,7 +97,7 @@ BLOCK_TEXTURES = (
 
 # id suffix -> (language key, optional max stack size)
 NON_BLOCK_ITEMS = {
-    "gate_copier": ("item.buildcraftsilicon.gate_copier", None),
+    "gate_copier": ("item.buildcraftsilicon.gate_copier", 1),
     "plug/gate": ("item.buildcraftsilicon.plug.gate", None),
     "plug/lens": ("item.buildcraftsilicon.plug.lens", None),
     "plug/facade": ("item.buildcraftsilicon.plug.facade", None),

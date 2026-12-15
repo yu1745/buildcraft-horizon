@@ -38,6 +38,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
+        silicon::gate::register(r);
         let ready = ready.and_then(|()| builders::register(r));
         // Every package has now declared its menus: give each its `SlotRules` part.
         gui::menu::register(r);
@@ -181,6 +182,8 @@ impl Hooks for BuildCraft {
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if silicon::gate::claim(host, event) { return Flow::Cancel; }
+                if transport::plug::render::claim(host, event) { return Flow::Cancel; }
                 if transport::power::claim_wrench(HostSide::Client(&mut *host), event) {
                     return Flow::Cancel;
                 }
@@ -323,6 +326,7 @@ impl Hooks for BuildCraft {
         chunkload::reset();
         core::marker::reset();
         statement::stopped();
+        silicon::gate::reset();
         silicon::server_stopped();
         robotics::server_stopped();
         builders::reset();
@@ -356,6 +360,7 @@ impl Hooks for BuildCraft {
     /// A menu a mod opened closed: the pipe menus forget which window was theirs.
     fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
         transport::menu::closed(host, event);
+        silicon::gate::closed(event);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
@@ -453,6 +458,7 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         core::marker::client::refresh(host);
         transport::client::tick();
+        transport::client::batch::expire(host);
         transport::fluid::client::tick();
         transport::power::client::tick();
         transport::menu::client_tick(host);
@@ -516,6 +522,7 @@ impl Hooks for BuildCraft {
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
         transport::power::render::draw_straight(event);
+        transport::client::batch::draw(event);
         transport::plug::render::outline(host, event);
         builders::ghost::custom_geometry(host, event);
     }

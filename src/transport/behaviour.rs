@@ -26,7 +26,7 @@ pub fn filter_count(kind: u8) -> usize {
 
 /// Whether a kind has a direction at all (`PipeBehaviourDirectional`).
 pub fn directional(kind: u8) -> bool {
-    MATERIALS[kind as usize].extracts || matches!(MATERIALS[kind as usize].router, Router::Iron | Router::Daizuli)
+    kind == sim::STRIPES_ITEM || MATERIALS[kind as usize].extracts || matches!(MATERIALS[kind as usize].router, Router::Iron | Router::Daizuli)
 }
 
 /// A pipe's own state, apart from the level's table: what one of its menus shows and what a
@@ -456,6 +456,7 @@ fn next_colour(host: &mut dyn ServerHost, colour: u8) -> u8 {
 /// `advanceFacing` on the sides in `mask`; for a wooden pipe only the sides that join an
 /// inventory, which the caller passes.
 fn advance(state: &mut State, mask: u8) -> bool {
+    let mask = if state.kind == sim::STRIPES_ITEM { !mask & 63 } else { mask };
     let next = sim::next_facing(state.dir, |side| side < 6 && mask & (1 << side) != 0);
     if next < 0 {
         return false;

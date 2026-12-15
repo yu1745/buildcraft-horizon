@@ -325,15 +325,18 @@ fn place(
         let pipe = Pipe { host: &mut *host, level, pos: snapshot.pos, side, fittings: &mut next };
         definition.can_place(&pipe, side)
     };
-    if !allowed {
+    if !allowed || !definition.valid_stack(host, stack) {
         return false;
     }
-    next.plugs[side] = Some(Plug { def: definition, data: definition.create_from(stack) });
+    next.plugs[side] = Some(Plug { def: definition, data: definition.create_from(stack).into() });
     // A blocking pluggable on a joined face: the pipe lets go of it at once.
-    let join = (definition.blocking() && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
+    let join = (next.blocking() >> side & 1 != 0 && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
     let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
     commit(host, level, name, &edit) && {
         after(host, level, name, snapshot.pos, None);
+        if hand.is_some() && let Some(plug) = &edit.next.plugs[side] {
+            definition.placed(host, player, snapshot.here.joined >> side & 1 != 0, &plug.data);
+        }
         true
     }
 }
@@ -439,6 +442,21 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
     // A pluggable that is clicked uses the click first.
     if let geom::Target::Plug(side) = aimed.target {
         let mut fittings = aimed.snapshot.here.clone();
+        let dye=crate::core::brush::dye(host,stack);
+        if (dye.is_some() || crate::core::items::is_clean_brush(host,item))
+            && let Some(part)=fittings.plugs[side].as_mut()
+            && part.def.id()=="buildcraftsilicon:facade"
+            && crate::silicon::plug::mounted::paint(host,std::sync::Arc::make_mut(&mut part.data),dye).is_some()
+        {
+            plug::store(&name,click.pos,&fittings);
+            plug::write_one(host,level,&name,click.pos);
+            crate::core::paint::play_change_colour(host,level,click.pos,dye);
+            if let Some(next)=crate::core::brush::worn(host,stack)
+                && let Some(slot)=crate::core::hand_slot(host,&player,click.hand) {
+                let _=player.set_inventory_slot(host,slot,Some(next));
+            }
+            return (Some(InteractionResult::Success),String::new());
+        }
         let mut used = false;
         let saved = plug::ask(host, level, click.pos, &mut fittings, |definition, at, pipe, data| {
             if at == side {
@@ -726,16 +744,28 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             match word(argument, "id")?.trim() {
                 "none" | "-" => left = next.plugs[side].take().map(|plug| (side, plug)),
                 id => {
+                    // 仅供批量布置测试场景，不参与物品放置、门求值和供能。
+                    let (id, data) = match id {
+                        "buildcraftsilicon:facade/stone" => {
+                            let state = Compound::from([("Name".into(), Tag::String("minecraft:stone".into()))]);
+                            let phase = Compound::from([("state".into(), Tag::Compound(state))]);
+                            let board = Compound::from([("states".into(), Tag::List(vec![Tag::Compound(phase)]))]);
+                            ("buildcraftsilicon:facade", Some(Compound::from([("facade".into(), Tag::Compound(board))])))
+                        }
+                        "buildcraftsilicon:pulsar/manual" => ("buildcraftsilicon:pulsar",
+                            Some(Compound::from([("manuallyEnabled".into(), Tag::Byte(1))]))),
+                        _ => (id, None),
+                    };
                     let definition = plug::lookup(id).ok_or_else(|| format!("no pluggable {id}"))?;
                     if next.plugs[side].is_some() {
                         return Err("a pluggable already stands there".into());
                     }
-                    next.plugs[side] = Some(Plug { def: definition, data: definition.create() });
+                    next.plugs[side] = Some(Plug { def: definition, data: data.unwrap_or_else(|| definition.create()).into() });
                 }
             }
             next.unknown[side] = false;
             // A blocking pluggable on a joined face: the pipe lets go of it at once.
-            let join = (next.plugs[side].as_ref().is_some_and(|plug| plug.def.blocking()) && next.joined >> side & 1 != 0)
+            let join = (next.plugs[side].as_ref().is_some_and(|plug| plug.def.blocks(&plug.data)) && next.joined >> side & 1 != 0)
                 .then_some((side, false));
             saved(host, next, join, left)
         }

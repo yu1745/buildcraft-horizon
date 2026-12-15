@@ -13,6 +13,7 @@
 //! the host asks *during* such a call finds the table taken and answers as if it held nothing,
 //! which the call that took it makes right again.
 
+pub mod adaptor;
 pub mod blocker;
 pub mod edit;
 pub mod geom;
@@ -20,7 +21,7 @@ pub mod render;
 pub mod wire;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -66,6 +67,11 @@ pub trait Pluggable: Send + Sync {
     fn blocking(&self) -> bool {
         false
     }
+    fn blocks(&self, _data: &Compound) -> bool { self.blocking() }
+    fn valid_stack(&self, _host: &dyn Host, _stack: &ItemStack) -> bool { true }
+    fn draw_at(&self, draw: &mut dyn BlockEntityDrawContext, host: &dyn ClientHost, _pos: Pos, side: usize, data: &Compound) {
+        self.draw(draw, host, side, data);
+    }
     /// Its `onTick` is asked every level tick. Its pipe's redstone output starts from nothing
     /// at each tick, as BCCE's `TilePipeHolder` fills it before its pluggables tick, so a
     /// pluggable sets it again each tick. The wire outputs (`Pipe::set_wire_output`) stand
@@ -78,11 +84,16 @@ pub trait Pluggable: Send + Sync {
     fn watches_neighbours(&self) -> bool {
         false
     }
+    /// 配置变更会重新登记。空门可以完全退出调度。
+    fn needs_tick(&self, _data: &Compound) -> bool { self.ticking() }
     /// The block models it is drawn with, each written for the west face as BCCE's plug models
     /// are. They are baked turned to every face, and [`Pluggable::draw`] draws the one of its own.
     fn models(&self) -> &'static [&'static str] {
         &[]
     }
+    /// 已离线按面烘焙的插件提供对应资源，其他插件沿用西面旋转。
+    fn oriented_model(&self, _model: &str, _side: usize) -> Option<String> { None }
+
     /// Draws itself in its pipe's block entity, in blocks from the pipe's corner. The default
     /// draws its turned model with the terrain's shading. Nothing here may depend on the frame:
     /// the draw is kept until the pipe's block entity changes.
@@ -104,12 +115,21 @@ pub trait Pluggable: Send + Sync {
     fn can_place(&self, _pipe: &Pipe<'_>, _side: usize) -> bool {
         true
     }
+    /// 仅在玩家放置事务提交后发放成就。
+    fn placed(&self, _host: &mut dyn ServerHost, _player: PlayerRef, _joined: bool, _data: &Compound) {}
+
     /// A player right-clicks it (`onPluggableActivate`): true when the click was used.
     fn activate(&self, _pipe: &mut Pipe<'_>, _data: &mut Compound, _player: PlayerRef) -> bool {
         false
     }
     /// `onTick`.
     fn tick(&self, _pipe: &mut Pipe<'_>, _data: &mut Compound) {}
+    /// 快照只读时无需复制配置，原有插件可继续实现 tick。
+    fn tick_snapshot(&self, pipe: &mut Pipe<'_>, data: &mut Arc<Compound>) {
+        if self.needs_tick(data) {
+            self.tick(pipe, Arc::make_mut(data));
+        }
+    }
     /// `onRemove`: it was taken off its pipe. `pipe` is the pipe without it.
     fn removed(&self, _pipe: &mut Pipe<'_>, _data: &Compound) {}
     /// The pipe's connections changed: a pluggable was placed or taken off, or a neighbour went.
@@ -173,7 +193,7 @@ impl<'a> Pipe<'a> {
     }
     /// The pluggable on `side` and its data, if there is one.
     pub fn plug(&self, side: usize) -> Option<(&'static dyn Pluggable, &Compound)> {
-        self.fittings.plugs.get(side)?.as_ref().map(|plug| (plug.def, &plug.data))
+        self.fittings.plugs.get(side)?.as_ref().map(|plug| (plug.def, plug.data.as_ref()))
     }
     /// The colour of the wire on the corner `part`, 1 to 16 ([`DYES`]), `None` for none.
     pub fn wire_colour(&self, part: usize) -> Option<u8> {
@@ -270,16 +290,21 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 }
 
 /// Every pluggable, in the order they are registered.
-static ALL: [&'static dyn Pluggable; 8] = [
-    &blocker::BLOCKER,
-    &crate::robotics::station::ROBOT_STATION,
-    &crate::silicon::plug::GATE,
-    &crate::silicon::plug::LENS,
-    &crate::silicon::plug::FACADE,
-    &crate::silicon::plug::TIMER,
-    &crate::silicon::plug::PULSAR,
-    &crate::silicon::plug::LIGHT_SENSOR,
-];
+static ALL: LazyLock<Vec<&'static dyn Pluggable>> = LazyLock::new(|| {
+    let mut defs: Vec<&'static dyn Pluggable> = vec![
+        &blocker::BLOCKER,
+        &adaptor::ADAPTOR,
+        &crate::robotics::station::ROBOT_STATION,
+        &crate::silicon::plug::mounted::GLASS,
+        &crate::silicon::plug::mounted::PANEL,
+        &crate::silicon::plug::mounted::CLOCK,
+        &crate::silicon::plug::devices::PULSE,
+        &crate::silicon::plug::mounted::SENSOR,
+    ];
+
+    defs.extend(crate::silicon::gate::GATES.iter().map(|gate| gate as &dyn Pluggable));
+    defs
+});
 
 /// The pluggable registered under `id`.
 pub fn lookup(id: &str) -> Option<&'static dyn Pluggable> {
@@ -319,7 +344,7 @@ pub fn register(registrar: &mut dyn Registrar) {
 #[derive(Clone)]
 pub struct Plug {
     pub def: &'static dyn Pluggable,
-    pub data: Compound,
+    pub data: Arc<Compound>,
 }
 
 impl PartialEq for Plug {
@@ -381,7 +406,7 @@ impl Fittings {
 
     /// The blocking faces: bit `side` when a blocking pluggable stands there.
     pub fn blocking(&self) -> u8 {
-        (0..6).filter(|side| self.plugs[*side].as_ref().is_some_and(|plug| plug.def.blocking())).fold(0, |mask, side| mask | 1 << side)
+        (0..6).filter(|side| self.plugs[*side].as_ref().is_some_and(|plug| plug.def.blocks(&plug.data))).fold(0, |mask, side| mask | 1 << side)
     }
 
     /// Whether something feeds the wire of `colour` from the face `side`.
@@ -409,7 +434,7 @@ impl Fittings {
 
     /// Whether it holds a pluggable that ticks.
     pub fn ticking(&self) -> bool {
-        self.plugs.iter().flatten().any(|plug| plug.def.ticking())
+        self.plugs.iter().flatten().any(|plug| plug.def.needs_tick(&plug.data))
     }
 
     /// Whether it holds a pluggable that watches its neighbours.
@@ -449,7 +474,7 @@ pub fn read(nbt: &Compound) -> Fittings {
                     Some(Tag::Compound(data)) => data.clone(),
                     _ => Compound::new(),
                 };
-                fittings.plugs[side] = Some(Plug { def, data });
+                fittings.plugs[side] = Some(Plug { def, data: data.into() });
             }
             None => fittings.unknown[side] = true,
         }
@@ -485,7 +510,7 @@ pub fn write(fittings: &Fittings, out: &mut Compound) {
         match &fittings.plugs[side] {
             Some(plug) => {
                 out.insert(plug_key(side).as_str().into(), Tag::String(plug.def.id().into()));
-                out.insert(plug_data_key(side).as_str().into(), Tag::Compound(plug.data.clone()));
+                out.insert(plug_data_key(side).as_str().into(), Tag::Compound((*plug.data).clone()));
             }
             None => {
                 out.insert(plug_key(side).as_str().into(), Tag::String("".into()));
@@ -523,12 +548,16 @@ pub struct Level {
     pub seeds: BTreeSet<Pos>,
     /// The pipes that hold a pluggable that ticks.
     pub tickers: BTreeSet<Pos>,
+    // 仅由单个手动脉冲器驱动时，从已有相位锚派生调度槽，不逐刻解码数据。
+    manual: [BTreeSet<Pos>; 20],
     /// The pipes that hold a pluggable that watches its neighbours.
     pub watchers: BTreeSet<Pos>,
     /// Pipes whose parts are to be written to their block entity again, and so sent again.
     pub writes: VecDeque<Pos>,
     /// Pipes to be sent again with a new epoch, for a neighbour's change.
     pub resync: VecDeque<Pos>,
+    /// 仅由管理员开启，至多记录同一根管 128 个连续游戏刻。
+    trace_pulse: Option<(Pos, Vec<(i64, i32, i32, i32)>)>,
 }
 
 #[derive(Default)]
@@ -697,6 +726,7 @@ impl wire::WireWorld for Table<'_> {
 fn forget(level: &mut Level, pos: Pos) {
     let went = level.pipes.remove(&pos).is_some_and(|fittings| fittings.any_wire());
     level.tickers.remove(&pos);
+    for bucket in &mut level.manual { bucket.remove(&pos); }
     level.watchers.remove(&pos);
     level.seeds.remove(&pos);
     if went {
@@ -704,11 +734,32 @@ fn forget(level: &mut Level, pos: Pos) {
     }
 }
 
+fn schedule(level: &mut Level, pos: Pos, ticker: bool) {
+    level.tickers.remove(&pos);
+    for bucket in &mut level.manual {
+        bucket.remove(&pos);
+    }
+    if !ticker { return; }
+    let f = &level.pipes[&pos];
+    let mut parts = f.plugs.iter().flatten();
+    if f.redstone == [0; 6] && f.outputs == 0
+        && let Some(part) = parts.next()
+        && parts.next().is_none()
+        && part.def.id() == "buildcraftsilicon:pulsar"
+        && let Some(slot) = crate::silicon::plug::devices::slot(&part.data)
+    {
+        level.manual[slot].insert(pos);
+    } else {
+        level.tickers.insert(pos);
+    }
+}
+
 /// Keeps the sets that depend on what the pipe at `pos` holds in step with it, and walks the wires
 /// again when it began or stopped holding one.
 fn track(level: &mut Level, pos: Pos, held_wire: bool) {
     let Some(fittings) = level.pipes.get(&pos) else { return };
-    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking(), fittings.watching());
+    // 最后一扇门拆下或清空后，仍需一次清零和邻居通知。
+    let (wire, ticker, watch) = (fittings.any_wire(), fittings.ticking() || (fittings.redstone != [0; 6] || fittings.outputs != 0) && level.tickers.contains(&pos), fittings.watching());
     if wire != held_wire {
         if wire {
             level.seeds.insert(pos);
@@ -717,11 +768,7 @@ fn track(level: &mut Level, pos: Pos, held_wire: bool) {
         }
         level.wires.topology_changed();
     }
-    if ticker {
-        level.tickers.insert(pos);
-    } else {
-        level.tickers.remove(&pos);
-    }
+    schedule(level, pos, ticker);
     if watch {
         level.watchers.insert(pos);
     } else {
@@ -876,9 +923,30 @@ pub fn neighbour_changed(name: &str, pos: Pos) {
     });
 }
 
+// BCCE 在调用插件前清零本管输出。批量求值期间，宿主经导体回查
+// block_signal 时仍能看见上一轮数据，仅读输入期间屏蔽本管的反馈。
+thread_local! {
+    static READING: std::cell::Cell<Option<Pos>> = const { std::cell::Cell::new(None) };
+}
+pub fn gate_input(host: &dyn ServerHost, level: LevelRef, pos: Pos, side: usize) -> i32 {
+    let at = offset(pos, side);
+    // 管道模板是铁块，但管芯不能把另一面的强信号直接传过来。
+    if let Some(value) = SERVER.try_lock().ok().and_then(|server| {
+        let table = server.levels.iter().find(|table| table.key == Some(level.dimension()))?;
+        table.pipes.get(&at).map(|p| p.redstone[side ^ 1])
+    }) {
+        return value.into();
+    }
+    let old = READING.replace(Some(pos));
+    let input = level.signal(host, at, Direction::ALL[side]).unwrap_or(0);
+    READING.set(old);
+    input.clamp(0, 15)
+}
+
 /// What the pipe at `pos` gives beyond its face `side` (`getDirectSignal`). Asked very often and
 /// from inside the level's updates: answered from the table alone.
 pub fn signal(name: &str, pos: Pos, side: usize) -> u8 {
+    if READING.get() == Some(pos) { return 0; }
     (side < 6)
         .then(|| with_known(name, |level| level.pipes.get(&pos).map_or(0, |fittings| fittings.redstone[side])))
         .flatten()
@@ -907,25 +975,30 @@ pub fn mj_handler(at: BlockSide) -> Option<Box<dyn MjHandler>> {
 /// what changed is written to the block entities and told to the neighbours and the clients.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     // The pluggables that tick: their pipe's outputs begin from nothing, as BCCE's do.
+    let now = level.game_time(host).unwrap_or_default();
     let batch: Vec<(Pos, Fittings)> = with_known(name, |table| {
         table.key = Some(level.dimension());
-        table.tickers.iter().filter_map(|&pos| table.pipes.get(&pos).cloned().map(|fittings| (pos, fittings))).collect()
+        table.tickers.iter().chain(&table.manual[now.rem_euclid(20) as usize])
+            .filter_map(|&pos| Some((pos, table.pipes.get(&pos)?.clone()))).collect()
     })
     .unwrap_or_default();
     let mut results: Vec<(Pos, Fittings, Fittings)> = Vec::with_capacity(batch.len());
     for (pos, before) in batch {
         let mut after = before.clone();
         after.redstone = [0; 6];
-        let saved = ask(host, level, pos, &mut after, |definition, _, pipe, data| definition.tick(pipe, data));
-        if saved || after.redstone != before.redstone || after.outputs != before.outputs {
+        let saved = ask_snapshot(host, level, pos, &mut after, |definition, _, pipe, data| { definition.tick_snapshot(pipe, data); crate::silicon::plug::devices::apply(pipe); });
+        if saved || after.plugs != before.plugs || after.redstone != before.redstone || after.outputs != before.outputs {
             results.push((pos, before, after));
         }
     }
+    let observe = with_known(name, |table| table.trace_pulse.as_ref().map(|(p, _)| *p)).flatten();
+    let time = observe.and_then(|_| level.game_time(host));
     let mut notify: Vec<Pos> = Vec::new();
     let _ = with_known(name, |table| {
         for (pos, before, after) in results {
             let Some(entry) = table.pipes.get_mut(&pos) else { continue };
             entry.redstone = after.redstone;
+            let done = !after.ticking() && after.redstone == [0; 6];
             if before.plugs != after.plugs || before.outputs != after.outputs {
                 entry.plugs = after.plugs.clone();
                 entry.outputs = after.outputs;
@@ -938,9 +1011,19 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 }
                 queue_write(table, pos);
             }
+            if done || before.plugs != after.plugs && after.plugs.iter().flatten().all(|p| p.def.id() == "buildcraftsilicon:pulsar") {
+                schedule(table, pos, !done);
+            }
             if before.redstone != after.redstone {
                 notify.push(pos);
             }
+        }
+        if let Some((pos, rows)) = &mut table.trace_pulse
+            && let Some(t) = time
+            && let Some(p) = table.pipes.get(pos).and_then(|f| f.plugs.iter().flatten().find(|p| p.def.id()=="buildcraftsilicon:pulsar")) {
+            let field = |key| crate::util::int(&p.data, key);
+            rows.push((t, crate::silicon::plug::devices::stage(&p.data,t), field("gateEnabledTicks"), field("gateSinglePulses")));
+            if rows.len() > 128 { rows.remove(0); }
         }
     });
     // The wires: a fixed number of elements, then the pipes whose power moved.
@@ -1006,6 +1089,15 @@ pub fn ask<F>(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fittings: &m
 where
     F: FnMut(&'static dyn Pluggable, usize, &mut Pipe<'_>, &mut Compound),
 {
+    ask_snapshot(host, level, pos, fittings, |def, side, pipe, data| {
+        ask(def, side, pipe, Arc::make_mut(data));
+    })
+}
+
+fn ask_snapshot<F>(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, fittings: &mut Fittings, mut ask: F) -> bool
+where
+    F: FnMut(&'static dyn Pluggable, usize, &mut Pipe<'_>, &mut Arc<Compound>),
+{
     let mut changed = false;
     for side in 0..6 {
         let Some(mut current) = std::mem::take(&mut fittings.plugs[side]) else { continue };
@@ -1015,7 +1107,7 @@ where
             let mut pipe = Pipe { host: &mut *host, level, pos, side, fittings };
             ask(definition, side, &mut pipe, &mut current.data);
         }
-        changed |= before != current.data;
+        changed |= !Arc::ptr_eq(&before, &current.data) && before != current.data;
         fittings.plugs[side] = Some(current);
     }
     changed
@@ -1052,4 +1144,29 @@ pub fn drop_trace() -> String {
 /// The last right clicks on a pipe as the server had them, for `bc aim`.
 pub fn click_trace() -> String {
     edit::click_trace()
+}
+
+pub fn pulse_trace(name: &str, pos: Pos) -> String {
+    with_known(name, |table| {
+        if let Some((at, rows)) = table.trace_pulse.take() && at == pos {
+            return format!("{rows:?}");
+        }
+        table.trace_pulse = Some((pos, Vec::new()));
+        "开始逐刻记录".to_owned()
+    }).unwrap_or_default()
+}
+
+/// 物品过面直接读该维度的插件快照，不复制表，也不在锁内调用宿主。
+pub fn lens(level: LevelRef, pos: Pos, side: u8) -> Option<transport::sim::lens::Lens> {
+    let server = SERVER.try_lock().ok()?;
+    let table = server.levels.iter().find(|l| l.key == Some(level.dimension()))?;
+    let plug = table.pipes.get(&pos)?.plugs.get(side as usize)?.as_ref()?;
+    (plug.def.id() == "buildcraftsilicon:lens").then(|| transport::sim::lens::Lens::from_damage(crate::util::int(&plug.data, "Damage")))
+}
+
+pub fn blocks_mj(at: BlockSide) -> bool {
+    let Some(side) = at.side else { return false };
+    let Ok(server) = SERVER.try_lock() else { return true };
+    server.levels.iter().find(|l| l.key == Some(at.level.dimension()))
+        .and_then(|l| l.pipes.get(&at.pos)).is_some_and(|f| f.blocking() & (1 << side as usize) != 0)
 }

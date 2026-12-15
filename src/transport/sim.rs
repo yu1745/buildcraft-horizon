@@ -7,6 +7,8 @@
 
 #[path = "route.rs"]
 pub mod route;
+#[path = "../silicon/plug/lens.rs"]
+pub mod lens;
 
 use std::collections::BTreeMap;
 use route::Filters;
@@ -130,7 +132,7 @@ pub const LAPIS_ITEM: u8 = 12;
 pub const DAIZULI_ITEM: u8 = 13;
 pub const EMZULI_ITEM: u8 = 14;
 pub const STRUCTURE: u8 = 15;
-/// Every kind with no item flow of its own (fluid, power, FE, stripes): joins nothing here.
+/// Every kind with no item flow of its own (fluid, power, FE): joins nothing here.
 pub const OTHER: u8 = 16;
 
 pub const OPEN: u8 = 0;
@@ -146,7 +148,11 @@ pub const NOT_ITEM: u8 = 7;
 /// its block entity state (a facing, a filter list, a mode) is read and written by the same code
 /// the item pipes use; its `router` only feeds the filter menus and the wrench. No item ever
 /// enters one (`connects_kinds` keeps the flows apart).
-pub const MATERIALS: [Material; 28] = [
+pub const STRIPES_ITEM: u8 = 28;
+const STRIPES: u8 = 8;
+#[path = "stripes/logic.rs"]
+pub mod stripes;
+pub const MATERIALS: [Material; 29] = [
     Material { id: "wood_item", family: WOOD, speed: None, extracts: true, router: Router::Plain, to_inventory: true },
     Material { id: "stone_item", family: STONE, speed: Some((0.01, 0.008)), extracts: false, router: Router::Plain, to_inventory: true },
     Material { id: "cobblestone_item", family: COBBLE, speed: Some((0.01, 0.02)), extracts: false, router: Router::Plain, to_inventory: true },
@@ -177,6 +183,7 @@ pub const MATERIALS: [Material; 28] = [
     Material { id: "clay_fluid", family: OPEN, speed: None, extracts: false, router: Router::Clay, to_inventory: true },
     Material { id: "void_fluid", family: OPEN, speed: None, extracts: false, router: Router::Void, to_inventory: true },
     Material { id: "diamond_wood_fluid", family: WOOD, speed: None, extracts: true, router: Router::WoodDiamond, to_inventory: true },
+    Material { id: "stripes_item", family: STRIPES, speed: None, extracts: false, router: Router::Plain, to_inventory: true },
 ];
 /// The material of an item pipe kind. A fluid, power or FE pipe has no item material; its
 /// behaviour is [`behaviour`]'s, and [`flow`] keeps it out of item connections.
@@ -229,7 +236,8 @@ pub fn behaviour(kind: &str) -> u8 {
         | "diamond_item" | "diamond_fluid" | "diamond_power" | "diamond_fe"
         | "clay_item" | "clay_fluid"
         | "void_item" | "void_fluid"
-        | "lapis_item" | "daizuli_item" | "stripes_item" => OPEN,
+        | "lapis_item" | "daizuli_item" => OPEN,
+        "stripes_item" => STRIPES,
         _ => NOT_ITEM,
     }
 }
@@ -259,7 +267,7 @@ pub fn connects_families(a: u8, b: u8) -> bool {
         return false;
     }
     match (a, b) {
-        (WOOD, WOOD) | (OBSIDIAN_FAMILY, OBSIDIAN_FAMILY) => false,
+        (STRIPES, STRIPES) | (WOOD, WOOD) | (OBSIDIAN_FAMILY, OBSIDIAN_FAMILY) => false,
         (STONE, STONE) | (COBBLE, COBBLE) | (QUARTZ, QUARTZ) => true,
         (STONE | COBBLE | QUARTZ, STONE | COBBLE | QUARTZ) => false,
         _ => true,
@@ -461,10 +469,14 @@ pub struct Net<S> {
     pub stats: Stats,
     /// The next item's `uid`.
     pub next_uid: i64,
+    pub work: Vec<(Pos, u8, S)>,
+    pub heads: Vec<(Pos,u8)>,
+    cursor: usize,
 }
 
 /// What the world does for an item that leaves or enters a pipe.
 pub trait Sink {
+    fn lens(&self, _pos: Pos, _side: u8) -> Option<lens::Lens> { None }
     type Stack: Stack;
     /// Offers `stack` to the inventory at `pos`, in through its `side` face. What it didn't take.
     fn insert(&mut self, pos: Pos, side: u8, stack: Self::Stack) -> Option<Self::Stack>;
@@ -605,7 +617,7 @@ impl<S: Stack> Item<S> {
 
 impl<S: Stack> Default for Net<S> {
     fn default() -> Self {
-        Self { pipes: BTreeMap::new(), random: 0x2545_F491_4F6C_DD1D, stats: Stats::default(), next_uid: 1 }
+        Self { pipes: BTreeMap::new(), random: 0x2545_F491_4F6C_DD1D, stats: Stats::default(), next_uid: 1, work: Vec::new(), heads: Vec::new(), cursor: 0 }
     }
 }
 
@@ -720,7 +732,7 @@ impl<S: Stack> Net<S> {
             self.next_uid += 1;
             // `tryExtractItems` takes one stack of one kind; it becomes one travelling stack.
             let mut item = Item::enter(stack, side, EXTRACT_SPEED, now, uid);
-            item.colour = colour;
+            item.colour = sink.lens(pos, side).map_or(colour, |l| l.paint(colour));
             self.push(pos, item, started);
         }
         let _ = moved;
@@ -843,8 +855,13 @@ impl<S: Stack> Net<S> {
             .filter(|(_, pipe)| pipe.kind != OTHER || !pipe.items.is_empty())
             .map(|(&pos, _)| pos)
             .collect();
-        for pos in positions {
+        let n = positions.len();
+        self.heads.clear();
+        for i in 0..n {
+            let pos = positions[(i+self.cursor)%n];
             self.tick_pipe(pos, now, sink, started);
+        }
+        if self.heads.len() == 32 { self.cursor = (self.cursor+32)%n;
         }
     }
 
@@ -855,6 +872,14 @@ impl<S: Stack> Net<S> {
         let Some(pipe) = self.pipes.get(&pos) else { return };
         let kind = pipe.kind;
         let material = &MATERIALS[kind as usize];
+        if kind == STRIPES_ITEM {
+            let dir = stripes::facing(pipe.dir, pipe.mask);
+            let pipe = self.pipes.get_mut(&pos).unwrap();
+            pipe.state_dirty |= pipe.dir != dir;
+            pipe.dir = dir;
+            if dir >= 0 && self.heads.len() < 32 { self.heads.push((pos,dir as u8)); }
+            return;
+        }
         if !matches!(material.router, Router::Plain | Router::Iron | Router::Daizuli | Router::WoodDiamond | Router::Emzuli) || !material.extracts && !matches!(material.router, Router::Iron | Router::Daizuli) {
             return;
         }
@@ -883,6 +908,10 @@ impl<S: Stack> Net<S> {
         }
         let due = match self.pipes.get_mut(&pos) {
             Some(pipe) => {
+                // 未到段末时沿用原向量，不搬动堆叠及其组件。
+                if !pipe.items.iter().any(|item| item.finishes <= now) {
+                    return;
+                }
                 let (due, kept): (Vec<Item<S>>, Vec<Item<S>>) =
                     std::mem::take(&mut pipe.items).into_iter().partition(|item| item.finishes <= now);
                 pipe.items = kept;
@@ -950,6 +979,9 @@ impl<S: Stack> Net<S> {
             }
             _ => {}
         }
+        candidates = lens::exits(candidates, colour, |side| {
+            (sink.lens(pos, side), sink.lens(offset(pos, side), opposite(side)))
+        });
         let (sides, shares): (Vec<u8>, Vec<u32>) = if material.router == Router::Diamond && candidates.count_ones() > 1 {
             let filters = &self.pipes[&pos].filters;
             let same = |filter: &S| filter.same_item(&stack);
@@ -970,6 +1002,15 @@ impl<S: Stack> Net<S> {
             // pipe drops it out of the side it entered by. BCCE checks only that the side is still
             // connected, not the `tried` set (the side it came from is never in that set).
             let bounce = material.router == Router::Iron && mask & (1 << from) != 0;
+            if kind == STRIPES_ITEM && self.pipes[&pos].dir >= 0 {
+                let dir = self.pipes[&pos].dir as u8;
+                if self.work.len() < 32 {
+                    self.work.push((pos,dir,stack));
+                } else {
+                    self.push(pos, Item { stack, uid, to_center: true, side: from, started: now, finishes: now+1, speed, tried, colour }, started);
+                }
+                return;
+            }
             if !bounce {
                 self.spill(sink, pos, opposite(from), stack);
                 return;
@@ -1008,6 +1049,11 @@ impl<S: Stack> Net<S> {
         }
         let finishes = now + half_ticks(speed);
         let next = offset(pos, side);
+        let Some((colour, _)) = lens::crossing(colour, sink.lens(pos, side), sink.lens(next, opposite(side))) else {
+            // 在途时更换了滤镜，退回中心，保留原色并排除被拒面。
+            self.push(pos, Item { stack, uid, to_center: true, side, started: now, finishes, speed, tried: tried | (1 << side), colour }, started);
+            return;
+        };
         if self.has(next) {
             // A fresh start in the next pipe: only the side it comes in by is closed there.
             self.push(next, Item { stack, uid, to_center: true, side: opposite(side), started: now, finishes, speed, tried: 1 << opposite(side), colour }, started);
@@ -1107,6 +1153,32 @@ mod tests {
             }
             Some(taken)
         }
+    }
+
+    #[test]
+    fn stripes_budget_carries_over_without_losing_items() {
+        let mut net = Net::default();
+        let mut chests = Chests::default();
+        assert!(!connects_kinds("stripes_item", "stripes_item"));
+        assert!(connects_kinds("stripes_item", "stone_item"));
+        for x in 0..65 {
+            let at = [x, 20, x*3];
+            net.set_pipe(at, STRIPES_ITEM, 1 << WEST);
+            net.pipes.get_mut(&at).unwrap().items.push(Item::enter(TestStack(x as u16,1), WEST,0.5,0,x as i64));
+        }
+        let mut seen=BTreeSet::new();
+        for (now, count) in [(1,32),(2,32),(3,1)] {
+            net.tick(now, &mut chests, &mut Silent);
+            assert_eq!(net.work.len(), count);
+            assert_eq!(net.heads.len(),32);
+            for (p,s,item) in net.work.drain(..) {
+                assert_eq!(s,EAST);
+                assert_eq!(p[0],item.0 as i32);
+                assert!(seen.insert(p));
+            }
+            assert_eq!(net.items()+seen.len() as u64,65);
+        }
+        assert!(chests.dropped.is_empty());
     }
 
     const DOWN: u8 = 0;

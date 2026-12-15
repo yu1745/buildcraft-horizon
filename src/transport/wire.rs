@@ -73,8 +73,14 @@ impl Message {
         let mut count = 0usize;
         let mut bytes: Vec<u8> = Vec::with_capacity(2 + frame.min(512) * 64);
         bytes.extend_from_slice(&0u32.to_le_bytes());
+        let mut previous = None;
+        let mut nbt = Vec::new();
         for start in starts {
-            let Some(nbt) = stack_bytes(host, &start.item.stack) else { continue };
+            if previous != Some(&start.item.stack) {
+                let Some(encoded) = stack_bytes(host, &start.item.stack) else { continue };
+                nbt = encoded;
+                previous = Some(&start.item.stack);
+            }
             let needed = OVERHEAD + nbt.len();
             if count == frame || (count > 0 && bytes.len() + needed > FRAME) {
                 bytes[..4].copy_from_slice(&(count as u32).to_le_bytes());

@@ -15,12 +15,14 @@ use mod_api::*;
 use crate::energy;
 use crate::inventory::nbt;
 use crate::statement::core::{
-    self, Click, ControlMode, FluidNeed, FluidParam, FluidSlotView, ItemNeed, ItemSlotView, Nbt, StackParam, StmtCtx, World,
+    self, StatementClass, Wrapper, Click, ControlMode, FluidNeed, FluidParam, FluidSlotView, ItemNeed, ItemSlotView, Nbt, StackParam, StmtCtx, World,
 };
 use crate::util::{self, Pos};
 
 /// What a container (a gate, a machine, the debug statement block) gives the statements on it.
 pub trait Container {
+    fn pipe_signals(&self) -> u16 { 0 }
+    fn emit_signals(&mut self, _mask: u16) {}
     fn pos(&self) -> Pos;
     /// The block a statement on this container reaches: its own position unless a debug gate
     /// pretends to stand beside a real one.
@@ -136,6 +138,56 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
+    fn plug_choices(&mut self, class: StatementClass, out: &mut Vec<Wrapper>) {
+        if let Some(name) = self.level.dimension().id(self.host)
+            && let Some(f) = crate::transport::plug::fittings(&name, self.container.pos()) {
+            crate::silicon::plug::devices::choices(&f, class, out);
+            crate::transport::stripes::direction::choices(&f, class, out);
+        }
+    }
+    fn pulsar(&mut self, side: u8, single: bool) {
+        crate::silicon::plug::devices::action(self.level, self.container.pos(), side, single);
+    }
+    fn stripes_direction(&mut self, side: u8) {
+        if let Some(name) = self.level.dimension().id(self.host) {
+            crate::transport::stripes::turn(&name, self.container.pos(), side);
+        }
+    }
+    fn pipe_timer(&mut self, period: i64) -> bool {
+        self.level.game_time(self.host).is_some_and(|t| crate::silicon::plug::devices::logic::timer(t as i64, period))
+    }
+    fn pipe_light(&mut self, side: u8) -> Option<bool> {
+        let p = neighbour(self.container.pos(), side);
+        Some(crate::silicon::plug::devices::logic::bright(
+            self.level.brightness(self.host, LightLayer::Block, p)?,
+            self.level.brightness(self.host, LightLayer::Sky, p)?,
+            self.level.get_sky_darken(self.host)?))
+    }
+    fn pipe_has_item(&mut self, filter: Option<&StackParam>) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        crate::transport::pipe_items(&name, self.container.pos()).is_some_and(|items| {
+            items.iter().any(|(_,item)| filter.is_none_or(|f| f.same_item(&stack_param(self.host, &item.stack))))
+        })
+    }
+    fn pipe_has_fluid(&mut self, filter: Option<&FluidParam>) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        crate::transport::fluid::contains_for_gate(&name, self.container.pos(), filter.map(|f| f.fluid.as_str()))
+    }
+    fn pipe_requests_power(&mut self) -> bool {
+        let Some(name) = self.level.dimension().id(self.host) else { return false };
+        let now = self.level.game_time(self.host).unwrap_or(0);
+        crate::transport::power::gate_state(&name, self.container.pos(), now).is_some_and(|s| s.2)
+    }
+    fn pipe_limit(&mut self, kind: &str, shift: u8) {
+        let Some(name) = self.level.dimension().id(self.host) else { return };
+        let pos = self.container.pos();
+        let now = self.level.game_time(self.host).unwrap_or(0);
+        if crate::transport::power::gate_state(&name, pos, now).is_some_and(|s| s.0 == kind && s.1 != shift) {
+            crate::transport::power::apply_action_limit(self.host, self.level, pos, shift);
+        }
+    }
+    fn pipe_signals(&self) -> u16 { self.container.pipe_signals() }
+    fn emit_signals(&mut self, mask: u16) { self.container.emit_signals(mask) }
     fn container_is_redstone(&self) -> bool {
         self.container.is_redstone()
     }

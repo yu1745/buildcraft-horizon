@@ -3,6 +3,7 @@
 //! The host-free pieces live in [`laser`], [`recipe`] and [`table`]. This module keeps the loaded
 //! machines in per-level tables and turns the game's block entities and capabilities into them.
 
+pub mod gate;
 pub mod laser;
 pub mod json;
 pub mod plug;

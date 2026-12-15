@@ -112,3 +112,5 @@ impl Pluggable for SiliconPlug {
         let _ = self.item.set(registrar.item_key(self.item_id));
     }
 }
+pub mod devices;
+pub mod mounted;

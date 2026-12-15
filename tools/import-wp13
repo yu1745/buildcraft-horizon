@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""WP13 插件。与组装台和堵头共用物品与创造栏。"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from import_resources import recipe, load_json
+
+root = Path(subprocess.check_output(["python3", "-B", "tools/bcce_source.py"], text=True).strip()) / "src/main/resources"
+
+
+def write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def copy(path):
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / dest, dest)
+
+
+for f in ("models/plugs/power_adapter.json", "models/item/plug_power_adaptor.json", "textures/pipes/power_adapter.png"):
+    copy("assets/buildcrafttransport/" + f)
+for file in sorted((root / "assets/buildcraftsilicon/textures/triggers").glob("*.png")):
+    copy(file.relative_to(root))
+key = "buildcrafttransport:plug_power_adaptor"
+title = "item.buildcrafttransport.plug_power_adaptor"
+write("assets/buildcrafttransport/items/plug_power_adaptor.json",
+      {"model": {"type": "minecraft:model", "model": "buildcrafttransport:item/plug_power_adaptor"}})
+write("data/buildcrafttransport/horizon/item/plug_power_adaptor.json",
+      {"template": "minecraft:iron_ingot", "components": {"minecraft:item_name": {"translate": title}}})
+path = Path("data/buildcrafttransport/recipe/plug_power_adaptor.json")
+write(path, recipe(load_json((root / path).read_bytes())))
+write("data/buildcraftsilicon/recipe/special/facade_swap.json", {"type": "buildcraftsilicon:facade_swap"})
+tab = Path("data/buildcrafttransport/horizon/creative_tab/plugs.json")
+data = json.loads(tab.read_text())
+# BCCE 按染料的旧伤害值排列管线，动力适配器紧接堵头。
+wires = ["buildcrafttransport:wire/"+d for d in
+         "black red green brown blue purple cyan light_gray gray pink lime yellow light_blue magenta orange white".split()]
+first = ["buildcrafttransport:plug_blocker", key, *wires]
+data["items"] = first + [i for i in data["items"] if i not in first]
+write(tab, data)
+for code in ["en_us", "zh_cn"]:
+    path = Path(f"assets/buildcraft/lang/{code}.json")
+    table = json.loads(path.read_text())
+    table.setdefault(title, "动力适配器" if code == "zh_cn" else load_json((root / path).read_bytes())[title])
+    for n, suffix in enumerate(["short", "medium", "long"], 1):
+        table.setdefault("gate.trigger.timer." + suffix, table["gate.trigger.timer"].replace("%s", str(n * 5)))
+    write(path, table)
+
+# 只转换物化资源里出现的常量面和四分之一圈旋转。活塞位移在提交时计算。
+def bake(name, elements, textures):
+    for e in elements:
+        for face in e["faces"].values():
+            face["texture"] = face["texture"].strip("'")
+            if "rotation" in face:
+                face["rotation"] *= 90
+    ns, path = name.split(":")
+    write(f"assets/{ns}/models/{path}.json", {"textures": textures, "elements": elements})
+
+def model(path):
+    return load_json((root / ("assets/buildcraft"+path+".json")).read_bytes())
+
+for key in ["lens","filter"]:
+    elements = model("silicon/bcmodels/plugs/lens")["cutout"]
+    if key == "filter":
+        elements.extend(model("silicon/bcmodels/plugs/filter")["cutout"])
+    bake("buildcraftsilicon:plugs/"+key+"_frame", elements,
+         {"main":"buildcraftsilicon:plugs/"+key, "particle":"#main"})
+head=model("transport/bcmodels/pipes/stripes")
+bake("buildcrafttransport:plugs/stripes", head["elements"], {"all":head["textures"]["#all"], "particle":"#all"})
+for e in model("silicon/bcmodels/plugs/pulsar_dynamic")["elements"][:2]:
+    on=e.pop("visible")=="on"
+    e.pop("light",None)
+    e["shade"]=not on
+    e["from"][0], e["to"][0]=0,2
+    key="pulsing_"+str(on).lower()
+    bake("buildcraftsilicon:plugs/"+key, [e], {key:"buildcraftsilicon:plugs/pulsar_dynamic_"+("on" if on else "off"),"particle":"#"+key})
+for code in ["en_us","zh_cn"]:
+    path = Path(f"assets/buildcraft/lang/{code}.json")
+    table = json.loads(path.read_text())
+    for i,side in enumerate(["down","up","north","south","west","east"]):
+        copy("assets/buildcraftcore/textures/triggers/trigger_dir_"+side+".png")
+        table["gate.action.pipe.direction."+side]=table["gate.action.pipe.direction"].replace("%s",side if code=="en_us" else "下上北南西东"[i])
+    write(path,table)
+# 每组四个灯只有一个面可见。保持 BCCE 坐标，运行时由门控与手动位分别着色。
+for group in ["led_auto","led_manual"]:
+    elements=[]
+    for e in model("silicon/bcmodels/plugs/pulsar_dynamic")["elements"][2:]:
+        if e.pop("inline")!=group:
+            continue
+        x,y,z=e["from"]
+        face="down" if y<5 else "up" if y>=11 else "north" if z<5 else "south"
+        e["faces"]={face:{"texture":"#led","uv":[0,0,16,16]}}
+        e["shade"]=False
+        elements.append(e)
+    bake("buildcraftsilicon:plugs/"+group,elements,{"led":"minecraft:block/white_concrete","particle":"#led"})

@@ -1564,3 +1564,10 @@ pub fn snapshot_of(name: &str, pos: Pos) -> Option<wire::Entry> {
     server.known(name)?.pipes.get(&pos).map(|pipe| wire::Entry::of(pos, pipe))
 }
 
+
+/// 门只读当前维度该管七段中的实际存量。
+pub fn contains_for_gate(name: &str, pos: Pos, filter: Option<&str>) -> bool {
+    let mut server = lock();
+    let Some(pipe) = server.known(name).and_then(|t| t.pipes.get(&pos)) else { return false };
+    pipe.has_fluid() && filter.is_none_or(|id| pipe.fluid.as_ref().is_some_and(|f| f.id == normalise(id)))
+}

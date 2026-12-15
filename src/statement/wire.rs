@@ -114,6 +114,12 @@ impl PayloadWork for Work {
     fn run(&self, context: &mut dyn IPayloadContext) -> Result<(), String> {
         let player = context.player().map_err(|error| format!("{error:?}"))?;
         let host = context.server_host().map_err(|error| format!("{error:?}"))?;
+        if self.0.token < 0 {
+            if let Some(data) = nbt(&self.0.data) {
+                crate::silicon::gate::edit(host, player, &self.0, &data);
+            }
+            return Ok(());
+        }
         let Some((level, pos)) = crate::gui::menu::open_for(host, player, self.0.token) else {
             return Ok(());
         };
@@ -148,4 +154,10 @@ pub fn drain(dimension: &str, pos: Pos) -> Vec<(u16, u8, core::Nbt)> {
 pub fn reset() {
     OUTBOX.lock().unwrap().clear();
     INBOX.lock().unwrap().clear();
+}
+
+/// 连接按钮只传控件号，空载荷表示把这一对相邻行的连接翻转一次。
+pub const TOGGLE_LINK: u8 = 4;
+pub fn toggle_link(target: u16) {
+    push(TOGGLE_LINK, target, Vec::new());
 }

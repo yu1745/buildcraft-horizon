@@ -40,10 +40,19 @@ pub fn turns(side: usize) -> [u8; 3] {
 /// The standalone models the parts are drawn with: for `Hooks::standalone_models`. Each
 /// pluggable's models, turned to every face at baking.
 pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
+    transport::client::batch::forms(forms);
+    for side in 0..6 {
+        let model="buildcrafttransport:plugs/stripes";
+        forms.push(StandaloneModelForm::Rotated {id:form_id(model,side),model:model.to_owned(),turns:turns(side),uvlock:false});
+    }
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
-                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: (*model).to_owned(), turns: turns(side), uvlock: false });
+                let (asset, rotation) = match definition.oriented_model(model, side) {
+                    Some(asset) => (asset, [0; 3]),
+                    None => ((*model).to_owned(), turns(side)),
+                };
+                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: asset, turns: rotation, uvlock: false });
             }
         }
     }
@@ -52,7 +61,13 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
 /// Every model of [`standalone_models`] is baked: their handles are kept until the next load.
 /// `Hooks::model_baking_completed`.
 pub fn baked(host: &mut dyn ClientHost) {
+    transport::client::batch::baked(host);
     let mut models = HashMap::new();
+    for side in 0..6 {
+        let id=form_id("buildcrafttransport:plugs/stripes",side);
+        let resolved=Identifier::parse(&id).ok().and_then(|id|host.render_assets().model(&id).ok());
+        models.insert(id,resolved);
+    }
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
@@ -149,25 +164,35 @@ impl From<Fittings> for Around {
 
 /// Draws the parts of the pipe at `pos` into its block entity. A pipe that holds none draws
 /// nothing; what is drawn is kept by the caller.
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) {
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) -> bool {
+    transport::client::invalidate(pos);
     // Asked of every frame while items travel in the pipe: the saved tag is read once, and
     // `received` takes its place when the server sends another.
     let held = CLIENT.try_lock().ok().map(|mut client| {
         let held = client.entry(pos).or_insert_with(|| plug::read(nbt));
         (!held.is_empty()).then(|| held.clone())
     });
-    let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return };
-    fittings.joined = joined_of(host, state);
-    fittings.kind = kind_of(host, state);
+    let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return false };
+    let animated = fittings.plugs.iter().flatten().any(|p| p.def.id()=="buildcraftsilicon:pulsar" && p.def.needs_tick(&p.data));
+    if animated && !fittings.any_wire() && fittings.plugs.iter().flatten().count() == 1
+        && let Some((side, plug)) = fittings.plugs.iter().enumerate().find_map(|(i, p)| Some((i, p.as_ref()?)))
+        && let Some(slot) = crate::silicon::plug::devices::slot(&plug.data)
+        && transport::behaviour::client_state(pos).is_some_and(|s| s.kind == transport::sim::WOOD_ITEM)
+        && let Some(model) = MODELS.lock().ok().and_then(|m| m.as_ref()?.get(&form_id(plug.def.models()[2],side)).copied().flatten())
+    {
+        transport::client::batch::begin(pos, side, slot, model, draw.light());
+    }
     for (side, plug) in fittings.plugs.iter().enumerate() {
         if let Some(plug) = plug {
-            plug.def.draw(draw, host, side, &plug.data);
+            plug.def.draw_at(draw, host, pos, side, &plug.data);
         }
     }
     if !fittings.any_wire() {
-        return;
+        return animated;
     }
-    let Some(level) = host.local_player().and_then(|player| player.level(host)) else { return };
+    fittings.joined = joined_of(host, state);
+    fittings.kind = kind_of(host, state);
+    let Some(level) = host.local_player().and_then(|player| player.level(host)) else { return animated };
     let snapshot = client_snapshot(host, level, pos, fittings);
     let light = draw.light();
     let segments = snapshot.betweens();
@@ -194,6 +219,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
             draw.set_light(light);
         }
     }
+    animated
 }
 
 /// One wire box as BCCE's `PipeWireRenderer` draws it: a corner is a cube whose six faces show the
@@ -282,4 +308,41 @@ pub fn outline(host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>)
         }
     }
     let _ = event.draw.lines(&lines);
+}
+
+pub fn gate_data(pos: Pos, side: usize, variant: u8) -> Option<std::sync::Arc<Compound>> {
+    let table = CLIENT.try_lock().ok()?;
+    let gate = table.get(&pos)?.plugs.get(side)?.as_ref()?;
+    crate::silicon::gate::matches_variant(gate.def.id(), &gate.data, variant).then(|| gate.data.clone())
+}
+
+pub fn gate_at(pos: Pos, side: usize) -> bool {
+    CLIENT.try_lock().is_ok_and(|table| table.get(&pos).and_then(|f| f.plugs.get(side))
+        .and_then(Option::as_ref).is_some_and(|p| crate::silicon::gate::GATES.iter().any(|g| p.def.id() == g.id)))
+}
+
+/// 让客户端和服务端对插件物品与脉冲器开关使用同一次点击。
+pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
+    let c = *event.click;
+    if c.stack.is_some() && h.player(c.player).and_then(|p| p.is_secondary_use_active(h)) == Some(true) {
+        return false;
+    }
+    let Some(level) = h.level(c.dimension.key().id()) else { return false };
+    if level.block(h, c.pos) != Some(crate::transport::block_key()) { return false; }
+    if !c.stack.is_some_and(|s| super::pluggable_of(s.item()).is_some()) {
+        let Some((pos, geom::Target::Plug(side), _)) = aimed(h) else { return false };
+        if pos != c.pos || !CLIENT.try_lock().is_ok_and(|table| table.get(&pos)
+            .and_then(|f| f.plugs.get(side)).and_then(Option::as_ref)
+            .is_some_and(|p| p.def.id() == "buildcraftsilicon:pulsar")) { return false; }
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::False;
+    *event.cancellation_result = InteractionResult::Success;
+    true
+}
+
+pub fn tinted(draw:&mut dyn BlockEntityDrawContext,model:&str,side:usize,tint:u32) {
+    if let Some(key) = MODELS.try_lock().ok().and_then(|m| m.as_ref()?.get(&form_id(model,side)).copied().flatten()) {
+        let _ = draw.model(key, tint);
+    }
 }
