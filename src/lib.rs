@@ -273,10 +273,15 @@ impl Hooks for BuildCraft {
 
     /// The server's data tables were built (first open or `/reload`): the engine fuel list is
     /// read again from the item registry and its data-pack components.
+    fn add_server_reload_listeners(&self, _: &dyn Host, e: &mut AddServerReloadListenersEvent<'_>) {
+        factory::machine_recipe::register(e);
+    }
+
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
         if matches!(&host, HostSide::Server(_)) {
             factory::recipes_reloaded();
+            factory::workbench::reload();
         }
         energy::tags_updated(host, event);
     }

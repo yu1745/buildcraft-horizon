@@ -89,6 +89,10 @@ silicon() {
 }
 
 # The distiller and heat exchanger rules (wp17).
+wp16() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp16.rs" -o "$out/wp16-tests"
+    "$out/wp16-tests"
+}
 wp17() {
     rustc "$rustc" --edition 2024 --test "$root/tests/wp17.rs" -o "$out/wp17-tests"
     "$out/wp17-tests"
@@ -118,7 +122,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp17) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp17|wp16) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -144,4 +148,5 @@ else
     builders
     bake
     wp17
+    wp16
 fi

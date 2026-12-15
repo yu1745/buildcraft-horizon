@@ -168,3 +168,4 @@ pub fn client_level() {
 }
 
 pub mod workbench;
+pub mod machine_recipe;
