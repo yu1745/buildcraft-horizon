@@ -22,8 +22,20 @@ impl BlockPart for Block {
         ))
     }
 }
+/// `TileMiningWell.canBreak`: a fluid other than standalone water is broken like a block when its
+/// viscosity is at most 1000 (BC's light fuels, another mod's default); thicker ones end the shaft.
+fn thin(fluid: &str) -> bool {
+    let viscosity = crate::fluid::table::by_id(fluid)
+        .map(|f| f.viscosity())
+        .unwrap_or(if fluid == "minecraft:lava" { 6000 } else { 1000 });
+    viscosity <= 1000
+}
 fn layer(h: &dyn ServerHost, l: LevelRef, q: Pos) -> Layer {
     let c = cell(h, l, q);
+    let c = match c {
+        Cell::Flow(f) | Cell::Source(f) if f != super::logic::WATER && thin(f) => Cell::Soft,
+        c => c,
+    };
     if !matches!(c, Cell::Solid | Cell::Soft) {
         return classify(c, 0., false);
     }
