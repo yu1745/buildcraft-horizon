@@ -156,6 +156,8 @@ def series(g,c,large=False):
     g.wait(20)
     grid(g,c,size,mask(size,0))
     c.that('未选图案时库存不变',sum(s['count'] for s in g.slots(AT) if s)==total)
+    previous=set()
+    spent=0
     for k in range(1,5 if large else 11):
         menu(g)
         click(g,28,48)
@@ -172,9 +174,13 @@ def series(g,c,large=False):
         placed=sum(want(p)!='minecraft:air' for p in itertools.product(*map(range,size)))
         stock=sum(s['count'] for s in g.slots(AT) if s and s['item']=='minecraft:oak_planks')
         c.that(f'图案 {k} 材料守恒，拆除回收',placed+stock==total,(placed,stock))
-        if k==1:
-            cells=itertools.product(*(range(v,v+n) for v,n in zip(LOW,size)))
-            c.that('逐格距离能耗',number(g,'EnergySpent')==base.expected_place_spend(AT,cells),read(g,'EnergySpent'))
+        occupied={tuple(a+b for a,b in zip(LOW,p)) for p in itertools.product(*map(range,size))
+                  if want(p)!='minecraft:air'}
+        # 木板硬度 2，拆除目标 32×(2+1) MJ，进度倍率 2。
+        spent+=base.expected_place_spend(AT,occupied-previous)+48_000_000*len(previous-occupied)
+        actual=number(g,'EnergySpent')
+        c.that(f'图案 {k} 逐格距离与拆除硬度能耗',actual==spent,(actual,spent))
+        previous=occupied
     g.set(*SIGNAL,'minecraft:air')
     g.wait(20)
     amount=number(g,'EnergyReceived')
