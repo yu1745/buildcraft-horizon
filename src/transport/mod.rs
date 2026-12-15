@@ -76,6 +76,8 @@ const WAKES_A_TICK: usize = 64;
 struct Level {
     name: String,
     net: Net<ItemStack>,
+    // 上次调度结束时，无在途物品、持续行为或待转向管道。
+    quiescent: bool,
     /// Something moved since the last save.
     dirty: bool,
     /// Ticks since the last save.
@@ -107,6 +109,7 @@ impl Level {
         Self {
             name: name.to_owned(),
             net: Net::default(),
+            quiescent: false,
             dirty: false,
             idle: 0,
             wakes: 0,
@@ -328,6 +331,7 @@ pub fn recheck(name: &str, pos: Pos) {
 pub fn set_behaviour(name: &str, pos: Pos, state: &behaviour::State) {
     let _ = with_known(name, |_, level| {
         if let Some(pipe) = level.net.pipes.get_mut(&pos) {
+            level.quiescent = false;
             behaviour::to_pipe(state, pipe);
             pipe.state_dirty = false;
         }
@@ -628,10 +632,10 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     plug::tick(host, level, name);
-    let power_only = with_known(name, |server, state| {
+    let sleeping = with_known(name, |server, state| {
         if !server.gone.is_empty() || !server.sync.is_empty() || state.dirty
             || !state.wake_pending.is_empty() || !state.state_pending.is_empty() || !state.reconnect.is_empty()
-            || !state.net.pipes.values().all(|pipe| pipe.kind == sim::OTHER && pipe.items.is_empty() && !pipe.state_dirty)
+            || !state.quiescent
         {
             return false;
         }
@@ -639,7 +643,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         state.idle = state.idle.saturating_add(1);
         true
     }).unwrap_or(false);
-    if power_only {
+    if sleeping {
         fluid::tick(host, level, name);
         power::tick(host, level, name);
         return;
@@ -695,6 +699,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
+        state.quiescent = state.net.pipes.values().all(|pipe| pipe.items.is_empty()
+            && !matches!(pipe.kind, sim::STRIPES_ITEM | sim::OBSIDIAN_ITEM | sim::EMZULI_ITEM));
         for pos in state.net.pipes.iter_mut().filter_map(|(pos, pipe)| {
             if pipe.state_dirty {
                 pipe.state_dirty = false;
@@ -779,6 +785,7 @@ pub fn powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro: i64,
         let empty = state.net.pipe(pos).is_none_or(|pipe| pipe.items.is_empty());
         let left = state.net.powered(pos, now, micro, execute, &mut world::World { host, level }, &mut starts);
         state.dirty |= execute;
+        state.quiescent &= !execute;
         Spent { micro: micro.saturating_sub(left).max(0), woke: execute && empty && !starts.is_empty() }
     });
     match spent {
@@ -930,6 +937,7 @@ pub fn loaded(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
         let _ = entity.replace_data(host, nbt);
     }
     let _ = with_level(host, &name, |_, _, pipe| {
+        pipe.quiescent = false;
         pipe.net.set_pipe(pos, kind, mask);
         if kind == sim::OBSIDIAN_ITEM {
             pipe.waiting.insert(pos, now + 20);
@@ -951,6 +959,7 @@ pub fn block_changed(name: &str, pos: Pos, pipe: Option<(u8, u8)>) {
     fluid::block_changed(name, pos, pipe.map(|(kind, _)| kind));
     let _ = with_known(name, |server, level| match pipe {
         Some((kind, mask)) => {
+            level.quiescent = false;
             level.net.set_pipe(pos, kind, mask);
             level.reconnect.insert(pos);
         }
@@ -1042,6 +1051,7 @@ pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, st
         match state.net.pipes.get_mut(&pos) {
             Some(pipe) => {
                 pipe.items.push(enter(level, pos, stack, side, speed, now, uid));
+                state.quiescent = false;
                 state.net.next_uid = uid + 1;
                 wake(host, level, state, pos);
                 state.dirty = true;
@@ -1075,6 +1085,7 @@ pub fn inject_item(
         let count = stack.count();
         let uid = level_state.net.next_uid;
         pipe.items.push(enter(level, pos, stack, from % 6, 0.08, now, uid));
+        level_state.quiescent = false;
         level_state.net.next_uid = uid + 1;
         level_state.dirty = true;
         wake(host, level, level_state, pos);

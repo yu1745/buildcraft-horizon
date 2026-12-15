@@ -1151,6 +1151,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn stripes_budget_carries_over_without_losing_items() {
+        let mut net = Net::default();
+        let mut chests = Chests::default();
+        assert!(!connects_kinds("stripes_item", "stripes_item"));
+        assert!(connects_kinds("stripes_item", "stone_item"));
+        for x in 0..65 {
+            let at = [x, 20, x*3];
+            net.set_pipe(at, STRIPES_ITEM, 1 << WEST);
+            net.pipes.get_mut(&at).unwrap().items.push(Item::enter(TestStack(x as u16,1), WEST,0.5,0,x as i64));
+        }
+        let mut seen=BTreeSet::new();
+        for (now, count) in [(1,32),(2,32),(3,1)] {
+            net.tick(now, &mut chests, &mut Silent);
+            assert_eq!(net.work.len(), count);
+            assert_eq!(net.heads.len(),32);
+            for (p,s,item) in net.work.drain(..) {
+                assert_eq!(s,EAST);
+                assert_eq!(p[0],item.0 as i32);
+                assert!(seen.insert(p));
+            }
+            assert_eq!(net.items()+seen.len() as u64,65);
+        }
+        assert!(chests.dropped.is_empty());
+    }
+
     const DOWN: u8 = 0;
     const UP: u8 = 1;
     const NORTH: u8 = 2;
