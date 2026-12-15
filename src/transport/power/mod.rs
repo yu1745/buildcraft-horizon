@@ -1373,6 +1373,9 @@ pub fn claim_wrench(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) ->
     let HostSide::Client(host) = host else { return false };
     let click = *event.click;
     let Some(stack) = click.stack else { return false };
+    if host.player(click.player).and_then(|player| player.is_secondary_use_active(&*host)) == Some(true) {
+        return false;
+    }
     if !crate::core::wrench::is_wrench(&*host, stack) {
         return false;
     }

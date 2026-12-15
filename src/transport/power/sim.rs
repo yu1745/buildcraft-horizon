@@ -129,6 +129,7 @@ pub const PARAMS: [Params; 18] = [
 ];
 
 pub fn params_named(name: &str) -> Option<&'static Params> {
+    let name = canonical_kind(name);
     PARAMS.iter().find(|params| params.name == name)
 }
 
@@ -150,7 +151,7 @@ pub fn canonical_kind(name: &str) -> &str {
 }
 
 pub fn connects_kinds(a: &str, b: &str) -> bool {
-    let (Some(a), Some(b)) = (params_named(canonical_kind(a)), params_named(canonical_kind(b))) else {
+    let (Some(a), Some(b)) = (params_named(a), params_named(b)) else {
         return false;
     };
     a.medium == b.medium && connects(a.family, b.family)
@@ -1421,6 +1422,10 @@ mod tests {
         assert_eq!(canonical_kind("iron_rf"), "iron_fe");
         assert_eq!(canonical_kind("diamond_wood_rf"), "diamond_wood_fe");
         assert_eq!(canonical_kind("gold_fe"), "gold_fe");
+        for params in PARAMS.iter().filter(|params| params.medium == Medium::Fe) {
+            let alias = params.name.replace("_fe", "_rf");
+            assert_eq!(params_named(&alias).unwrap().name, params.name);
+        }
         assert!(connects_kinds("iron_rf", "gold_fe"));
     }
 

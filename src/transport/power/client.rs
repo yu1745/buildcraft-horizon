@@ -173,4 +173,3 @@ pub fn details_of(pos: Pos) -> Option<([i32; 6], [i8; 6], [f64; 6], [f64; 3])> {
     let known = client.pipes.get(&pos)?;
     Some((known.display, known.flow, known.offset, known.centre))
 }
-

@@ -249,4 +249,3 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     }
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(pos, (key, quads));
 }
-

@@ -232,7 +232,7 @@ pub fn block_key() -> BlockKey {
 pub fn kind_of_state(host: &dyn Host, state: BlockState) -> &'static str {
     let states = host.block_states();
     let kind = state.property(&states, "kind").ok().flatten().unwrap_or_default();
-    KINDS.iter().find(|known| **known == kind).unwrap_or(&"structure")
+    kind_named(kind)
 }
 
 /// The pipe `state`'s kind as the simulation numbers its materials.
@@ -266,6 +266,7 @@ pub fn is_wooden_item_pipe(host: &dyn ServerHost, level: LevelRef, pos: Pos) -> 
 
 /// The kind named by the `kind` value `kind`, unknown ones being the structure pipe's.
 pub fn kind_named(kind: &str) -> &'static str {
+    let kind = power::sim::canonical_kind(kind);
     KINDS.iter().find(|known| **known == kind).unwrap_or(&"structure")
 }
 
