@@ -19,6 +19,15 @@ LAMP = (1, TOP, 0)
 
 
 class Game(pipes.Game):
+    def raw(self,*words,timeout=90):
+        with open(E/"client.log","rb") as stream:
+            stream.seek(getattr(self,"offset",0))
+            chunk=stream.read()
+            self.offset=stream.tell()
+        if b"stopped its group" in chunk:
+            raise RuntimeError("stopped its group")
+        return super().raw(*words,timeout=timeout)
+
     def start(self):
         opts = self.dir / "options.txt"
         lines = opts.read_text().splitlines() if opts.exists() else []
@@ -310,7 +319,112 @@ def perf(g,c):
         c.that(title,statistics.median(values)<=limit,{"窗口":values,"中位数":statistics.median(values),"门槛":limit})
 
 
-PARTS={"basic":basic,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
+def copier(g,c):
+    g.new_world("gate-copy")
+    tool="buildcraftsilicon:gate_copier"
+    g.raw("give",tool,1)
+    positions=[P,(3,TOP,1),(-2,TOP,3),(1,TOP,5)]
+    kinds=["/iron_and_no_modifier","/iron_and_no_modifier","/gold_or_diamond",""]
+    for pos,suffix in zip(positions,kinds):
+        g.raw("setblock",*pos,STONE_PIPE)
+        g.bc("plug",*pos,"south",ID+suffix)
+    g.bc("gate",*P,"south","1/buildcraftcore:trigger.true=-;buildcraftcore:trigger.true=buildcraft:redstone.output")
+    g.bc("gate",*positions[-1],"south","0/buildcraft:redstone.input.active=-")
+    g.mode("survival")
+    g.raw("select",tool)
+    def use(pos):
+        g.stand(pos[0]+0.5,TOP,pos[2]+2.5)
+        g.look_at(face_point(pos,"south",0.375))
+        g.wait(2)
+        hit=g.raw("state")["looking_at"]["block"]
+        c.that("复制器准星命中门 "+str(pos),hit["pos"]==list(pos) and hit["face"]=="south",hit)
+        g.click()
+        g.wait(4)
+        return g.bc("gate",*pos,"south")
+    source=use(P)
+    for pos in positions[1:3]:
+        result=use(pos)
+        c.that("同类复制" if pos==positions[1] else "容量足够跨材料复制",
+               "links=1 lit=1" in result and "t0=buildcraftcore:trigger.true" in result
+               and "a1=buildcraft:redstone.output" in result
+               and (source==result if pos==positions[1] else "gold_or_diamond" in result),result)
+    before=g.bc("gate",*positions[-1],"south")
+    after=use(positions[-1])
+    c.that("容量不足整份拒绝",before==after and "t0=buildcraft:redstone.input.active" in after,after)
+    g.shot("copier.png")
+
+
+def persist(g,c):
+    world=g.new_world("gate-persist")
+    g.raw("setblock",*P,STONE_PIPE)
+    g.raw("setblock",*LAMP,"minecraft:redstone_lamp")
+    g.bc("plug",*P,"south",ID+"/iron_and_no_modifier")
+    g.bc("gate",*P,"south","1/buildcraftcore:trigger.true=-;buildcraftcore:trigger.true=buildcraft:redstone.output")
+    g.wait(12)
+    before=g.bc("gate",*P,"south")
+    def check(label):
+        detail=g.bc("gate",*P,"south")
+        c.that(label,detail==before and "links=1 lit=1" in detail and "a1=buildcraft:redstone.output" in detail
+               and g.parts(P)["signal"]==[15]*6 and "lit=true" in g.block(*LAMP),detail)
+    check("存盘前分组、输出、灯")
+    g.raw("tp",2000.5,TOP,2000.5)
+    g.wait(30)
+    gone=g.bc("gate",*P,"south")
+    c.that("走远后插件索引确实卸载","没有管道" in gone,gone)
+    g.stand(0.5,TOP,4.5)
+    g.wait(20)
+    check("真卸载回来")
+    g.title()
+    pid=g.process.pid
+    g.quit()
+    g.stop()
+    g.start()
+    g.open_world(world)
+    c.that("新进程加载相同存档",pid!=g.process.pid,{"旧":pid,"新":g.process.pid})
+    check("重进存档")
+    nether="execute in minecraft:the_nether run "
+    g.command(nether+"forceload add 0 0 15 15")
+    g.wait(30)
+    g.command(nether+f"setblock 0 {TOP} 0 {STONE_PIPE}")
+    g.wait(12)
+    g.command(nether+f"bc plug 0 {TOP} 0 south {ID}")
+    g.command(nether+f"bc gate 0 {TOP} 0 south 0/buildcraft:redstone.input.active=buildcraft:redstone.output")
+    g.wait(8)
+    line=g.command(nether+f"bc gate 0 {TOP} 0 south")[-1]
+    c.that("下界同坐标不同配置无输出","clay_brick_and_no_modifier links=0 lit=0" in line
+           and "t0=buildcraft:redstone.input.active" in line,line)
+    check("主世界同坐标保持输出")
+
+
+def faces(g,c):
+    g.new_world("six-gates")
+    pos=(0,TOP+2,0)
+    g.raw("setblock",*pos,STONE_PIPE)
+    g.raw("give",ITEM,6)
+    g.mode("survival")
+    g.raw("select",ITEM)
+    expected={}
+    for i,(side,x,y,z) in enumerate([("down",0.5,0,0.5),("north",0.5,1,-2.5),
+             ("east",3.5,1,0.5),("south",0.5,1,3.5),("west",-2.5,1,0.5),("up",0.5,3,2.5)]):
+        if y:
+            g.raw("setblock",int(x//1),TOP+y-1,int(z//1),"minecraft:stone")
+        g.stand(x,TOP+y,z)
+        g.look_at(face_point(pos,side))
+        g.click()
+        g.wait(4)
+        expected[side]=ID
+        actual=g.parts(pos)["plugs"]
+        c.that("六面共存 "+side,actual==expected,actual)
+        t=["buildcraftcore:trigger.true","buildcraft:redstone.input.active"][i%2]
+        g.bc("gate",*pos,side,"0/"+t+"=buildcraft:redstone.output")
+    g.wait(6)
+    for i,side in enumerate(expected):
+        line=g.bc("gate",*pos,side)
+        c.that("逐面独立 "+side,"lit="+str(1-i%2) in line and "a0=buildcraft:redstone.output" in line,line)
+    g.shot("six-gates.png")
+
+
+PARTS={"basic":basic,"copier":copier,"persist":persist,"faces":faces,"panels":panels,"circuit":circuit,"targets":targets,"perf":perf}
 
 def main():
     parser=argparse.ArgumentParser()
