@@ -142,10 +142,16 @@ impl World for ServerWorld<'_> {
         if let Some(name) = self.level.dimension().id(self.host)
             && let Some(f) = crate::transport::plug::fittings(&name, self.container.pos()) {
             crate::silicon::plug::devices::choices(&f, class, out);
+            crate::transport::stripes::direction::choices(&f, class, out);
         }
     }
     fn pulsar(&mut self, side: u8, single: bool) {
         crate::silicon::plug::devices::action(self.level, self.container.pos(), side, single);
+    }
+    fn stripes_direction(&mut self, side: u8) {
+        if let Some(name) = self.level.dimension().id(self.host) {
+            crate::transport::stripes::turn(&name, self.container.pos(), side);
+        }
     }
     fn pipe_timer(&mut self, period: i64) -> bool {
         self.level.game_time(self.host).is_some_and(|t| crate::silicon::plug::devices::logic::timer(t as i64, period))

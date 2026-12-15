@@ -20,7 +20,7 @@ pub mod menu;
 pub mod plug;
 pub mod power;
 pub mod sim;
-mod stripes;
+pub mod stripes;
 mod wire;
 pub mod world;
 
@@ -1334,6 +1334,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     filtered::register(r)?;
     menu::register(r)?;
     plug::register(r);
+    stripes::direction::register();
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {
         plug::mj_handler(at)
             .or_else(|| { if plug::blocks_mj(at) { None } else {

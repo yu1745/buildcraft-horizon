@@ -1,5 +1,21 @@
 //! 管网解锁后执行条纹管的世界操作。未消耗的载荷走原来的掉出路径。
+pub mod direction;
 use super::*;
+pub fn turn(name: &str, p: Pos, s: u8) {
+    if s >= 6 || plug::blocking(name, p) & (1 << s) != 0 {
+        return;
+    }
+    let _ = with_known(name, |_, v| {
+        if let Some(pipe) = v.net.pipes.get_mut(&p)
+            && pipe.kind == sim::STRIPES_ITEM
+            && pipe.mask & (1 << s) == 0
+            && pipe.dir != s as i8
+        {
+            pipe.dir = s as i8;
+            pipe.state_dirty = true;
+        }
+    });
+}
 use crate::util::{long, put, text};
 use sim::{
     offset, opposite,
@@ -175,9 +191,6 @@ fn mine(h: &mut dyn ServerHost, l: LevelRef, p: Pos, s: u8) -> Option<()> {
     let mut d = be.data(h)?;
     let battery = long(&d, "battery");
     let progress = long(&d, "progress");
-    if battery <= 0 && progress <= 0 {
-        return None;
-    }
     for e in entities(h, l, q) {
         if h.minecart(e).is_some() && e.kind(h)?.id(h) == "minecraft:minecart" {
             let cart = item(h, "minecraft:minecart")?;
@@ -187,10 +200,17 @@ fn mine(h: &mut dyn ServerHost, l: LevelRef, p: Pos, s: u8) -> Option<()> {
             }
         }
     }
+    if battery <= 0 && progress <= 0 {
+        return None;
+    }
     let state = l.block_state(h, q)?;
-    let key = format!("{s}/{}", h.block_state_string(state)?);
+    let key = format!("{q:?}/{}", h.block_state_string(state)?);
     let hard = h.block_states().destroy_speed(state)?;
-    let cost = if hard < 0. || state.block().id(h).ends_with("air") {
+    let cost = if hard < 0.
+        || matches!(
+            state.block().id(h).as_str(),
+            "minecraft:air" | "minecraft:void_air" | "minecraft:cave_air"
+        ) {
         0
     } else {
         (32_000_000.0 * (hard as f64 + 1.)) as i64

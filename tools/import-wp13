@@ -78,3 +78,10 @@ for e in model("silicon/bcmodels/plugs/pulsar_dynamic")["elements"][:2]:
     e["from"][0], e["to"][0]=0,2
     key="pulsing_"+str(on).lower()
     bake("buildcraftsilicon:plugs/"+key, [e], {key:"buildcraftsilicon:plugs/pulsar_dynamic_"+("on" if on else "off"),"particle":"#"+key})
+for code in ["en_us","zh_cn"]:
+    path = Path(f"assets/buildcraft/lang/{code}.json")
+    table = json.loads(path.read_text())
+    for i,side in enumerate(["down","up","north","south","west","east"]):
+        copy("assets/buildcraftcore/textures/triggers/trigger_dir_"+side+".png")
+        table["gate.action.pipe.direction."+side]=table["gate.action.pipe.direction"].replace("%s",side if code=="en_us" else "下上北南西东"[i])
+    write(path,table)

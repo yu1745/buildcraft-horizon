@@ -427,6 +427,7 @@ pub struct FluidSlotView {
 pub trait World {
     fn plug_choices(&mut self, _class: StatementClass, _out: &mut Vec<Wrapper>) {}
     fn pulsar(&mut self, _side: u8, _single: bool) {}
+    fn stripes_direction(&mut self, _side: u8) {}
     fn pipe_timer(&mut self, _period: i64) -> bool { false }
     fn pipe_light(&mut self, _side: u8) -> Option<bool> { None }
     fn pipe_has_item(&mut self, _filter: Option<&StackParam>) -> bool { false }
