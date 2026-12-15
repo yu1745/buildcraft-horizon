@@ -1474,6 +1474,7 @@ def unload(game, checks):
 
 def crosschunk(game, checks):
     """A blueprint that crosses into an unloaded chunk waits for that chunk to load."""
+    distances = game.raw("options-get", "renderDistance", "simulationDistance")["options"]
     try:
         game.new_world("crosschunk")
         # A command's block access follows the view distance. Keep the whole 128-cell source
@@ -1554,8 +1555,10 @@ def crosschunk(game, checks):
                     and left.get(BLUEPRINT, 0) == 1,
                     f"state={final} counts={final_counts} left={left}")
     finally:
-        game.raw("options-set", "renderDistance", 12, timeout=20)
-        game.raw("options-set", "simulationDistance", 10, timeout=20)
+        for key, option in distances.items():
+            game.raw("options-set", key, option["value"], timeout=20)
+        restored = game.raw("options-get", *distances)["options"]
+        checks.that("crosschunk: 恢复实机启动时的视距和模拟距离", restored == distances, restored)
 
 
 def block_id_of(state):
