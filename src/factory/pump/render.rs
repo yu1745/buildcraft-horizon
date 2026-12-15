@@ -42,10 +42,19 @@ fn tube(draw: &mut dyn BlockEntityDrawContext, length: f32, tex: &str) {
         y = next;
     }
 }
-pub(super) fn submit(e: &mut BlockEntitySubmitEvent<'_>) {
+pub(super) fn submit(h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
     let n = &e.entity.nbt;
     let want = crate::util::int(n, "Len").clamp(0, 4096) as f32;
-    lamps(e, None, want > 0.);
+    let well = e.state.block() == KEYS.get().unwrap()[3];
+    let facing = well.then(|| {
+        e.state
+            .property(&h.block_states(), "facing")
+            .ok()
+            .flatten()
+            .and_then(crate::util::direction)
+            .unwrap_or(2)
+    });
+    lamps(e, facing, want > 0.);
     let t = {
         let mut tubes = TUBES.lock().unwrap();
         let t = tubes.entry(e.pos).or_default();
@@ -53,7 +62,15 @@ pub(super) fn submit(e: &mut BlockEntitySubmitEvent<'_>) {
         *t
     };
     let length = t.last + (t.now - t.last) * e.draw.partial();
-    tube(e.draw, length, "buildcraftfactory:blocks/pump/tube");
+    tube(
+        e.draw,
+        length,
+        if well {
+            "buildcraftfactory:blocks/mining_well/tube"
+        } else {
+            "buildcraftfactory:blocks/pump/tube"
+        },
+    );
     if t.last == want && t.now == want {
         e.draw.keep();
     }

@@ -20,7 +20,8 @@ pub fn click(side: HostSide<'_>, e: &mut RightClickBlockEvent<'_>) -> Flow {
     let Some(st) = l.block_state(h, c.pos) else {
         return Flow::Continue;
     };
-    if st.block() != KEYS.get().unwrap()[0] {
+    let k = KEYS.get().unwrap();
+    if ![k[0], k[3]].contains(&st.block()) {
         return Flow::Continue;
     }
     let installed = st

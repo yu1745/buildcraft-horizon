@@ -123,7 +123,49 @@ def pump(g,c):
     c.that('拆机收连续管',all(g.block((-2,y,7))==AIR for y in (65,66)))
 
 
-RUN={'smoke':smoke,'pump':pump}
+WELL='buildcraftfactory:mining_well'
+
+
+def well(g,c):
+    g.new_world('wp15-well')
+    p=(4,72,4)
+    t=(5,72,4)
+    g.raw('fill',3,65,3,5,65,5,'minecraft:stone')
+    for y,material in [(63,'bedrock'),(64,'diamond_ore'),(65,'water'),(66,'stone'),(68,'dirt')]:
+        g.set((4,y,4),'minecraft:'+material)
+    g.set(t,'minecraft:chest')
+    g.set(p,WELL)
+    g.wait(38)
+    scene(g,'well',(8,70,0),(4.5,70,4.5))
+    c.that('采矿井断电定位且无进度',miner(g,p)['target']==(4,68,4) and miner(g,p)['progress']==0 and g.block((4,69,4))==TUBE)
+    e=power(g,p,1)
+    g.wait(10)
+    g.set((4,71,5),AIR)
+    g.wait(4)
+    paused=miner(g,p)
+    g.wait(18)
+    resume=miner(g,p)
+    c.that('断电保存部分开挖进度',0<paused['progress']<48_000_000 and paused['progress']==resume['progress'] and resume['operations']==0,(paused,resume))
+    g.set((4,71,5),'minecraft:redstone_block')
+    g.wait(150)
+    g.set((4,71,5),AIR)
+    g.wait(8)
+    s=miner(g,p)
+    c.that('逐层下挖跳过独立水', [r[1:] for r in s['trace']]==[(4,68,4),(4,66,4),(4,64,4)],s)
+    c.that('到达基岩收管停止',s['len']==0 and g.block((4,63,4))=='minecraft:bedrock' and all(g.block((4,y,4))==AIR for y in range(64,72)),s)
+    slots=[(slot['item'],slot['count']) for slot in g.raw('container',*t)['slots'] if slot]
+    c.that('各层掉落按顺序入箱',slots==[('minecraft:dirt',1),('minecraft:cobblestone',1),('minecraft:diamond',1)],slots)
+    c.that('逐格耗能48、80、128 MJ，收支相等',s['paid']==256_000_000 and s['progress']==0 and s['energy']+s['paid']==s['received']==api.engine(g,e)['pushed'],s)
+    g.raw('fill',7,64,5,9,65,7,'minecraft:stone')
+    g.set((8,65,6),'minecraft:lava')
+    g.set((8,68,6),WELL)
+    power(g,(8,68,6),8)
+    g.wait(24)
+    st=miner(g,(8,68,6))
+    c.that('稠液及其下方不挖',st['operations']==0 and st['paid']==0 and g.block((8,65,6)).startswith('minecraft:lava') and g.block((8,64,6))=='minecraft:stone',st)
+
+
+RUN={'smoke':smoke,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')

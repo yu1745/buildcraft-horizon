@@ -76,3 +76,35 @@ fn energy() {
     assert_eq!(ease(0., 7.), 1.);
     assert_eq!(ease(6.999, 7.), 7.);
 }
+#[path = "../src/factory/pump/shaft.rs"]
+mod shaft;
+#[test]
+fn descent() {
+    use shaft::*;
+    let at = [7, 270, 5];
+    for c in [Air, Tube, Source(WATER), Flow(WATER)] {
+        assert!(matches!(classify(c, 0., false), Layer::Skip));
+    }
+    for c in [Solid, Missing, Source(OIL), Flow("minecraft:lava")] {
+        assert!(matches!(classify(c, -1., true), Layer::Stop));
+    }
+    assert!(matches!(classify(Soft, 0.5, true), Layer::Mine(48_000_000)));
+    for y in [13, 14, 230] {
+        assert_eq!(
+            target(at, -64, |p| if p[1] == y {
+                Layer::Mine(1)
+            } else {
+                Layer::Skip
+            }),
+            (y >= 14).then_some([7, y, 5])
+        );
+    }
+    assert_eq!(
+        target(at, -64, |p| match p[1] {
+            200 => Layer::Stop,
+            180 => Layer::Mine(1),
+            _ => Layer::Skip,
+        }),
+        None
+    );
+}

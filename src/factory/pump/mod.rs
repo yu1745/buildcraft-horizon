@@ -1,3 +1,6 @@
+mod shaft;
+mod well;
+use well::WELL;
 mod click;
 pub use click::click;
 pub mod logic;
@@ -18,7 +21,7 @@ const PUMP: &str = "buildcraftfactory:pump";
 const TUBE: &str = "buildcraftfactory:tube";
 const AIR: &str = "minecraft:air";
 
-static KEYS: OnceLock<[BlockKey; 3]> = OnceLock::new();
+static KEYS: OnceLock<[BlockKey; 4]> = OnceLock::new();
 pub(super) static STATE: AttachmentType<State> = AttachmentType {
     namespace: "buildcraftfactory",
     name: "miner_state",
@@ -35,16 +38,16 @@ pub(super) static STATE: AttachmentType<State> = AttachmentType {
         },
     }),
 };
-struct Receiver(Pos);
+struct Receiver(Pos, bool);
 impl MjHandler for Receiver {
     fn amount(&self, h: &mut dyn ServerHost) -> i64 {
         MINERS.read(h, self.0).energy
     }
     fn capacity(&self, _: &mut dyn ServerHost) -> i64 {
-        50_000_000
+        if self.1 { 500_000_000 } else { 50_000_000 }
     }
     fn pulsed(&self) -> bool {
-        true
+        !self.1
     }
     fn insert(&self, h: &mut dyn ServerHost, _: &Transaction, n: i64) -> i64 {
         let mut s = (*MINERS.read(h, self.0)).clone();
@@ -58,22 +61,32 @@ impl MjHandler for Receiver {
 }
 #[derive(Default)]
 struct Job {
+    well: bool,
     graph: Graph,
     started: bool,
     retry: i64,
     visual: Option<(i32, i32)>,
     trace: std::collections::VecDeque<(i64, Pos)>,
 }
+impl Job {
+    fn record(&mut self, t: i64, q: Pos) {
+        if self.trace.len() == 16 {
+            self.trace.pop_front();
+        }
+        self.trace.push_back((t, q));
+    }
+}
 type Jobs = BTreeMap<Pos, Job>;
 static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<Pos>>>> = LazyLock::new(Default::default);
 static JOBS: LazyLock<Mutex<BTreeMap<String, Jobs>>> = LazyLock::new(Default::default);
-fn add(name: &str, p: Pos) {
+fn add(name: &str, p: Pos, well: bool) {
     JOBS.lock()
         .unwrap()
         .entry(name.into())
         .or_default()
         .entry(p)
-        .or_default();
+        .or_default()
+        .well = well;
 }
 struct Entity;
 #[mod_api::horizon_part]
@@ -86,11 +99,13 @@ impl BlockEntityPart for Entity {
             && let Some(name) = e.entity.level(h).and_then(|l| l.dimension().id(h))
         {
             hot::miner_restore(h, e.entity, p);
-            add(&name, p);
+            if let Some(l) = e.entity.level(h) {
+                add(&name, p, l.block(h, p) == Some(KEYS.get().unwrap()[3]));
+            }
         }
     }
-    fn block_entity_submit(&self, _: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
-        render::submit(e);
+    fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        render::submit(h, e);
     }
     fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut n = Compound::new();
@@ -111,7 +126,7 @@ impl BlockEntityPart for Entity {
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let b = r.block_key(PUMP);
-    let _ = KEYS.set([b, r.block_key(TUBE), r.block_key(AIR)]);
+    let _ = KEYS.set([b, r.block_key(TUBE), r.block_key(AIR), r.block_key(WELL)]);
     let mut fluids = vec![
         (r.block_key(WATER), WATER),
         (r.block_key("minecraft:lava"), "minecraft:lava"),
@@ -121,6 +136,14 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         fluids.push((r.block_key(id), id));
     }
     let _ = FLUIDS_BY_BLOCK.set(fluids);
+    let w = r.block_key(WELL);
+    let kw = r.block_entity_type("mining_well").blocks(&[WELL]).build();
+    r.block_entity_part(&kw, Entity)
+        .map_err(|e| format!("{e:?}"))?;
+    r.block_part(w, well::Block);
+    r.block_capability(&crate::energy::MJ, &w, |_, at, _, _| {
+        Some(Box::new(Receiver(at.pos, true)) as Box<dyn MjHandler>)
+    });
     let k = r.block_entity_type("pump").blocks(&[PUMP]).build();
     r.block_entity_part(&k, Entity)
         .map_err(|e| format!("{e:?}"))?;
@@ -131,16 +154,18 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
         MachineSpec::new(vec![TankSpec::new("tank", 16000).io(false, true)]),
     );
     r.block_capability(&crate::energy::MJ, &b, |_, at, _, _| {
-        Some(Box::new(Receiver(at.pos)) as Box<dyn MjHandler>)
+        Some(Box::new(Receiver(at.pos, false)) as Box<dyn MjHandler>)
     });
     Ok(())
 }
 pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
-    let Some(&[b, _, _]) = KEYS.get() else { return };
+    let Some(&[b, _, _, w]) = KEYS.get() else {
+        return;
+    };
     if old.block() == new.block() {
         return;
     }
-    if old.block() == b {
+    if [b, w].contains(&old.block()) {
         hot::miner_removed(name, p);
         CLEANUP
             .lock()
@@ -152,8 +177,8 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
             m.remove(&p);
         }
     }
-    if new.block() == b {
-        add(name, p)
+    if [b, w].contains(&new.block()) {
+        add(name, p, new.block() == w)
     }
 }
 pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
@@ -361,8 +386,15 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
         {
             continue;
         }
-        step(h, l, p, j, &mut s, time);
-        let key = (s.len, (s.energy * 15 / 50_000_000) as i32);
+        if j.well {
+            well::step(h, l, p, j, &mut s, time);
+        } else {
+            step(h, l, p, j, &mut s, time);
+        }
+        let key = (
+            s.len,
+            (s.energy * 15 / if j.well { 500_000_000 } else { 50_000_000 }) as i32,
+        );
         if j.visual != Some(key)
             && (time % 10 == 0 || j.visual.map(|v| v.0) != Some(s.len))
             && let Some(be) = h.block_entity(l, p)
@@ -391,7 +423,10 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, name: &str) {
 }
 pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
     let l = h.level(h.dimension()).ok_or("维度")?;
-    if l.block(h, p) != KEYS.get().map(|k| k[0]) {
+    if !l
+        .block(h, p)
+        .is_some_and(|b| KEYS.get().is_some_and(|k| b == k[0] || b == k[3]))
+    {
         return Err("未找到机器".into());
     }
     let s = MINERS.read(h, p);
