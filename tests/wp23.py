@@ -479,7 +479,73 @@ def perf(g,c):
         c.that(f'{key} 中位数 ≤ {limit} ms',median(vals)<=limit,vals)
 
 
-PARTS={'probe':probe,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+def controls(g,c):
+    size=(5,3,4)
+    g.new_world('wp23-controls')
+    box(g,c,size)
+    place(g,c)
+    select(g,1)
+    g.mode('survival')
+    g.give(base.MODULE)
+    hit=g.aim(AT)
+    g.click()
+    c.that('安装控制模块并扣一件',hit.get('pos')==list(AT) and 'redstone_module=true' in g.block(*AT) and base.inventory_count(g,base.MODULE)==0,hit)
+    base.supply(g,AT,'minecraft:oak_planks',60)
+    engine(g)
+    g.wait(30)
+    c.that('缺信号时有电但不施工',number(g,'battery.stored')>0 and stock(g)==60 and g.aim(AT).get('pos')==list(AT),read(g,''))
+    grid(g,c,size,mask(size,0))
+    g.give('buildcraftcore:wrench')
+    hit=g.aim(AT)
+    g.click()
+    c.that('扳手取回模块',hit.get('pos')==list(AT) and 'redstone_module=false' in g.block(*AT) and base.inventory_count(g,base.MODULE)==1,hit)
+    done(g,c)
+    grid(g,c,size,mask(size,1))
+
+
+def portable(g,c):
+    item='buildcraftbuilders:filler_planner'
+    size=(5,3,4)
+    g.new_world('wp23-portable')
+    box(g,c,size)
+    g.mode('survival')
+    def target():
+        g.look_at(LOW)
+        g.wait(2)
+        probe=g.bc('volume','probe')
+        c.that('确实瞄准最小角', 'slot=Some((7,' in probe,probe)
+    g.give(item)
+    target()
+    g.click()
+    c.that('生存安装消耗规划器',item in g.bc('volume') and base.inventory_count(g,item)==0,g.bc('volume'))
+    g.give(base.CONNECTOR)
+    target()
+    g.click()
+    for _ in range(7):
+        click(g,28,48,139)
+    click(g,62,48,139)
+    base.close_menu(g)
+    g.raw('key','shift','down')
+    g.wait(4)
+    target()
+    g.click()
+    g.raw('key','shift','up')
+    g.wait(3)
+    c.that('潜行取回带参数的规划器',item not in g.bc('volume') and base.inventory_count(g,item)==1,g.command('data get entity @p Inventory'))
+    g.raw('select',item)
+    target()
+    g.click()
+    c.that('重新安装原物品',item in g.bc('volume') and base.inventory_count(g,item)==0,g.bc('volume'))
+    g.mode('creative')
+    place(g,c)
+    c.that('规划器物品保存圆柱和外填参数',number(g,'Pattern')==7 and number(g,'ParamA')==1,read(g,''))
+    base.supply(g,AT,'minecraft:oak_planks',60)
+    engine(g)
+    done(g,c)
+    grid(g,c,size,mask(size,7,1))
+
+
+PARTS={'probe':probe,'controls':controls,'portable':portable,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')
