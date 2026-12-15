@@ -126,3 +126,15 @@ fn units_are_presentation_only() {
         "0.125 / 8 B"
     );
 }
+
+#[test]
+fn world_does_not_override_balance_or_client() {
+    let mut installed = parse("", false);
+    installed.insert(MACHINE, "true".into());
+    let key = "buildcraftcore:debug/loggingProfile";
+    let next = overlay(&installed, &format!("{MACHINE}=false\n{key}=DEBUG\n{AUTO}=false\n"));
+    assert_eq!(next[key], "DEBUG");
+    assert_eq!(next[MACHINE], "true");
+    assert!(!next.contains_key(AUTO));
+    assert_eq!(overlay(&installed, "")[key], "DEFAULT");
+}

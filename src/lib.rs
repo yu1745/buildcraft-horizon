@@ -308,7 +308,14 @@ impl Hooks for BuildCraft {
         robotics::level_unloaded(&event.dimension);
     }
 
-    /// Before the world's last save, so that it holds the items in the pipes.
+    fn register_configs(&self, _: HostSide<'_>, event: &mut RegisterConfigsEvent<'_>) {
+        config::register_world(event);
+    }
+
+    fn config_loading(&self, _: HostSide<'_>, event: &mut ConfigLoadingEvent<'_>) {
+        config::world_loaded(event.config);
+    }
+
     fn server_about_to_start(&self, host: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
         config::start(host);
     }
@@ -325,6 +332,7 @@ impl Hooks for BuildCraft {
         Flow::Continue
     }
 
+    /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         factory::hot::flush(host);
         transport::stopping(host);

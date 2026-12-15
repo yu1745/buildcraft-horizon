@@ -205,3 +205,24 @@ pub fn effective(saved: &Values) -> Values {
     }
     next
 }
+
+/// 只有显式给出的服务端项覆盖安装默认值。BalanceIni 的平衡配置始终跟随安装。
+pub fn overlay(installed: &Values, world: &str) -> Values {
+    let mut next = installed.clone();
+    if world.len() > 512 * 1024 {
+        return next;
+    }
+    for line in world.lines().take(2048) {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim().replace("\\:", ":");
+        if let Some(d) = DEFS
+            .iter()
+            .find(|d| d.key == key && !d.client() && !d.key.starts_with("buildcraft:balance/"))
+        {
+            next.insert(d.key, d.validate(value).unwrap_or_else(|| d.default.into()));
+        }
+    }
+    next
+}

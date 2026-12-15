@@ -468,7 +468,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let answer: Answer = match what {
         "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
-        "configstate" => Ok(crate::config::status()),
+        "configstate" => match argument("index") {
+            Some(index) => integer(Some(index)).and_then(crate::config::setting_at),
+            None => Ok(crate::config::status()),
+        },
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
@@ -1169,6 +1172,7 @@ fn command_answer(host: &mut dyn ServerHost, what: &str, answer: Answer) -> Flow
 pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
         "bc configstate",
+        "bc configstate <index:integer>",
         "bc stats",
         "bc perf <ticks:integer>",
         "bc perf",

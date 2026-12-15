@@ -11,6 +11,7 @@ const MOD: &str = "buildcraft";
 const FILE: &str = "buildcraft/server-defaults.properties";
 thread_local! {
  static RUNNING:RefCell<Arc<Values>>=RefCell::new(Arc::new(defaults()));
+ static WORLD:RefCell<Option<String>>=const{RefCell::new(None)};
  static INITIALIZED:Cell<bool>=const{Cell::new(false)};
 }
 pub fn snapshot() -> Arc<Values> {
@@ -72,6 +73,21 @@ fn write(host: &dyn Host, path: &str, s: &str) -> Result<(), String> {
 fn server_file(host: &dyn Host) -> Values {
     parse(&file(host, FILE).unwrap_or_default(), false)
 }
+const WORLD_FILE: &str = "buildcraft/world.properties";
+pub fn register_world(e: &mut RegisterConfigsEvent<'_>) {
+    e.configs.push(
+        Config::new(MOD, ConfigKind::Server, "# BuildCraft world overrides\n").file(WORLD_FILE),
+    );
+}
+pub fn world_loaded(file: &ConfigFile) {
+    if file.mod_id == MOD && file.file == WORLD_FILE && file.kind == ConfigKind::Server {
+        WORLD.set(Some(file.text.clone()));
+    }
+}
+pub fn setting_at(index: i32) -> Result<String, String> {
+    let d = DEFS.get(index as usize).ok_or("无此配置")?;
+    Ok(format!("{}={}", d.key, snapshot()[d.key]))
+}
 pub fn start(host: &mut dyn ServerHost) {
     let mut next = (*snapshot()).clone();
     let raw = file(host, FILE);
@@ -82,12 +98,35 @@ pub fn start(host: &mut dyn ServerHost) {
     if matches!(raw.as_deref(), Ok("")) {
         let _ = write(host, FILE, &serialize(&saved, false));
     }
+    let saved = overlay(&saved, &WORLD.take().unwrap_or_default());
     next.extend(effective(&saved));
     crate::transport::power::set_loss(
         host,
         next["buildcrafttransport:general/pipes/energyLossEnabled"] == "true",
     );
     publish(next);
+    if get().logging >= 2 {
+        crate::util::log(
+            host,
+            format_args!(
+                "[BCCE/Config] {FILE} 读取 {} 项，机器平衡={} 机器人平衡={}",
+                saved.len(),
+                saved[MACHINE],
+                saved[ROBOT]
+            ),
+        );
+    }
+    if get().logging >= 3 {
+        for d in DEFS
+            .iter()
+            .filter(|d| !d.client() && saved[d.key] != d.default)
+        {
+            crate::util::log(
+                host,
+                format_args!("[BCCE/Config] {} 自定义，生效策略 {:?}", d.key, d.policy),
+            );
+        }
+    }
     if get().logging >= 1 {
         crate::util::log(
             host,

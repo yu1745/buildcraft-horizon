@@ -93,9 +93,9 @@ pub fn world_frame() {
         OPEN.set(Some(Page::Warning));
     }
 }
-fn automatic(host: &dyn ClientHost) -> bool {
+fn automatic() -> bool {
     let v = snapshot();
-    !SHOWN.get() && v[AUTO] == "true" && v[NOTIFY] == "true" && release(host).is_some()
+    !SHOWN.get() && v[AUTO] == "true" && v[NOTIFY] == "true"
 }
 pub fn tick(host: &mut dyn ClientHost) {
     if CLOSE.replace(false) {
@@ -103,11 +103,11 @@ pub fn tick(host: &mut dyn ClientHost) {
         UI.set(None)
     }
     let Some(page) = OPEN.take() else { return };
-    if page == Page::Warning && !automatic(host) {
+    if page == Page::Warning && !automatic() {
         return;
     }
     let info = release(host);
-    if !host.mod_screen_open(MOD) {
+    if (page == Page::Warning && info.is_none()) || !host.mod_screen_open(MOD) {
         return;
     }
     if page == Page::Warning {
@@ -134,6 +134,7 @@ pub fn tick(host: &mut dyn ClientHost) {
         max: [0; 2],
         left: 0.,
         dirty: false,
+        invalid: BTreeSet::new(),
         back: None,
     };
     e.rebuild();
@@ -159,6 +160,7 @@ struct Editor {
     max: [usize; 2],
     left: f32,
     dirty: bool,
+    invalid: BTreeSet<usize>,
     back: Option<Page>,
 }
 fn with_ui(host: &dyn ClientHost, s: &ScreenView<'_>, f: impl FnOnce(&mut Editor)) -> bool {
@@ -201,10 +203,15 @@ impl Editor {
     fn rebuild(&mut self) {
         self.rows.clear();
         self.tree.clear();
+        self.invalid.clear();
         let q = self.query.to_lowercase();
         let mut paths = BTreeSet::new();
         let mut direct = BTreeSet::new();
         for (i, d) in DEFS.iter().enumerate() {
+            if self.draft[d.key] != self.original[d.key] && d.validate(&self.draft[d.key]).is_none()
+            {
+                self.invalid.insert(i);
+            }
             if self.tab == 3 || d.switch().is_some_and(|k| self.draft[k] != "true") {
                 continue;
             }
@@ -320,10 +327,7 @@ impl Editor {
                 _ => {}
             },
             Action::Save => {
-                if DEFS
-                    .iter()
-                    .any(|d| d.validate(&self.draft[d.key]).is_none())
-                {
+                if !self.invalid.is_empty() {
                     self.notice = tr(host, "invalid_number")
                 } else if DEFS.iter().any(|d| {
                     d.policy != Policy::Live
@@ -571,6 +575,14 @@ pub fn draw(host: &dyn ClientHost, d: &mut dyn DrawContext, s: &ScreenView<'_>) 
 impl Editor {
     fn button(&mut self, d: &mut dyn DrawContext, m: [f32; 2], r: Rect, label: &str, a: Action) {
         let _ = d.widget_button(r.array(), &Text::literal(label), true, r.contains(m));
+        // 保留原版控件的悬停、无障碍标签和窄屏滚动。BCCE 字形经光照后为 252/62。
+        let width = d.text_width(label);
+        if width <= r.w - 4. {
+            let x = r.x + (r.w / 2.).floor() - (width / 2.).floor();
+            let y = r.y + ((r.h - 8.) / 2.).floor();
+            d.text(label, [x + 1., y + 1.], 0xff3e3e3e, false);
+            d.text(label, [x, y], 0xfffcfcfc, false);
+        }
         self.hits.push((r, a));
     }
     fn config(
@@ -642,7 +654,7 @@ impl Editor {
         );
         self.hits.push((r, Action::Search));
         if self.query.is_empty() && self.focus != Some(DEFS.len()) {
-            d.text(&tr(host, "search"), [12., 52.], 0xff888888, true)
+            d.text(&tr(host, "search"), [12., 52.], 0xff868686, true)
         } else {
             label(d, &self.query, 12., 52., w - 24., WHITE)
         }
@@ -794,7 +806,7 @@ impl Editor {
                 .translate(&format!("{lang}.description"))
                 .unwrap_or_else(|| def.key.into());
             d.fill(r.array(), 0x702f302e);
-            let color = if def.validate(val).is_none() {
+            let color = if self.invalid.contains(&i) {
                 0xffff7777
             } else if *val != self.original[def.key] {
                 0xffffd475

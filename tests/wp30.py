@@ -78,17 +78,24 @@ def functional(g):
         show(g, "warning")
     g.shot("update_warning.png")
     click(g, 450, 200)
+    g.raw("scroll-at", 10, 10, 0)
+    g.wait(1)
     g.shot("update_settings.png")
     click(g, 320, 236)
     click(g, 450, 226)
     state(g)
     initial = server.read_text()
-    for row in (wp03.ROOT / "docs/wp30.md").read_text().splitlines():
-        if row.startswith("|buildcraft"):
-            _, key, kind, value, _, scope, *_ = row.split("|")
-            if scope == "服务端":
-                actual = dict(line.split("=", 1) for line in initial.splitlines() if "=" in line)[key]
-                assert (float(actual) == float(value) if kind == "小数" else actual == value.strip('"')), (key, actual, value)
+    rows = [r.split("|") for r in (wp03.ROOT / "docs/wp30.md").read_text().splitlines() if r.startswith("|buildcraft")]
+    assert len(rows) == 257
+    installed = dict(line.split("=", 1) for line in initial.splitlines() if "=" in line)
+    for index, (_, key, kind, value, _, scope, *_) in enumerate(rows):
+        if scope == "服务端":
+            actual = installed[key]
+        else:
+            name, actual = g.command(f"bc configstate {index}")[0].split("=", 1)
+            assert name == key
+        assert (float(actual) == float(value) if kind == "小数" else actual == value.strip('"')), (key, actual, value)
+        g.say(f"默认 {key}={actual}")
     show(g, "config")
     g.shot("configuration.png")
     edit(g, "buildcraftcore:display/updates/notifications")
@@ -201,14 +208,17 @@ def perf(g):
                 g.open_world(world)
             else:
                 world = g.new_world("perf")
+            g.raw("options-set", "maxFps", "60")
             g.stand(0, 200, 0)
             g.wait(100)
             numbers[label] = []
             for n in range(3):
-                before = wp21.profile_start(g)
                 g.command("bc perf 200")
                 g.wait(210)
                 line = " ".join(g.command("bc perf"))
+                # 两种分析器互斥。短窗口单独采峰值，避免宿主样本缓冲区溢出。
+                before = wp21.profile_start(g)
+                g.wait(5)
                 report = wp21.profile_stop(g, f"{label}-{n}.json", before)
                 hook, row = wp21.slowest_hook(report)
                 assert report["dropped"] == 0
@@ -249,7 +259,7 @@ def main():
             game = wp03.Game(args.task, log)
             # 调度器可在同一任务目录复用配置。隔离已有文件，结束后原样还原。
             files = [game.dir / "config/buildcraft" / name for name in
-                     ("server-defaults.properties", "update.properties", "ignored-version.txt", "client.properties")]
+                     ("server-defaults.properties", "update.properties", "ignored-version.txt", "client.properties", "world.properties")]
             files.extend(game.dir / "horizon-mods/.horizon-mod-data/buildcraft" / k
                          for k in (KEY, KEY.replace("automaticcheck", "notifications")))
             backup = {}
