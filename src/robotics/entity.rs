@@ -438,6 +438,24 @@ pub static STATE: AttachmentType<Compound> = AttachmentType {
     sync: false,
 };
 
+// 航行中电量独立存入同一实体的事务附件。主附件的 battery 不再重复存 stored。
+// 原存档、物品和 BCCE NBT 仍使用完整 battery。航点变化或到达时写完整状态。
+static FLIGHT_ENERGY: AttachmentType<i64> = AttachmentType {
+    namespace: MOD,
+    name: "flight_energy",
+    default: || 0,
+    codec: Some(AttachmentCodec {
+        encode: |value| {
+            let mut data = Compound::new();
+            data.insert("stored".into(), Tag::Long(*value));
+            Ok(data)
+        },
+        decode: |data| Ok(long(data, "stored")),
+    }),
+    copy_on_death: false,
+    sync: false,
+};
+
 pub static VIEW: AttachmentType<Vec<u8>> = AttachmentType {
     namespace: MOD,
     name: VIEW_NAME,
@@ -799,12 +817,31 @@ fn view_of(state: &RobotState) -> RobotView {
 }
 
 fn save_state(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
-    let data = encode_state(&*host, state);
-    let _ = STATE.set(host.attachments(), Holder::Entity(entity.id()), data);
+    let mut data = encode_state(&*host, state);
+    let holder = Holder::Entity(entity.id());
+    if in_flight(state) {
+        if let Some(Tag::Compound(battery)) = data.get_mut(&"battery".into()) {
+            battery.remove(&"stored".into());
+        }
+        let _ = FLIGHT_ENERGY.set(host.attachments(), holder, state.battery.stored);
+    } else {
+        let _ = FLIGHT_ENERGY.remove(host.attachments(), holder);
+    }
+    let _ = STATE.set(host.attachments(), holder, data);
+}
+
+fn in_flight(state: &RobotState) -> bool {
+    state.target.is_some() && (state.job.returning || state.job.work.is_some())
 }
 
 fn load_saved(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
-    if let Some(data) = STATE.get_existing(host.attachments(), Holder::Entity(entity.id())).ok().flatten() {
+    if let Some(mut data) = STATE.get_existing(host.attachments(), Holder::Entity(entity.id())).ok().flatten() {
+        if let Some(Tag::Compound(battery)) = data.get_mut(&"battery".into())
+            && battery.get(&"stored".into()).is_none()
+            && let Ok(Some(value)) = FLIGHT_ENERGY.get_existing(host.attachments(), Holder::Entity(entity.id()))
+        {
+            battery.insert("stored".into(), Tag::Long(value));
+        }
         return decode_state(&*host, &data);
     }
     // A `/summon` may carry BCCE's saved keys directly in the entity's NBT.
@@ -1574,6 +1611,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         return Flow::Cancel;
     }
 
+    let mut energy_only = !hot.dirty && in_flight(&hot.state) && hot.state.ticks_charging == 0;
     let lost = hot.state.battery.tick_loss();
     if lost != 0 {
         hot.dirty = true;
@@ -1638,6 +1676,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
             let aim_changed = (hot.state.aim_yaw - aim_yaw).abs() > 1.0e-4
                 || (hot.state.aim_pitch - aim_pitch).abs() > 1.0e-4;
             if aim_changed {
+                energy_only = false;
                 hot.state.aim_yaw = aim_yaw;
                 hot.state.aim_pitch = aim_pitch;
                 hot.dirty = true;
@@ -1664,8 +1703,13 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
     super::profile::mark(host,"move");
     sync_view(host, &mut hot);
     if hot.dirty {
-    super::profile::mark(host,"save_begin");
-        save_state(host, hot.entity, &hot.state);
+        if energy_only && in_flight(&hot.state) {
+            super::profile::mark(host,"energy_begin");
+            let _ = FLIGHT_ENERGY.set(host.attachments(), Holder::Entity(id), hot.state.battery.stored);
+        } else {
+            super::profile::mark(host,"save_begin");
+            save_state(host, hot.entity, &hot.state);
+        }
         hot.dirty = false;
     }
     super::profile::mark(host,"sync");
@@ -1766,6 +1810,10 @@ pub fn living_incoming_damage(
 
 fn patch_saved_battery(level: &mut dyn LevelRandomHost, entity: u32, state: &RobotState) {
     let store = level.attachments();
+    if in_flight(state) {
+        let _ = FLIGHT_ENERGY.set(store, Holder::Entity(entity), state.battery.stored);
+        return;
+    }
     if let Ok(Some(mut data)) = STATE.get_existing(store, Holder::Entity(entity)) {
         let mut battery = Compound::new();
         battery.insert("stored".into(), Tag::Long(state.battery.stored));

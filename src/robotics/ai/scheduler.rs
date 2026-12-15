@@ -130,3 +130,31 @@ impl Queue {
         &self.active
     }
 }
+
+/// 维度内共享当前刻的可通行性。路线保留在各 Worker 中，每到一个航点复核下一格。
+#[derive(Default)]
+pub struct Navigation {
+    tick: Option<i64>,
+    cells: BTreeMap<super::Pos, bool>,
+    remaining: usize,
+}
+impl Navigation {
+    pub fn begin(&mut self, now: i64) {
+        if self.tick != Some(now) {
+            self.tick = Some(now);
+            self.cells.clear();
+            self.remaining = 64;
+        }
+    }
+    pub fn grant(&mut self) -> usize {
+        let n = self.remaining.min(8);
+        self.remaining -= n;
+        n
+    }
+    pub fn changed(&mut self, p: super::Pos) {
+        self.cells.remove(&p);
+    }
+    pub fn open(&mut self, p: super::Pos, read: impl FnOnce() -> bool) -> bool {
+        *self.cells.entry(p).or_insert_with(read)
+    }
+}

@@ -552,6 +552,7 @@ pub fn client_reset() {
 }
 
 pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
+    driver::block_changed(name,pos);
     station::block_changed(name, pos, is_pipe);
 }
 

@@ -10,6 +10,9 @@ pub trait World {
     fn candidates(&self, _lo: Pos, _hi: Pos) -> Option<Vec<Pos>> {
         None
     }
+    fn path_budget(&self) -> usize {
+        8
+    }
     fn scan_limit(&self) -> usize {
         24
     }
@@ -129,6 +132,10 @@ pub struct Worker {
 #[derive(Default)]
 pub struct Leases(BTreeMap<Pos, u32>);
 impl Leases {
+    pub fn owns(&self, id: u32, p: Pos) -> bool {
+        self.0.get(&p) == Some(&id)
+    }
+
     pub fn release(&mut self, id: u32) {
         self.0.retain(|_, owner| *owner != id)
     }
@@ -154,7 +161,10 @@ pub struct Input {
 }
 impl Worker {
     pub fn ready(&self, leases: &Leases) -> bool {
-        self.cooldown == 0 || self.blocked.is_some_and(|(p, _)| !leases.0.contains_key(&p))
+        self.cooldown == 0
+            || self
+                .blocked
+                .is_some_and(|(p, _)| !leases.0.contains_key(&p))
     }
     pub fn reset_path(&mut self) {
         self.path.clear();
@@ -282,7 +292,7 @@ impl Worker {
             let search = self
                 .search
                 .get_or_insert_with(|| Path::new(at, goal, !j.returning, 64));
-            match search.advance(w, 8) {
+            match search.advance(w, w.path_budget()) {
                 Step::Pending => return Action::Wait,
                 Step::Failed => {
                     self.last_visited = search.visited();

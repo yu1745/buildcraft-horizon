@@ -6,16 +6,23 @@ use super::{
 use crate::util::NORMAL;
 use mod_api::*;
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     sync::{LazyLock, Mutex},
 };
 #[derive(Default)]
 struct Fleet {
     leases: Leases,
+    nav: RefCell<scheduler::Navigation>,
     budget: scheduler::Budget,
     workers: BTreeMap<u32, Worker>,
 }
 static FLEETS: LazyLock<Mutex<BTreeMap<String, Fleet>>> = LazyLock::new(Default::default);
+pub fn block_changed(dim: &str, p: Pos) {
+    if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
+        f.nav.get_mut().changed(p);
+    }
+}
 pub fn forget(dim: &str, id: u32) {
     if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
         f.workers.remove(&id);
@@ -46,6 +53,7 @@ struct Scene<'a> {
     board: &'static str,
     held: Option<&'a ItemStack>,
     scan_limit: usize,
+    nav: Option<&'a RefCell<scheduler::Navigation>>,
     sources: Option<Vec<Pos>>,
 }
 impl Scene<'_> {
@@ -57,6 +65,9 @@ impl Scene<'_> {
     }
 }
 impl World for Scene<'_> {
+    fn path_budget(&self) -> usize {
+        self.nav.map_or(0, |cache| cache.borrow_mut().grant())
+    }
     fn scan_limit(&self) -> usize {
         self.scan_limit
     }
@@ -83,10 +94,22 @@ impl World for Scene<'_> {
         )
     }
     fn open(&self, p: Pos) -> bool {
-        matches!(
-            self.block(p).as_deref(),
-            Some("minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
-        )
+        let read = || {
+            if !self.l.is_loaded(self.h, p) {
+                return false;
+            }
+            let Some(state) = self.l.block_state(self.h, p) else {
+                return false;
+            };
+            let key = state.block();
+            ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
+                .iter()
+                .any(|name| self.h.block_key(name) == Some(key))
+        };
+        match self.nav {
+            Some(cache) => cache.borrow_mut().open(p, read),
+            None => read(),
+        }
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
         if let Some(sources) = &self.sources {
@@ -253,6 +276,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 held,
                 scan_limit: 0,
                 sources: None,
+                nav: None,
             };
             if scene.candidate(p).is_none() {
                 return;
@@ -454,8 +478,31 @@ pub fn tick(
     ) {
         return None;
     }
-    let l = h.level(dim)?;
     let id = e.id();
+    // 航点之间没有可选动作。恢复存档后必须先重新取得租约，低电仍逐刻核算返航。
+    if s.target.is_some()
+        && s.current_station.is_none()
+        && (s.job.returning
+            || s.job.work.is_some_and(|p| {
+                let Some(side) = station.side() else {
+                    return false;
+                };
+                let home = offset(station.pos, NORMAL[side as usize]);
+                let reserve = (distance(home, p) + 64) * 30 + 2000;
+                s.battery.stored > reserve.max(20000)
+                    && s.job.contains(home, p)
+                    && FLEETS
+                        .lock()
+                        .unwrap()
+                        .get(dim)
+                        .is_some_and(|f| f.leases.owns(id, p))
+            }))
+    {
+        s.battery.stored = (s.battery.stored - 3).max(0);
+        *dirty = true;
+        return None;
+    }
+    let l = h.level(dim)?;
     let docked = s.current_station == Some(station);
     let carrier = matches!(board, "carrier" | "fluid_carrier");
     let fluid = board == "fluid_carrier";
@@ -498,10 +545,15 @@ pub fn tick(
         && !s.job.returning
     {
         let phase = (now + i64::from(id)).rem_euclid(40) as u8;
-        let item = (phase == 0).then(|| equip(h, l, station.pos, board)).flatten();
+        let item = (phase == 0)
+            .then(|| equip(h, l, station.pos, board))
+            .flatten();
         if item.is_none() {
-            if s.ticks_charging == 0 && s.battery.stored <= s.battery.capacity.saturating_mul(2)
-                && s.job.work.is_none() && s.target.is_none() {
+            if s.ticks_charging == 0
+                && s.battery.stored <= s.battery.capacity.saturating_mul(2)
+                && s.job.work.is_none()
+                && s.target.is_none()
+            {
                 *parked = 39 - phase;
             }
             return None;
@@ -550,7 +602,11 @@ pub fn tick(
             z.floor() as i32,
         ]
     };
+    // 宿主读取可能重入钩子，不能持有全局锁。移出维度，无需复制路径、队列或租约。
+    let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
+    fleet.nav.get_mut().begin(now);
     let mut scene = Scene {
+        nav: Some(&fleet.nav),
         sources,
         scan_limit: 0,
         h: &*h,
@@ -567,10 +623,14 @@ pub fn tick(
         flying: s.target.is_some(),
         docked,
     };
-    // Remove runtime state before host calls, which can re-enter hooks.
-    let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
-    if !s.job.returning && s.job.work.is_none() && board != "picker"
-        && fleet.workers.get(&id).is_none_or(|w| w.ready(&fleet.leases)) {
+    if !s.job.returning
+        && s.job.work.is_none()
+        && board != "picker"
+        && fleet
+            .workers
+            .get(&id)
+            .is_none_or(|w| w.ready(&fleet.leases))
+    {
         fleet.budget.publish(
             now,
             id,

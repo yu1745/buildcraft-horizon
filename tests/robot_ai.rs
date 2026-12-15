@@ -196,8 +196,27 @@ fn released_target_interrupts_empty_scan_cooldown() {
     waiting.tick(&world, &mut leases, &mut job, input(2, [0; 3]));
     assert_eq!(job.work, None);
     assert!(waiting.cooldown > 0);
+    assert!(!waiting.ready(&leases));
+    assert!(leases.owns(1, p));
     leases.release(1);
+    assert!(waiting.ready(&leases));
     waiting.tick(&world, &mut leases, &mut job, input(2, [0; 3]));
     assert_eq!(job.work, Some(p));
     assert!(!leases.acquire(3, p));
+}
+
+#[test]
+fn shared_navigation_expires_on_change_and_tick() {
+    let mut n = scheduler::Navigation::default();
+    let p = [4, 9, -1];
+    n.begin(7);
+    assert!(n.open(p, || true));
+    n.begin(7);
+    assert!(n.open(p, || panic!("同一刻重复查询")));
+    n.changed(p);
+    assert!(!n.open(p, || false));
+    assert_eq!((0..20).map(|_| n.grant()).sum::<usize>(), 64);
+    n.begin(8);
+    assert!(n.open(p, || true));
+    assert_eq!(n.grant(), 8);
 }
