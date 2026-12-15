@@ -366,7 +366,7 @@ def persist(g):
     g.command("gamemode creative")
 
 
-def perf(g, peak_only=False):
+def perf(g, mode="perf"):
     import statistics
     import wp17
 
@@ -405,8 +405,9 @@ def perf(g, peak_only=False):
                 )
         g.wait(25)
 
-    def window(full):
+    def window(kind, full):
         n = 4096 if full else 0
+        check("窗口管数", g.stats()["pipes"], 64 if kind else 0)
         check("窗口前", g.stats()["items"], n)
         check("窗口位置", g.player()["position"], position)
         ticks = 240
@@ -418,17 +419,21 @@ def perf(g, peak_only=False):
         check("计时漏记", r["dropped"], 0)
         check("钩子解析", len(r["hooks"]), r["line"].count("total_ms="))
         check("窗口后", g.stats()["items"], n)
-        r["ms"] = sum(h["total_ms"] for h in r["hooks"].values()) / r["ticks"]
+        check("结束位置", g.player()["position"], position)
+        check("结束管数", g.stats()["pipes"], 64 if kind else 0)
+        # 该钩子每维度调用一次。按服务端刻数归一，保留其余钩子供排查。
+        r["ms"], hook = wp17.tick_ms(r)
+        assert hook and hook["calls"] >= ticks and hook["total_ms"] > 0
         return r
 
     def paired(base, full):
         # 同 WP29 的 ABBA 窗口，两端基线包围被测样本。各场景累计 480 刻。
         setup(base, full)
-        first = window(full)
+        first = window(base, full)
         setup(KIND, full)
-        tested = [window(full), window(full)]
+        tested = [window(KIND, full), window(KIND, full)]
         setup(base, full)
-        reference = [first, window(full)]
+        reference = [first, window(base, full)]
 
         def combine(parts):
             return {"ms": statistics.mean(p["ms"] for p in parts), "parts": parts}
@@ -436,16 +441,38 @@ def perf(g, peak_only=False):
         return combine(reference), combine(tested)
 
     rows = []
-    if not peak_only:
+    if mode != "peak":
         for i in range(3):
             data = {}
             data["empty"], data["idle"] = paired(None, False)
-            data["stone"], data["full"] = paired("stone_item", True)
             data["idle_delta"] = data["idle"]["ms"] - data["empty"]["ms"]
-            data["full_delta"] = data["full"]["ms"] - data["stone"]["ms"]
+            if mode == "perf":
+                data["stone"], data["full"] = paired("stone_item", True)
+                data["full_delta"] = data["full"]["ms"] - data["stone"]["ms"]
             rows.append(data)
-            print("配对窗口", i + 1, data["idle_delta"], data["full_delta"], flush=True)
-            (OUT / "perf.json").write_text(json.dumps(rows, indent=2))
+            print("空闲配对", i + 1, data["empty"]["ms"], data["idle"]["ms"],
+                  data["idle_delta"], flush=True)
+            (OUT / f"{mode}.json").write_text(json.dumps(rows, indent=2))
+
+        # 服务端计时全部结束后，独立测同一视角下实际可见的 64 根管。
+        g.raw("options-set maxFps 260")
+        g.look_at((0.5, 200.5, 14.5))
+        frames = []
+        for i in range(3):
+            pair = {}
+            for label, kind in (("empty", None), ("idle", KIND)):
+                setup(kind, False)
+                check("帧测位置", g.player()["position"], position)
+                pair[label] = g.bench(3)
+                assert pair[label]["frames"] > 0 and pair[label]["frame_p95_ms"] > 0
+            frames.append(pair)
+            (OUT / "frames.json").write_text(json.dumps(frames, indent=2))
+        g.raw("options-set maxFps 120")
+        median = statistics.median(d["idle_delta"] for d in rows)
+        print("空闲差值中位数 ms/tick", median, flush=True)
+        if mode == "idle":
+            assert median <= 0.05, rows
+            return
     setup(KIND, True)
     check("峰值场景", g.stats()["items"], 4096)
     assert g.bc("perf", 60) == "profiling 60 ticks"
@@ -459,17 +486,20 @@ def perf(g, peak_only=False):
     assert all(0 < int(re.search(r"samples=(\d+)", s)[1]) < 4096 for s in trace)
     assert "level_tick_post" in " ".join(trace)
     assert max(map(int, re.findall(r'": (\d+)', " ".join(trace)))) < 50000000
-    if peak_only:
+    if mode == "peak":
         return
-    assert statistics.median(d["idle_delta"] for d in rows) <= 0.05
+    assert median <= 0.05
     assert statistics.median(d["full_delta"] for d in rows) <= 0.2
 
 
 def main():
+    global OUT
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", default="wp31")
     parser.add_argument("--only", default="route,hud,guide,persist,perf")
     args = parser.parse_args()
+    if args.only == "idle":
+        OUT = w.EVIDENCE = OUT / "idle"
     OUT.mkdir(exist_ok=True, parents=True)
     for old in OUT.glob("failure*.png"):
         old.unlink()
@@ -488,7 +518,8 @@ def main():
                     "guide": guide,
                     "persist": persist,
                     "perf": perf,
-                    "peak": lambda g: perf(g, True),
+                    "peak": lambda g: perf(g, "peak"),
+                    "idle": lambda g: perf(g, "idle"),
                 }[part](g)
             except Exception:
                 import traceback
