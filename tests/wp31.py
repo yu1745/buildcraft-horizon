@@ -56,6 +56,7 @@ def craft(g):
 def open_pipe(g):
     g.stand(0.5, 200, 5.5)
     g.look_at((0.5, 200.5, 8.5))
+    check("开窗准星", g.raw("state")["looking_at"]["block"]["pos"], list(P))
     g.click()
     g.wait(3)
     check("打开管道菜单", g.status()["screen"] in ("inventory", "container"), True)
@@ -406,9 +407,10 @@ def perf(g, peak_only=False):
         n = 4096 if full else 0
         check("窗口前", g.stats()["items"], n)
         check("窗口位置", g.player()["position"], position)
-        assert g.bc("perf", 120) == "profiling 120 ticks"
-        g.wait(125)
-        r = wp17.profile_report(g, 120)
+        ticks = 480
+        assert g.bc("perf", ticks) == f"profiling {ticks} ticks"
+        g.wait(ticks + 5)
+        r = wp17.profile_report(g, ticks)
         assert "level_tick_post" in r["hooks"]
         r["dropped"] = int(g.bc("profiledrops"))
         check("计时漏记", r["dropped"], 0)

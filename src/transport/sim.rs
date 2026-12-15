@@ -943,7 +943,7 @@ impl<S: Stack> Net<S> {
             Router::Propolis => {
                 let pipe = &self.pipes[&pos];
                 candidates = propolis::route(candidates, &pipe.rules, &pipe.filters, |filter| filter.same_item(&stack),
-                    sink.individual(&stack).as_ref(), |sample| sink.individual(sample));
+                    || sink.individual(&stack), |sample| sink.individual(sample));
             }
             Router::Diamond => {
                 let filters = &self.pipes[&pos].filters;

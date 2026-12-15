@@ -312,6 +312,10 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
 /// 服务器负责开窗，客户端认领同一次点击，以免手中物品再使用一次。
 pub fn claim(host: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
     let c = *event.click;
+    // 空手走管网既有的 use_without_item，只有持物时才需要阻止客户端继续使用物品。
+    if c.stack.is_none() {
+        return false;
+    }
     let Some(state) = host
         .level(c.dimension.key().id())
         .and_then(|l| l.block_state(host, c.pos))
@@ -323,11 +327,10 @@ pub fn claim(host: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> boo
     {
         return false;
     }
-    if c.stack.is_some()
-        && host
-            .player(c.player)
-            .and_then(|p| p.is_secondary_use_active(host))
-            == Some(true)
+    if host
+        .player(c.player)
+        .and_then(|p| p.is_secondary_use_active(host))
+        == Some(true)
     {
         return false;
     }

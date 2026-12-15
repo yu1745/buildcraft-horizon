@@ -43,9 +43,11 @@ pub fn route<S>(
     rules: &[u8; 6],
     filters: &[[Option<S>; 9]; 6],
     same: impl Fn(&S) -> bool,
-    individual: Option<&Individual>,
+    individual: impl FnOnce() -> Option<Individual>,
     sample: impl Fn(&S) -> Option<Individual>,
 ) -> u8 {
+    // 仅在有物种限制或基因条件时解析物品组件，最多解析一次。
+    let individual = std::cell::LazyCell::new(individual);
     let (mut preferred, mut fallback) = (0, 0);
     for (face, rule) in rules.iter().enumerate() {
         let bit = 1 << face;
@@ -70,11 +72,11 @@ pub fn route<S>(
             }
             continue;
         }
-        if *rule != ANYTHING && !individual.is_some_and(|g| g.accepts(*rule)) {
+        if *rule != ANYTHING && !individual.as_ref().is_some_and(|g| g.accepts(*rule)) {
             continue;
         }
         if any
-            && !individual.is_some_and(|g| {
+            && !individual.as_ref().is_some_and(|g| {
                 slots.chunks_exact(2).any(|pair| {
                     pair.iter().any(Option::is_some)
                         && pair.iter().enumerate().all(|(i, f)| {
@@ -104,9 +106,15 @@ fn priority_and_pairs() {
     filters[4][2] = Some(3);
     filters[4][3] = Some(1);
     let rules = [CLOSED, ANYTHING, ITEM, CLOSED, SAMPLE, ANYTHING];
-    assert_eq!(route(63, &rules, &filters, |x| *x == 8, None, |_| None), 20);
-    assert_eq!(route(59, &rules, &filters, |x| *x == 3, None, |_| None), 34);
-    assert_eq!(route(24, &rules, &filters, |_| false, None, |_| None), 0);
+    assert_eq!(
+        route(63, &rules, &filters, |x| *x == 8, || None, |_| None),
+        20
+    );
+    assert_eq!(
+        route(59, &rules, &filters, |x| *x == 3, || None, |_| None),
+        34
+    );
+    assert_eq!(route(24, &rules, &filters, |_| false, || None, |_| None), 0);
 }
 
 #[test]
@@ -136,7 +144,13 @@ fn bee_tree_and_alleles() {
             &[1, 0, 0, 6, 0, 0],
             f,
             |_| false,
-            Some(&bee),
+            || {
+                Some(Individual {
+                    stage: "drone".into(),
+                    species: ["A".into(), "B".into()],
+                    ..Default::default()
+                })
+            },
             |s| {
                 Some(Individual {
                     species: [s.to_string(), s.to_string()],
@@ -148,4 +162,21 @@ fn bee_tree_and_alleles() {
     assert_eq!(run(&filters), 1);
     filters[3][3] = Some("B");
     assert_eq!(run(&filters), 8);
+}
+
+#[test]
+fn ordinary_route_needs_no_genome() {
+    let rules = [ANYTHING; 6];
+    let filters = [[None::<u8>; 9]; 6];
+    assert_eq!(
+        route(
+            0b101001,
+            &rules,
+            &filters,
+            |_| false,
+            || panic!("无物种条件"),
+            |_| unreachable!()
+        ),
+        0b101001
+    );
 }

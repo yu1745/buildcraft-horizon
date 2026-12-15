@@ -6,6 +6,7 @@ use crate::{
 };
 use mod_api::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 #[derive(Clone, Copy, PartialEq, PayloadCodec)]
@@ -35,6 +36,8 @@ struct Watch {
     cooldown: u8,
 }
 static WATCH: LazyLock<Mutex<BTreeMap<u128, Watch>>> = LazyLock::new(Default::default);
+// 没有面板时让每帧回调直接返回。行内容仍只保存在 CLIENT。
+static VISIBLE: AtomicBool = AtomicBool::new(false);
 static CLIENT: Mutex<(Option<Aim>, Option<Arc<Vec<String>>>)> = Mutex::new((None, None));
 static UP: OnceLock<ToServer<Aim>> = OnceLock::new();
 static DOWN: OnceLock<ToClient<Reply>> = OnceLock::new();
@@ -55,7 +58,9 @@ pub fn register(r: &mut dyn Registrar) {
         |msg: Reply, _| {
             let mut client = CLIENT.lock().unwrap();
             if client.0 == Some(msg.aim) {
+                let visible = !msg.lines.is_empty();
                 client.1 = Some(Arc::new(msg.lines));
+                VISIBLE.store(visible, Ordering::Release);
             }
             Ok(())
         },
@@ -86,7 +91,9 @@ impl PayloadWork for Aim {
     }
 }
 pub fn reset() {
-    *CLIENT.lock().unwrap() = (None, None);
+    let mut client = CLIENT.lock().unwrap();
+    *client = (None, None);
+    VISIBLE.store(false, Ordering::Release);
 }
 pub fn stopped() {
     WATCH.lock().unwrap().clear();
@@ -129,6 +136,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         }
         let old = c.0;
         *c = (next, None);
+        VISIBLE.store(false, Ordering::Release);
         next.or_else(|| old.map(|a| Aim { active: false, ..a }))
     };
     if let (Some(up), Some(a)) = (UP.get(), send) {
@@ -136,7 +144,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     }
 }
 pub fn draw(host: &dyn ClientHost, event: &mut GuiRenderPostEvent<'_>) {
-    if event.gui_hidden {
+    if !VISIBLE.load(Ordering::Acquire) || event.gui_hidden {
         return;
     }
     let Some(lines) = CLIENT.lock().unwrap().1.clone() else {
