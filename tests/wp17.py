@@ -36,8 +36,8 @@ TOP = 64
 PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist",
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
          "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
-         "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "gui",
-         "advancement", "world_render", "perf")
+         "heat_output", "heat_owner", "heat_persist", "refinery", "refinery_pipe", "perf",
+         "gui", "advancement", "world_render")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -903,69 +903,69 @@ def perf(game, checks):
                                                 for pos in chain) for chain in chains),
                 {"distillers": len(distillers), "chains": len(chains)})
 
+    stills = (*distillers[0], 8, 4, 6, 5)
+    starts = (*chains[0][0], 4, 4, -10, 10)
+    ends = (*chains[0][-1], 4, 4, -10, 10)
+
+    def grid(layout, tank, fluid, amount=0):
+        reply = game.bc("refinery", *layout, tank, fluid, amount)
+        match = re.search(r"count=(\d+) minimum=(\d+)", reply)
+        if not match or int(match[1]) != layout[3] * layout[4]:
+            raise RuntimeError(reply)
+        return int(match[2])
+
     def load_distillers():
-        for pos in distillers:
-            set_tank(game, pos, "in", "oil_distilled", 4000)
-            set_tank(game, pos, "gasOut", "empty", 0)
-            set_tank(game, pos, "liquidOut", "empty", 0)
-            set_energy(game, pos, 1_024_000_000)
+        grid(stills, "in", "oil_distilled", 4000)
+        grid(stills, "gasOut", "empty")
+        grid(stills, "liquidOut", "empty")
+        grid(stills, "battery", "mj", 1_024_000_000)
 
     def load_heat():
-        for chain in chains:
-            start, end = chain[0], chain[-1]
-            set_heat_tank(game, start, "input", "oil", 2000)
-            set_heat_tank(game, start, "output", "empty", 0)
-            set_heat_tank(game, end, "input", "oil_heat_2", 2000)
-            set_heat_tank(game, end, "output", "empty", 0)
-
-    load_distillers()
-    load_heat()
-    game.wait(20)
-    # Warm the chains up to RUNNING (120 ticks), keeping their tanks topped up.
-    game.wait(128)
-    warm = [heat_info(game, chain[0]) for chain in chains]
-    if not all(info["state"] == 2 for info in warm):
-        game.wait(20)
-        warm = [heat_info(game, chain[0]) for chain in chains]
-    checks.that("perf: all 16 five-section chains are RUNNING",
-                all(info["state"] == 2 for info in warm), [info["state"] for info in warm])
+        grid(starts, "input", "oil", 2000)
+        grid(ends, "input", "oil_heat_2", 2000)
+        grid(starts, "output", "empty")
+        grid(ends, "output", "empty")
 
     # Server windows: distillers alone, then chains alone, then everything idle.
     distiller_windows = []
     for _ in range(3):
-        for pos in distillers:
-            set_energy(game, pos, 1_024_000_000)
-            set_tank(game, pos, "gasOut", "empty", 0)
-            set_tank(game, pos, "liquidOut", "empty", 0)
+        load_distillers()
         game.wait(2)
         # 80 ticks x 6 MJ/t leaves 53% of the 1024 MJ battery, so every tick runs at full power.
         distiller_windows.append(profile(game, 80))
+        produced = grid(stills, "liquidOut", "read")
+        checks.that("perf: every distiller completed at least 80 batches", produced >= 80, produced)
     distiller_ms = [tick_ms(window)[0] for window in distiller_windows]
     checks.that("perf: 32 full-load distillers stay under 1 ms/tick (median of 3 windows)",
                 median(distiller_ms) <= 1.0,
                 {"ms_per_tick": distiller_ms, "median": median(distiller_ms),
                  "windows": [window["line"] for window in distiller_windows]})
 
-    for pos in distillers:
-        clear_distiller(game, pos)
-        set_energy(game, pos, 0)
+    grid(stills, "battery", "mj", 0)
+    for tank in ("in", "gasOut", "liquidOut"):
+        grid(stills, tank, "empty")
+    load_heat()
+    game.wait(128)
+    warm = [heat_info(game, chain[0]) for chain in chains]
+    checks.that("perf: all 16 five-section chains are RUNNING",
+                all(info["state"] == 2 for info in warm), [info["state"] for info in warm])
     heat_windows = []
     for _ in range(3):
         load_heat()
         game.wait(2)
         heat_windows.append(profile(game, 80))
+        products = [grid(layout, "output", "read") for layout in (starts, ends)]
+        checks.that("perf: every chain transferred at least 1600 mB on both sides",
+                    min(products) >= 1600, products)
     heat_ms = [tick_ms(window)[0] for window in heat_windows]
     checks.that("perf: 16 full-load five-section heat exchangers stay under 1 ms/tick (median of 3)",
                 median(heat_ms) <= 1.0,
                 {"ms_per_tick": heat_ms, "median": median(heat_ms),
                  "windows": [window["line"] for window in heat_windows]})
 
-    for chain in chains:
-        start, end = chain[0], chain[-1]
-        set_heat_tank(game, start, "input", "empty", 0)
-        set_heat_tank(game, start, "output", "empty", 0)
-        set_heat_tank(game, end, "input", "empty", 0)
-        set_heat_tank(game, end, "output", "empty", 0)
+    for layout in (starts, ends):
+        for tank in ("input", "output"):
+            grid(layout, tank, "empty")
     game.wait(140)
     idle_windows = [profile(game, 200) for _ in range(3)]
     idle_ms = [tick_ms(window)[0] for window in idle_windows]
@@ -975,7 +975,6 @@ def perf(game, checks):
                  "windows": [window["line"] for window in idle_windows]})
 
     # Client frame time with all 32 distillers and 16 chains working in one view.
-    load_distillers()
     load_heat()
     game.wait(128)
     game.wait(10)
@@ -983,11 +982,8 @@ def perf(game, checks):
     game.wait(10)
     frames = []
     for _ in range(3):
-        for pos in distillers:
-            set_energy(game, pos, 1_024_000_000)
-            set_tank(game, pos, "gasOut", "empty", 0)
-            set_tank(game, pos, "liquidOut", "empty", 0)
         load_heat()
+        load_distillers()
         game.wait(4)
         frames.append(bench(game, 3))
     p95 = [frame["frame_p95_ms"] for frame in frames]
