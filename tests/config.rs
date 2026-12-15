@@ -88,6 +88,7 @@ fn balance_switches_are_independent() {
     let k = "buildcraft:balance/machine/buildcraftfactory/distiller/max_work_mj_per_tick";
     v.insert(k, "12.0".into());
     v.insert(ROBOT, "true".into());
+    v.insert("buildcraft:balance/robot/general/initial_charge_fraction", "0.375".into());
     assert_eq!(effective(&v)[k], "6.0");
     v.insert(MACHINE, "true".into());
     assert_eq!(effective(&v)[k], "12.0");
@@ -195,10 +196,12 @@ fn robot_costs_and_oil_generation_follow_their_switches() {
     let c = runtime::robot_costs();
     assert_eq!((c.safety, c.margin, c.reserve, c.movement, c.work("miner")), (20000, 500, 2000, 3, 8));
     assert_eq!(c.threshold(1200, 100000), 38000);
+    assert_eq!(c.initial, 20000);
     let o = runtime::oil();
     assert!(o.enabled && o.spouts && o.multiplier == 1.0);
     assert_eq!((o.small, o.large), ((6, 12), (10, 20)));
     v.insert(ROBOT, "true".into());
+    v.insert("buildcraft:balance/robot/general/initial_charge_fraction", "0.375".into());
     v.insert("buildcraftenergy:worldgen/oil/generationProfile", "CUSTOM".into());
     v.insert("buildcraftenergy:worldgen/oil/customGenerationRate", "0.6".into());
     v.insert("buildcraftenergy:worldgen/oil/spouts/enable", "false".into());
@@ -207,6 +210,7 @@ fn robot_costs_and_oil_generation_follow_their_switches() {
     let c = runtime::robot_costs();
     assert_eq!((c.safety, c.movement, c.work("miner")), (10000, 5, 12));
     assert_eq!(c.threshold(1200, 100000), 62000);
+    assert_eq!(c.initial, 37500);
     assert_eq!(c.threshold(1200, 50000), 49999);
     let o = runtime::oil();
     assert!(!o.spouts && o.multiplier == 2.0);

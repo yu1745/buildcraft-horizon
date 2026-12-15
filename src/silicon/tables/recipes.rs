@@ -3,7 +3,7 @@ use crate::inventory::craft::Blacklist;
 use crate::{
     core::data::{custom_data, stack_with_data},
     robotics::{
-        core::{BOARDS, Board, DEFAULT_CAPACITY},
+        core::{BOARDS, Board},
         item,
     },
 };
@@ -174,7 +174,7 @@ pub(super) fn integration(
         let initial = if data.energy > 0 {
             i64::from(data.energy)
         } else {
-            DEFAULT_CAPACITY / 5
+            crate::config::robot_costs().initial
         };
         return Some((
             id.clone(),

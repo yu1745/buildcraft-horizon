@@ -222,6 +222,7 @@ impl Oil {
 #[derive(Clone, Copy)]
 pub struct RobotCosts {
     pub safety: i64,
+    pub initial: i64,
     pub margin: i64,
     pub reserve: i64,
     pub movement: i64,
@@ -234,6 +235,7 @@ impl RobotCosts {
         let cost = |key| (read(&format!("actions/{key}_mj_per_tick")) * 100.0).round() as i64;
         Self {
             safety: (read("general/battery_capacity_mj") * 100.0 * read("general/recharge_reserve_fraction")).round() as i64,
+            initial: (read("general/battery_capacity_mj") * 100.0 * read("general/initial_charge_fraction")).round() as i64,
             margin: read("general/recharge_completion_margin_mj") as i64 * 100,
             reserve: read("general/return_reserve_mj") as i64 * 100,
             movement: cost("movement"),
