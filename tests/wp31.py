@@ -395,20 +395,21 @@ def perf(g, peak_only=False):
         g.wait(10)
         check("管数", g.stats()["pipes"], 64)
         if full:
-            for p in points:
-                if kind == KIND:
+            # 先完成所有配置。两种管都连续注入，不在注入期间额外穿插命令。
+            if kind == KIND:
+                for p in points:
                     assert g.bc("pipe", "unfiltered", *p) == "open"
+            for p in points:
                 assert "injected 64" in g.bc(
                     "inject", *p, "up", 64, "minecraft:gold_ingot", 100
                 )
         g.wait(25)
 
-    def window(kind, full):
-        setup(kind, full)
+    def window(full):
         n = 4096 if full else 0
         check("窗口前", g.stats()["items"], n)
         check("窗口位置", g.player()["position"], position)
-        ticks = 480
+        ticks = 240
         assert g.bc("perf", ticks) == f"profiling {ticks} ticks"
         g.wait(ticks + 5)
         r = wp17.profile_report(g, ticks)
@@ -420,23 +421,33 @@ def perf(g, peak_only=False):
         r["ms"] = sum(h["total_ms"] for h in r["hooks"].values()) / r["ticks"]
         return r
 
+    def paired(base, full):
+        # 同 WP29 的 ABBA 窗口，两端基线包围被测样本。各场景累计 480 刻。
+        setup(base, full)
+        first = window(full)
+        setup(KIND, full)
+        tested = [window(full), window(full)]
+        setup(base, full)
+        reference = [first, window(full)]
+
+        def combine(parts):
+            return {"ms": statistics.mean(p["ms"] for p in parts), "parts": parts}
+
+        return combine(reference), combine(tested)
+
     rows = []
-    if peak_only:
-        setup(KIND, True)
-        check("峰值场景", g.stats()["items"], 4096)
-    for i in range(0 if peak_only else 3):
-        data = {}
-        for label, kind, full in [
-            ("empty", None, False),
-            ("idle", KIND, False),
-            ("stone", "stone_item", True),
-            ("full", KIND, True),
-        ]:
-            data[label] = window(kind, full)
-        data["idle_delta"] = data["idle"]["ms"] - data["empty"]["ms"]
-        data["full_delta"] = data["full"]["ms"] - data["stone"]["ms"]
-        rows.append(data)
-        (OUT / "perf.json").write_text(json.dumps(rows, indent=2))
+    if not peak_only:
+        for i in range(3):
+            data = {}
+            data["empty"], data["idle"] = paired(None, False)
+            data["stone"], data["full"] = paired("stone_item", True)
+            data["idle_delta"] = data["idle"]["ms"] - data["empty"]["ms"]
+            data["full_delta"] = data["full"]["ms"] - data["stone"]["ms"]
+            rows.append(data)
+            print("配对窗口", i + 1, data["idle_delta"], data["full_delta"], flush=True)
+            (OUT / "perf.json").write_text(json.dumps(rows, indent=2))
+    setup(KIND, True)
+    check("峰值场景", g.stats()["items"], 4096)
     assert g.bc("perf", 60) == "profiling 60 ticks"
     assert g.bc("guidetrace") == "trace started"
     trace = []
