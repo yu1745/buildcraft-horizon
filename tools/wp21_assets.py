@@ -80,6 +80,61 @@ def generate(output: Path):
         "    return pipeline_texture(input.uv) * input.color;\n"
         "}\n"
     ).encode()
+    # BCCE keeps its item textures under `textures/items/`, which Horizon's item atlas does not
+    # read (`textures/item/`). Mirror the six snapshot item icons and point their models at the
+    # atlas path so the blueprint/template/schematic items show their icons in the builder's
+    # snapshot slot and in item tooltips. WP20 imported the BCCE paths unchanged.
+    for name in (
+        "blueprint/clean",
+        "blueprint/used",
+        "template/clean",
+        "template/used",
+        "schematic_single/clean",
+        "schematic_single/used",
+    ):
+        source = output / "assets" / "buildcraftbuilders" / "textures" / "items" / f"{name}.png"
+        if source.is_file():
+            files[Path("assets/buildcraftbuilders/textures/item") / f"{name}.png"] = source.read_bytes()
+    for name, texture in [
+        ("snapshot/blueprint_clean", "item/blueprint/clean"),
+        ("snapshot/blueprint_used", "item/blueprint/used"),
+        ("snapshot/template_clean", "item/template/clean"),
+        ("snapshot/template_used", "item/template/used"),
+        ("schematic_single/clean", "item/schematic_single/clean"),
+        ("schematic_single/used", "item/schematic_single/used"),
+    ]:
+        files[Path(f"assets/buildcraftbuilders/models/item/{name}.json")] = json_bytes({
+            "parent": "minecraft:item/generated",
+            "textures": {"layer0": f"buildcraftbuilders:{texture}"},
+        })
+    # The builder's two advancements: the path-builder goal is fired by the builder's
+    # `award_path_builder` through this mod criterion, and the builder item's inventory trigger
+    # matches BCCE's `start_of_something_big`.
+    files[Path("data/buildcraftbuilders/advancement/paving_the_way.json")] = json_bytes({
+        "display": {
+            "icon": {"id": "buildcraftcore:marker_path"},
+            "title": {"translate": "advancements.buildcraftbuilders.paving_the_way.title"},
+            "description": {"translate": "advancements.buildcraftbuilders.paving_the_way.description"},
+        },
+        "parent": "buildcraftbuilders:architect",
+        "criteria": {"code_trigger": {"trigger": "buildcraftbuilders:paving_the_way"}},
+    })
+    files[Path("data/buildcraftbuilders/advancement/start_of_something_big.json")] = json_bytes({
+        "display": {
+            "icon": {"id": "buildcraftbuilders:builder"},
+            "title": {"translate": "advancements.buildcraftbuilders.start_of_something_big.title"},
+            "description": {"translate": "advancements.buildcraftbuilders.start_of_something_big.description"},
+            "frame": "goal",
+        },
+        "parent": "buildcraftbuilders:architect",
+        "criteria": {
+            "has_builder": {
+                "trigger": "minecraft:inventory_changed",
+                "conditions": {"items": [{"items": "buildcraftbuilders:builder"}]},
+            }
+        },
+        "requirements": [["has_builder"]],
+    })
     tab = Path("data/buildcraftcore/horizon/creative_tab/main.json")
     table = load_json((output / tab).read_bytes()) if (output / tab).is_file() else {
         "title": "itemGroup.buildcraft.main", "icon": BUILDER, "items": [],

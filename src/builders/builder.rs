@@ -386,6 +386,7 @@ struct HostPlaceTask {
     template_item: Option<String>,
 }
 
+#[derive(Default)]
 struct Orders {
     break_order: Vec<usize>,
     place_order: Vec<usize>,
@@ -407,9 +408,11 @@ struct Runtime {
     high: Pos,
     size: [i32; 3],
     positions: Option<Vec<Pos>>,
+    positions_cursor: usize,
     orders: Option<Orders>,
     orders_ready: bool,
     order_stage: u8,
+    order_state: task::OrderState,
     check_results: Vec<u8>,
     unknown: usize,
     correct: usize,
@@ -967,9 +970,11 @@ fn init_runtime(
         high,
         size,
         positions: None,
+        positions_cursor: 0,
         orders: None,
         orders_ready: false,
         order_stage: 0,
+        order_state: task::OrderState::default(),
         check_results: vec![task::CHECK_UNKNOWN; cells],
         unknown: cells,
         correct: 0,
@@ -1064,22 +1069,23 @@ fn ensure_orders(runtime: &mut Runtime, builder_pos: Pos) {
     if runtime.orders_ready {
         return;
     }
-    if runtime.positions.is_none() {
-        let cells = runtime.cells();
-        let mut positions = Vec::with_capacity(cells);
-        for index in 0..cells {
-            let Some(local) = snap::local_of(runtime.snapshot.size, index) else { continue };
-            positions.push(runtime.snapshot.to_world(runtime.base, runtime.turns, local));
-        }
-        runtime.positions = Some(positions);
-    }
-    let positions = runtime.positions.as_ref().expect("positions were just built");
     let center = [
         f64::from(runtime.low[0]) + f64::from(runtime.size[0]) / 2.0,
         f64::from(runtime.low[1]) + f64::from(runtime.size[1]) / 2.0,
         f64::from(runtime.low[2]) + f64::from(runtime.size[2]) / 2.0,
     ];
-    if runtime.cells() <= 4096 {
+    let cells = runtime.cells();
+    if cells <= 1024 {
+        if runtime.positions.is_none() {
+            let mut positions = Vec::with_capacity(cells);
+            for index in 0..cells {
+                let Some(local) = snap::local_of(runtime.snapshot.size, index) else { continue };
+                positions.push(runtime.snapshot.to_world(runtime.base, runtime.turns, local));
+            }
+            runtime.positions = Some(positions);
+            runtime.positions_cursor = cells;
+        }
+        let positions = runtime.positions.as_ref().expect("positions were just built");
         runtime.orders = Some(Orders {
             break_order: task::sort_break_order(positions, center, builder_pos),
             place_order: task::sort_place_order(positions, builder_pos),
@@ -1088,31 +1094,55 @@ fn ensure_orders(runtime: &mut Runtime, builder_pos: Pos) {
         runtime.orders_ready = true;
         return;
     }
-    // Large blueprints build one ordering per tick so a single callback stays bounded.
-    let mut orders = runtime.orders.take().unwrap_or(Orders {
-        break_order: Vec::new(),
-        place_order: Vec::new(),
-        check_order: Vec::new(),
-    });
-    match runtime.order_stage {
-        0 => {
-            orders.break_order = task::sort_break_order(positions, center, builder_pos);
-            runtime.order_stage = 1;
+    // Large blueprints expand positions and sort each order in fixed slices over more ticks so
+    // a 64³ snapshot never builds a million-key sort or a 262k-entry position list in one
+    // callback.
+    if runtime.positions.is_none() {
+        runtime.positions = Some(vec![[0; 3]; cells]);
+        runtime.positions_cursor = 0;
+    }
+    if runtime.positions_cursor < cells {
+        let end = (runtime.positions_cursor + task::POSITIONS_PER_TICK).min(cells);
+        let size = runtime.snapshot.size;
+        let base = runtime.base;
+        let turns = runtime.turns;
+        let snapshot = runtime.snapshot.clone();
+        let positions = runtime.positions.as_mut().expect("positions allocated");
+        for index in runtime.positions_cursor..end {
+            if let Some(local) = snap::local_of(size, index) {
+                positions[index] = snapshot.to_world(base, turns, local);
+            }
         }
-        1 => {
-            orders.place_order = task::sort_place_order(positions, builder_pos);
-            runtime.order_stage = 2;
-        }
-        _ => {
-            orders.check_order = task::sort_check_order(positions, center);
-            runtime.order_stage = 3;
+        runtime.positions_cursor = end;
+        if end < cells {
+            return;
         }
     }
-    if runtime.order_stage >= 3 {
-        runtime.orders = Some(orders);
-        runtime.orders_ready = true;
-    } else {
-        runtime.orders = Some(orders);
+    let positions = runtime.positions.as_ref().expect("positions ready");
+    let done = runtime
+        .order_state
+        .step(positions, runtime.order_stage, center, builder_pos);
+    if !done {
+        return;
+    }
+    let finished = std::mem::take(&mut runtime.order_state.output);
+    let orders = runtime.orders.get_or_insert_with(Orders::default);
+    match runtime.order_stage {
+        0 => {
+            orders.break_order = finished;
+            runtime.order_stage = 1;
+            runtime.order_state = task::OrderState::default();
+        }
+        1 => {
+            orders.place_order = finished;
+            runtime.order_stage = 2;
+            runtime.order_state = task::OrderState::default();
+        }
+        _ => {
+            orders.check_order = finished;
+            runtime.order_stage = 3;
+            runtime.orders_ready = true;
+        }
     }
 }
 
@@ -2470,9 +2500,11 @@ fn reset_for_base(runtime: &mut Runtime) {
         runtime.queue_power_refund(refund);
     }
     runtime.positions = None;
+    runtime.positions_cursor = 0;
     runtime.orders = None;
     runtime.orders_ready = false;
     runtime.order_stage = 0;
+    runtime.order_state = task::OrderState::default();
     let cells = runtime.cells();
     runtime.check_results = vec![task::CHECK_UNKNOWN; cells];
     runtime.unknown = cells;

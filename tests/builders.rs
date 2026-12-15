@@ -1098,3 +1098,41 @@ fn robot_cargo_and_requirement_merging_handle_split_stacks() {
     assert!(!cargo.consume(&[stack("minecraft:stone", 5)]));
     assert_eq!(cargo.contents, vec![None, Some(stack("minecraft:stone", 4))]);
 }
+
+#[test]
+fn sliced_orders_match_full_sorts_and_emit_bounded_slices() {
+    let mut positions = Vec::new();
+    for y in 0..17 {
+        for z in 0..29 {
+            for x in 0..41 {
+                positions.push([x + (y % 3), y, z - 7]);
+            }
+        }
+    }
+    assert!(positions.len() > task::ORDER_CHUNK);
+    let center = [20.0, 8.5, 7.0];
+    let builder = [3, 2, -4];
+    let full = [
+        task::sort_break_order(&positions, center, builder),
+        task::sort_place_order(&positions, builder),
+        task::sort_check_order(&positions, center),
+    ];
+    for kind in 0..3u8 {
+        let mut state = task::OrderState::default();
+        let mut steps = 0;
+        let mut last = 0usize;
+        loop {
+            let done = state.step(&positions, kind, center, builder);
+            steps += 1;
+            let emitted = state.output.len() - last;
+            last = state.output.len();
+            assert!(emitted <= task::ORDER_MERGE_PER_TICK, "kind {kind} emitted {emitted}");
+            if done {
+                break;
+            }
+            assert!(steps < 100, "slice sort did not finish");
+        }
+        assert_eq!(state.output, full[kind as usize], "kind {kind}");
+        assert!(steps > 1, "large order should take several ticks");
+    }
+}

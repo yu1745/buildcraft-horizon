@@ -32,6 +32,7 @@ prefixes = (
     "block.architect.rotate", "block.architect.excavate",
     "buildcraft.help.builder.", "gui.builder", "buildcraft.builders",
     "advancements.buildcraftbuilders.paving_the_way.",
+    "advancements.buildcraftbuilders.start_of_something_big.",
 )
 for key in sorted(en):
     if key in zh and key.startswith(prefixes):

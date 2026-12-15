@@ -6,6 +6,7 @@
 //! without Horizon and makes package 22/23 reuse the same engine.
 
 use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 
 const MICRO: i64 = 1_000_000;
 
@@ -33,6 +34,10 @@ pub const RESOURCE_SLOTS: usize = 27;
 pub const DISPLAY_SLOTS: usize = 24;
 pub const DEFERRED_SCAN_BUDGET: usize = 64;
 pub const DEFERRED_INSERT_BUDGET: usize = 8;
+/// Large snapshots (64³) expand positions and sort one order over several ticks.
+pub const POSITIONS_PER_TICK: usize = 32_768;
+pub const ORDER_CHUNK: usize = 8_192;
+pub const ORDER_MERGE_PER_TICK: usize = 32_768;
 
 /// One queued excavation. `power` is the visual/work progress; `reserved` is the physical
 /// microMJ taken from the battery and refundable until the world mutation commits.
@@ -210,6 +215,185 @@ pub fn sort_check_order(positions: &[[i32; 3]], center: [f64; 3]) -> Vec<usize> 
             .then_with(|| left.1.cmp(&right.1))
     });
     keyed.into_iter().map(|(_, _, index)| index).collect()
+}
+
+pub fn order_compare(
+    kind: u8,
+    left: [i32; 3],
+    right: [i32; 3],
+    center: [f64; 3],
+    builder_pos: [i32; 3],
+) -> Ordering {
+    let (left_key, right_key) = match kind {
+        0 => (
+            break_order_key(left, center, builder_pos),
+            break_order_key(right, center, builder_pos),
+        ),
+        1 => (
+            place_order_key(left, builder_pos),
+            place_order_key(right, builder_pos),
+        ),
+        _ => (
+            check_order_key(left, center),
+            check_order_key(right, center),
+        ),
+    };
+    unique_compare(left, right, left_key, right_key)
+}
+
+fn order_key(kind: u8, pos: [i32; 3], center: [f64; 3], builder_pos: [i32; 3]) -> f64 {
+    match kind {
+        0 => break_order_key(pos, center, builder_pos),
+        1 => place_order_key(pos, builder_pos),
+        _ => check_order_key(pos, center),
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct HeapEntry {
+    key: f64,
+    at: [i32; 3],
+    run: usize,
+    offset: usize,
+}
+
+impl PartialEq for HeapEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.at == other.at && self.run == other.run
+    }
+}
+
+impl Eq for HeapEntry {}
+
+impl PartialOrd for HeapEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for HeapEntry {
+    /// Reversed so `BinaryHeap` pops the smallest key first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .key
+            .partial_cmp(&self.key)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| other.at[0].cmp(&self.at[0]))
+            .then_with(|| other.at[1].cmp(&self.at[1]))
+            .then_with(|| other.at[2].cmp(&self.at[2]))
+            .then_with(|| other.run.cmp(&self.run))
+    }
+}
+
+/// A bounded, resumable sort used for snapshots larger than the fast path. It sorts the
+/// positions in chunks over several ticks, then merges the sorted runs with a small heap while
+/// emitting a fixed maximum of indices per tick, preserving the exact full-sort order.
+#[derive(Clone, Debug)]
+pub struct OrderState {
+    kind: u8,
+    runs: Vec<Vec<usize>>,
+    cursors: Vec<usize>,
+    chunk_done: usize,
+    sorted: bool,
+    done: bool,
+    pub output: Vec<usize>,
+}
+
+impl Default for OrderState {
+    fn default() -> Self {
+        Self {
+            kind: 0xff,
+            runs: Vec::new(),
+            cursors: Vec::new(),
+            chunk_done: 0,
+            sorted: false,
+            done: false,
+            output: Vec::new(),
+        }
+    }
+}
+
+impl OrderState {
+    pub fn reset(&mut self, kind: u8) {
+        self.kind = kind;
+        self.runs.clear();
+        self.cursors.clear();
+        self.chunk_done = 0;
+        self.sorted = false;
+        self.done = false;
+        self.output.clear();
+    }
+
+    pub fn active_kind(&self) -> u8 {
+        self.kind
+    }
+
+    /// Advance one bounded slice. Returns true when `output` holds the complete order.
+    pub fn step(
+        &mut self,
+        positions: &[[i32; 3]],
+        kind: u8,
+        center: [f64; 3],
+        builder_pos: [i32; 3],
+    ) -> bool {
+        if self.kind != kind {
+            self.reset(kind);
+        }
+        if self.done {
+            return true;
+        }
+        if positions.len() <= ORDER_CHUNK {
+            let mut order: Vec<usize> = (0..positions.len()).collect();
+            order.sort_by(|left, right| {
+                order_compare(kind, positions[*left], positions[*right], center, builder_pos)
+            });
+            self.output = order;
+            self.sorted = true;
+            self.done = true;
+            return true;
+        }
+        let chunks = positions.len().div_ceil(ORDER_CHUNK);
+        if !self.sorted {
+            let start = self.chunk_done * ORDER_CHUNK;
+            let end = (start + ORDER_CHUNK).min(positions.len());
+            let mut order: Vec<usize> = (start..end).collect();
+            order.sort_by(|left, right| {
+                order_compare(kind, positions[*left], positions[*right], center, builder_pos)
+            });
+            self.runs.push(order);
+            self.chunk_done += 1;
+            if self.chunk_done < chunks {
+                return false;
+            }
+            self.cursors = vec![0; self.runs.len()];
+            self.output.reserve(positions.len());
+            self.sorted = true;
+        }
+        let mut heap = BinaryHeap::with_capacity(self.runs.len());
+        for (run, items) in self.runs.iter().enumerate() {
+            let offset = self.cursors[run];
+            if let Some(&index) = items.get(offset) {
+                let at = positions[index];
+                heap.push(HeapEntry { key: order_key(kind, at, center, builder_pos), at, run, offset });
+            }
+        }
+        for _ in 0..ORDER_MERGE_PER_TICK {
+            let Some(entry) = heap.pop() else { break };
+            let index = self.runs[entry.run][entry.offset];
+            self.output.push(index);
+            let next = entry.offset + 1;
+            self.cursors[entry.run] = next;
+            if let Some(&index) = self.runs[entry.run].get(next) {
+                let at = positions[index];
+                heap.push(HeapEntry { key: order_key(kind, at, center, builder_pos), at, run: entry.run, offset: next });
+            }
+        }
+        if heap.is_empty() && self.cursors.iter().enumerate().all(|(run, cursor)| *cursor >= self.runs[run].len()) {
+            self.done = true;
+            self.runs.clear();
+        }
+        self.done
+    }
 }
 
 /// `pendingSlice`: up to `TASK_SCAN_BUDGET` entries from `order`, starting at `cursor`, that

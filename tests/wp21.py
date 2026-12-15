@@ -54,6 +54,7 @@ PARTS = {
     "cancel": ("cancel:", ("wp21-cancel-",)),
     "external": ("external:", ("wp21-external-",)),
     "path": ("path:", ("wp21-path-",)),
+    "gui": ("gui:", ("wp21-gui-",)),
 }
 
 
@@ -269,6 +270,48 @@ class Game:
             return (EVIDENCE / "client.log").read_text(errors="replace").count("stopped its group")
         except OSError:
             return 0
+
+    def look_at(self, point):
+        eye = self.player()["eye"]
+        dx, dy, dz = (point[axis] - eye[axis] for axis in range(3))
+        yaw = math.degrees(math.atan2(-dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.raw("look", f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+
+    def bench(self, seconds=5):
+        reply = self.raw("bench", seconds, "raw", timeout=seconds + 60)
+        return {
+            "frames": reply["frames"],
+            "avg_fps": reply["avg_fps"],
+            "low_1pct_fps": reply["low_1pct_fps"],
+            "frame_p50_ms": reply["p50_ms"],
+            "frame_p95_ms": reply["p95_ms"],
+            "frame_p99_ms": reply["p99_ms"],
+            "frame_max_ms": reply["max_ms"],
+        }
+
+    def steady(self, rounds=6, seconds=2):
+        first = self.bench(seconds)
+        for _ in range(rounds):
+            second = self.bench(seconds)
+            if max(first["frame_p95_ms"], second["frame_p95_ms"]) <= 4.0 * min(
+                first["frame_p95_ms"], second["frame_p95_ms"]
+            ):
+                break
+            first = second
+        return self.bench(seconds)
+
+    def clocks(self, samples=5):
+        found = []
+        for _ in range(samples):
+            self.wait(15)
+            fields = re.findall(r"(\w+)=([\d.]+)", self.bc("stats").rsplit("|", 1)[-1])
+            found.append({key: float(value) for key, value in fields})
+        return found
+
+    def mode(self, name):
+        self.command(f"gamemode {name}")
+        self.wait(5)
 
     def delete_worlds(self):
         self.title()
@@ -1791,6 +1834,276 @@ def path(game, checks):
                 and left.get("minecraft:stone", 0) == 0
                 and left.get(BLUEPRINT, 0) == 1,
                 f"state={final} cells={counts} counts={region_counts} left={left}")
+
+
+def builder_mask():
+    """The opaque texels of the builder panel's two GUI textures, composited as BCCE draws them."""
+    path = EVIDENCE / "builder-panel-mask.png"
+    builder = Image.open(ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "builder.png").convert("RGBA")
+    sheet = Image.open(
+        ROOT / "assets" / "buildcraftbuilders" / "textures" / "gui" / "builder_blueprint.png"
+    ).convert("RGBA")
+    mask = Image.new("RGBA", (256, 222), (0, 0, 0, 0))
+    mask.paste(builder.crop((0, 0, 256, 222)), (0, 0))
+    mask.paste(sheet.crop((169, 0, 256, 222)), (169, 0))
+    mask.save(path)
+    return path
+
+
+def ui_compare_builder(tag, baseline, horizon, mask=None, rects=((0, 0, 256, 222),)):
+    metrics = EVIDENCE / f"{tag}.json"
+    command = [
+        sys.executable, str(ROOT / "tools" / "ui-compare"), str(baseline), str(horizon),
+        str(EVIDENCE / f"{tag}-compare.png"),
+        "--baseline-screen", str(BASELINE / "builder"),
+        "--current-body", "192", "69", "256", "222",
+        "--metrics", str(metrics), "--diff", str(EVIDENCE / f"{tag}-diff.png"),
+    ]
+    if mask is not None:
+        command += ["--mask", str(mask)]
+    for rect in rects:
+        command += ["--rect", *(str(value) for value in rect)]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    return json.loads(metrics.read_text())["rects"]
+
+
+def panel_crop(path, box, scale=2, origin=(192, 69)):
+    x, y, width, height = box
+    with Image.open(path) as image:
+        return image.convert("RGB").crop((
+            int((origin[0] + x) * scale), int((origin[1] + y) * scale),
+            int((origin[0] + x + width) * scale), int((origin[1] + y + height) * scale),
+        ))
+
+
+def screen_crop(path, box, scale=2):
+    x, y, width, height = box
+    with Image.open(path) as image:
+        width = min(width * scale, image.width)
+        height = min(height * scale, image.height)
+        x = max(0, min(x * scale, image.width - 1))
+        y = max(0, min(y * scale, image.height - 1))
+        return image.convert("RGB").crop((x, y, min(image.width, x + width), min(image.height, y + height)))
+
+
+def diff_ratio(first, second):
+    if first.size != second.size:
+        return 1.0
+    total = first.width * first.height
+    if not total:
+        return 0.0
+    changed = sum(1 for a, b in zip(first.getdata(), second.getdata()) if a != b)
+    return changed / total
+
+
+def slot_with_item(game, item):
+    ui = game.ui()
+    for widget_id, widget in ui.items():
+        stack = widget.get("stack") or {}
+        if stack.get("item") == item and int(stack.get("count", 0)) > 0:
+            return widget_id, widget
+    return None, None
+
+
+def gui(game, checks):
+    """Builder panel: baseline match in two states, real clicks, preview drag and tooltips."""
+    game.new_world("gui")
+    builder = (0, TOP, 2)
+    game.give("minecraft:stone", 24, select=False)
+    face = place_builder(game, builder, "south")
+    open_builder(game, builder, face)
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(4)
+    empty = game.shot("wp21-gui-empty.png")
+    mask = builder_mask()
+    rects = ui_compare_builder("gui-empty", BASELINE / "builder" / "empty-window.png", empty, mask)
+    checks.that("gui: the empty builder panel matches the baseline opaque texels (97%)",
+                rects[0]["pixel_match"] >= 0.97, rects[0])
+
+    stone_slot, stone_widget = slot_with_item(game, "minecraft:stone")
+    checks.that("gui: the 24 stones are in a player slot", stone_slot is not None and stone_widget is not None,
+                stone_slot)
+    if stone_slot is None:
+        return
+    click_widget(game, stone_slot, "slot-301")
+    server_slots = game.slots(builder)
+    checks.that("gui: real clicks move the 24 stones into resource slot 0",
+                len(server_slots) > 1 and server_slots[1] and server_slots[1].get("item") == "minecraft:stone"
+                and server_slots[1].get("count") == 24,
+                server_slots[:3])
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(4)
+    active = game.shot("wp21-gui-active.png")
+    rects = ui_compare_builder("gui-active", BASELINE / "builder" / "active-window.png", active, mask)
+    checks.that("gui: the resource-filled builder panel matches the baseline opaque texels (97%)",
+                rects[0]["pixel_match"] >= 0.97, rects[0])
+    unmasked = ui_compare_builder("gui-active-unmasked", BASELINE / "builder" / "active-window.png", active)
+    game.say(f"gui active unmasked match={unmasked[0]['pixel_match']:.4f}")
+
+    # Take the stones back out of the builder with real clicks.
+    click_widget(game, "slot-301", stone_slot)
+    close_menu(game)
+    checks.that("gui: real clicks take the 24 stones back out of the builder",
+                inventory_count(game, "minecraft:stone") == 24,
+                game.raw("inventory", timeout=30)["counts"])
+
+    # A 3x3x3 blueprint, scanned and moved into the builder with real clicks.
+    source = (10, TOP, 0)
+    game.command(f"fill {source[0]} {source[1]} {source[2]} {source[0] + 2} {source[1] + 2} {source[2] + 2} minecraft:stone")
+    make_architect(game, (10, TOP, 4))
+    game.command(f"data merge block 10 {TOP} 4 "
+                 f"{{Min:[I;10,{TOP},0],Max:[I;12,{TOP + 2},2],Valid:1b,MarkerBox:0b}}")
+    game.empty_hand()
+    used = scan_one(game, (10, TOP, 4))
+    checks.that("gui: the 3x3x3 blueprint scans", used is not None, used)
+    if used is None:
+        return
+    click_widget(game, "slot-301", "slot-0")
+    close_menu(game)
+    game.stand(builder[0] + 0.5, TOP, builder[2] + 2.5)
+    open_builder(game, builder, face)
+    blueprint_slot, blueprint_widget = slot_with_item(game, BLUEPRINT)
+    checks.that("gui: the used blueprint is in a player slot before the drag", blueprint_slot is not None,
+                blueprint_slot)
+    if blueprint_slot is None:
+        return
+    click_widget(game, blueprint_slot, "slot-300")
+    server_slots = game.slots(builder)
+    checks.that("gui: real clicks move the blueprint into the builder's snapshot slot",
+                bool(server_slots) and server_slots[0] and server_slots[0].get("item") == BLUEPRINT,
+                server_slots[:2])
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(30)
+    blueprint_shot = game.shot("wp21-gui-blueprint.png")
+    preview = (6, 4, 70, 64)
+    before_preview = panel_crop(blueprint_shot, preview)
+    empty_preview = panel_crop(empty, preview)
+    colors = len(set(before_preview.getdata()))
+    checks.that("gui: the 3D preview area is filled and differs from the empty panel",
+                diff_ratio(before_preview, empty_preview) > 0.15 and colors >= 8,
+                f"diff={diff_ratio(before_preview, empty_preview):.3f} colors={colors}")
+    # Drag across the preview; the rotation changes the scene, nothing else on the panel.
+    game.raw("drag-at", 192 + 30, 69 + 30, 192 + 58, 69 + 46, timeout=30)
+    game.wait(5)
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(4)
+    dragged_shot = game.shot("wp21-gui-blueprint-dragged.png")
+    after_preview = panel_crop(dragged_shot, preview)
+    outside_before = panel_crop(blueprint_shot, (8, 72, 162, 54))
+    outside_after = panel_crop(dragged_shot, (8, 72, 162, 54))
+    checks.that("gui: dragging the 3D preview rotates the scene without changing the panel",
+                diff_ratio(before_preview, after_preview) > 0.02
+                and diff_ratio(outside_before, outside_after) < 0.01,
+                f"preview={diff_ratio(before_preview, after_preview):.3f} "
+                f"outside={diff_ratio(outside_before, outside_after):.3f}")
+
+    # Hover the bridge blueprint slot: the tooltip and its shared 3D preview appear beside it.
+    ui = game.ui()
+    bounds = ui["slot-300"]["bounds"]
+    cursor = (bounds[0] + bounds[2] / 2, bounds[1] + bounds[3] / 2)
+    game.raw("scroll-at", round(cursor[0]), round(cursor[1]), 0, timeout=30)
+    game.wait(8)
+    hovered = game.shot("wp21-gui-tooltip-blueprint.png")
+    region = (int(cursor[0] + 6), int(cursor[1] + 4), 140, 140)
+    checks.that("gui: hovering the used blueprint shows a tooltip with the 3D preview",
+                diff_ratio(screen_crop(hovered, region), screen_crop(dragged_shot, region)) > 0.05,
+                f"diff={diff_ratio(screen_crop(hovered, region), screen_crop(dragged_shot, region)):.3f}")
+
+    # Put stones back into resource slot 0 with real clicks and hover it for the item tooltip.
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(3)
+    stone_slot, _ = slot_with_item(game, "minecraft:stone")
+    if stone_slot is not None:
+        click_widget(game, stone_slot, "slot-301")
+        game.raw("scroll-at", 620, 30, 0, timeout=30)
+        game.wait(4)
+        plain = game.shot("wp21-gui-resource-plain.png")
+        ui = game.ui()
+        bounds = ui["slot-301"]["bounds"]
+        cursor = (bounds[0] + bounds[2] / 2, bounds[1] + bounds[3] / 2)
+        game.raw("scroll-at", round(cursor[0]), round(cursor[1]), 0, timeout=30)
+        game.wait(6)
+        tip = game.shot("wp21-gui-tooltip-stone.png")
+        region = (int(cursor[0] + 6), int(cursor[1] - 12), 120, 32)
+        checks.that("gui: hovering a resource slot shows its item tooltip",
+                    diff_ratio(screen_crop(tip, region), screen_crop(plain, region)) > 0.02,
+                    f"diff={diff_ratio(screen_crop(tip, region), screen_crop(plain, region)):.3f}")
+
+    # The three switches are real clickable widgets and the server reads each one.
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(3)
+    flags = ["need_material", "can_rotate", "can_excavate"]
+    for index, field in enumerate(flags):
+        before = builder_state(game, builder).get(field)
+        click_builder_switch(game, index)
+        game.wait(3)
+        middle = builder_state(game, builder).get(field)
+        click_builder_switch(game, index)
+        game.wait(3)
+        after = builder_state(game, builder).get(field)
+        checks.that(f"gui: switch {field} toggles from the panel",
+                    before in ("true", "false") and middle == ("false" if before == "true" else "true")
+                    and after == before,
+                    f"before={before} middle={middle} after={after}")
+    # Hovering a switch shows its translated tooltip.
+    game.raw("scroll-at", 620, 30, 0, timeout=30)
+    game.wait(3)
+    switch_plain = game.shot("wp21-gui-switch-plain.png")
+    switch_x = 192 + 178 + 9
+    switch_y = 69 + 196 + 9
+    game.raw("scroll-at", switch_x, switch_y, 0, timeout=30)
+    game.wait(6)
+    switch_hover = game.shot("wp21-gui-switch-hover.png")
+    checks.that("gui: hovering a switch shows its tooltip",
+                diff_ratio(panel_crop(switch_hover, (160, 168, 96, 54)),
+                           panel_crop(switch_plain, (160, 168, 96, 54))) > 0.005,
+                diff_ratio(panel_crop(switch_hover, (160, 168, 96, 54)),
+                           panel_crop(switch_plain, (160, 168, 96, 54))))
+    close_menu(game)
+
+    # Hopper supply into the builder's ITEMS capability.
+    game.new_world("gui-hopper")
+    simple_stone_blueprint(game, source=(10, TOP, 0), size=(2, 1, 1))
+    hopper_builder = (0, TOP, 2)
+    hopper_face = place_builder(game, hopper_builder, "south")
+    put_blueprint_in_builder(game, hopper_builder, hopper_face)
+    charge_full(game, hopper_builder)
+    hopper = (0, TOP, 3)
+    game.set(*hopper, "minecraft:hopper[facing=north]")
+    game.raw("container", *hopper, "minecraft:stone", 2, timeout=30)
+    wait_done(game, hopper_builder, checks, "gui hopper supply", keep_full=True)
+    hopper_slots = game.slots(hopper)
+    checks.that("gui: a hopper beside the builder feeds its resource slots",
+                builder_state(game, hopper_builder).get("done") == "true"
+                and all(not stack for stack in hopper_slots),
+                f"state={builder_state(game, hopper_builder)} hopper={hopper_slots}")
+
+    # A wooden item pipe, driven by a real engine, feeds the builder from a chest.
+    game.new_world("gui-pipe")
+    simple_stone_blueprint(game, source=(10, TOP, 0), size=(2, 1, 1))
+    pipe_builder = (0, TOP, 2)
+    pipe_face = place_builder(game, pipe_builder, "south")
+    put_blueprint_in_builder(game, pipe_builder, pipe_face)
+    charge_full(game, pipe_builder)
+    chest = (3, TOP, 2)
+    wood_pipe = (2, TOP, 2)
+    stone_pipe = (1, TOP, 2)
+    engine = (2, TOP, 3)
+    game.set(*chest, "minecraft:chest")
+    game.raw("container", *chest, "minecraft:stone", 2, timeout=30)
+    game.set(*wood_pipe, "buildcrafttransport:pipe_holder[kind=wood_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
+    game.set(*stone_pipe, "buildcrafttransport:pipe_holder[kind=stone_item,down=false,up=false,north=false,south=false,west=false,east=false,plug=false,wire=false]")
+    game.set(*engine, "buildcraftcore:engine[type=stone]")
+    game.set(engine[0] + 1, TOP, engine[2], "minecraft:redstone_block")
+    game.wait(10)
+    game.raw("container", *engine, "minecraft:coal", 8, timeout=30)
+    wait_done(game, pipe_builder, checks, "gui pipe supply", limit=400, keep_full=True)
+    chest_slots = game.slots(chest)
+    checks.that("gui: a wooden item pipe feeds the builder from a chest",
+                builder_state(game, pipe_builder).get("done") == "true"
+                and all(not stack for stack in chest_slots)
+                and drop_counts(game, 24).get("minecraft:stone", 0) == 0,
+                f"state={builder_state(game, pipe_builder)} chest={chest_slots} drops={drop_counts(game, 24)}")
 
 
 def main():

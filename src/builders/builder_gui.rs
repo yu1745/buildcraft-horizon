@@ -363,7 +363,7 @@ impl Menu for BuilderMenu {
             let (yaw, pitch) = DRAG.lock().map(|drag| (drag.yaw, drag.pitch)).unwrap_or((35.0, 20.0));
             ui.fill(PREVIEW, 0xff_10_17_20);
             let view = ghost::preview_view(entry.shown, PREVIEW.array(), yaw, pitch);
-            let _ = ui.scene(PREVIEW, &entry.scene, view);
+            let _ = ui.scene_box(PREVIEW, &entry.scene, view);
         }
 
         // The four fluid tanks: fluid first, then BCCE's tube overlay.

@@ -1059,7 +1059,7 @@ pub fn render_tooltip_pre(
     draw.fill([x + SIDE + 2.0, y - 2.0, 1.0, SIDE + 4.0], 0xff_66_55_8f);
     draw.fill([x - 3.0, y + SIDE + 2.0, SIDE + 6.0, 1.0], 0xff_42_36_5d);
     let view = preview_view(entry.shown, [x, y, SIDE, SIDE], 35.0, 20.0);
-    let _ = draw.draw_scene([x, y, SIDE, SIDE], &entry.scene, view);
+    let _ = draw.draw_scene([x, y, x + SIDE, y + SIDE], &entry.scene, view);
 }
 
 /// The camera a 3D preview uses: the box centre, a yaw/pitch in degrees and a scale that fits
