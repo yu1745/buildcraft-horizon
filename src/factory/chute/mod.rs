@@ -25,6 +25,7 @@ static KEY: OnceLock<BlockKey> = OnceLock::new();
 #[derive(Default)]
 struct Chute {
     dirty: bool,
+    last_tick: Option<i64>,
     face: usize,
     mask: u8,
     filter: Option<ItemStack>,
@@ -226,7 +227,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
     let Some(mut w) = ALL.lock().unwrap().remove(d) else {
         return;
     };
-    let now = l.game_time(h).unwrap_or_default() as u64;
+    let now = l.game_time(h);
     let mut stale = Vec::new();
     for (&p, m) in &mut w {
         if m.dirty {
@@ -260,6 +261,11 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
             }
             m.dirty = false;
         }
+        // 即使 /tick freeze，宿主仍会派发 level_tick_post。
+        if m.last_tick == now {
+            continue;
+        }
+        m.last_tick = now;
         let initial = CRAFT.read(h, p);
         if initial.off || l.has_neighbor_signal(h, p) {
             continue;
@@ -279,7 +285,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
                 p,
                 m,
                 e,
-                now ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64,
+                now.unwrap_or_default() as u64 ^ (p[0] as u64).rotate_left(17) ^ p[2] as u64,
             ) {
                 workbench::award(h, &mut m.owner, "buildcraftfactory:retired_hopper");
             }

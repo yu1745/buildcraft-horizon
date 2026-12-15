@@ -24,10 +24,26 @@ impl ServerReloadListener for Rules {
         let mut failed = false;
         for id in c.list() {
             let path = id.to_string();
-            let Some((machine, _)) = path.split_once(':').and_then(|(_, p)| p.split_once('/'))
+            let Some((machine, name)) = path.split_once(':').and_then(|(_, p)| p.split_once('/'))
             else {
+                failed = true;
                 continue;
             };
+            if name.is_empty()
+                || !matches!(
+                    machine,
+                    "distiller"
+                        | "heat_exchanger"
+                        | "assembly_table"
+                        | "integration_table"
+                        | "programming_table"
+                        | "auto_workbench"
+                        | "advanced_crafting_table"
+                )
+            {
+                failed = true;
+                continue;
+            }
             let Some(j) = c
                 .read(id)
                 .and_then(|bytes| std::str::from_utf8(bytes).ok())
@@ -42,9 +58,10 @@ impl ServerReloadListener for Rules {
                 .filter(|s| Identifier::parse(s).is_ok())
             {
                 rules.entry(machine.into()).or_default().insert(key.into());
-            } else if !["enabled", "allow", "action"]
-                .iter()
-                .any(|k| j.get(k).is_some())
+            } else if j.get("recipe").is_some()
+                || !["enabled", "allow", "action"]
+                    .iter()
+                    .any(|k| j.get(k).is_some())
             {
                 failed = true;
             }
@@ -67,6 +84,38 @@ pub fn register(e: &mut AddServerReloadListenersEvent<'_>) {
         let _ = e.listeners.add_listener(id, c, Arc::new(Rules));
     }
 }
+/// 供调用方检查缓存是否需要丢弃。失败时并入禁令也算新一代。
+pub fn generation() -> u64 {
+    DENY.lock().unwrap().generation()
+}
+pub fn denied(machine: &str, id: &str) -> bool {
+    DENY.lock().unwrap().is_denied(machine, id)
+}
+
+/// 复用 WP17 的快照，结果的生命期绑定在调用者持有的快照上。
+#[allow(dead_code)]
+pub struct Refinery(Arc<super::recipe::RecipeSet>);
+#[allow(dead_code)]
+impl Refinery {
+    pub fn snapshot(h: &mut dyn ServerHost) -> Self {
+        Self(super::recipe_host::recipes(h))
+    }
+    pub fn distill(&self, fluid: &str) -> Option<&super::recipe::DistillRecipe> {
+        self.0
+            .find_distill(fluid)
+            .filter(|r| !denied("distiller", &r.id))
+    }
+    pub fn heating(&self, fluid: &str) -> Option<&super::recipe::HeatRecipe> {
+        self.0
+            .find_heating(fluid)
+            .filter(|r| !denied("heat_exchanger", &r.id))
+    }
+    pub fn cooling(&self, fluid: &str) -> Option<&super::recipe::HeatRecipe> {
+        self.0
+            .find_cooling(fluid)
+            .filter(|r| !denied("heat_exchanger", &r.id))
+    }
+}
 pub fn lookup(
     h: &dyn ServerHost,
     l: LevelRef,
@@ -74,7 +123,7 @@ pub fn lookup(
 ) -> Option<Assembled<ItemStack>> {
     let g = Grid::trim(3, 3, cells);
     let a = craft_host::for_grid(h, l, g.width as u32, g.height as u32, g.cells).ok()??;
-    (!DENY.lock().unwrap().is_denied("auto_workbench", &a.recipe)).then_some(a)
+    (!denied("auto_workbench", &a.recipe)).then_some(a)
 }
 pub fn preview(h: &dyn ClientHost, data: &[i32]) -> Option<ItemStack> {
     items::read(h, data.get(18..20))

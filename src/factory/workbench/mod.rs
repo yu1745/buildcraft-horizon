@@ -29,6 +29,7 @@ struct Plan {
 struct Machine {
     plan: Option<Arc<Plan>>,
     dirty: bool,
+    last_tick: Option<i64>,
     signal: bool,
     data: Vec<i32>,
     publish: bool,
@@ -171,6 +172,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         return;
     };
     let open = gui::menu::open_positions();
+    let now = l.game_time(h);
     let mut stale = Vec::new();
     for (&p, m) in &mut w {
         if m.dirty {
@@ -204,7 +206,9 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         }
         let initial = CRAFT.read(h, p);
         let mut s = *initial;
-        if !s.off && (!m.signal || l.has_neighbor_signal(h, p)) {
+        let advance = m.last_tick != now;
+        m.last_tick = now;
+        if advance && !s.off && (!m.signal || l.has_neighbor_signal(h, p)) {
             let ready = m
                 .plan
                 .as_ref()
@@ -529,7 +533,13 @@ pub fn inspect(h: &mut dyn ServerHost, l: LevelRef, p: Pos, mode: &str) -> Resul
         .unwrap_or_default();
     let time = l.game_time(h).unwrap_or_default();
     Ok(format!(
-        "power={} progress={} off={} recipe={} unloaded={unloaded} time={time} saved_power={} saved_progress={} dimension={d}",
-        state.power, state.progress, state.off, id, saved.power, saved.progress
+        "power={} progress={} off={} recipe={} unloaded={unloaded} time={time} saved_power={} saved_progress={} dimension={d} generation={}",
+        state.power,
+        state.progress,
+        state.off,
+        id,
+        saved.power,
+        saved.progress,
+        machine_recipe::generation()
     ))
 }

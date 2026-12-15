@@ -98,8 +98,10 @@ def pause(g):
 
 def persist(g):
     setup(g,{PLANK:[1,4]})
+    generation=info(g,P)['generation']
     assert any('reload' in line.lower() for line in g.command('reload'))
     g.wait(15)
+    assert info(g,P)['generation']>generation
     g.raw('container',*WEST,PLANK,2)
     g.wait(210)
     assert stacks(g,EAST)==[(STICK,4)] and stacks(g,WEST)==[]
@@ -165,9 +167,12 @@ def chute(g):
     g.command('tick freeze')
     try:
         g.raw('setblock',*LOCK,'minecraft:air')
+        start=info(g,P)['time']
+        assert not stacks(g,EAST) and not stacks(g,BELOW)
         for i in range(1,4):
             g.command('tick step 1')
             g.wait(3)
+            assert info(g,P)['time']==start+i
             assert stacks(g,EAST)==[(STICK,i)]
             assert stacks(g,BELOW)==[(STICK,i)]
             assert stacks(g,P)==[(PLANK,2),(STICK,7-i*2),('minecraft:coal',3)]
@@ -229,6 +234,7 @@ def gui(g):
 def breaks(g):
     for block in (B,C):
         g.command('clear')
+        g.give(block)
         g.place(P,block)
         assert g.block(P).split('[')[0]==block
         g.raw('container',*P,PLANK,5)
