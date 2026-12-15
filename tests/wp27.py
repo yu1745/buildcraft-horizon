@@ -62,6 +62,42 @@ def chain(g, c):
             g.shot(board+'-failure.png')
 
 
+def charging(g,c):
+    g.new_world('charging')
+    home=(3,200,4)
+    other=(8,200,7)
+    base.setup_station(g,home)
+    g.set(other,base.PIPE+'[kind=gold_power]')
+    g.bc('plug',*other,'up',base.STATION)
+    rid=base.spawn(g,(3,201,4),'carrier',19000)
+    g.bc('robot','dock',rid,*home,'up')
+    c.that('低电主站绑定',base.station_info(g,home)['robot']==str(rid),base.station_info(g,home))
+    flight=None
+    for _ in range(60):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['pos'][0]>4:
+            flight=r
+        if r['dock']=='8:200:7:1':
+            break
+    c.that('飞往异地充电站且扣电',flight and flight['energy']<19000,flight)
+    station=base.station_info(g,other)
+    c.that('临时停靠不换主站',r['dock']=='8:200:7:1' and station['main']=='0'
+           and station['robot']==str(rid) and base.station_info(g,home)['main']=='1',(r,station))
+    g.bc('mj','push',*other,'up',20_000_000)
+    first=base.robot_by_id(g,rid)
+    c.that('异地站真实充入 20 MJ',first['energy']==r['energy']+2000,first)
+    for _ in range(41):
+        g.bc('mj','push',*other,'up',20_000_000)
+    for _ in range(60):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='3:200:4:1':
+            break
+    c.that('充满返主站且临时站已释放',r['dock']=='3:200:4:1' and 99000<r['energy']<100000
+           and base.station_info(g,other)['state']=='available',(r,base.station_info(g,other)))
+
+
 def gate(g,c):
     g.new_world('gate')
     station=(3,200,4)
@@ -468,7 +504,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

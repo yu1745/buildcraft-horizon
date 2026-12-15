@@ -505,10 +505,11 @@ pub fn tick(
         return None;
     }
     let l = h.level(dim)?;
+    let now = l.game_time(&*h)? as i64;
+    let station = super::charging::destination(h, l, dim, s, now, dirty)?;
     let docked = s.current_station == Some(station);
     let carrier = matches!(board, "carrier" | "fluid_carrier");
     let fluid = board == "fluid_carrier";
-    let now = l.game_time(&*h)? as i64;
     if docked
         && !s.job.returning
         && s.job.work.is_none()
@@ -557,7 +558,8 @@ pub fn tick(
             .then(|| equip(h, l, station.pos, board))
             .flatten();
         if item.is_none() {
-            if s.ticks_charging == 0
+            if s.battery.stored > 20000
+                && s.ticks_charging == 0
                 && s.battery.stored <= s.battery.capacity.saturating_mul(2)
                 && s.job.work.is_none()
                 && s.target.is_none()
@@ -689,7 +691,7 @@ pub fn tick(
             s.current_station = Some(station);
             s.target = None;
             *dirty = true;
-            if carrier {
+            if carrier || s.charger.is_some() {
                 return None;
             }
             return Some(Effect::Unload(station.pos));

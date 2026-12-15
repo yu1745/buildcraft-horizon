@@ -2,6 +2,7 @@
 //! docking stations. The host-independent rules live in [`core`]; everything that names a Horizon
 //! type is in the sibling modules.
 
+mod charging;
 pub mod logistics;
 pub mod processor;
 pub mod requests;

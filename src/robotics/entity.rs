@@ -79,6 +79,7 @@ pub struct FluidStack {
 #[derive(Clone, Debug)]
 pub struct RobotState {
     pub job: super::ai::Job,
+    pub charger: Option<StationKey>,
     pub robot_id: i64,
     pub board_id: String,
     pub battery: Battery,
@@ -106,6 +107,7 @@ impl Default for RobotState {
     fn default() -> Self {
         Self {
             job: Default::default(),
+            charger: None,
             robot_id: NULL_ROBOT_ID,
             board_id: String::new(),
             battery: Battery::default(),
@@ -298,6 +300,9 @@ fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
     if let Some(key) = state.last_main_station {
         root.insert("lastMainStation".into(), Tag::Compound(write_station(key)));
     }
+    if let Some(key) = state.charger {
+        root.insert("bcCharger".into(), Tag::Compound(write_station(key)));
+    }
     if let Some(key) = state.current_station {
         root.insert("currentStation".into(), Tag::Compound(write_station(key)));
     }
@@ -382,6 +387,9 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     }
     if let Some(Tag::Compound(station)) = data.get(&"lastMainStation".into()) {
         state.last_main_station = read_station(station);
+    }
+    if let Some(Tag::Compound(station)) = data.get(&"bcCharger".into()) {
+        state.charger = read_station(station);
     }
     if let Some(Tag::Compound(station)) = data.get(&"currentStation".into()) {
         state.current_station = read_station(station);
@@ -695,6 +703,7 @@ const NBT_KEYS: &[&str] = &[
     "linkedStation",
     "lastMainStation",
     "currentStation",
+    "bcCharger",
     "wearables",
     "tank",
     "bcTarget",
@@ -1144,6 +1153,10 @@ pub fn with_state_in<R>(
         || before_view.board_index != view_of(&hot.state).board_index)
     {
         super::driver::forget(dimension, entity.id());
+        if let Some(key)=hot.state.charger.take() {
+            with_book_in(host,dimension,|b|b.release_dock(key,hot.state.robot_id));
+            if hot.state.current_station==Some(key) { hot.state.current_station=None; }
+        }
         if hot.state.job.work.is_some() || hot.state.job.returning {
             hot.state.target = None;
             hot.state.item_active = false;
@@ -2070,4 +2083,11 @@ pub fn linked_jobs(dimension: &str, ids: &[i64]) -> Vec<(u32, bool)> {
         let hot = table.values().find(|r| r.dimension == dimension && r.state.robot_id == *id)?;
         Some((hot.entity.id(), hot.state.job.work.is_some() || hot.state.job.returning))
     }).collect()
+}
+
+
+pub fn vacant_stations(dimension: &str) -> Vec<StationKey> {
+    let books = BOOKS.lock().unwrap();
+    let Some(book) = books.get(dimension) else {return Vec::new()};
+    book.stations.iter().filter_map(|(&k,s)| (s.robot_id == NULL_ROBOT_ID).then_some(k)).collect()
 }
