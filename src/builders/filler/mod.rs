@@ -324,6 +324,7 @@ impl Menu for Panel {
                 }
                 6 => {
                     n.insert("Preview".into(), Tag::Int(1 - int(n, "Preview")));
+                    h.block_entity_sync(e.context.pos);
                     return true;
                 }
                 7 if !click.right && cooldown(h, n) == 0 => {
@@ -335,6 +336,10 @@ impl Menu for Panel {
                 _ => return false,
             }
         }
+        for key in ["ClientBreak", "ClientPlace"] {
+            n.insert(key.into(), Tag::List(Vec::new()));
+        }
+        h.block_entity_sync(e.context.pos);
         builder::cancel_filler(h.dimension(), e.context.pos, n);
         true
     }
@@ -395,6 +400,7 @@ impl BlockEntityPart for Entity {
                 return;
             };
             attach(BLOCK, h, l, e.pos, n);
+            h.block_entity_sync(e.pos);
             *e.reply = BlockEntityTickReply::Changed;
         }
         if pat.kind != 0
@@ -419,6 +425,73 @@ impl BlockEntityPart for Entity {
             entity.data = d;
             *e.reply = BlockEntityTickReply::Changed;
         }
+    }
+    fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [
+            "Low",
+            "High",
+            "Pattern",
+            "ParamA",
+            "ParamB",
+            "Inverted",
+            "Preview",
+            "Done",
+            "ClientBreak",
+            "ClientPlace",
+        ] {
+            if let Some(v) = e.entity.nbt.get(&key.into()) {
+                tag.insert(key.into(), v.clone());
+            }
+        }
+        Some(tag)
+    }
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        super::ghost::bounding_box(e);
+    }
+    fn block_entity_view_distance(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityViewDistanceEvent<'_>,
+    ) {
+        e.distance = 256.;
+    }
+    fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        let n = &e.entity.nbt;
+        let mut cells = Vec::new();
+        if int(n, "Preview") != 0
+            && int(n, "Done") == 0
+            && int(n, "Pattern") != 0
+            && let (Some(lo), Some(hi), Some(l), Some(air)) = (
+                pos(n, "Low"),
+                pos(n, "High"),
+                h.local_player().and_then(|p| p.level(h)),
+                h.block_key("minecraft:air"),
+            )
+        {
+            let size = std::array::from_fn(|i| hi[i] - lo[i] + 1);
+            let pat = pattern(n);
+            for i in 0..super::snapshot::snap::cells_of(size)
+                .unwrap_or_default()
+                .min(4096)
+            {
+                let Some(local) = super::snapshot::snap::local_of(size, i as usize) else {
+                    break;
+                };
+                let p = std::array::from_fn(|i| lo[i] + local[i]);
+                if pat.select(size, local) == Some(true) && l.block(h, p) == Some(air) {
+                    cells.push(p);
+                    if cells.len() == 1024 {
+                        break;
+                    }
+                }
+            }
+        }
+        super::ghost::submit_filler(h, e, &cells);
     }
     fn screen(&self, _: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
         (event.block == BLOCK).then(|| crate::gui::screen(&Panel))

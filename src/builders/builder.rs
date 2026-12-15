@@ -3625,6 +3625,18 @@ pub fn filler_step(
     write_builder_state(nbt, runtime);
     put_int(nbt, "ToBreak", runtime.to_break as i32);
     put_int(nbt, "ToPlace", runtime.to_place as i32);
+    let structure = client_structure_hash(runtime);
+    if runtime.last_structure_hash != structure || runtime.ticks - runtime.last_sync_tick >= 10 {
+        let progress = client_progress_hash(runtime);
+        if runtime.last_structure_hash != structure || runtime.last_pending_hash != progress {
+            nbt.insert("ClientBreak".into(), client_break_tag(host, level, runtime));
+            nbt.insert("ClientPlace".into(), client_place_tag(runtime));
+            host.block_entity_sync(at);
+            runtime.last_structure_hash = structure;
+            runtime.last_pending_hash = progress;
+        }
+        runtime.last_sync_tick = runtime.ticks;
+    }
     if !runtime.done {
         RUNTIMES.lock().unwrap().insert(key, owned);
         RUNTIMES_ANY.store(true, Ordering::Relaxed);

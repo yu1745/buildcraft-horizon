@@ -1059,3 +1059,33 @@ pub fn preview_view(shown: [i32; 3], rect: [f32; 4], yaw: f32, pitch: f32) -> Sc
     let scale = f64::from(rect[2].min(rect[3])) / (diagonal * 1.1);
     SceneView::new(center, yaw, pitch, scale as f32)
 }
+
+/// 填充器由同步标签驱动。静态几何交给宿主保留，避免重复扫描工作区。
+pub fn submit_filler(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>, cells: &[Pos]) {
+    let n = &event.entity.nbt;
+    let (Some(low), Some(high)) = (pos(n, LOW), pos(n, HIGH)) else { return };
+    let breaks = client_tasks(n, "ClientBreak");
+    let places = client_tasks(n, "ClientPlace");
+    let machine = Machine {
+        geometry: Arc::new(build_work_geometry(event.pos, low, high, &[], &breaks, &places)),
+        break_tasks: Arc::new(breaks),
+        place_tasks: Arc::new(places),
+        ..Default::default()
+    };
+    let draw = &mut *event.draw;
+    let light = draw.light();
+    draw.set_light(FULL_LIGHT);
+    if let Some(model) = MODEL.lock().ok().and_then(|v| *v) {
+        for p in cells {
+            draw.push();
+            draw.translate(std::array::from_fn(|i| (p[i] - event.pos[i]) as f32));
+            let _ = draw.model(model, MODEL_TINT);
+            draw.pop();
+        }
+    }
+    machine.geometry.workbox.draw(draw);
+    draw_break_effects(draw, &machine);
+    draw_task_items(host, draw, &machine, event.pos);
+    draw.set_light(light);
+    draw.keep();
+}
