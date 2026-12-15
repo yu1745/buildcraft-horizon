@@ -685,3 +685,15 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
 fn _util_side() -> Option<usize> {
     util::direction("north")
 }
+
+/// 只读本地门编辑所见光标。无方块菜单的服务端库存未必有预测后的手持堆。
+pub fn cursor(host: &mut dyn ClientHost, line: &str) -> bool {
+    let Some(seq) = line.strip_prefix("bc robot cursor ").and_then(|v| v.parse::<u32>().ok()) else {
+        return false;
+    };
+    let stack = host.screen_menu().and_then(|m| m.carried(host)).flatten()
+        .or_else(|| crate::transport::menu::gate_cursor(host));
+    let value = stack.map_or_else(|| "empty".to_owned(), |s| format!("{} {}", s.item().id(host), s.count()));
+    let _ = host.chat_line(Text::literal(format!("robot_cursor {seq} {value}")));
+    true
+}

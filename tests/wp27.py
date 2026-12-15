@@ -176,6 +176,10 @@ def gather(g,c):
             g.set((x+5,200,7),'minecraft:stone')
             g.command(f'summon minecraft:item {x+5.5} 201.25 7.5 '
                       '{Item:{id:"minecraft:gold_ingot",count:4},Motion:[0.0d,0.0d,0.0d]}')
+            target=f'@e[type=minecraft:item,x={x+5},y=201,z=7,distance=..3,limit=1]'
+            before=g.command('data get entity '+target+' Item')
+            c.that('拾取前掉落实体持有金锭且总数为四件','minecraft:gold_ingot' in str(before)
+                   and g.on_ground().get('minecraft:gold_ingot')==4,before)
         rid=base.spawn(g,(x,201,4),board)
         g.bc('robot','area',rid,*p,*p)
         g.bc('robot','dock',rid,*home,'up')
@@ -193,8 +197,8 @@ def gather(g,c):
             c.that('剪蜜后保留空蜂箱',g.block(p).startswith('minecraft:beehive')
                    and 'honey_level=0' in g.block(p),g.block(p))
         else:
-            left=g.command(f'execute as @e[type=minecraft:item,x={x+5},y=201,z=7,distance=..3] run data get entity @s Item')
-            c.that('金锭掉落实体已移除',left==['No entity was found'],left)
+            left=g.command('data get entity '+target+' Item')
+            c.that('金锭掉落实体已移除',left==['No entity was found'] and 'minecraft:gold_ingot' not in g.on_ground(),left)
         c.that(board+' 回站卸入准确数量并清舱',loaded and r['dock']==f'{x}:200:4:1'
                and r['energy']<loaded['energy'] and count(g,chest,'minecraft:'+item)==amount
                and item not in base.cargo_of(g,rid),r)
@@ -445,18 +449,24 @@ def delivery(g,c):
     g.raw('click-slot',slot)
     g.wait(2)
     g.shot('delivery-carried.png')
-    carried=g.raw('menu')['carried']
-    c.that('门参数编辑前光标持有三件圆石',carried and carried['item']==item and carried['count']==3,carried)
+    # 无方块菜单的 menu 返回 inventory。读门控件实际使用的客户端预测值，
+    # 两次查询带独立序号，另核对原始库存与服务端门内物品和数量。
+    before=g.raw('menu')
+    carried=g.command('bc robot cursor 1')
+    c.that('门参数编辑前光标持有三件圆石','robot_cursor 1 minecraft:cobblestone 3' in carried,carried)
     g.raw('click-at',356,137)
     g.wait(3)
-    c.that('请求样本不消耗光标物品',carried and g.raw('menu')['carried']==carried,carried)
+    after=g.command('bc robot cursor 2')
+    c.that('请求样本不消耗光标物品','robot_cursor 2 minecraft:cobblestone 3' in after
+           and g.raw('menu')==before,after)
     g.raw('click-slot',slot)
     g.wait(2)
     g.raw('scroll-at',8,8,0)
     g.shot('delivery-request.png')
     g.raw('close')
     saved=g.bc('gate',*home,'south')
-    c.that('门界面写入圆石请求',item in saved and 'StackExact' in saved,saved)
+    c.that('门界面写入圆石请求',item in saved and 'StackExact' in saved and '"count": Int(3)' in saved,saved)
+    c.that('关门后玩家仍有三件圆石',g.inventory().get(item)==3,g.inventory())
     g.raw('container',*origin,item,7)
     rid=base.spawn(g,(3,201,4),'delivery',20300)
     g.bc('robot','dock',rid,*home,'up')

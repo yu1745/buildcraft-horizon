@@ -534,7 +534,8 @@ impl Hooks for BuildCraft {
     /// A command the local player typed, before the server sees it: `/bc fluid alpha half|full`
     /// is answered here, since how a fluid surface is drawn is the client's own choice.
     /// `Flow::Cancel` is the hook's `ran`: the command was the mod's, so the server never sees it.
-    fn command(&self, _: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+    fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if robotics::commands::cursor(host, &event.command) { return Flow::Cancel; }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;
         }
