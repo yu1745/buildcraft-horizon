@@ -2,6 +2,8 @@
 //! docking stations. The host-independent rules live in [`core`]; everything that names a Horizon
 //! type is in the sibling modules.
 
+pub mod ai;
+pub mod driver;
 pub mod abilities;
 pub mod commands;
 pub mod core;
@@ -494,6 +496,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -
 }
 
 pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
+    if event.kind == entity::KIND { driver::forget(event.dimension, event.entity); }
     entity::left(host, event);
 }
 
@@ -518,11 +521,13 @@ pub fn server_stopping(host: &mut dyn ServerHost) {
 }
 
 pub fn server_stopped() {
+    driver::clear(None);
     entity::reset();
     station::reset();
 }
 
 pub fn level_unloaded(dimension: &str) {
+    driver::clear(Some(dimension));
     entity::level_unloaded(dimension);
     station::reset();
 }

@@ -1,0 +1,104 @@
+#[path = "../src/robotics/ai/mod.rs"]
+mod ai;
+use ai::*;
+
+struct Blocks(Vec<Pos>);
+impl World for Blocks {
+    fn candidate(&self, p: Pos) -> Option<u16> {
+        self.0.contains(&p).then_some(3)
+    }
+    fn open(&self, p: Pos) -> bool {
+        !self.0.contains(&p) && distance([3, 0, -1], p) != 1
+    }
+}
+fn input(id: u32, at: Pos) -> Input {
+    Input {
+        id,
+        home: [0; 3],
+        energy: 100000,
+        at,
+        docked: at == [0; 3],
+        flying: false,
+    }
+}
+#[test]
+fn unreachable_released_then_harvest_and_return() {
+    let w = Blocks(vec![[3, 0, -1], [6, 0, 2], [9, 0, -4]]);
+    let mut a = Worker::default();
+    let mut j = Job::default();
+    let mut leases = Leases::default();
+    let mut at = [0; 3];
+    let mut harvest = None;
+    for tick in 0..180 {
+        match a.tick(&w, &mut leases, &mut j, input(1, at)) {
+            Action::Move(p) => {
+                assert_eq!(distance(at, p), 1);
+                assert!(w.open(p));
+                at = p
+            }
+            Action::Harvest(p) => {
+                assert_eq!(distance(at, p), 1);
+                harvest = Some(p)
+            }
+            Action::Dock => {
+                assert_eq!(a.failures, 1);
+                assert_eq!(a.last_visited, 512);
+                assert!(tick >= 64);
+                assert_eq!(harvest, Some([6, 0, 2]));
+                assert_eq!(at, [0; 3]);
+                assert!(leases.acquire(2, [3, 0, -1]));
+                return;
+            }
+            Action::Wait => {}
+            Action::Stop => panic!(),
+        }
+    }
+    panic!("没有回站")
+}
+#[test]
+fn two_robots_only_one_claim_then_unload() {
+    let p = [5, 0, 1];
+    let w = Blocks(vec![p]);
+    let mut workers = [Worker::default(), Worker::default()];
+    let mut jobs = [Job::default(); 2];
+    let mut leases = Leases::default();
+    for _ in 0..12 {
+        for i in 0..2 {
+            workers[i].tick(&w, &mut leases, &mut jobs[i], input(i as u32, [0; 3]));
+        }
+    }
+    assert_eq!(jobs[0].work, Some(p));
+    assert_eq!(jobs[1].work, None);
+    leases.release(0);
+    assert!(leases.acquire(1, p));
+}
+#[test]
+fn area_and_low_energy_preemption() {
+    let mut a = Worker::default();
+    let mut j = Job {
+        area: Some([[1, -2, -1], [6, 1, 3]]),
+        ..Default::default()
+    };
+    let w = Blocks(vec![[0, 0, 1], [4, 0, 2]]);
+    let mut leases = Leases::default();
+    for _ in 0..3 {
+        a.tick(&w, &mut leases, &mut j, input(1, [0; 3]));
+    }
+    assert_eq!(j.work, Some([4, 0, 2]));
+    assert_eq!(
+        a.tick(
+            &w,
+            &mut leases,
+            &mut j,
+            Input {
+                energy: 19999,
+                flying: true,
+                ..input(1, [1, 0, 0])
+            }
+        ),
+        Action::Stop
+    );
+    assert!(j.returning);
+    assert_eq!(j.work, None);
+    assert!(leases.acquire(2, [4, 0, 2]));
+}

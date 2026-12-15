@@ -1,0 +1,289 @@
+use super::{
+    ai::*,
+    core::{MOVE_SPEED, board_by_id},
+    entity::RobotState,
+};
+use crate::util::NORMAL;
+use mod_api::*;
+use std::{
+    collections::BTreeMap,
+    sync::{LazyLock, Mutex},
+};
+#[derive(Default)]
+struct Fleet {
+    leases: Leases,
+    workers: BTreeMap<u32, Worker>,
+}
+static FLEETS: LazyLock<Mutex<BTreeMap<String, Fleet>>> = LazyLock::new(Default::default);
+pub fn forget(dim: &str, id: u32) {
+    if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
+        f.workers.remove(&id);
+        f.leases.release(id)
+    }
+}
+pub fn clear(dim: Option<&str>) {
+    FLEETS
+        .lock()
+        .unwrap()
+        .retain(|k, _| dim.is_some_and(|d| k != d))
+}
+pub fn stats(dim: &str, id: u32) -> (u32, usize) {
+    FLEETS
+        .lock()
+        .unwrap()
+        .get(dim)
+        .and_then(|f| f.workers.get(&id))
+        .map_or((0, 0), |w| (w.failures, w.last_visited))
+}
+fn offset(p: Pos, d: Pos) -> Pos {
+    std::array::from_fn(|i| p[i] + d[i])
+}
+struct Scene<'a> {
+    h: &'a dyn Host,
+    l: LevelRef,
+    board: &'static str,
+    speed: f32,
+}
+impl Scene<'_> {
+    fn block(&self, p: Pos) -> Option<String> {
+        if !self.l.is_loaded(self.h, p) {
+            return None;
+        }
+        Some(self.l.block_state(self.h, p)?.block().id(self.h))
+    }
+}
+impl World for Scene<'_> {
+    fn open(&self, p: Pos) -> bool {
+        matches!(
+            self.block(p).as_deref(),
+            Some("minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
+        )
+    }
+    fn candidate(&self, p: Pos) -> Option<u16> {
+        let id = self.block(p)?;
+        let name = id.strip_prefix("minecraft:")?;
+        let hardness = match self.board {
+            "lumberjack" if name.ends_with("_log") => 2.,
+            "leave_cutter" if name.ends_with("_leaves") => 0.2,
+            "shovelman" if matches!(name, "dirt" | "sand" | "red_sand") => 0.5,
+            "shovelman" if matches!(name, "gravel" | "clay") => 0.6,
+            _ => return None,
+        };
+        Some((hardness * 30. / self.speed) as u16 + 1)
+    }
+}
+fn tool(board: &str, item: &str) -> Option<f32> {
+    if board == "leave_cutter" && item == "minecraft:shears" {
+        return Some(15.);
+    }
+    let suffix = match board {
+        "lumberjack" => "_axe",
+        "shovelman" => "_shovel",
+        _ => return None,
+    };
+    Some(
+        match item.strip_prefix("minecraft:")?.strip_suffix(suffix)? {
+            "wooden" => 2.,
+            "stone" => 4.,
+            "iron" => 6.,
+            "diamond" => 8.,
+            "netherite" => 9.,
+            "golden" => 12.,
+            _ => return None,
+        },
+    )
+}
+fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<ItemStack> {
+    for (i, d) in NORMAL.into_iter().enumerate() {
+        let pos = offset(base, d);
+        if !l.is_loaded(&*h, pos) {
+            continue;
+        }
+        let Some(cap) = l.capability(h, &ITEMS, pos, Some(Direction::ALL[i ^ 1])) else {
+            continue;
+        };
+        for slot in 0..cap.size(h).min(54) {
+            let Some(r) = cap.resource(h, slot) else {
+                continue;
+            };
+            if tool(board, &r.as_stack().item().id(&*h)).is_some()
+                && h.transaction(|h, tx| {
+                    if cap.extract(h, tx, slot, &r, 1) == 1 {
+                        Ok(())
+                    } else {
+                        Err(())
+                    }
+                })
+                .is_ok()
+            {
+                return r.to_stack(1);
+            }
+        }
+    }
+    None
+}
+pub enum Effect {
+    Unload(Pos),
+    Break(Pos, String),
+}
+pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
+    let Some(l) = h.level(dim) else { return };
+    let Some(cargo) = e.capability(h, &ENTITY_ITEMS, ()) else {
+        return;
+    };
+    match effect {
+        Effect::Break(p, id) => {
+            let Some(key) = Identifier::parse(&id).ok().and_then(|id| h.item_key(&id)) else {
+                return;
+            };
+            let Some(air) = h
+                .block_key("minecraft:air")
+                .and_then(|k| h.block_state_default(k))
+            else {
+                return;
+            };
+            let r = ItemResource::of(&ItemStack::of(key));
+            let _ = h.transaction(|h, tx| {
+                if cargo.insert_any(h, tx, &r, 1) != 1 {
+                    return Err(());
+                }
+                let flags = BlockUpdateFlags::CLIENTS
+                    | BlockUpdateFlags::NEIGHBORS
+                    | BlockUpdateFlags::SUPPRESS_DROPS;
+                if l.set_block(h, p, air, flags).ok() != Some(true) {
+                    return Err(());
+                }
+                Ok(())
+            });
+        }
+        Effect::Unload(base) => {
+            for slot in 0..4 {
+                let Some(r) = cargo.resource(h, slot) else {
+                    continue;
+                };
+                for (i, d) in NORMAL.into_iter().enumerate() {
+                    let pos = offset(base, d);
+                    if !l.is_loaded(&*h, pos) {
+                        continue;
+                    }
+                    let Some(dst) = l.capability(h, &ITEMS, pos, Some(Direction::ALL[i ^ 1]))
+                    else {
+                        continue;
+                    };
+                    let count = cargo.amount(h, slot);
+                    let moved = h
+                        .transaction(|h, tx| {
+                            let n = dst.insert_any(h, tx, &r, count);
+                            if n == 0 || cargo.extract(h, tx, slot, &r, n) != n {
+                                return Err(());
+                            }
+                            Ok(n)
+                        })
+                        .unwrap_or(0);
+                    if moved == count {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn tick(
+    h: &mut dyn ServerHost,
+    dim: &str,
+    e: EntityRef,
+    s: &mut RobotState,
+    dirty: &mut bool,
+) -> Option<Effect> {
+    let station = s.linked_station?;
+    let board = board_by_id(&s.board_id).key;
+    if !matches!(board, "lumberjack" | "leave_cutter" | "shovelman") {
+        return None;
+    }
+    let l = h.level(dim)?;
+    let id = e.id();
+    let docked = s.current_station == Some(station);
+    if s.item_in_use.is_none() && docked {
+        if (l.game_time(&*h)? + i64::from(id)) % 40 != 0 {
+            return None;
+        }
+        s.item_in_use = Some(equip(h, l, station.pos, board)?);
+        *dirty = true;
+    }
+    let speed = tool(board, &s.item_in_use.as_ref()?.item().id(&*h))?;
+    if docked && s.job.work.is_none() && s.cargo.iter().any(Option::is_some) {
+        if (l.game_time(&*h)? + i64::from(id)) % 20 == 0 {
+            return Some(Effect::Unload(station.pos));
+        }
+        return None;
+    }
+    if docked && s.battery.stored <= 20000 {
+        return None;
+    }
+    let home = offset(station.pos, NORMAL[station.side()? as usize]);
+    let at = if docked {
+        home
+    } else {
+        let [x, y, z] = e.position(&*h)?;
+        [
+            x.floor() as i32,
+            (y + 0.25).floor() as i32,
+            z.floor() as i32,
+        ]
+    };
+    let scene = Scene {
+        h: &*h,
+        l,
+        board,
+        speed,
+    };
+    let prior = s.job;
+    let input = Input {
+        id,
+        home,
+        at,
+        energy: s.battery.stored,
+        flying: s.target.is_some(),
+        docked,
+    };
+    // Remove runtime state before host calls, which can re-enter hooks.
+    let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
+    let action =
+        fleet
+            .workers
+            .entry(id)
+            .or_default()
+            .tick(&scene, &mut fleet.leases, &mut s.job, input);
+    FLEETS.lock().unwrap().insert(dim.to_owned(), fleet);
+    *dirty |= prior != s.job;
+    if prior.progress != s.job.progress {
+        s.battery.stored = (s.battery.stored - 8).max(0);
+        s.item_active = s.job.progress > 0
+    }
+    match action {
+        Action::Wait => {}
+        Action::Move(p) => {
+            s.current_station = None;
+            s.asleep = false;
+            s.speed = MOVE_SPEED;
+            s.target = Some(p.map(|x| f64::from(x) + 0.5));
+            *dirty = true
+        }
+        Action::Stop => {
+            s.target = None;
+            *dirty = true
+        }
+        Action::Dock => {
+            s.current_station = Some(station);
+            s.target = None;
+            *dirty = true;
+            return Some(Effect::Unload(station.pos));
+        }
+        Action::Harvest(p) => return Some(Effect::Break(p, scene.block(p)?)),
+    }
+    if s.target.is_some() {
+        s.battery.stored = (s.battery.stored - 3).max(0);
+        *dirty = true
+    }
+    None
+}

@@ -78,6 +78,7 @@ pub struct FluidStack {
 
 #[derive(Clone, Debug)]
 pub struct RobotState {
+    pub job: super::ai::Job,
     pub robot_id: i64,
     pub board_id: String,
     pub battery: Battery,
@@ -104,6 +105,7 @@ pub struct RobotState {
 impl Default for RobotState {
     fn default() -> Self {
         Self {
+            job: Default::default(),
             robot_id: NULL_ROBOT_ID,
             board_id: String::new(),
             battery: Battery::default(),
@@ -248,6 +250,12 @@ fn decode_item(host: &dyn Host, data: &Compound) -> Option<ItemStack> {
 
 fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
     let mut root = Compound::new();
+    if let Some(pos) = state.job.work {
+        root.insert("bcWork".into(), Tag::IntArray(pos.to_vec()));
+        root.insert("bcProgress".into(), Tag::Int(i32::from(state.job.progress)));
+    }
+    if state.job.returning { root.insert("bcReturn".into(), Tag::Byte(1)); }
+    if let Some(area) = state.job.area { root.insert("bcArea".into(), Tag::IntArray(area.concat())); }
     root.insert("boardId".into(), Tag::String(board_by_id(&state.board_id).id.into()));
     root.insert("robotId".into(), Tag::Long(state.robot_id));
     let mut battery = Compound::new();
@@ -321,6 +329,14 @@ fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
 
 fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     let mut state = RobotState::default();
+    if let Some(Tag::IntArray(p)) = data.get(&"bcWork".into()) {
+        state.job.work = p.as_slice().try_into().ok();
+        state.job.progress = int(data,"bcProgress").clamp(0,65535) as u16;
+    }
+    state.job.returning = byte(data,"bcReturn",0) != 0;
+    if let Some(Tag::IntArray(p)) = data.get(&"bcArea".into()) && p.len()==6 && (0..3).all(|i|p[i]<=p[i+3]) {
+        state.job.area = Some([[p[0],p[1],p[2]],[p[3],p[4],p[5]]]);
+    }
     state.board_id = text(data, "boardId").unwrap_or_default();
     state.robot_id = match data.get(&"robotId".into()) {
         Some(_) => long(data, "robotId"),
@@ -1520,6 +1536,9 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = true;
     }
 
+    let effect = if hot.state.linked_station.is_some_and(|key| station_is_bound(host,&dimension,key,hot.state.robot_id)) {
+        super::driver::tick(host,&dimension,entity,&mut hot.state,&mut hot.dirty)
+    } else { None };
     let docked_here = hot
         .state
         .current_station
@@ -1599,6 +1618,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = false;
     }
     put_hot(hot);
+    if let Some(effect) = effect { super::driver::apply(host,&dimension,entity,effect); }
     Flow::Cancel
 }
 
