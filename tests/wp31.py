@@ -255,7 +255,7 @@ def hud(g):
     tank = (-3, 200, 6)
     g.setblock(tank, "buildcraftfactory:tank")
     report(g, tank, (-2.5, 200, 3.5), "tank", "0 / 16000 mB", "Mass: 0.50 kpg")
-    assert "put=16000" in g.bc("fluid", "put", *tank, "minecraft:water", 16000)
+    assert "put=16000" in g.bc("fluid", "put", *tank, "water", 16000)
     g.wait(6)
     report(
         g,
