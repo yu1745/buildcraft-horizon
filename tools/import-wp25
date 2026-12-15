@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""导入四种台子的菜单和板，复用 WP24 方块、进度与插件资源。"""
+import subprocess
+import sys
+from pathlib import Path
+sys.dont_write_bytecode=True
+from wp24_assets import ROOT, NS, ROBO, item_declaration, normalize_model, localizations
+from import_resources import json_bytes, load_json, recipe, write
+
+source=Path(subprocess.check_output([sys.executable,"-B",str(ROOT/"tools/bcce_source.py")],text=True).strip())/"src/main/resources"
+
+def read(path):
+    return load_json((source/path).read_bytes())
+
+def put(path,obj):
+    write(ROOT/path,json_bytes(obj))
+
+def copy(path):
+    write(ROOT/path,(source/path).read_bytes())
+
+for name,slots in zip(("charging_table","integration_table","advanced_crafting_table","programming_table"),(1,10,24,2)):
+    put(f"data/{NS}/horizon/menu/{name}.json",{"slots":slots,"data_slots":64})
+    copy(f"assets/{NS}/textures/gui/{name}.png")
+for ns,name in [(NS,"programming_table"),(ROBO,"redstone_board")]:
+    path=f"data/{ns}/recipe/{name}.json"
+    put(path,recipe(read(path)))
+for kind in ("integration_table","programming_table"):
+    for path in sorted((source/f"data/{ROBO}/recipe/{kind}").glob("*.json")):
+        copy(path.relative_to(source))
+put(f"data/{ROBO}/horizon/item/redstone_board.json",item_declaration(f"{ROBO}:redstone_board",key=f"item.{ROBO}.redstone_board.empty",max_stack=16))
+
+def model(color):
+    rel=f"assets/{ROBO}/models/item/board/{color}.json"
+    put(rel,normalize_model(read(rel)))
+    copy(f"assets/{ROBO}/textures/items/board/{color}.png")
+    return {"type":"minecraft:model","model":f"{ROBO}:item/board/{color}"}
+
+board=read(f"assets/{ROBO}/models/item/redstone_board.json")
+prop=f"{ROBO}:board"
+put(f"assets/{ROBO}/items/redstone_board.json",{"model":{
+    "type":"minecraft:range_dispatch","property":prop,"fallback":model("clean"),
+    "entries":[{"threshold":v["predicate"][prop],"model":model(v["model"].split("/")[-1])} for v in board["overrides"]]}})
+for lang,values in localizations(source).items():
+    path=Path(f"assets/buildcraft/lang/{lang}.json")
+    current=load_json((ROOT/path).read_bytes())
+    for key in sorted(values):
+        if key.startswith(("buildcraft.help.charging_table.","buildcraft.help.integration.","buildcraft.help.advanced_crafting.","buildcraft.help.programming.","item.buildcraftrobotics.redstone_board.","tooltip.buildcraftrobotics.board.","buildcraft.help.autoworkbench.preview.")):
+            current.setdefault(key,values[key])
+    put(path,current)
+print("已导入四张菜单、红石板和机器配方")
