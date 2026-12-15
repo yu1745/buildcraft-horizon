@@ -160,6 +160,82 @@ def agriculture(g,c):
         c.that(board+' 回站后补电',base.robot_by_id(g,rid)['energy']==100000)
 
 
+def gather(g,c):
+    g.new_world('gather')
+    for x,board,item,amount in [(-8,'beekeeper','honeycomb',3),(5,'picker','gold_ingot',4)]:
+        home=(x,200,4)
+        chest=(x-1,200,4)
+        p=(x+5,201,7)
+        base.setup_station(g,home)
+        g.set(chest,'minecraft:barrel')
+        if board=='beekeeper':
+            g.set((x+5,200,7),'minecraft:campfire[lit=true]')
+            g.set(p,'minecraft:beehive[honey_level=5]')
+            g.raw('container',*chest,'minecraft:shears',1)
+        else:
+            g.set((x+5,200,7),'minecraft:stone')
+            g.command(f'summon minecraft:item {x+5.5} 201.25 7.5 '
+                      '{Item:{id:"minecraft:gold_ingot",count:4},Motion:[0.0d,0.0d,0.0d]}')
+        rid=base.spawn(g,(x,201,4),board)
+        g.bc('robot','area',rid,*p,*p)
+        g.bc('robot','dock',rid,*home,'up')
+        loaded=None
+        for _ in range(90):
+            g.wait(2)
+            r=base.robot_by_id(g,rid)
+            if not loaded and r['dock']=='none' and base.cargo_of(g,rid).get(item)==str(amount):
+                loaded=r
+            if loaded and r['dock']!='none':
+                break
+        c.that(board+' 飞抵目标并装货扣电',loaded and loaded['energy']<100000
+               and math.dist(loaded['pos'],[v+.5 for v in p])<1.6,loaded)
+        if board=='beekeeper':
+            c.that('剪蜜后保留空蜂箱',g.block(p).startswith('minecraft:beehive')
+                   and 'honey_level=0' in g.block(p),g.block(p))
+        else:
+            left=g.command(f'execute as @e[type=minecraft:item,x={x+5},y=201,z=7,distance=..3] run data get entity @s Item')
+            c.that('金锭掉落实体已移除',left==['No entity was found'],left)
+        c.that(board+' 回站卸入准确数量并清舱',loaded and r['dock']==f'{x}:200:4:1'
+               and r['energy']<loaded['energy'] and count(g,chest,'minecraft:'+item)==amount
+               and item not in base.cargo_of(g,rid),r)
+        g.bc('mj','push',*home,'up',20_000_000)
+        c.that(board+' 回站补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
+def fluid_carrier(g,c):
+    g.new_world('fluid-carrier')
+    home=(3,200,4)
+    source=(8,200,7)
+    origin=(9,200,7)
+    dest=(2,200,4)
+    for station,op in [(home,'accept_fluids'),(source,'provide_fluids')]:
+        base.setup_station(g,station)
+        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_quartz')
+        assert '已设置' in g.bc('gate',*station,'south',f'0/buildcraftcore:trigger.true=buildcraft:station.{op}')
+    for p,n in [(origin,1500),(dest,0)]:
+        g.set(p,'buildcraftlib:fluid_totalcap')
+        g.bc('fluid','set',*p,'water',n)
+    rid=base.spawn(g,(3,201,4),'fluid_carrier')
+    g.bc('robot','dock',rid,*home,'up')
+    loaded=None
+    for _ in range(90):
+        g.wait(3)
+        r=base.robot_by_id(g,rid)
+        fluid=base.fields(g.bc('robot','cap','fluid',rid))
+        if not loaded and r['dock']=='none' and fluid.get('amount')=='1500' and fluid.get('held')=='minecraft:water':
+            loaded=r
+        if loaded and r['dock']!='none' and fluid.get('amount')=='0':
+            break
+    c.that('流体运输板飞到供货站取水并扣电',loaded and loaded['energy']<100000 and loaded['pos'][0]>6,loaded)
+    src=g.bc('fluid','contents',*origin)
+    dst=g.bc('fluid','contents',*dest)
+    c.that('流体运输板回主站，源罐与机器人清空、目的罐收到 1500 mB',loaded and r['dock']=='3:200:4:1'
+           and r['energy']<loaded['energy'] and fluid.get('amount')=='0' and ':0/' in src
+           and 'water:1500/' in dst,(r,src,dst,fluid))
+    g.bc('mj','push',*home,'up',20_000_000)
+    c.that('流体运输板回站补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
 def pump(g,c):
     g.new_world('pump')
     home=(3,200,4)
@@ -795,7 +871,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'builder':builder,'fisher':fisher,'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'gather':gather,'fluid_carrier':fluid_carrier,'builder':builder,'fisher':fisher,'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():
