@@ -3,7 +3,7 @@
 import argparse
 import gzip, json, re, statistics, shutil, zipfile
 from wp18_save import Save, census
-import time
+import time, subprocess
 from pathlib import Path
 import wp05
 
@@ -16,6 +16,15 @@ X, Z = 368, 287
 
 
 class Game(wp05.Game):
+    def start(self):
+        assert not self.running()
+        self.output = open(OUT/"client.log","a")
+        self.process = subprocess.Popen([str(wp05.ROOT/"scripts/run.sh"),self.task,"--no-pause","--pregen"],
+                stdout=self.output,stderr=subprocess.STDOUT,start_new_session=True)
+        self.hdb.ready(120)
+        for k,v in (("tutorialStep","none"),("lang","en_us"),("enableVsync","false"),("maxFps","260")):
+            self.raw("options-set",k,v)
+
     def raw(self, *words, **kwargs):
         if (OUT/"client.log").exists() and "stopped its group" in (OUT/"client.log").read_text(errors="replace"):
             raise AssertionError("模组停组")
@@ -60,7 +69,7 @@ def chain(g):
     g.world("Wp18Chain")
     g.visit(X,Z)
     column = g.scan(X,-64,Z,X,200,Z)
-    g.say(str(column))
+    g.say(str([(pos,state) for pos,state in column.items() if state!=SOURCE][:12]))
     assert column.get((X,-41,Z)) == SOURCE
     top = max(y for (_,y,_),state in column.items() if state == SOURCE)
     assert top >= 62+32
@@ -90,7 +99,9 @@ def dump(name, obj):
 
 
 def pregen(g, radius=528):
-    g.raw("command", f"pregen start {radius} square 0 0")
+    reply=g.raw("command", f"pregen start {radius} square 0 0")
+    g.say(str(reply))
+    assert "chunk" in str(reply).lower(),reply
     end = time.monotonic()+500
     while time.monotonic()<end:
         time.sleep(2)
@@ -223,7 +234,197 @@ def performance(g):
     assert statistics.median(data["stock"]) <= statistics.median(data["off"])*1.10,data
 
 
-PARTS = {"chain":chain,"survey":survey,"order":order,"lake":lake,"perf":performance}
+def trace(g):
+    line = g.command("bc oiltrace stop")[-1]
+    calls = int(re.search(r"calls=(\d+)",line)[1])
+    peaks = json.loads(line.split("peaks_ns=")[1])
+    g.say(str(peaks))
+    assert 0<calls<4096 and 0<max(peaks.values())<50_000_000,line
+    return peaks
+
+
+def arena(g,name):
+    g.world("Wp18"+name)
+    g.visit(8,8)
+    g.raw("fill",0,179,0,31,179,31,"minecraft:stone")
+    g.stand(8,180,8)
+    g.raw("options-set","inactivityFpsLimit","none")
+
+
+def sprint(g,ticks):
+    start = int(re.search(r"\d+",g.command("time query gametime")[-1])[0])
+    g.command(f"tick sprint {ticks}")
+    deadline = time.monotonic()+240
+    while time.monotonic()<deadline:
+        time.sleep(.5)
+        now = int(re.search(r"\d+",g.command("time query gametime")[-1])[0])
+        if now>=start+ticks:
+            return
+    raise AssertionError("加速刻未完成")
+
+
+def springs(g):
+    arena(g,"Spring")
+    pos = (8,180,6)
+    g.hold("buildcraftcore:spring_water")
+    g.raw("interact",8,179,6,"up")
+    g.wait(8)
+    assert g.block_at(pos).startswith("buildcraftcore:spring[type=water")
+    assert g.block_at((8,181,6)).startswith("minecraft:water[level=0")
+    g.put(pos,"minecraft:air")
+    g.raw("fill",0,180,0,31,188,31,"minecraft:air")
+    g.hold("buildcraftcore:spring_oil")
+    g.raw("interact",8,179,6,"up")
+    g.wait(4)
+    assert g.block_at(pos).startswith("buildcraftcore:spring[type=oil")
+    # 每口泉上方单格井壁隔开，防止一次命中挡住邻居的下一次抽样。
+    g.raw("fill",1,180,10,26,181,27,"minecraft:stone")
+    wells = [(x,180,z) for x in range(2,26,2) for z in range(11,27,2)]
+    for x,y,z in wells:
+        g.raw("setblock",x,y,z,"buildcraftcore:spring[type=oil]")
+        g.raw("setblock",x,y+1,z,"minecraft:air")
+    def filled():
+        rows = g.scan(1,181,10,26,181,27)
+        return [(x,z) for x,y,z in wells if rows.get((x,y+1,z))==SOURCE]
+    g.command("bc oiltrace start")
+    g.wait(6)
+    trace(g)
+    assert not filled()
+    g.put((8,181,6),"minecraft:stone")
+    samples=[]
+    for turn in range(2):
+        sprint(g,6010)
+        sample=filled()
+        samples.append(sample)
+        dump("泉产量",samples)
+        assert 0<len(sample)<len(wells) and g.block_at((8,181,6))=="minecraft:stone"
+        for x,z in sample:
+            g.raw("setblock",x,181,z,"minecraft:air")
+    assert abs(sum(map(len,samples))-24)<=4*(24*7/8)**.5
+    g.shot("泉.png")
+
+
+def idle(g):
+    arena(g,"Idle")
+    pos=(8,180,6)
+    def window():
+        g.command("bc perf 120")
+        g.wait(130)
+        line=g.command("bc perf")[-1]
+        assert "ticks=120 running=false" in line,line
+        hooks={key:float(v) for key,v in re.findall(r"([a-z_]+) calls=\d+ total_ms=([\d.]+)",line)}
+        assert "level_tick_post" in hooks
+        return {"总量":sum(v for k,v in hooks.items() if not k.startswith(("client_","render_","draw_","screen_","gui_")))/120,"钩子":hooks}
+    pairs=[]
+    for i in range(3):
+        g.put(pos,"minecraft:air")
+        empty=window()
+        g.put(pos,"buildcraftcore:spring[type=oil]")
+        assert g.block_at(pos).startswith("buildcraftcore:spring[type=oil")
+        spring=window()
+        assert "block_entity_tick" in spring["钩子"],spring
+        pairs.append([empty,spring,spring["总量"]-empty["总量"]])
+        dump("空闲",pairs)
+    assert statistics.median(row[2] for row in pairs)<=.1
+
+
+def gel(g):
+    arena(g,"Gel")
+    g.command("gamerule minecraft:random_tick_speed 0")
+    g.raw("fill",5,179,2,11,180,7,"minecraft:stone")
+    g.raw("fill",7,180,4,9,180,6,"minecraft:water")
+    g.stand(8,181,7)
+    g.command("gamemode survival")
+    g.hold("buildcraftfactory:water_gel",2)
+    g.look(180,60)
+    g.wait(3)
+    g.raw("use-item")
+    g.wait(4)
+    assert g.block_at((8,180,6)).startswith("buildcraftfactory:water_gel[stage=spread_0")
+    assert g.raw("inventory")["counts"]["buildcraftfactory:water_gel"]==1
+    g.shot("凝胶初态.png")
+    g.command("bc oiltrace start")
+    g.command("gamerule minecraft:random_tick_speed 512")
+    g.wait(30)
+    trace(g)
+    g.wait(170)
+    g.command("gamerule minecraft:random_tick_speed 0")
+    cells=g.scan(7,180,4,9,180,6)
+    g.say(str(cells))
+    assert len(cells)==9 and all(v.startswith("buildcraftfactory:water_gel[stage=gel") and "gelling" not in v for v in cells.values())
+    g.shot("凝胶终态.png")
+    g.put((7,180,6),"buildcraftfactory:water_gel[stage=gelling_0]")
+    g.put((7,180,5),"minecraft:water")
+    g.command("gamerule minecraft:random_tick_speed 512")
+    g.wait(90)
+    assert "gelling_0" in g.block_at((7,180,6))
+    g.look(180,60)
+    g.wait(4)
+    g.raw("mouse left down")
+    g.wait(18)
+    g.raw("mouse left up")
+    g.wait(15)
+    assert g.raw("inventory")["counts"].get("buildcraftfactory:gel")==1
+
+
+def fire(g):
+    arena(g,"Fire")
+    result={}
+    for name in ("oil","fuel_light"):
+        fluid="buildcraftenergy:"+name
+        # 16×16 同时点火。只计源方块，回流的非源不会计为幸存。
+        g.raw("fill",9,180,9,26,180,26,"minecraft:stone")
+        g.raw("fill",10,180,10,25,180,25,fluid)
+        g.raw("fill",10,181,10,25,181,25,"minecraft:fire")
+        samples=[]
+        for t in (0,40,80,120,160,240,360):
+            if samples:
+                g.wait(t-samples[-1][0])
+            cells=g.scan(10,180,10,25,181,25)
+            samples.append([t,sum(v==fluid+"[level=0]" for v in cells.values()),sum(v.startswith("minecraft:fire") for v in cells.values())])
+            g.say(f"{name} {samples[-1]}")
+            if t==40:
+                picture(g,name+"燃烧",18,18,180)
+        result[name]=samples
+        dump("燃烧",result)
+        assert samples[0][1:]==[256,256] and samples[-1][1]<256
+        g.raw("fill",10,180,10,25,181,25,"minecraft:air")
+        g.raw("fill",10,180,10,25,180,25,fluid)
+        g.raw("fill",10,181,10,10,181,25,"minecraft:fire")
+        spread=False
+        for _ in range(10):
+            g.wait(40)
+            cells=g.scan(11,181,10,25,181,25)
+            if any(v.startswith("minecraft:fire") for v in cells.values()):
+                spread=True
+                break
+        assert spread,name
+        g.raw("fill",10,180,10,25,180,25,"minecraft:air")
+        g.wait(80)
+        assert not any(v.startswith("minecraft:fire") for v in g.scan(10,181,10,25,181,25).values())
+
+
+def fluids(g):
+    arena(g,"Liquid")
+    g.command("gamemode survival")
+    for name in ("oil","fuel_light"):
+        fluid="buildcraftenergy:"+name
+        g.hold(fluid+"_bucket")
+        g.raw("interact",8,179,6,"up")
+        g.wait(6)
+        assert g.block_at((8,180,6))==fluid+"[level=0]" and g.held()=="minecraft:bucket"
+        assert g.block_at((9,180,6))=="minecraft:air"
+        g.wait(30)
+        assert fluid in g.block_at((9,180,6))
+        g.look(180,22.5)
+        g.wait(3)
+        g.raw("use-item")
+        g.wait(6)
+        assert g.held()==fluid+"_bucket" and g.block_at((8,180,6))!=fluid+"[level=0]"
+        g.raw("fill",1,180,1,16,180,16,"minecraft:air")
+
+
+PARTS = {"fire":fire,"fluids":fluids,"gel":gel,"spring":springs,"idle":idle,"chain":chain,"survey":survey,"order":order,"lake":lake,"perf":performance}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -236,9 +437,18 @@ def main():
         game = Game(args.task,log)
         try:
             game.start()
+            failures=[]
             for name in args.only.split(","):
                 game.say(name)
-                PARTS[name](game)
+                try:
+                    PARTS[name](game)
+                    game.say(f"{name} 通过")
+                except (Exception,SystemExit):
+                    import traceback
+                    traceback.print_exc()
+                    game.shot(name+"失败.png")
+                    failures.append(name)
+            assert not failures,failures
         except BaseException:
             if game.running():
                 try:

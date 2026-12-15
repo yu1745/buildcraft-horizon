@@ -468,6 +468,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
     };
     let answer: Answer = match what {
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
+        "oiltrace" => crate::worldgen::trace(host, event.command.literals.get(2).is_some_and(|s| s == "start")),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
             Some(ticks) => integer(Some(ticks)).and_then(|ticks| {
@@ -1167,6 +1168,8 @@ fn command_answer(host: &mut dyn ServerHost, what: &str, answer: Answer) -> Flow
 pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
         "bc stats",
+        "bc oiltrace start",
+        "bc oiltrace stop",
         "bc perf <ticks:integer>",
         "bc perf",
         "bc inject <pos:block_pos> <side:word> <count:integer> <item:item> <speed:integer>",

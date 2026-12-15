@@ -59,3 +59,30 @@ pub fn register_models(event: &mut RegisterFluidModelsEvent<'_>) {
 pub fn known(id: &str) -> Option<Fluid> {
     table::by_id(id)
 }
+
+/// BCLiquidBlock.entityInside。与流速、桶和原有方块注册共用同一张流体表。
+struct Contact { sticky:bool, hot:bool }
+
+#[mod_api::horizon_part]
+impl BlockPart for Contact {
+    fn entity_inside(&self,_:&mut dyn LevelRandomHost,event:&mut EntityInsideEvent<'_>){
+        if self.sticky {
+            event.effects.run_before(InsideEffect::LavaIgnite,EntityWrite::StuckIn([0.25,0.05,0.25]));
+        }
+        if self.hot {
+            event.effects.apply(InsideEffect::LavaIgnite);
+            event.effects.run_after(InsideEffect::LavaIgnite,EntityWrite::Hurt{source:None,amount:4.0});
+        }
+    }
+}
+
+pub fn register_contact(r:&mut dyn Registrar){
+    for fluid in table::FLUIDS {
+        let sticky=fluid.sticky();
+        let hot=fluid.temperature()>350;
+        if sticky||hot {
+            let key=r.block_key(&fluid.id());
+            r.block_part(key,Contact{sticky,hot});
+        }
+    }
+}

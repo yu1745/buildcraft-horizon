@@ -29,11 +29,7 @@ impl JavaRandom {
 
     /// `next(bits)` for 1..=32.
     fn next(&mut self, bits: u32) -> i32 {
-        self.0 = self
-            .0
-            .wrapping_mul(MULTIPLIER)
-            .wrapping_add(ADDEND)
-            & MASK;
+        self.0 = self.0.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND) & MASK;
         ((self.0 as u64) >> (48 - bits)) as i32
     }
 
@@ -77,18 +73,19 @@ pub fn chunk_random(seed: i64, chunk_x: i32, chunk_z: i32, magic: i64) -> JavaRa
 }
 
 const PERMUTATION: [u16; 256] = [
-    151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69, 142, 8, 99,
-    37, 240, 21, 10, 23, 190, 6, 148, 247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32,
-    57, 177, 33, 88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175, 74, 165, 71, 134, 139, 48, 27,
-    166, 77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244, 102,
-    143, 54, 65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169, 200, 196, 135, 130, 116,
-    188, 159, 86, 164, 100, 109, 198, 173, 186, 3, 64, 52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126,
-    255, 82, 85, 212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170, 213, 119, 248, 152,
-    2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9, 129, 22, 39, 253, 19, 98, 108, 110, 79, 113,
-    224, 232, 178, 185, 112, 104, 218, 246, 97, 228, 251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162,
-    241, 81, 51, 145, 235, 249, 14, 239, 107, 49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204, 176, 115,
-    121, 50, 45, 127, 4, 150, 254, 138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66,
-    215, 61, 156, 180,
+    151, 160, 137, 91, 90, 15, 131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69,
+    142, 8, 99, 37, 240, 21, 10, 23, 190, 6, 148, 247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219,
+    203, 117, 35, 11, 32, 57, 177, 33, 88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175,
+    74, 165, 71, 134, 139, 48, 27, 166, 77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230,
+    220, 105, 92, 41, 55, 46, 245, 40, 244, 102, 143, 54, 65, 25, 63, 161, 1, 216, 80, 73, 209, 76,
+    132, 187, 208, 89, 18, 169, 200, 196, 135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173,
+    186, 3, 64, 52, 217, 226, 250, 124, 123, 5, 202, 38, 147, 118, 126, 255, 82, 85, 212, 207, 206,
+    59, 227, 47, 16, 58, 17, 182, 189, 28, 42, 223, 183, 170, 213, 119, 248, 152, 2, 44, 154, 163,
+    70, 221, 153, 101, 155, 167, 43, 172, 9, 129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232,
+    178, 185, 112, 104, 218, 246, 97, 228, 251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162,
+    241, 81, 51, 145, 235, 249, 14, 239, 107, 49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204,
+    176, 115, 121, 50, 45, 127, 4, 150, 254, 138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141,
+    128, 195, 78, 66, 215, 61, 156, 180,
 ];
 const GRADIENTS: [[f64; 2]; 12] = [
     [1.0, 1.0],
@@ -263,9 +260,18 @@ pub enum Shape {
     /// `GenByPredicate` around `center`.
     Sphere { center: [i32; 3], radius: i32 },
     /// `createTube` along y: a cylinder of `radius`, from `center.y` up `length` blocks.
-    Tube { center: [i32; 3], length: i32, radius: i32 },
+    Tube {
+        center: [i32; 3],
+        length: i32,
+        radius: i32,
+    },
     /// `Spout`: the column from the sphere up to the ground (`top`), then a geyser `height` tall.
-    Spout { start: [i32; 3], radius: i32, height: i32, top: i32 },
+    Spout {
+        start: [i32; 3],
+        radius: i32,
+        height: i32,
+        top: i32,
+    },
     /// `Spring`: the spring block at the bottom of the world.
     Spring { pos: [i32; 3] },
 }
@@ -299,13 +305,21 @@ pub fn bounds(shape: &Shape, min_y: i32, max_y: i32) -> ([i32; 3], [i32; 3]) {
     match *shape {
         Shape::Surface { start, size, .. } => (
             [start[0], min_y, start[1]],
-            [start[0] + size as i32 - 1, max_y, start[1] + size as i32 - 1],
+            [
+                start[0] + size as i32 - 1,
+                max_y,
+                start[1] + size as i32 - 1,
+            ],
         ),
         Shape::Sphere { center, radius } => (
             [center[0] - radius, center[1] - radius, center[2] - radius],
             [center[0] + radius, center[1] + radius, center[2] + radius],
         ),
-        Shape::Tube { center, length, radius } => (
+        Shape::Tube {
+            center,
+            length,
+            radius,
+        } => (
             [center[0] - radius, center[1], center[2] - radius],
             [center[0] + radius, center[1] + length, center[2] + radius],
         ),
@@ -323,13 +337,27 @@ pub fn bounds(shape: &Shape, min_y: i32, max_y: i32) -> ([i32; 3], [i32; 3]) {
 /// The cylinders of a spout, in BCCE's order: from the sphere up to the ground, then one of each
 /// radius from the spout's own down to 0, each standing on the top of the last.
 pub fn spout_tubes(shape: &Shape) -> Vec<Shape> {
-    let Shape::Spout { start, radius, height, top } = *shape else {
+    let Shape::Spout {
+        start,
+        radius,
+        height,
+        top,
+    } = *shape
+    else {
         return Vec::new();
     };
-    let mut tubes = vec![Shape::Tube { center: start, length: top - start[1], radius }];
+    let mut tubes = vec![Shape::Tube {
+        center: start,
+        length: top - start[1],
+        radius,
+    }];
     let mut base = [start[0], top, start[2]];
     for radius in (0..=radius).rev() {
-        tubes.push(Shape::Tube { center: base, length: height, radius });
+        tubes.push(Shape::Tube {
+            center: base,
+            length: height,
+            radius,
+        });
         base[1] += height;
     }
     tubes
@@ -343,7 +371,11 @@ pub fn predicate(shape: &Shape, pos: [i32; 3]) -> bool {
             distance(0) * distance(0) + distance(1) * distance(1) + distance(2) * distance(2)
                 <= f64::from(radius * radius) + 0.01
         }
-        Shape::Tube { center, length, radius } => {
+        Shape::Tube {
+            center,
+            length,
+            radius,
+        } => {
             let dx = f64::from(pos[0] - center[0]);
             let dz = f64::from(pos[2] - center[2]);
             pos[1] >= center[1]
@@ -357,9 +389,9 @@ pub fn predicate(shape: &Shape, pos: [i32; 3]) -> bool {
 /// BCCE's `countOilBlocks`, which counts geometry, not what the ground let it replace.
 pub fn count(shape: &Shape, min_y: i32, max_y: i32) -> i32 {
     match *shape {
-        Shape::Surface { ref pattern, depth, .. } => {
-            pattern.iter().filter(|cell| **cell).count() as i32 * depth
-        }
+        Shape::Surface {
+            ref pattern, depth, ..
+        } => pattern.iter().filter(|cell| **cell).count() as i32 * depth,
         Shape::Sphere { .. } | Shape::Tube { .. } => {
             let (min, max) = bounds(shape, min_y, max_y);
             let mut count = 0;
@@ -372,13 +404,22 @@ pub fn count(shape: &Shape, min_y: i32, max_y: i32) -> i32 {
             }
             count
         }
-        Shape::Spout { .. } => spout_tubes(shape).iter().map(|tube| count(tube, min_y, max_y)).sum(),
+        Shape::Spout { .. } => spout_tubes(shape)
+            .iter()
+            .map(|tube| count(tube, min_y, max_y))
+            .sum(),
         Shape::Spring { .. } => 0,
     }
 }
 
 /// `createTendril`: the lake disc, grown ring by ring where a neighbour is already oil.
-fn tendril(center: [i32; 3], lake_radius: i32, radius: i32, rand: &mut JavaRandom, spot: i32) -> Shape {
+fn tendril(
+    center: [i32; 3],
+    lake_radius: i32,
+    radius: i32,
+    rand: &mut JavaRandom,
+    spot: i32,
+) -> Shape {
     let size = (radius * 2 + 1) as i32;
     let mut pattern = vec![false; (size * size) as usize];
     let (x, z) = (radius, radius);
@@ -390,7 +431,8 @@ fn tendril(center: [i32; 3], lake_radius: i32, radius: i32, rand: &mut JavaRando
     };
     for dx in -lake_radius..=lake_radius {
         for dz in -lake_radius..=lake_radius {
-            pattern[((x + dx) * size + z + dz) as usize] = dx * dx + dz * dz <= lake_radius * lake_radius;
+            pattern[((x + dx) * size + z + dz) as usize] =
+                dx * dx + dz * dz <= lake_radius * lake_radius;
         }
     }
     for w in 1..radius {
@@ -410,7 +452,16 @@ fn tendril(center: [i32; 3], lake_radius: i32, radius: i32, rand: &mut JavaRando
         fill(rand, x + w, z);
         fill(rand, x - w, z);
         for i in 1..=w {
-            for (dx, dz) in [(i, w), (i, -w), (w, i), (-w, i), (-i, w), (-i, -w), (w, -i), (-w, -i)] {
+            for (dx, dz) in [
+                (i, w),
+                (i, -w),
+                (w, i),
+                (-w, i),
+                (-i, w),
+                (-i, -w),
+                (w, -i),
+                (-w, -i),
+            ] {
                 fill(rand, x + dx, z + dz);
             }
         }
@@ -444,17 +495,43 @@ pub fn well(
         Kind::Medium => (2, 5 + rand.next_int(10)),
     };
     let center = [x, sea_level - 1, z];
-    let mut shapes = vec![tendril(center, lake_radius, tendril_radius, rand, surface(x, z) - 1)];
+    let mut shapes = vec![tendril(
+        center,
+        lake_radius,
+        tendril_radius,
+        rand,
+        surface(x, z) - 1,
+    )];
     if kind != Kind::Lake {
         let well_y = min_y + 20 + rand.next_int(10);
-        let mut radius = if kind == Kind::Large { 8 + rand.next_int(9) } else { 4 + rand.next_int(4) };
-        shapes.push(Shape::Sphere { center: [x, well_y, z], radius });
+        let mut radius = if kind == Kind::Large {
+            8 + rand.next_int(9)
+        } else {
+            4 + rand.next_int(4)
+        };
+        shapes.push(Shape::Sphere {
+            center: [x, well_y, z],
+            radius,
+        });
         if settings.spouts {
-            let (first, second) = if kind == Kind::Large { settings.large_spout } else { settings.small_spout };
+            let (first, second) = if kind == Kind::Large {
+                settings.large_spout
+            } else {
+                settings.small_spout
+            };
             let (low, high) = (first.min(second), first.max(second));
-            let height = if high == low { low } else { low + rand.next_int(high - low + 1) };
+            let height = if high == low {
+                low
+            } else {
+                low + rand.next_int(high - low + 1)
+            };
             radius = i32::from(kind == Kind::Large);
-            shapes.push(Shape::Spout { start: [x, well_y, z], radius, height, top: surface(x, z) - 1 });
+            shapes.push(Shape::Spout {
+                start: [x, well_y, z],
+                radius,
+                height,
+                top: surface(x, z) - 1,
+            });
         }
         if kind == Kind::Large {
             shapes.push(Shape::Tube {
@@ -468,7 +545,12 @@ pub fn well(
         }
     }
     let oil = shapes.iter().map(|shape| count(shape, min_y, max_y)).sum();
-    Well { kind, center, shapes, oil }
+    Well {
+        kind,
+        center,
+        shapes,
+        oil,
+    }
 }
 
 /// `OilStructure.canReplaceNaturalTerrain` by block name: whether worldgen oil may take a block.
@@ -476,7 +558,9 @@ pub fn well(
 /// answer; none of those vanilla blocks is in the natural lists below, so they come out false.
 pub fn can_replace(namespace: &str, path: &str) -> bool {
     if namespace != "minecraft" {
-        return true;
+        return (namespace == "buildcraftenergy" && path == "oil")
+            || path.ends_with("_ore")
+            || path.ends_with("_stone");
     }
     if is_protected_construction(path) {
         return false;
@@ -659,7 +743,11 @@ mod tests {
     use super::*;
 
     fn settings(wells: bool, lakes: bool) -> Settings {
-        Settings { wells, lakes, ..Settings::default() }
+        Settings {
+            wells,
+            lakes,
+            ..Settings::default()
+        }
     }
 
     /// Java `Random`'s draws, as Horizon's own adapter test pins them.
@@ -667,10 +755,19 @@ mod tests {
     fn java_random_makes_javas_draws() {
         assert_eq!(JavaRandom::new(0).next_int(100), 60);
         assert_eq!(JavaRandom::new(0).next_long(), -4962768465676381896);
-        assert_eq!(JavaRandom::new(0).next_float().to_bits(), 0.73096776_f32.to_bits());
-        assert_eq!(JavaRandom::new(0).next_double().to_bits(), 0.730967787376657_f64.to_bits());
+        assert_eq!(
+            JavaRandom::new(0).next_float().to_bits(),
+            0.73096776_f32.to_bits()
+        );
+        assert_eq!(
+            JavaRandom::new(0).next_double().to_bits(),
+            0.730967787376657_f64.to_bits()
+        );
         // A power of two takes one draw.
-        assert_eq!(JavaRandom::new(12345).next_int(16), (i64::from(JavaRandom::new(12345).next(31)) * 16 >> 31) as i32);
+        assert_eq!(
+            JavaRandom::new(12345).next_int(16),
+            (i64::from(JavaRandom::new(12345).next(31)) * 16 >> 31) as i32
+        );
         for seed in [1, 2, 3, i64::MAX, i64::MIN] {
             let mut random = JavaRandom::new(seed);
             for _ in 0..10_000 {
@@ -682,7 +779,11 @@ mod tests {
     #[test]
     fn chunk_random_depends_on_the_chunk_and_the_magic() {
         assert_eq!(chunk_random(7, 3, 9, MAGIC), chunk_random(7, 3, 9, MAGIC));
-        for other in [chunk_random(7, 4, 9, MAGIC), chunk_random(7, 3, 9, 0), chunk_random(8, 3, 9, MAGIC)] {
+        for other in [
+            chunk_random(7, 4, 9, MAGIC),
+            chunk_random(7, 3, 9, 0),
+            chunk_random(8, 3, 9, MAGIC),
+        ] {
             assert_ne!(chunk_random(7, 3, 9, MAGIC), other);
         }
     }
@@ -698,7 +799,11 @@ mod tests {
             (20012.5, -7713.25, 0.13847566689256355),
         ];
         for (x, y, expected) in cases {
-            assert_eq!(simplex(x, y).to_bits(), expected.to_bits(), "noise({x}, {y})");
+            assert_eq!(
+                simplex(x, y).to_bits(),
+                expected.to_bits(),
+                "noise({x}, {y})"
+            );
         }
         for step in 0..4000 {
             let noise = simplex(f64::from(step) * 0.0137, -f64::from(step) * 0.0071);
@@ -723,18 +828,42 @@ mod tests {
             (kind, used)
         };
         // 0.04 * 0.3 = 0.012 percent.
-        assert_eq!(run(&settings(true, false), 0.3, &[0.000_119]), (Some(Kind::Large), 1));
+        assert_eq!(
+            run(&settings(true, false), 0.3, &[0.000_119]),
+            (Some(Kind::Large), 1)
+        );
         assert_eq!(run(&settings(true, false), 0.3, &[0.000_121]), (None, 2));
-        assert_eq!(run(&settings(true, false), 0.3, &[0.5, 0.000_299]), (Some(Kind::Medium), 2));
-        assert_eq!(run(&settings(true, false), 0.3, &[0.5, 0.000_301]), (None, 2));
+        assert_eq!(
+            run(&settings(true, false), 0.3, &[0.5, 0.000_299]),
+            (Some(Kind::Medium), 2)
+        );
+        assert_eq!(
+            run(&settings(true, false), 0.3, &[0.5, 0.000_301]),
+            (None, 2)
+        );
         // 2 * 0.9 = 1.8 percent for a lake.
-        assert_eq!(run(&settings(false, true), 0.9, &[0.5, 0.5, 0.017_9]), (Some(Kind::Lake), 3));
-        assert_eq!(run(&settings(false, true), 0.9, &[0.5, 0.5, 0.018_1]), (None, 3));
+        assert_eq!(
+            run(&settings(false, true), 0.9, &[0.5, 0.5, 0.017_9]),
+            (Some(Kind::Lake), 3)
+        );
+        assert_eq!(
+            run(&settings(false, true), 0.9, &[0.5, 0.5, 0.018_1]),
+            (None, 3)
+        );
         // A definition without wells hands a winning first or second draw over.
-        assert_eq!(run(&settings(false, true), 0.9, &[0.0, 0.0, 0.0]), (None, 2));
-        assert_eq!(run(&settings(false, true), 0.9, &[0.5, 0.0, 0.0]), (None, 2));
+        assert_eq!(
+            run(&settings(false, true), 0.9, &[0.0, 0.0, 0.0]),
+            (None, 2)
+        );
+        assert_eq!(
+            run(&settings(false, true), 0.9, &[0.5, 0.0, 0.0]),
+            (None, 2)
+        );
         // A well definition never makes a lake.
-        assert_eq!(run(&settings(true, false), 0.9, &[0.5, 0.5, 0.0]), (None, 2));
+        assert_eq!(
+            run(&settings(true, false), 0.9, &[0.5, 0.5, 0.0]),
+            (None, 2)
+        );
         // A rate of zero switches the generator off, without a draw.
         assert_eq!(run(&settings(true, true), 0.0, &[0.0]), (None, 0));
     }
@@ -765,7 +894,10 @@ mod tests {
             for (found, expected) in found.into_iter().zip(expected) {
                 let rate = found as f64 / 1_000_000.0;
                 let sigma = (expected * (1.0 - expected) / 1_000_000.0).sqrt();
-                assert!((rate - expected).abs() <= 4.0 * sigma + 1e-9, "{rate} vs {expected}");
+                assert!(
+                    (rate - expected).abs() <= 4.0 * sigma + 1e-9,
+                    "{rate} vs {expected}"
+                );
             }
         }
     }
@@ -780,12 +912,17 @@ mod tests {
             for cz in -300..300 {
                 let mut a = chunk_random(827_349, cx, cz, MAGIC);
                 let mut b = chunk_random(827_349, cx, cz, MAGIC);
-                assert_eq!((a.next_int(16), a.next_int(16)), (b.next_int(16), b.next_int(16)));
+                assert_eq!(
+                    (a.next_int(16), a.next_int(16)),
+                    (b.next_int(16), b.next_int(16))
+                );
                 match (
                     decide(&well, || a.next_double(), 0.9),
                     decide(&lake, || b.next_double(), 0.9),
                 ) {
-                    (well @ (Some(Kind::Large) | Some(Kind::Medium)), None) => wells += usize::from(well.is_some()),
+                    (well @ (Some(Kind::Large) | Some(Kind::Medium)), None) => {
+                        wells += usize::from(well.is_some())
+                    }
                     (None, Some(Kind::Lake)) => lakes += 1,
                     (None, None) => {}
                     other => panic!("{other:?} at ({cx}, {cz})"),
@@ -808,8 +945,14 @@ mod tests {
         let mut samples = 0;
         for x in (-40_000..40_000).step_by(97) {
             for z in (-40_000..40_000).step_by(131) {
-                let noise = simplex(f64::from(x + x_offset) * 0.001, f64::from(z + z_offset) * 0.001);
-                assert_eq!(bonus(&excessive, 827_349, x, z), if noise > 0.7 { 9.0 } else { 0.3 });
+                let noise = simplex(
+                    f64::from(x + x_offset) * 0.001,
+                    f64::from(z + z_offset) * 0.001,
+                );
+                assert_eq!(
+                    bonus(&excessive, 827_349, x, z),
+                    if noise > 0.7 { 9.0 } else { 0.3 }
+                );
                 assert_eq!(bonus(&Settings::default(), 827_349, x, z), 0.3);
                 boosted += usize::from(noise > 0.7);
                 samples += 1;
@@ -827,7 +970,17 @@ mod tests {
                 let mut rand = chunk_random(827_349, 12, -34, MAGIC);
                 rand.next_int(16);
                 rand.next_int(16);
-                well(kind, 207, -531, &mut rand, 63, -64, 319, &Settings::default(), |_, _| 70)
+                well(
+                    kind,
+                    207,
+                    -531,
+                    &mut rand,
+                    63,
+                    -64,
+                    319,
+                    &Settings::default(),
+                    |_, _| 70,
+                )
             };
             let first = make();
             assert_eq!(first, make());
@@ -843,27 +996,99 @@ mod tests {
     fn a_large_well_is_every_shape_and_a_lake_only_the_surface() {
         let settings = Settings::default();
         let mut rand = chunk_random(1, 0, 0, MAGIC);
-        let large = well(Kind::Large, 0, 0, &mut rand, 63, -64, 319, &settings, |_, _| 70);
-        assert_eq!(names(&large.shapes), ["surface", "sphere", "spout", "tube", "spring"]);
-        assert!(matches!(large.shapes[4], Shape::Spring { pos: [0, -64, 0] }));
-        let Shape::Sphere { radius, center: [0, well_y, 0], .. } = large.shapes[1] else { panic!("sphere") };
+        let large = well(
+            Kind::Large,
+            0,
+            0,
+            &mut rand,
+            63,
+            -64,
+            319,
+            &settings,
+            |_, _| 70,
+        );
+        assert_eq!(
+            names(&large.shapes),
+            ["surface", "sphere", "spout", "tube", "spring"]
+        );
+        assert!(matches!(
+            large.shapes[4],
+            Shape::Spring { pos: [0, -64, 0] }
+        ));
+        let Shape::Sphere {
+            radius,
+            center: [0, well_y, 0],
+            ..
+        } = large.shapes[1]
+        else {
+            panic!("sphere")
+        };
         assert!((8..=16).contains(&radius) && (-44..=-35).contains(&well_y));
-        let Shape::Spout { radius: 1, height, top: 69, .. } = large.shapes[2] else { panic!("spout") };
+        let Shape::Spout {
+            radius: 1,
+            height,
+            top: 69,
+            ..
+        } = large.shapes[2]
+        else {
+            panic!("spout")
+        };
         assert!((10..=20).contains(&height));
-        assert!(matches!(large.shapes[3], Shape::Tube { center: [0, -63, 0], radius: 1, length } if length == well_y + 63));
+        assert!(
+            matches!(large.shapes[3], Shape::Tube { center: [0, -63, 0], radius: 1, length } if length == well_y + 63)
+        );
         assert!(large.oil > 1000, "{}", large.oil);
-        assert_eq!(large.oil, large.shapes.iter().map(|shape| count(shape, -64, 319)).sum::<i32>());
+        assert_eq!(
+            large.oil,
+            large
+                .shapes
+                .iter()
+                .map(|shape| count(shape, -64, 319))
+                .sum::<i32>()
+        );
 
         let mut rand = chunk_random(1, 0, 0, MAGIC);
-        let medium = well(Kind::Medium, 0, 0, &mut rand, 63, -64, 319, &settings, |_, _| 70);
+        let medium = well(
+            Kind::Medium,
+            0,
+            0,
+            &mut rand,
+            63,
+            -64,
+            319,
+            &settings,
+            |_, _| 70,
+        );
         assert_eq!(names(&medium.shapes), ["surface", "sphere", "spout"]);
         assert!(matches!(medium.shapes[2], Shape::Spout { radius: 0, .. }));
-        assert!(matches!(medium.shapes[1], Shape::Sphere { radius: 4..=7, .. }));
+        assert!(matches!(
+            medium.shapes[1],
+            Shape::Sphere { radius: 4..=7, .. }
+        ));
 
         let mut rand = chunk_random(1, 0, 0, MAGIC);
-        let lake = well(Kind::Lake, 0, 0, &mut rand, 63, -64, 319, &settings, |_, _| 70);
+        let lake = well(
+            Kind::Lake,
+            0,
+            0,
+            &mut rand,
+            63,
+            -64,
+            319,
+            &settings,
+            |_, _| 70,
+        );
         assert_eq!(names(&lake.shapes), ["surface"]);
-        let Shape::Surface { size, pattern, depth, spot, .. } = &lake.shapes[0] else { panic!("surface") };
+        let Shape::Surface {
+            size,
+            pattern,
+            depth,
+            spot,
+            ..
+        } = &lake.shapes[0]
+        else {
+            panic!("surface")
+        };
         assert_eq!(*spot, 69);
         assert!((51..=89).contains(size));
         assert!((1..=2).contains(depth));
@@ -873,7 +1098,10 @@ mod tests {
         for dx in -6..=6 {
             for dz in -6..=6 {
                 if dx * dx + dz * dz <= 36 {
-                    assert!(pattern[((middle + dx) * *size as i32 + middle + dz) as usize], "({dx}, {dz})");
+                    assert!(
+                        pattern[((middle + dx) * *size as i32 + middle + dz) as usize],
+                        "({dx}, {dz})"
+                    );
                 }
             }
         }
@@ -883,22 +1111,66 @@ mod tests {
     /// inside its spout branch.
     #[test]
     fn without_spouts_the_large_tube_takes_the_sphere_s_radius() {
-        let settings = Settings { spouts: false, ..Settings::default() };
+        let settings = Settings {
+            spouts: false,
+            ..Settings::default()
+        };
         let mut rand = chunk_random(1, 0, 0, MAGIC);
-        let large = well(Kind::Large, 0, 0, &mut rand, 63, -64, 319, &settings, |_, _| 70);
-        assert_eq!(names(&large.shapes), ["surface", "sphere", "tube", "spring"]);
-        let Shape::Sphere { radius, .. } = large.shapes[1] else { panic!("sphere") };
+        let large = well(
+            Kind::Large,
+            0,
+            0,
+            &mut rand,
+            63,
+            -64,
+            319,
+            &settings,
+            |_, _| 70,
+        );
+        assert_eq!(
+            names(&large.shapes),
+            ["surface", "sphere", "tube", "spring"]
+        );
+        let Shape::Sphere { radius, .. } = large.shapes[1] else {
+            panic!("sphere")
+        };
         assert!(matches!(&large.shapes[2], Shape::Tube { radius: r, .. } if *r == radius));
     }
 
     #[test]
     fn a_spout_is_the_column_up_and_a_narrowing_geyser() {
-        let spout = Shape::Spout { start: [5, -40, 7], radius: 1, height: 10, top: 69 };
+        let spout = Shape::Spout {
+            start: [5, -40, 7],
+            radius: 1,
+            height: 10,
+            top: 69,
+        };
         let tubes = spout_tubes(&spout);
         assert_eq!(names(&tubes), ["tube", "tube", "tube"]);
-        assert!(matches!(tubes[0], Shape::Tube { center: [5, -40, 7], length: 109, radius: 1 }));
-        assert!(matches!(tubes[1], Shape::Tube { center: [5, 69, 7], length: 10, radius: 1 }));
-        assert!(matches!(tubes[2], Shape::Tube { center: [5, 79, 7], length: 10, radius: 0 }));
+        assert!(matches!(
+            tubes[0],
+            Shape::Tube {
+                center: [5, -40, 7],
+                length: 109,
+                radius: 1
+            }
+        ));
+        assert!(matches!(
+            tubes[1],
+            Shape::Tube {
+                center: [5, 69, 7],
+                length: 10,
+                radius: 1
+            }
+        ));
+        assert!(matches!(
+            tubes[2],
+            Shape::Tube {
+                center: [5, 79, 7],
+                length: 10,
+                radius: 0
+            }
+        ));
         // A radius-1 layer is a cross of five, so 110 layers hold 550 and 11 hold 55; a
         // radius-0 one is the column alone: 11.
         assert_eq!(count(&tubes[0], -64, 319), 550);
@@ -906,18 +1178,33 @@ mod tests {
         assert_eq!(count(&tubes[2], -64, 319), 11);
         assert_eq!(count(&spout, -64, 319), 616);
         assert_eq!(bounds(&spout, -64, 319), ([4, -40, 6], [6, 319, 8]));
-        assert_eq!(bounds(&Shape::Spring { pos: [1, 2, 3] }, -64, 319), ([1, 2, 3], [1, 18, 3]));
-        assert_eq!(bounds(&Shape::Spring { pos: [1, 310, 3] }, -64, 319), ([1, 310, 3], [1, 319, 3]));
+        assert_eq!(
+            bounds(&Shape::Spring { pos: [1, 2, 3] }, -64, 319),
+            ([1, 2, 3], [1, 18, 3])
+        );
+        assert_eq!(
+            bounds(&Shape::Spring { pos: [1, 310, 3] }, -64, 319),
+            ([1, 310, 3], [1, 319, 3])
+        );
     }
 
     #[test]
     fn a_sphere_counts_its_ball_and_a_surface_its_cells() {
-        let sphere = Shape::Sphere { center: [0, 0, 0], radius: 2 };
+        let sphere = Shape::Sphere {
+            center: [0, 0, 0],
+            radius: 2,
+        };
         // 1 + 6 + 12 + 8 + 6 lattice points lie within two of the origin.
         assert_eq!(count(&sphere, -64, 319), 33);
         assert!(predicate(&sphere, [2, 0, 0]));
         assert!(!predicate(&sphere, [2, 1, 0]));
-        let surface = Shape::Surface { start: [0, 0], size: 3, pattern: vec![true; 9], depth: 2, spot: 70 };
+        let surface = Shape::Surface {
+            start: [0, 0],
+            size: 3,
+            pattern: vec![true; 9],
+            depth: 2,
+            spot: 70,
+        };
         assert_eq!(count(&surface, -64, 319), 18);
         assert_eq!(bounds(&surface, -64, 319), ([0, -64, 0], [2, 319, 2]));
         assert_eq!(bounds(&sphere, -64, 319), ([-2, -2, -2], [2, 2, 2]));
@@ -926,7 +1213,13 @@ mod tests {
     #[test]
     fn the_tendril_is_the_lake_and_more() {
         let mut rand = JavaRandom::new(4);
-        let Shape::Surface { ref pattern, size, start, spot, .. } = tendril([0, 62, 0], 4, 30, &mut rand, 69)
+        let Shape::Surface {
+            ref pattern,
+            size,
+            start,
+            spot,
+            ..
+        } = tendril([0, 62, 0], 4, 30, &mut rand, 69)
         else {
             panic!("surface")
         };
@@ -948,28 +1241,131 @@ mod tests {
             }
         }
         let depth = if draws.next_double() < 0.5 { 1 } else { 2 };
-        assert!(matches!(tendril([0, 62, 0], 4, 30, &mut JavaRandom::new(4), 69), Shape::Surface { depth: d, .. } if d == depth));
+        assert!(
+            matches!(tendril([0, 62, 0], 4, 30, &mut JavaRandom::new(4), 69), Shape::Surface { depth: d, .. } if d == depth)
+        );
     }
 
     #[test]
     fn oil_takes_terrain_and_leaves_construction_alone() {
         for path in [
-            "stone", "deepslate", "dirt", "grass_block", "sand", "sandstone", "gravel", "clay", "snow_block",
-            "coal_ore", "deepslate_diamond_ore", "iron_ore", "terracotta", "calcite", "tuff", "moss_block",
-            "short_grass", "snow", "seagrass", "oxeye_daisy",
+            "stone",
+            "deepslate",
+            "dirt",
+            "grass_block",
+            "sand",
+            "sandstone",
+            "gravel",
+            "clay",
+            "snow_block",
+            "coal_ore",
+            "deepslate_diamond_ore",
+            "iron_ore",
+            "terracotta",
+            "calcite",
+            "tuff",
+            "moss_block",
+            "short_grass",
+            "snow",
+            "seagrass",
+            "oxeye_daisy",
         ] {
             assert!(can_replace("minecraft", path), "{path}");
         }
         for path in [
-            "oak_log", "cobblestone", "oak_planks", "glass", "bricks", "smooth_stone", "obsidian", "bedrock",
-            "oak_sapling", "oak_leaves", "oak_stairs", "crafting_table", "iron_door", "torch", "spawner", "chest",
+            "oak_log",
+            "cobblestone",
+            "oak_planks",
+            "glass",
+            "bricks",
+            "smooth_stone",
+            "obsidian",
+            "bedrock",
+            "oak_sapling",
+            "oak_leaves",
+            "oak_stairs",
+            "crafting_table",
+            "iron_door",
+            "torch",
+            "spawner",
+            "chest",
             // BCCE's decoration list names none of these flowers, so oil leaves them standing.
-            "dandelion", "poppy", "allium",
+            "dandelion",
+            "poppy",
+            "allium",
         ] {
             assert!(!can_replace("minecraft", path), "{path}");
         }
         // BCCE takes any modded block that is not a block entity and can be broken.
         assert!(can_replace("ic2_120", "tin_ore"));
+        assert!(!can_replace("buildcraftfactory", "tank"));
         assert!(can_replace("minecraft", "water"));
+    }
+}
+
+pub const CHANCE: i32 = 8;
+pub fn interval(oil: bool) -> i64 {
+    if oil { 6000 } else { 5 }
+}
+
+#[test]
+fn spring_cadence() {
+    assert_eq!(interval(true), 6000);
+    assert_eq!(interval(false), 5);
+    let mut random = JavaRandom::new(518);
+    let sources = (0..1_000_000)
+        .filter(|_| random.next_int(CHANCE) == 0)
+        .count();
+    assert!(sources.abs_diff(125000) < 1500);
+}
+
+pub fn clip(
+    min: [i32; 3],
+    max: [i32; 3],
+    lo: [i32; 3],
+    hi: [i32; 3],
+) -> Option<([i32; 3], [i32; 3])> {
+    let a = std::array::from_fn(|i| min[i].max(lo[i]));
+    let b = std::array::from_fn(|i| max[i].min(hi[i]));
+    (0..3).all(|i| a[i] <= b[i]).then_some((a, b))
+}
+
+#[test]
+fn cross_chunk_slices_are_disjoint_and_complete() {
+    use std::collections::BTreeSet;
+    for shape in [
+        Shape::Sphere {
+            center: [-1, -41, 32],
+            radius: 13,
+        },
+        Shape::Tube {
+            center: [-1, -62, 32],
+            length: 111,
+            radius: 1,
+        },
+    ] {
+        let (lo, hi) = bounds(&shape, -64, 319);
+        let mut points = BTreeSet::new();
+        for cx in (-3..=1).rev() {
+            for cz in 0..5 {
+                if let Some((a, b)) = clip(
+                    lo,
+                    hi,
+                    [16 * cx, -63, 16 * cz],
+                    [16 * cx + 15, 319, 16 * cz + 15],
+                ) {
+                    for x in a[0]..=b[0] {
+                        for y in a[1]..=b[1] {
+                            for z in a[2]..=b[2] {
+                                if predicate(&shape, [x, y, z]) {
+                                    assert!(points.insert([x, y, z]))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(points.len(), count(&shape, -64, 319) as usize);
     }
 }

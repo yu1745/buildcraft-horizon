@@ -3,10 +3,11 @@
 //! piece's box touches, and the piece writes only what falls in that chunk.
 #![allow(dead_code)]
 
-use super::oilgen::{self as generator, Kind, Shape};
+use super::oilgen::{self as generator, Shape};
 use mod_api::{
-    BlockKey, BlockMetadata, BlockState, BoundingBox, Compound, FoundStructure, GenerationContext, HeightmapType,
-    PieceContext, StateConstraint, StructureError, StructurePiece, StructureType, Tag,
+    BlockKey, BlockMetadata, BlockState, BoundingBox, Compound, FoundStructure, GenerationContext,
+    HeightmapType, PieceContext, StateConstraint, StructureError, StructurePiece, StructureType,
+    Tag,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,6 +45,11 @@ fn field<'a>(compound: &'a Compound, key: &str) -> Option<&'a Tag> {
 fn settings(config: &Tag) -> generator::Settings {
     let get = |key: &str| config.get(key).and_then(number);
     let flag = |key: &str| get(key).is_some_and(|value| value != 0.0);
+    let height = |key: &str, default: i32| {
+        get(key)
+            .map(|v| (v as i32).clamp(0, 320))
+            .unwrap_or(default)
+    };
     let mut settings = generator::Settings {
         rate: get(RATE).unwrap_or(0.3),
         biome_bonus: get(BIOME_BONUS).unwrap_or(1.0),
@@ -51,7 +57,18 @@ fn settings(config: &Tag) -> generator::Settings {
         lakes: flag(LAKES),
         spouts: get(SPOUTS).is_none_or(|value| value != 0.0),
         spring: get(SPRING).is_none_or(|value| value != 0.0),
-        ..generator::Settings::default()
+        large: get("buildcraft:large").unwrap_or(0.04).clamp(0.0, 100.0),
+        medium: get("buildcraft:medium").unwrap_or(0.1).clamp(0.0, 100.0),
+        small: get("buildcraft:small").unwrap_or(2.0).clamp(0.0, 100.0),
+        small_spout: (
+            height("buildcraft:small_min", 6),
+            height("buildcraft:small_max", 12),
+        ),
+        large_spout: (
+            height("buildcraft:large_min", 10),
+            height("buildcraft:large_max", 20),
+        ),
+        excessive: None,
     };
     if let Some(Tag::Compound(excessive)) = config.get(EXCESSIVE)
         && let (Some(scale), Some(threshold)) = (
@@ -59,25 +76,33 @@ fn settings(config: &Tag) -> generator::Settings {
             field(excessive, "noise_threshold").and_then(number),
         )
     {
-        settings.excessive = Some((scale, threshold));
+        settings.excessive = Some((scale.clamp(0.0, 1.0), threshold.clamp(0.0, 1.0)));
     }
     settings
 }
 
 /// The part of `bounds` inside `by`, if any.
 fn clip(bounds: &BoundingBox, by: &BoundingBox) -> Option<(Pos, Pos)> {
-    let min = std::array::from_fn::<i32, 3, _>(|axis| bounds.min[axis].max(by.min[axis]));
-    let max = std::array::from_fn::<i32, 3, _>(|axis| bounds.max[axis].min(by.max[axis]));
-    (0..3).all(|axis| min[axis] <= max[axis]).then_some((min, max))
+    generator::clip(bounds.min, bounds.max, by.min, by.max)
 }
 
 /// `OilStructure.canReplaceForOil`.
-fn replaceable(cache: &mut HashMap<BlockState,bool>, context: &mut dyn PieceContext, pos: Pos) -> bool {
+fn replaceable(
+    cache: &mut HashMap<BlockState, bool>,
+    context: &mut dyn PieceContext,
+    pos: Pos,
+) -> bool {
     let Some(state) = context.block(pos) else {
         return false;
     };
-    if let Some(known) = cache.get(&state) {return *known;}
-    let name = context.metadata().name(state.block()).map(str::to_owned).ok();
+    if let Some(known) = cache.get(&state) {
+        return *known;
+    }
+    let name = context
+        .metadata()
+        .name(state.block())
+        .map(str::to_owned)
+        .ok();
     let verdict = match name.as_deref().and_then(|name| name.split_once(':')) {
         // Air is `minecraft:air`, `cave_air` or `void_air`: BCCE takes it.
         Some(("minecraft", path)) if path.ends_with("air") => true,
@@ -89,17 +114,30 @@ fn replaceable(cache: &mut HashMap<BlockState,bool>, context: &mut dyn PieceCont
 }
 
 fn named(context: &mut dyn PieceContext, pos: Pos, block: &str) -> bool {
-    context
-        .block(pos)
-        .is_some_and(|state| context.metadata().name(state.block()).is_ok_and(|name| name == block))
+    context.block(pos).is_some_and(|state| {
+        context
+            .metadata()
+            .name(state.block())
+            .is_ok_and(|name| name == block)
+    })
 }
 
-fn set_oil(cache: &mut HashMap<BlockState,bool>, context: &mut dyn PieceContext, pos: Pos, oil: BlockState) -> bool {
+fn set_oil(
+    cache: &mut HashMap<BlockState, bool>,
+    context: &mut dyn PieceContext,
+    pos: Pos,
+    oil: BlockState,
+) -> bool {
     replaceable(cache, context, pos) && context.set_block(pos, oil)
 }
 
 /// A sphere's or a tube's part in this chunk: `GenByPredicate.generateWithin`.
-fn place_shape(cache: &mut HashMap<BlockState,bool>, context: &mut dyn PieceContext, shape: &Shape, oil: BlockState) -> u64 {
+fn place_shape(
+    cache: &mut HashMap<BlockState, bool>,
+    context: &mut dyn PieceContext,
+    shape: &Shape,
+    oil: BlockState,
+) -> u64 {
     let (min, max) = generator::bounds(shape, 0, 0);
     let Some((min, max)) = clip(&BoundingBox::new(min, max), &context.chunk_box()) else {
         return 0;
@@ -108,7 +146,8 @@ fn place_shape(cache: &mut HashMap<BlockState,bool>, context: &mut dyn PieceCont
     for x in min[0]..=max[0] {
         for y in min[1]..=max[1] {
             for z in min[2]..=max[2] {
-                if generator::predicate(shape, [x, y, z]) && set_oil(cache, context, [x, y, z], oil) {
+                if generator::predicate(shape, [x, y, z]) && set_oil(cache, context, [x, y, z], oil)
+                {
                     written += 1;
                 }
             }
@@ -140,19 +179,29 @@ struct Piece {
 impl Piece {
     fn new(shape: Shape, total: i32, range: (i32, i32), states: States) -> Self {
         let (min, max) = generator::bounds(&shape, range.0, range.1);
-        Self { shape, bounds: BoundingBox::new(min, max), total, range, states }
+        Self {
+            shape,
+            bounds: BoundingBox::new(min, max),
+            total,
+            range,
+            states,
+        }
     }
 
     fn triple(tag: &Compound, key: &str) -> Result<Pos, StructureError> {
         match field(tag, key) {
-            Some(Tag::IntArray(values)) if values.len() == 3 => Ok([values[0], values[1], values[2]]),
+            Some(Tag::IntArray(values)) if values.len() == 3 => {
+                Ok([values[0], values[1], values[2]])
+            }
             _ => Err(StructureError(format!("missing or invalid saved {key}"))),
         }
     }
 
     fn number(tag: &Compound, key: &str) -> Result<i32, StructureError> {
         match field(tag, key).and_then(number) {
-            Some(value) if value.fract() == 0.0 && value.abs() <= f64::from(i32::MAX) => Ok(value as i32),
+            Some(value) if value.fract() == 0.0 && value.abs() <= f64::from(i32::MAX) => {
+                Ok(value as i32)
+            }
             _ => Err(StructureError(format!("missing or invalid saved {key}"))),
         }
     }
@@ -164,14 +213,20 @@ impl Piece {
     /// The shape, the spring's count and the Y range back from a saved tag.
     fn load(tag: &Compound) -> Result<(Shape, i32, (i32, i32)), StructureError> {
         let kind = match field(tag, "Kind") {
-            Some(Tag::String(kind)) => kind.to_string().map_err(|error| StructureError(format!("{error:?}")))?,
+            Some(Tag::String(kind)) => kind
+                .to_string()
+                .map_err(|error| StructureError(format!("{error:?}")))?,
             _ => return Err(StructureError("missing saved Kind".into())),
         };
         let shape = match kind.as_str() {
             "surface" => {
                 let (start, size) = (Self::triple(tag, "Start")?, Self::number(tag, "Size")?);
                 let cells = match field(tag, "Pattern") {
-                    Some(Tag::ByteArray(cells)) if (1..=89).contains(&size) && cells.len() == (size * size) as usize => cells,
+                    Some(Tag::ByteArray(cells))
+                        if (1..=89).contains(&size) && cells.len() == (size * size) as usize =>
+                    {
+                        cells
+                    }
                     _ => return Err(StructureError("missing or invalid saved Pattern".into())),
                 };
                 Shape::Surface {
@@ -182,7 +237,10 @@ impl Piece {
                     spot: Self::number(tag, "Spot")?,
                 }
             }
-            "sphere" => Shape::Sphere { center: Self::triple(tag, "Center")?, radius: Self::number(tag, "Radius")? },
+            "sphere" => Shape::Sphere {
+                center: Self::triple(tag, "Center")?,
+                radius: Self::number(tag, "Radius")?,
+            },
             "tube" => Shape::Tube {
                 center: Self::triple(tag, "Center")?,
                 length: Self::number(tag, "Length")?,
@@ -194,10 +252,16 @@ impl Piece {
                 height: Self::number(tag, "Height")?,
                 top: Self::number(tag, "Top")?,
             },
-            "spring" => Shape::Spring { pos: Self::triple(tag, "Pos")? },
+            "spring" => Shape::Spring {
+                pos: Self::triple(tag, "Pos")?,
+            },
             _ => return Err(StructureError(format!("unknown saved Kind {kind}"))),
         };
-        Ok((shape, Self::number(tag, "Total")?, (Self::number(tag, "Min")?, Self::number(tag, "Max")?)))
+        Ok((
+            shape,
+            Self::number(tag, "Total")?,
+            (Self::number(tag, "Min")?, Self::number(tag, "Max")?),
+        ))
     }
 }
 
@@ -210,7 +274,13 @@ impl StructurePiece for Piece {
     fn post_process(&self, context: &mut dyn PieceContext) -> Result<(), StructureError> {
         let cache = &mut HashMap::new();
         match &self.shape {
-            Shape::Surface { start, size, pattern, depth, spot } => {
+            Shape::Surface {
+                start,
+                size,
+                pattern,
+                depth,
+                spot,
+            } => {
                 let Some((min, max)) = clip(&self.bounds, &context.chunk_box()) else {
                     return Ok(());
                 };
@@ -222,10 +292,15 @@ impl StructurePiece for Piece {
                         }
                         // `getHeightmapPos(WORLD_SURFACE).below()`: the top block, of a column that
                         // must not reach more than four over the well's own ground.
-                        let Some(h) = context.height(HeightmapType::WorldSurface, x, z).map(|top| top - 1) else {
+                        let Some(h) = context
+                            .height(HeightmapType::WorldSurface, x, z)
+                            .map(|top| top - 1)
+                        else {
                             continue;
                         };
-                        if h > spot + generator::MAX_SURFACE_RISE || !(0..5).all(|dy| replaceable(cache, context, [x, h + dy, z])) {
+                        if h > spot + generator::MAX_SURFACE_RISE
+                            || !(0..5).all(|dy| replaceable(cache, context, [x, h + dy, z]))
+                        {
                             continue;
                         }
                         for dy in 0..5 {
@@ -237,7 +312,9 @@ impl StructurePiece for Piece {
                     }
                 }
             }
-            shape @ (Shape::Sphere { .. } | Shape::Tube { .. }) => {place_shape(cache, context, shape, self.states.oil);},
+            shape @ (Shape::Sphere { .. } | Shape::Tube { .. }) => {
+                place_shape(cache, context, shape, self.states.oil);
+            }
             spout @ Shape::Spout { .. } => {
                 for tube in generator::spout_tubes(spout) {
                     place_shape(cache, context, &tube, self.states.oil);
@@ -250,16 +327,18 @@ impl StructurePiece for Piece {
                 while at[1] < limit && named(context, at, "minecraft:bedrock") {
                     at[1] += 1;
                 }
-                if named(context, at, "minecraft:bedrock") || !context.chunk_box().is_inside(at) {
+                if !replaceable(cache, context, at) || !context.chunk_box().is_inside(at) {
                     return Ok(());
                 }
                 if context.set_block(at, self.states.spring) {
                     // `WorldGenLevel.setBlockEntity`: the saved block entity, its type id first.
                     let mut tag = Compound::new();
-                    tag.insert("id".into(), Tag::String("buildcraftenergy:entity_spring".into()));
+                    tag.insert(
+                        "id".into(),
+                        Tag::String(super::super::spring::ENTITY.into()),
+                    );
                     tag.insert("totalSources".into(), Tag::Int(self.total));
                     context.block_entity(at, tag);
-
                 }
             }
         }
@@ -269,7 +348,13 @@ impl StructurePiece for Piece {
     fn add_additional_save_data(&self, tag: &mut Compound) {
         tag.insert("Kind".into(), Tag::String(self.shape.name().into()));
         match &self.shape {
-            Shape::Surface { start, size, pattern, depth, spot } => {
+            Shape::Surface {
+                start,
+                size,
+                pattern,
+                depth,
+                spot,
+            } => {
                 Self::put(tag, "Start", [start[0], 0, start[1]]);
                 tag.insert("Size".into(), Tag::Int(*size as i32));
                 tag.insert(
@@ -283,12 +368,21 @@ impl StructurePiece for Piece {
                 Self::put(tag, "Center", *center);
                 tag.insert("Radius".into(), Tag::Int(*radius));
             }
-            Shape::Tube { center, length, radius } => {
+            Shape::Tube {
+                center,
+                length,
+                radius,
+            } => {
                 Self::put(tag, "Center", *center);
                 tag.insert("Length".into(), Tag::Int(*length));
                 tag.insert("Radius".into(), Tag::Int(*radius));
             }
-            Shape::Spout { start, radius, height, top } => {
+            Shape::Spout {
+                start,
+                radius,
+                height,
+                top,
+            } => {
                 Self::put(tag, "Start", *start);
                 tag.insert("Radius".into(), Tag::Int(*radius));
                 tag.insert("Height".into(), Tag::Int(*height));
@@ -316,7 +410,12 @@ impl OilWell {
             .or_else(|_| BlockState::of(metadata, keys.oil, &[]))
             .ok()?;
         let air = BlockState::of(metadata, keys.air, &[]).ok()?;
-        let spring = BlockState::of(metadata, keys.spring, &[StateConstraint::new("type", "oil")]).ok()?;
+        let spring = BlockState::of(
+            metadata,
+            keys.spring,
+            &[StateConstraint::new("type", "oil")],
+        )
+        .ok()?;
         Some(States { oil, air, spring })
     }
 }
@@ -330,7 +429,11 @@ impl StructureType for OilWell {
         let mut rand = generator::chunk_random(seed, chunk.x, chunk.z, generator::MAGIC);
         let x = chunk.x * 16 + 8 + rand.next_int(16);
         let z = chunk.z * 16 + 8 + rand.next_int(16);
-        let kind = generator::decide(&settings, || rand.next_double(), generator::bonus(&settings, seed, x, z))?;
+        let kind = generator::decide(
+            &settings,
+            || rand.next_double(),
+            generator::bonus(&settings, seed, x, z),
+        )?;
         // The engine's own test of the definition's `biomes`, at the quart of the answer's
         // position, made first: nothing is laid out for a chunk it would be dropped in.
         let sea_level = context.sea_level();
@@ -340,13 +443,24 @@ impl StructureType for OilWell {
         let (min_y, max_y) = (context.min_y(), context.max_y());
         let states = Self::states(context.metadata(), self)?;
         // BCCE asks its generator's base height wherever it needs a surface: the same here.
-        let well = generator::well(kind, x, z, &mut rand, sea_level, min_y, max_y, &settings, |x, z| {
-            context.base_height(x, z, HeightmapType::WorldSurfaceWg)
-        });
+        let well = generator::well(
+            kind,
+            x,
+            z,
+            &mut rand,
+            sea_level,
+            min_y,
+            max_y,
+            &settings,
+            |x, z| context.base_height(x, z, HeightmapType::WorldSurfaceWg),
+        );
         let pieces = well
             .shapes
             .into_iter()
-            .map(|shape| Arc::new(Piece::new(shape, well.oil, (min_y, max_y), states)) as Arc<dyn StructurePiece>)
+            .map(|shape| {
+                Arc::new(Piece::new(shape, well.oil, (min_y, max_y), states))
+                    as Arc<dyn StructurePiece>
+            })
             .collect();
         Some(FoundStructure {
             // Sea level: where BCCE reads the well's biome.
@@ -355,8 +469,13 @@ impl StructureType for OilWell {
         })
     }
 
-    fn load_piece(&self, metadata: &dyn BlockMetadata, tag: &Compound) -> Result<Arc<dyn StructurePiece>, StructureError> {
-        let states = Self::states(metadata, self).ok_or_else(|| StructureError("oil, air or the spring is no block".into()))?;
+    fn load_piece(
+        &self,
+        metadata: &dyn BlockMetadata,
+        tag: &Compound,
+    ) -> Result<Arc<dyn StructurePiece>, StructureError> {
+        let states = Self::states(metadata, self)
+            .ok_or_else(|| StructureError("oil, air or the spring is no block".into()))?;
         let (shape, total, range) = Piece::load(tag)?;
         Ok(Arc::new(Piece::new(shape, total, range, states)))
     }
