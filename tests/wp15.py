@@ -243,7 +243,11 @@ def clicks(g,c):
         g.stand(x,64,7)
         g.command('clear')
         g.give(block)
-        c.aimed('放置前对准支撑面 '+block,(x,63,4))
+        # 对准顶面。瞄准石头中心会先与相邻石头的顶面相交。
+        g.look_at((x+0.5,64,4.5))
+        g.wait(2)
+        hit=(g.state().get('looking_at') or {}).get('block') or {}
+        c.that('放置前对准支撑面 '+block,hit.get('pos')==[x,63,4] and hit.get('face')=='up',hit)
         g.raw('mouse','right','click')
         g.wait(6)
         c.that('真实放置 '+block,g.block(p).split('[')[0]==block)
@@ -412,15 +416,16 @@ def perf(g,c):
         c.that(f'窗口{i+1}十六台同步满速五刻',len(ticks[0])==5 and all(t==list(range(ticks[0][0],ticks[0][0]+5)) for t in ticks)
                and all(d['paid']==50_000_000 and d['energy']==0 and d['operations']==5 for d in rows),ticks)
         raw.append(dict(empty=empty,empty_frame=empty_frame,frame=frame,full=full,idle=idle,delta=idle['ms']-empty['ms'],ticks=ticks))
-    before=wp21.profile_start(g)
     layer(69,AIR)
     layer(68,AIR)
     g.wait(8)
     layer(68,PUMP+'[redstone_module=true]')
     for p in at:
         g.bc('mj','push',*p,'up',50_000_000)
+    # 逐线程缓存仅 4096 次调用，独立记录从同步启动到满电耗尽的完整五刻。
+    before=wp21.profile_start(g)
     layer(69,'minecraft:redstone_block')
-    g.wait(50)
+    g.wait(5)
     profile=wp21.profile_stop(g,'peaks.json',before)
     hook,cost=wp21.slowest_hook(profile)
     (E/'perf.json').write_text(json.dumps(dict(samples=raw,profile=profile),indent=2))
