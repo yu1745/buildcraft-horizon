@@ -242,10 +242,12 @@ def craft(g, item, amount=1):
         return
     ns, name = item.split(':')
     name = {'engine_stone': 'stirling_engine', 'engine_iron': 'combustion_engine'}.get(name, name)
+    if item == GATE:
+        name = 'plug_gate_create/clay_brick_no_modifier'
     doc = json.loads((ROOT / 'data' / ns / 'recipe' / (name + '.json')).read_text())
     assert doc['result']['id'] == item
     items = {i * 3 + j: doc['key'][key] for i, row in enumerate(doc['pattern'])
-             for j, key in enumerate(row) if key != ' '}
+             for j, key in enumerate(row) if key != ' '} if 'pattern' in doc else dict(enumerate(doc['ingredients']))
     for i, value in items.items():
         value = value[0] if isinstance(value, list) else value
         items[i] = {'#minecraft:planks': 'minecraft:oak_planks',
@@ -325,7 +327,7 @@ class SurvivalGame(base.Game):
         assert math.dist(actual, [x, y, z]) < .6, actual
 
 
-def chain(g):
+def chain(g, start_at_oil=False):
     import wp22
     base.EVIDENCE = E / 'chain'
     g.raw('open', 'Wp32-chain-' + str(os.getpid()), 0, 'survival', timeout=120)
@@ -338,6 +340,8 @@ def chain(g):
     g.raw('fill', -16, Y, -16, 40, Y + 8, 40, 'minecraft:air')
     g.raw('select', 1)
     g.set(*TABLE, 'minecraft:crafting_table')
+    if start_at_oil:
+        return refinery(g)
     for item in (STIRLING, WOOD, STONE):
         craft(g, item)
     source, sink, motor = (-10, Y, 10), (-7, Y, 10), (-9, Y, 9)
@@ -382,6 +386,114 @@ def chain(g):
     check('采石场入箱一颗钻石', state['mined'] == 1 and wp22.counts(g) == {'minecraft:diamond': 1},
           [state, wp22.counts(g)])
     g.shot('quarry.png')
+    refinery(g)
+
+
+def use_face(g, pos, item, side):
+    z_offset = 2 if side == 'south' else -2
+    g.stand(pos[0] + .5, pos[1], pos[2] + .5 + z_offset)
+    select(g, item)
+    hit = g.aim(pos, side)
+    check('交互准星', hit.get('pos') == list(pos) and hit['face'] == side, hit)
+    g.click()
+    g.wait(4)
+
+
+def refinery(g):
+    import wp07
+    import wp17
+    import wp22
+    base.EVIDENCE = E / 'chain'
+    pump, dist = (12, Y, 8), (13, Y, 8)
+    oil = 'buildcraftenergy:oil'
+    gas = 'buildcraftenergy:fuel_gaseous'
+    heavy = 'buildcraftenergy:oil_heavy'
+    for pos, name in [(dist, 'distiller'), (pump, 'pump')]:
+        item = 'buildcraftfactory:' + name
+        craft(g, item)
+        place(g, pos, item, item)
+    # 单格封闭油穴。玩家合成的泵和相邻蒸馏器之间没有调试搬运。
+    g.raw('fill', 11, Y-3, 7, 13, Y-2, 9, 'minecraft:stone')
+    g.set(12, Y-2, 8, oil)
+    g.set(12, Y-1, 8, 'minecraft:air')
+    for x in (12, 13):
+        craft(g, STIRLING)
+        p = x, Y, 7
+        place(g, p, STIRLING, 'facing=south', -1)
+        coal(g, p, 4)
+    g.set(12, Y, 6, 'minecraft:redstone_block')
+    for _ in range(120):
+        tanks = wp17.contents(g, dist)[0]
+        if tanks.get('in', (None, 0))[1] == 1000:
+            break
+        g.wait(5)
+    check('油穴排空，蒸馏器收到一桶原油', tanks.get('in') == (oil, 1000, 4000)
+          and g.block(12, Y-2, 8) == 'minecraft:air', [tanks, g.block(12, Y-2, 8)])
+    g.set(12, Y, 6, 'minecraft:air')
+    g.set(13, Y, 6, 'minecraft:redstone_block')
+    iron = 'buildcraftenergy:engine_iron'
+    laser = 'buildcraftsilicon:laser'
+    assembly = 'buildcraftsilicon:assembly_table'
+    for item in (iron, laser, assembly):
+        craft(g, item)
+    ray, motor, table, box = (18, Y, 7), (18, Y, 6), (18, Y, 10), (19, Y, 10)
+    place(g, ray, laser, 'facing=south')
+    place(g, motor, iron, 'facing=south', -1)
+    place(g, table, assembly, assembly)
+    g.set(*box, 'minecraft:chest')
+    for _ in range(600):
+        tanks = wp17.contents(g, dist)[0]
+        if tanks.get('gasOut', (None, 0))[1] == 2000:
+            break
+        g.wait(10)
+    check('蒸馏 125 批的三罐物料平衡', tanks['in'][1] == 0 and
+          tanks['gasOut'] == (gas, 2000, 4000) and tanks['liquidOut'] == (heavy, 375, 4000), tanks)
+    g.shot('refinery.png')
+    bucket = 'minecraft:bucket'
+    craft(g, bucket)
+    use_face(g, dist, bucket, 'south')
+    check('取一桶气态燃料', count(g, gas+'_bucket') == 1 and
+          wp17.contents(g, dist)[0]['gasOut'][1] == 1000, g.raw('inventory')['counts'])
+    use_face(g, motor, gas+'_bucket', 'north')
+    ice = wp07.engine(g, motor)
+    check('内燃机实收一桶燃料', ice['fuel_id'] == gas and ice['fuel_amount'] == 1000
+          and count(g, bucket) == 1, ice)
+    craft(g, 'minecraft:water_bucket')
+    use_face(g, motor, 'minecraft:water_bucket', 'north')
+    check('内燃机实收一桶冷却水', wp07.engine(g, motor)['coolant_amount'] == 1000, wp07.engine(g, motor))
+    craft(g, 'minecraft:redstone')
+    use_face(g, table, 'minecraft:redstone', 'south')
+    slot, _ = base.slot_with_item(g, 'minecraft:redstone')
+    base.click_widget(g, slot, 'slot-300')
+    x, y, _, _ = g.ui()['slot-300']['bounds']
+    g.raw('click-at', x + 116, y + 8)
+    g.wait(5)
+    state = g.bc('silicon', 'state', *table)
+    check('组装台选择红石芯片', 'assembly/redstone_chipset:3' in state and 'target=10000000000' in state, state)
+    g.shot('assembly.png')
+    base.close_menu(g)
+    g.set(18, Y, 5, 'minecraft:redstone_block')
+    for _ in range(480):
+        result = wp22.counts(g, box)
+        if result:
+            break
+        g.wait(10)
+    ice = wp07.engine(g, motor)
+    check('燃料消耗并向激光器输出至少一万 MJ', ice['fuel_amount'] < 1000 and
+          ice['gen'] >= ice['pushed'] >= 10_000_000_000, ice)
+    check('激光组装入箱一个芯片', result == {'buildcraftsilicon:redstone_chipset/red': 1}, result)
+    craft(g, GATE)
+    p = (15, Y, 14)
+    craft(g, STONE)
+    place(g, p, STONE, 'kind=stone_item')
+    g.stand(15.5, Y, 16.5)
+    select(g, GATE)
+    point(g, p, face_point(p, 'south'))
+    g.click()
+    g.wait(4)
+    rule = g.bc('gate', *p, 'south')
+    check('安装一扇砖门', count(g, GATE) == 0 and 'plug=true' in g.block(*p) and 'logic=' in rule, rule)
+    g.shot('gate.png')
 
 
 class Strict:
@@ -638,8 +750,8 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'perf': perf, 'chain': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
-        target = base.EVIDENCE = E / part
+        action = {'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        target = base.EVIDENCE = E / ('chain' if part == 'refinery' else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
@@ -647,7 +759,9 @@ def main():
             g = (SurvivalGame if action == chain else base.Game)(args.task, log)
             try:
                 g.start()
-                if action == perf and args.scenes:
+                if part == 'refinery':
+                    chain(g, start_at_oil=True)
+                elif action == perf and args.scenes:
                     perf(g, args.scenes.split(','))
                 else:
                     action(g)
