@@ -112,11 +112,21 @@ impl BlockEntityPart for Contents {
                     }
                     let dim = h.dimension();
                     let links = linked(stack, &dim);
-                    let count = links
-                        .iter()
-                        .filter(|&&id| super::entity::loaded_in(&dim, id).is_some())
-                        .count() as i64;
+                    let jobs = super::entity::linked_jobs(&dim, &links);
+                    let count = jobs.len() as i64;
                     let need = 8_000_000 + count * 2_000_000;
+                    if count > 0
+                        && let Some(now) = h.level(&dim).and_then(|l| l.game_time(&*h))
+                    {
+                        let tag = crate::core::data::custom_data(stack);
+                        let limit = match tag.get(&DISK_DATA.into()) {
+                            Some(Tag::Compound(m)) => {
+                                crate::util::long(m, "maxExecutionQueue").clamp(1, 8) as usize
+                            }
+                            _ => 5,
+                        };
+                        publish(&dim, event.pos, now, &jobs, limit, stored >= need);
+                    }
                     if stored >= need {
                         if count > 0 {
                             stored -= need;
@@ -517,4 +527,46 @@ fn try_link(h: &mut dyn ServerHost, control: &ItemStack, link: Link) -> Option<(
         Ok(())
     })
     .ok()
+}
+
+use std::{
+    collections::BTreeMap,
+    sync::{LazyLock, Mutex},
+};
+type Pos = [i32; 3];
+#[derive(Default)]
+struct Dispatch {
+    queues: BTreeMap<Pos, (i64, super::ai::scheduler::Queue)>,
+    permits: BTreeMap<u32, (i64, bool)>,
+    last: Option<i64>,
+}
+static PANELS: LazyLock<Mutex<BTreeMap<String, Dispatch>>> = LazyLock::new(Default::default);
+fn publish(dim: &str, pos: Pos, now: i64, jobs: &[(u32, bool)], limit: usize, powered: bool) {
+    let mut all = PANELS.lock().unwrap();
+    let d = all.entry(dim.to_owned()).or_default();
+    if d.last != Some(now) {
+        d.queues.retain(|_, (tick, _)| *tick >= now - 1);
+        d.permits.retain(|_, (tick, _)| *tick >= now - 1);
+        d.last = Some(now);
+    }
+    let (tick, q) = d.queues.entry(pos).or_default();
+    *tick = now;
+    let active = q.schedule(jobs, limit);
+    for &(id, _) in jobs {
+        d.permits.insert(id, (now, powered && active.contains(&id)));
+    }
+}
+pub fn permitted(dim: &str, id: u32, now: i64) -> bool {
+    PANELS
+        .lock()
+        .unwrap()
+        .get(dim)
+        .and_then(|d| d.permits.get(&id))
+        .is_none_or(|&(tick, allowed)| tick < now - 1 || allowed)
+}
+pub fn clear(dim: Option<&str>) {
+    PANELS
+        .lock()
+        .unwrap()
+        .retain(|d, _| dim.is_some_and(|s| s != d))
 }

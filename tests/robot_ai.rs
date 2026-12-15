@@ -168,3 +168,16 @@ fn shared_budget_protects_and_rotates() {
     assert!((0..2500).all(|i| first.contains(&i) || b.acquire(8, i, 2) == 1));
     assert_eq!(b.acquire(10, 0, 50), 0);
 }
+
+#[test]
+fn panel_keeps_busy_and_rotates_idle() {
+    let mut q = ai::scheduler::Queue::default();
+    let mut ids: Vec<_> = (0..16).map(|id| (id, id == 9)).collect();
+    assert_eq!(q.schedule(&ids, 3), [9, 0, 1]);
+    ids[1].1 = true;
+    assert_eq!(q.schedule(&ids, 3), [9, 1, 2]);
+    ids.retain(|&(id, _)| id != 9);
+    assert_eq!(q.schedule(&ids, 0), [1]);
+    assert_eq!(q.schedule(&ids, 42).len(), 8);
+    assert!(q.schedule(&[], 5).is_empty());
+}

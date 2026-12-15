@@ -99,3 +99,34 @@ impl Budget {
         n
     }
 }
+
+/// 一个面板的执行队列。已领取工作的机器人保留名额到返站，空闲名额轮转扫描。
+#[derive(Default)]
+pub struct Queue {
+    active: Vec<u32>,
+    cursor: usize,
+}
+impl Queue {
+    pub fn schedule(&mut self, loaded: &[(u32, bool)], limit: usize) -> &[u32] {
+        let cap = limit.clamp(1, 8);
+        self.active
+            .retain(|id| loaded.iter().any(|&(other, busy)| other == *id && busy));
+        self.active.truncate(cap);
+        for &(id, busy) in loaded {
+            if busy && self.active.len() < cap && !self.active.contains(&id) {
+                self.active.push(id)
+            }
+        }
+        for _ in 0..loaded.len() {
+            if self.active.len() >= cap {
+                break;
+            }
+            let id = loaded[self.cursor % loaded.len()].0;
+            self.cursor = (self.cursor + 1) % loaded.len();
+            if !self.active.contains(&id) {
+                self.active.push(id)
+            }
+        }
+        &self.active
+    }
+}

@@ -1976,3 +1976,12 @@ pub fn loaded_in(dimension: &str, robot_id: i64) -> Option<EntityRef> {
         .find(|r| r.dimension == dimension && r.state.robot_id == robot_id)
         .map(|r| r.entity)
 }
+
+/// 处理器只取链接实体的编号与忙闲位，不复制物品、可穿戴物与整份机器人状态。
+pub fn linked_jobs(dimension: &str, ids: &[i64]) -> Vec<(u32, bool)> {
+    let Ok(table) = robots().lock() else { return Vec::new() };
+    ids.iter().filter_map(|id| {
+        let hot = table.values().find(|r| r.dimension == dimension && r.state.robot_id == *id)?;
+        Some((hot.entity.id(), hot.state.job.work.is_some() || hot.state.job.returning))
+    }).collect()
+}

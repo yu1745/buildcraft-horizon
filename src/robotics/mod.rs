@@ -528,6 +528,7 @@ pub fn server_stopping(host: &mut dyn ServerHost) {
 
 pub fn server_stopped() {
     logistics::reset(None);
+    processor::clear(None);
     driver::clear(None);
     entity::reset();
     station::reset();
@@ -535,6 +536,7 @@ pub fn server_stopped() {
 
 pub fn level_unloaded(dimension: &str) {
     logistics::reset(Some(dimension));
+    processor::clear(Some(dimension));
     driver::clear(Some(dimension));
     entity::level_unloaded(dimension);
     station::reset();

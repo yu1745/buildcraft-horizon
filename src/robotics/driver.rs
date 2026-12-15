@@ -112,6 +112,29 @@ impl World for Scene<'_> {
             "shovelman"
                 if tag("minecraft:mineable/shovel")
                     || matches!(name, "dirt" | "sand" | "gravel" | "clay") => {}
+            "beekeeper" if matches!(name, "beehive" | "bee_nest") => {
+                if state
+                    .property(&self.h.block_states(), "honey_level")
+                    .ok()
+                    .flatten()
+                    != Some("5")
+                {
+                    return None;
+                }
+                for depth in 1..=5 {
+                    let below = offset(p, [0, -depth, 0]);
+                    match self.block(below)?.as_str() {
+                        "minecraft:air" | "minecraft:cave_air" => continue,
+                        "minecraft:campfire" | "minecraft:soul_campfire" => {
+                            return (self.l.block_property(self.h, below, "lit").as_deref()
+                                == Some("true"))
+                            .then_some(13);
+                        }
+                        _ => return None,
+                    }
+                }
+                return None;
+            }
             "pump" if matches!(name, "water" | "lava") => {
                 return (state
                     .property(&self.h.block_states(), "level")
@@ -158,6 +181,7 @@ impl World for Scene<'_> {
 }
 fn tool(board: &str, item: &str) -> bool {
     match board {
+        "beekeeper" => matches!(item, "minecraft:shears" | "minecraft:glass_bottle"),
         "leave_cutter" => item == "minecraft:shears",
         "lumberjack" => item.ends_with("_axe"),
         "shovelman" => item.ends_with("_shovel"),
@@ -314,13 +338,34 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
             else {
                 return;
             };
-            let drops = if harvest {
+            let bottling = board == "beekeeper"
+                && held.is_some_and(|s| s.item().id(&*h) == "minecraft:glass_bottle");
+            let (next, drops) = if board == "beekeeper" {
+                let Some(hive) = l.block_state(&*h, p) else {
+                    return;
+                };
+                let Ok(emptied) = hive.with(&h.block_states(), "honey_level", "0") else {
+                    return;
+                };
+                let (name, count) = if bottling {
+                    ("minecraft:honey_bottle", 1)
+                } else {
+                    ("minecraft:honeycomb", 3)
+                };
+                let Ok(id) = Identifier::parse(name) else {
+                    return;
+                };
+                let Some(items) = h.item_key(&id).and_then(|key| ItemStack::new(key, count)) else {
+                    return;
+                };
+                (emptied, vec![items])
+            } else if harvest {
                 let Ok(Some(drops)) = l.block_drops(h, p, held, Some(e)) else {
                     return;
                 };
-                drops
+                (next, drops)
             } else {
-                Vec::new()
+                (next, Vec::new())
             };
             let done = h.transaction(|h, tx| {
                 for stack in &drops {
@@ -340,7 +385,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
             if done.is_ok()
                 && let Some(mut tool) = state.item_in_use
             {
-                let next = if board == "planter" {
+                let next = if board == "planter" || bottling {
                     tool.shrink(1)
                 } else {
                     let damage = tool.damage().saturating_add(1);
@@ -400,6 +445,7 @@ pub fn tick(
             | "miner"
             | "harvester"
             | "planter"
+            | "beekeeper"
             | "pump"
             | "picker"
             | "carrier"
@@ -413,6 +459,13 @@ pub fn tick(
     let carrier = matches!(board, "carrier" | "fluid_carrier");
     let fluid = board == "fluid_carrier";
     let now = l.game_time(&*h)? as i64;
+    if docked
+        && !s.job.returning
+        && s.job.work.is_none()
+        && !super::processor::permitted(dim, id, now)
+    {
+        return None;
+    }
     let sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
     if board == "pump" && docked && s.fluid.is_some() {
         return ((now + i64::from(id)) % 20 == 0).then_some(Effect::Transfer(
