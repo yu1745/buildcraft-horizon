@@ -2208,6 +2208,19 @@ def ghost(game, checks):
     (EVIDENCE / "ghost-results.json").write_text(json.dumps(results, indent=2))
 
 
+def reload_profile_windows(game, phase, before):
+    samples = [profile_stop(game, f"perf64-{phase}-profile.json", before)]
+    for index in range(2):
+        before = profile_start(game)
+        game.wait(50)
+        samples.append(profile_stop(game, f"perf64-{phase}-{index + 1}-profile.json", before))
+    for sample in samples:
+        hook, row = slowest_hook(sample)
+        game.say(f"{sample['file']} 峰值 {hook} {row['peak_ms']:.3f} ms 丢样 {sample['dropped']}")
+    worst = max(samples, key=lambda sample: slowest_hook(sample)[1]["peak_ms"])
+    return {**worst, "dropped": sum(sample["dropped"] for sample in samples), "windows": samples}
+
+
 def perf(game, checks):
     """Idle builders, a full-speed 16³ build, and a 64³ blueprint's callbacks across a reload."""
     game.new_world("perf-idle")
@@ -2389,11 +2402,15 @@ def perf(game, checks):
             break
     running_profiles = []
     for index in range(3):
+        initial = int(builder_state(game, big_table)["placed"])
         before = profile_start(game)
         for _ in range(20):
             charge_full(game, big_table)
             game.wait(5)
         running = profile_stop(game, f"perf64-run-{index + 1}-profile.json", before)
+        final = int(builder_state(game, big_table)["placed"])
+        checks.that(f"perf64: 第 {index + 1} 窗口有实际建造进度", final > initial,
+                    f"placed={initial}->{final}")
         running_profile_hook, running_row = slowest_hook(running)
         running_profiles.append({
             "profile": running,
@@ -2415,8 +2432,7 @@ def perf(game, checks):
     game.title()
     game.raw("open", world, 0, "creative", timeout=120)
     game.hdb.loaded(300)
-    game.wait(100)
-    reload_profile = profile_stop(game, "perf64-reload-profile.json", before)
+    reload_profile = reload_profile_windows(game, "reload", before)
     reload_state = builder_state(game, big_table)
     reload_hook, reload_row = slowest_hook(reload_profile)
     checks.that("perf: reopening the world with the 64x64x64 builder keeps every callback under 50 ms",
@@ -2433,10 +2449,10 @@ def perf(game, checks):
     game.quit()
     game.start()
     game.open_world(idle_world)
+    game.raw("options-set", "maxFps", "60", timeout=20)
     before = profile_start(game)
     game.open_world(world)
-    game.wait(100)
-    restart_profile = profile_stop(game, "perf64-restart-profile.json", before)
+    restart_profile = reload_profile_windows(game, "restart", before)
     restart_hook, restart_row = slowest_hook(restart_profile)
     checks.that("perf: fresh-process reload stays under 50 ms",
                 restart_profile["dropped"] == 0 and restart_row["peak_ms"] < 50.0,
