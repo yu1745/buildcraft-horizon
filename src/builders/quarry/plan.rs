@@ -271,3 +271,24 @@ fn barrier_columns() {
     assert!(!b.blocked(s, [-11, 5, 54]));
     assert!(!b.blocked(s, [-12, 0, 55]));
 }
+
+impl Site {
+    pub fn chunks(self) -> Vec<[i32; 2]> {
+        let mut v = Vec::new();
+        for x in (self.lo[0] >> 4)..=(self.hi[0] >> 4) {
+            for z in (self.lo[2] >> 4)..=(self.hi[2] >> 4) {
+                v.push([x, z]);
+            }
+        }
+        v
+    }
+}
+#[test]
+fn negative_chunks() {
+    let s = Site {
+        lo: [-17, 60, -2],
+        hi: [-14, 64, 5],
+        floor: -64,
+    };
+    assert_eq!(s.chunks(), vec![[-2, -1], [-2, 0], [-1, -1], [-1, 0]])
+}

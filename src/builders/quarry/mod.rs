@@ -386,6 +386,18 @@ fn run(
 }
 #[mod_api::horizon_part]
 impl BlockEntityPart for Quarry {
+    fn block_entity_on_load(&self, side: HostSide<'_>, e: &mut BlockEntityOnLoadEvent) {
+        if let HostSide::Server(h) = side
+            && let Some(l) = e.entity.level(&*h)
+            && let Some(dim) = l.dimension().id(&*h)
+            && let Some(at) = e.entity.position(&*h)
+            && let Some(n) = e.entity.data(&*h)
+            && byte(&n, "Done") == 0
+            && let Some(s) = site(&n)
+        {
+            crate::chunkload::request(h, l, &dim, at, s.chunks());
+        }
+    }
     fn block_entity_ticks(&self, _: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
         e.ticks = true;
     }
@@ -396,9 +408,10 @@ impl BlockEntityPart for Quarry {
         let dim = h.dimension().to_owned();
         let Some(l) = h.level(&dim) else { return };
         let s = site(n).unwrap_or_else(|| init(h, l, at));
-        let (frames, repair) = {
+        let (frames, repair, first) = {
             let Ok(mut sites) = SITES.lock() else { return };
-            let r = sites.entry((dim, at)).or_insert_with(|| Runtime {
+            let first = !sites.contains_key(&(dim.clone(), at));
+            let r = sites.entry((dim.clone(), at)).or_insert_with(|| Runtime {
                 site: s,
                 repair: false,
                 frames: Arc::new(s.frames(at)),
@@ -407,7 +420,7 @@ impl BlockEntityPart for Quarry {
                 r.site = s;
                 r.frames = Arc::new(s.frames(at));
             }
-            (r.frames.clone(), std::mem::take(&mut r.repair))
+            (r.frames.clone(), std::mem::take(&mut r.repair), first)
         };
         let mut w = match n.get(&"Work".into()) {
             Some(Tag::LongArray(v)) => {
@@ -422,6 +435,9 @@ impl BlockEntityPart for Quarry {
             w.finish(false);
             w.phase = FRAME;
             w.cursor = 0;
+        }
+        if (first || repair) && w.phase != DONE {
+            crate::chunkload::request(h, l, &dim, at, s.chunks());
         }
         if w.kind != 0 && b == 0 && w.refund == 0 {
             return;
@@ -441,6 +457,9 @@ impl BlockEntityPart for Quarry {
             items::enchant(n),
             &mut barriers,
         );
+        if w.phase == DONE && before.phase != DONE {
+            crate::chunkload::release(h, &dim, at);
+        }
         if !barriers.0.is_empty() {
             n.insert("Barriers".into(), Tag::LongArray(barriers.0));
         }
