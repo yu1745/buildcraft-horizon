@@ -994,3 +994,7 @@ pub fn move_between(
     let (items, _) = run(host, tx, &from, &to, filter, max, Route::Items)?;
     Ok(Moved { items, route: Route::Items, fell_back: true })
 }
+/// 让有物品能力要求的槽位在写入前检查候选栈。其它槽位规则仍由 WP02 执行。
+pub fn checked_items(at: BlockSide, layout: &'static Layout) -> Box<dyn ResourceHandler<ItemResource>> {
+    Box::new(SidedItems { at, layout, map: layout.view(part_of(at.side)) })
+}

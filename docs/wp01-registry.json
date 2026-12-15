@@ -574,7 +574,7 @@
    "id": "buildcraftrobotics:redstone_board",
    "owner": "27",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftrobotics:zone_planner",
@@ -2627,6 +2627,7 @@
    "now": "不一致（图标 buildcraftrobotics:robot，条目 2）",
    "expected": [
     "buildcraftrobotics:robot",
+    "buildcraftrobotics:redstone_board",
     "buildcraftrobotics:robot_station",
     "buildcraftrobotics:hard_disk"
    ]
@@ -4218,9 +4219,7 @@
     "minecraft:iron_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftrobotics:redstone_board"
-   ],
+   "missing": [],
    "now": "等",
    "simple": true
   },
@@ -4232,7 +4231,7 @@
    "owner": "27",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:robot_board_integration）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4243,7 +4242,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4254,7 +4253,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4265,7 +4264,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4276,7 +4275,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4287,7 +4286,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4298,7 +4297,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4309,7 +4308,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4320,7 +4319,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4331,7 +4330,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4342,7 +4341,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4353,7 +4352,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4364,7 +4363,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4375,7 +4374,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4386,7 +4385,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4397,7 +4396,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4408,7 +4407,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4419,7 +4418,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4430,7 +4429,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4441,7 +4440,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4452,7 +4451,7 @@
    "owner": "25",
    "ingredients": [],
    "missing": [],
-   "now": "自定义（buildcraftsilicon:programming）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -4466,7 +4465,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5836,10 +5835,8 @@
     "buildcraftsilicon:redstone_chipset/red",
     "minecraft:obsidian"
    ],
-   "missing": [
-    "buildcraftrobotics:redstone_board"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -7760,6 +7757,7 @@
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
    "buildcraftrobotics:hard_disk",
+   "buildcraftrobotics:redstone_board",
    "buildcraftrobotics:robot",
    "buildcraftrobotics:robot_station",
    "buildcraftsilicon:advanced_crafting_table",
@@ -8144,7 +8142,30 @@
    "buildcraftfactory:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:beekeeper",
+   "buildcraftrobotics:bomber",
+   "buildcraftrobotics:builder",
+   "buildcraftrobotics:butcher",
+   "buildcraftrobotics:carrier",
+   "buildcraftrobotics:delivery",
+   "buildcraftrobotics:farmer",
+   "buildcraftrobotics:fisher",
+   "buildcraftrobotics:fluid_carrier",
    "buildcraftrobotics:hard_disk",
+   "buildcraftrobotics:harvester",
+   "buildcraftrobotics:knight",
+   "buildcraftrobotics:leave_cutter",
+   "buildcraftrobotics:lumberjack",
+   "buildcraftrobotics:miner",
+   "buildcraftrobotics:picker",
+   "buildcraftrobotics:planter",
+   "buildcraftrobotics:pump",
+   "buildcraftrobotics:robot_board_integration",
+   "buildcraftrobotics:shepherd",
+   "buildcraftrobotics:shovelman",
+   "buildcraftrobotics:stripes",
+   "buildcraftsilicon:",
    "buildcraftsilicon:",
    "buildcraftsilicon:",
    "buildcraftsilicon:",

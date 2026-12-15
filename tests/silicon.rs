@@ -234,3 +234,9 @@ fn laser_table_base_matches_the_port_and_ledger_rounding() {
     assert_eq!(base.power, 0);
     assert_eq!(base.average.get_average_long(), 0);
 }
+
+#[path = "../src/silicon/tables/logic.rs"]
+mod machines;
+
+#[path = "../src/silicon/json.rs"]
+mod json;

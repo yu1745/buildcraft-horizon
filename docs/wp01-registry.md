@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 134 |
+| 物品 | 186 | 135 |
 | 方块 | 66 | 22 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 209 |
+| 配方 | 325 | 232 |
 | 战利品表 | 32 | 20 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -66,7 +66,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 24 | 3/3 | 2/2 |
 | 25 | 4/4 | 4/4 |
 | 26 | 2/2 | — |
-| 27 | 4/1 | — |
+| 27 | 4/2 | — |
 | 28 | — | — |
 | 29 | — | — |
 | 31 | — | — |
@@ -170,7 +170,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
 | `buildcraftrobotics:robot` | 26 | 已有 |  |
 | `buildcraftrobotics:robot_station` | 26 | 已有 |  |
-| `buildcraftrobotics:redstone_board` | 27 | 无 |  |
+| `buildcraftrobotics:redstone_board` | 27 | 已有（模型断链） |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
 | `buildcraftrobotics:controller` | 27 | 无 |  |
@@ -698,35 +698,35 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:assembly/wire/yellow` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/yellow` | 24 | 已有 | — |
 | `buildcraftsilicon:assembly_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:assembly_table` | 24 | 已有 | — |
 | `buildcraftsilicon:laser` | `minecraft:crafting_shaped` | `buildcraftsilicon:laser` | 24 | 已有 | — |
-| `buildcraftrobotics:programming_table/beekeeper` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/bomber` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/builder` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/butcher` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/carrier` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/delivery` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/farmer` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/fisher` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/fluid_carrier` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/harvester` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/knight` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/leave_cutter` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/lumberjack` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/miner` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/picker` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/planter` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/pump` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/shepherd` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/shovelman` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftrobotics:programming_table/stripes` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
+| `buildcraftrobotics:programming_table/beekeeper` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/bomber` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/builder` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/butcher` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/carrier` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/delivery` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/farmer` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/fisher` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/fluid_carrier` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/harvester` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/knight` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/leave_cutter` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/lumberjack` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/miner` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/picker` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/planter` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/pump` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/shepherd` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/shovelman` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
+| `buildcraftrobotics:programming_table/stripes` | `buildcraftsilicon:programming` | `None` | 25 | 已有 | — |
 | `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 已有 | — |
 | `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 已有 | — |
 | `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 已有 | — |
-| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board` |
+| `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 已有 | — |
 | `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | — |
 | `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | — |
-| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
-| `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
-| `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
+| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | — |
+| `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 已有 | — |
+| `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 已有 | — |
 | `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner` |
 | `buildcraftcore:list` | `minecraft:crafting_shaped` | `buildcraftcore:list` | 28 | 等 28 | — |
 | `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |

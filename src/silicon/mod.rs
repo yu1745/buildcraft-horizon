@@ -12,6 +12,7 @@ pub mod render;
 pub mod table;
 pub mod table_base;
 pub mod gui;
+pub mod tables;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -200,6 +201,7 @@ fn battery_from_nbt(nbt: &Compound) -> i64 {
 
 #[derive(Clone)]
 struct TableRuntime {
+    other: Option<tables::Machine>,
     base: LaserTableBase,
     state: TableState,
     items: Vec<Option<ItemStack>>,
@@ -220,6 +222,7 @@ struct TableRuntime {
 impl TableRuntime {
     fn new() -> Self {
         Self {
+            other: None,
             base: LaserTableBase::new(),
             state: TableState::new(),
             items: vec![None; INPUT_SLOTS],
@@ -754,6 +757,7 @@ fn ensure_table_slots(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> b
 fn load_table_runtime(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<TableRuntime> {
     let entity = host.block_entity(level, pos)?;
     let nbt = entity.data(&*host)?;
+    if let Some(kind) = tables::kind(host, level, pos) { return Some(tables::load(host,kind, &nbt)); }
     let recipes = load_recipes(host);
     let items = read_table_items(host, entity);
     let items_ready = items.is_some();
@@ -1189,6 +1193,7 @@ fn build_menu_data(host: &mut dyn ServerHost, runtime: &TableRuntime, owner: &st
 
 fn prepare_menu_data(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
     let Some(runtime) = ensure_table(host, level, pos) else { return };
+    if runtime.other.is_some() { return tables::open(host,level,pos,&runtime); }
     let _ = ensure_table_slots(host, level, pos);
     let Some(entity) = host.block_entity(level, pos) else { return };
     let Some(nbt) = entity.data(&*host) else { return };
@@ -1276,7 +1281,9 @@ fn write_table_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime
     if power_dirty {
         util::put(&mut data, "power", Tag::Long(runtime.base.power));
     }
-    if states_dirty {
+    if let Some(machine) = &runtime.other {
+        if states_dirty { machine.save(host, &mut data); }
+    } else if states_dirty {
         let mut list = Vec::new();
         for entry in &runtime.state.entries {
             let mut item = Compound::new();
@@ -1315,6 +1322,9 @@ fn tick_table(
     runtime: &mut TableRuntime,
     open_positions: &BTreeSet<Pos>,
 ) -> TableOutcome {
+    if runtime.other.is_some() {
+        return tables::tick(host, level, pos, runtime, open_positions.contains(&pos));
+    }
     let power_at_start = runtime.base.power;
     let mut inventory_changed = false;
     if runtime.inventory_dirty {
@@ -1753,7 +1763,7 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
     let HostSide::Client(client) = host else { return Flow::Continue };
     let key = TABLE_KEY.get().copied().or_else(|| client.block_key(TABLE_BLOCK));
     let Some(level) = client.level(&event.click.dimension.key().id()) else { return Flow::Continue };
-    if key.is_none() || level.block(client, event.click.pos) != key {
+    if level.block(client, event.click.pos).is_none_or(|b| Some(b) != key && !tables::registered(b)) {
         return Flow::Continue;
     }
     let sneaking = client
@@ -1798,7 +1808,7 @@ impl BlockPart for TableEntity {
             return;
         }
         let Some(key) = TABLE_KEY.get().copied().or_else(|| host.block_key(TABLE_BLOCK)) else { return };
-        if event.state.block() != key {
+        if event.state.block() != key && !tables::registered(event.state.block()) {
             return;
         }
         let pos = [event.pos.x, event.pos.y, event.pos.z];
@@ -1847,6 +1857,7 @@ impl BlockEntityPart for TableEntity {
 }
 
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    tables::register(r)?;
     r.register_recipe_type(RECIPE_TYPE);
     r.register_raw_recipe_serializer(RECIPE_TYPE, RECIPE_TYPE);
 
@@ -1898,8 +1909,8 @@ pub fn block_changed(name: &str, pos: Pos, old: BlockState, new: BlockState) {
         entry.changed(pos);
     }
     if let Some(table) = TABLE_KEY.get().copied()
-        && old.block() == table
-        && new.block() != table
+        && (old.block() == table || tables::registered(old.block()))
+        && new.block() != old.block()
     {
         if let Some(level) = TABLES.lock().unwrap().get_mut(name) {
             level.tables.remove(&pos);
@@ -1936,6 +1947,7 @@ pub fn level_unloaded(name: &str) {
 }
 
 pub fn server_stopped() {
+    tables::recipes::invalidate();
     LASERS.lock().unwrap().clear();
     TABLES.lock().unwrap().clear();
     PENDING_TABLES.lock().unwrap().clear();
@@ -1961,6 +1973,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
         };
         let mut saved = BTreeMap::new();
         for (pos, mut runtime) in tables {
+            tables::flush_power(host, &name, level, pos, &runtime);
             runtime.nbt_power_dirty = true;
             runtime.nbt_states_dirty = true;
             runtime.nbt_force = true;
@@ -1996,6 +2009,7 @@ pub fn save_all(host: &mut dyn ServerHost) {
 /// Data or tags reloaded: rebuild the recipe cache and let loaded tables load their saved states
 /// again against the new recipe table.
 pub fn tags_updated() {
+    tables::recipes::invalidate();
     *RECIPES.lock().unwrap() = None;
     for level in TABLES.lock().unwrap().values_mut() {
         for (pos, runtime) in &mut level.tables {
@@ -2028,6 +2042,9 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
         match event.command.literals.get(2).map(String::as_str) {
             Some("state") => {
                 let runtime = ensure_table(host, level, pos).ok_or("no assembly table there")?;
+                if let Some(machine) = &runtime.other {
+                    return Ok(format!("table pos={pos:?} power={} target={} {}",runtime.base.power,runtime.base.target,machine.describe(&runtime.items)));
+                }
                 let entries: Vec<String> = runtime
                     .state
                     .entries
