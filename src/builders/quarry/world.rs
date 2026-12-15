@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, VecDeque};
 struct Pending {
     joins: BTreeSet<P>,
     remove: VecDeque<P>,
+    collision: VecDeque<P>,
 }
 static QUEUE: LazyLock<Mutex<BTreeMap<String, Pending>>> = LazyLock::new(Default::default);
 pub fn changed(dim: &str, p: P, old: BlockState, new: BlockState) {
@@ -39,6 +40,7 @@ pub fn changed(dim: &str, p: P, old: BlockState, new: BlockState) {
     if let Ok(mut all) = QUEUE.lock() {
         let q = all.entry(dim.to_owned()).or_default();
         if let Some(r) = cleanup {
+            q.collision.extend(r.collision);
             q.remove.extend(r.frames.iter().copied());
         }
         if new.block() == rail {
@@ -85,16 +87,20 @@ fn join(h: &mut dyn ServerHost, l: LevelRef, p: P) {
     }
 }
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
-    let (remove, joins) = {
+    let (remove, joins, collision) = {
         let Ok(mut all) = QUEUE.lock() else { return };
         let Some(q) = all.get_mut(dim) else { return };
         let remove: Vec<_> = q.remove.drain(..32.min(q.remove.len())).collect();
         let joins: Vec<_> = (0..32).map_while(|_| q.joins.pop_first()).collect();
-        if q.remove.is_empty() && q.joins.is_empty() {
+        let collision: Vec<_> = q.collision.drain(..32.min(q.collision.len())).collect();
+        if q.remove.is_empty() && q.joins.is_empty() && q.collision.is_empty() {
             all.remove(dim);
         }
-        (remove, joins)
+        (remove, joins, collision)
     };
+    for p in collision {
+        collision::clear(h, l, p);
+    }
     for p in remove {
         if l.is_loaded(h, p)
             && l.block_state(h, p)

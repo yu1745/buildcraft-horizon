@@ -1,4 +1,5 @@
 //! 采石场。电池和任务只写方块实体，能力事务不修改运行缓存。
+mod collision;
 pub mod construction;
 pub mod items;
 pub mod plan;
@@ -234,6 +235,7 @@ struct Runtime {
     frames: Arc<Vec<P>>,
     site: Site,
     repair: bool,
+    collision: Vec<P>,
 }
 type Key = (String, P);
 static SITES: LazyLock<Mutex<BTreeMap<Key, Runtime>>> = LazyLock::new(Default::default);
@@ -417,6 +419,7 @@ impl BlockEntityPart for Quarry {
             let r = sites.entry((dim.clone(), at)).or_insert_with(|| Runtime {
                 site: s,
                 repair: false,
+                collision: collision::previous(n).collect(),
                 frames: Arc::new(s.frames(at)),
             });
             if r.site != s {
@@ -442,7 +445,11 @@ impl BlockEntityPart for Quarry {
         if (first || repair) && w.phase != DONE {
             crate::chunkload::request(h, l, &dim, at, s.chunks());
         }
-        if w.kind != 0 && b == 0 && w.refund == 0 {
+        let reconcile = first || l.game_time(h).unwrap_or(0) % 5 == 0;
+        if w.kind != 0 && b == 0 && w.refund == 0 || w.phase == DONE {
+            if reconcile && w.phase >= MINE && collision::update(h, l, at, n, s, &w) {
+                *e.reply = BlockEntityTickReply::Changed;
+            }
             return;
         }
         let mut barriers = match n.remove(&"Barriers".into()) {
@@ -466,7 +473,11 @@ impl BlockEntityPart for Quarry {
         if !barriers.0.is_empty() {
             n.insert("Barriers".into(), Tag::LongArray(barriers.0));
         }
-        if w != before || !n.contains_key(&"Work".into()) {
+        let moved = w.head().map(|x| x.floor() as i32) != before.head().map(|x| x.floor() as i32);
+        let hitboxes = (w.phase >= MINE || before.phase >= MINE)
+            && (moved || reconcile || before.phase != w.phase)
+            && collision::update(h, l, at, n, s, &w);
+        if w != before || hitboxes || !n.contains_key(&"Work".into()) {
             n.insert(
                 "Frame".into(),
                 Tag::IntArray([s.lo.to_vec(), s.hi.to_vec(), vec![s.floor]].concat()),

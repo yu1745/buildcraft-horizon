@@ -310,18 +310,29 @@ impl Work {
 }
 
 /// 逻辑碰撞截面，横梁相交处叠加，竖杆按钻头所在整数格定位。
-pub fn mask(s:Site,head:P,p:P)->u8{
- let [x,y,z]=p;
- let mut m=0;
- if y==s.hi[1]{
- if z==head[2]&&(s.lo[0]..=s.hi[0]).contains(&x){m|=1}
- if x==head[0]&&(s.lo[2]..=s.hi[2]).contains(&z){m|=2}
- }
- if x==head[0]&&z==head[2]&&(head[1]..=s.hi[1]).contains(&y){m|=4}
- m
+pub fn mask(s: Site, head: P, p: P) -> u8 {
+    let [x, y, z] = p;
+    let mut m = 0;
+    if y == s.hi[1] {
+        if z == head[2] && (s.lo[0]..=s.hi[0]).contains(&x) {
+            m |= 1
+        }
+        if x == head[0] && (s.lo[2]..=s.hi[2]).contains(&z) {
+            m |= 2
+        }
+    }
+    if x == head[0] && z == head[2] && (head[1]..=s.hi[1]).contains(&y) {
+        m |= 4
+    }
+    m
 }
 #[test]
-fn crosshead(){
- let s=Site::default_at([-5,90,4],[1,0,0]);let head=[0,5,7];
- assert_eq!(mask(s,head,[0,94,7]),7);assert_eq!(mask(s,head,[0,94,2]),2);assert_eq!(mask(s,head,[3,94,7]),1);assert_eq!(mask(s,head,[0,42,7]),4);assert_eq!(mask(s,head,[0,4,7]),0);
+fn crosshead() {
+    let s = Site::default_at([-5, 90, 4], [1, 0, 0]);
+    let head = [0, 5, 7];
+    assert_eq!(mask(s, head, [0, 94, 7]), 7);
+    assert_eq!(mask(s, head, [0, 94, 2]), 2);
+    assert_eq!(mask(s, head, [3, 94, 7]), 1);
+    assert_eq!(mask(s, head, [0, 42, 7]), 4);
+    assert_eq!(mask(s, head, [0, 4, 7]), 0);
 }
