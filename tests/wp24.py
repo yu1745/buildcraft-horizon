@@ -406,6 +406,164 @@ def gui(game, checks):
     checks.that("gui: clicking the active recipe again unsaves it and clears the target",
                 "buildcraftsilicon:assembly/redstone_chipset:0" in off
                 and "target=0" in off and "power=0" in off, off)
+
+    # Right click does nothing on a display slot; Shift+left follows BCCE's mouseClicked loop and
+    # still toggles the recipe.
+    game.click((116, 36, 16, 16), right=True)
+    game.wait(6)
+    still_off = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: a right click on a recipe display slot does not save it",
+                "redstone_chipset:0" in still_off and "target=0" in still_off, still_off)
+    game.click((116, 36, 16, 16), shift=True)
+    game.wait(6)
+    shifted = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: Shift+left clicking a possible recipe saves and activates it",
+                "redstone_chipset:3" in shifted and "target=10000000000" in shifted, shifted)
+    game.click((116, 36, 16, 16), shift=True)
+    game.wait(6)
+    unsaved = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: Shift+left clicking the active recipe unsaves it again",
+                "redstone_chipset:0" in unsaved and "target=0" in unsaved, unsaved)
+
+    # Help ledger: the left tab opens it, hovering the recipe area changes its text; hovering a
+    # preview draws the item's tooltip.
+    game.away()
+    game.wait(6)
+    help_closed = game.shot("assembly-help-closed.png")
+    game.click((-11, 15))
+    game.wait(15)
+    game.away()
+    game.wait(4)
+    help_open = game.shot("assembly-help-open.png")
+    opened_ledger = changed(help_closed, help_open, (-160, 0, 160, 120))
+    checks.that("gui: clicking the help tab opens the help ledger beside the panel",
+                opened_ledger > 0.02, opened_ledger)
+    game.point(*game.at((116, 36, 16, 16)))
+    game.wait(10)
+    help_hover = game.shot("assembly-help-hover.png")
+    text_change = changed(help_open, help_hover, (-160, 0, 160, 120))
+    checks.that("gui: hovering the recipe display area changes the help ledger's text",
+                text_change > 0.003, text_change)
+    game.click((-11, 15))
+    game.wait(15)
+    game.away()
+    game.wait(6)
+    tooltip_plain = game.shot("assembly-tooltip-plain.png")
+    game.point(*game.at((116, 36, 16, 16)))
+    game.wait(10)
+    tooltip_hover = game.shot("assembly-tooltip-hover.png")
+    tooltip_change = changed(tooltip_plain, tooltip_hover, (134, 36, 140, 90))
+    checks.that("gui: resting on a recipe preview shows the item's tooltip",
+                tooltip_change > 0.002, tooltip_change)
+
+    # Real completion through a GUI click: select the lens recipe, give 200 MJ, then the remaining
+    # 300 MJ, and check the input is consumed and the preview clears.
+    game.raw("close", timeout=20)
+    game.wait(4)
+    chest = (0, TOP, -1)
+    game.set(chest, "minecraft:chest")
+    game.command("bc inv empty 0 200 0")
+    filled = game.command("bc inv fill 0 200 0 center minecraft:white_stained_glass 1")[0]
+    if "went=1" not in filled:
+        raise SystemExit(f"could not fill the lens input: {filled}")
+    game.wait(10)
+    if not game.open_menu(table):
+        checks.that("gui: the menu reopens for the lens recipe", False, game.screen())
+        return world
+    game._origin = game.origin((8, 36))
+    game.click((116, 36, 16, 16))
+    game.wait(6)
+    lens_active = game.command("bc silicon state 0 200 0")[0]
+    checks.that("gui: clicking the lens preview selects the 500 MJ recipe",
+                "lens/regular/white:3" in lens_active and "target=500000000" in lens_active,
+                lens_active)
+    push(game, table, "up", 200_000_000)
+    game.wait(8)
+    game.away()
+    game.wait(4)
+    progress = game.shot("assembly-complete-progress.png")
+    push(game, table, "up", 300_000_000)
+    wait_chest(game, chest, "buildcraftsilicon:plug/lens")
+    game.wait(8)
+    completed = game.command("bc silicon state 0 200 0")[0]
+    chest_dump = game.command(f"bc inv dump {chest[0]} {chest[1]} {chest[2]}")[0]
+    slots = game.raw("container", *table, timeout=30)["slots"]
+    game.away()
+    game.wait(4)
+    after_complete = game.shot("assembly-completed.png")
+    display_change = changed(progress, after_complete, (116, 36, 54, 72))
+    bar_change = changed(progress, after_complete, (86, 36, 4, 70))
+    checks.that("gui: the recipe consumes its input and delivers the lens when the click-selected recipe completes",
+                "target=0" in completed and "power=0" in completed
+                and "buildcraftsilicon:plug/lens" in chest_dump and not stack_ids(slots),
+                (completed, chest_dump, stack_ids(slots)))
+    checks.that("gui: the completed panel clears the preview and empties the progress bar",
+                display_change > 0.01 and bar_change > 0.02,
+                (display_change, bar_change))
+
+    # Paging: more than twelve discovered recipes (ten full-cube blocks give twenty facades plus
+    # the redstone chipset). Right click does not turn the page; left click does; the ends clamp.
+    game.raw("close", timeout=20)
+    game.wait(4)
+    table2 = (4, TOP, 0)
+    game.set(table2, "buildcraftsilicon:assembly_table")
+    game.wait(3)
+    game.command("bc inv fill 4 200 0 center buildcrafttransport:structure 3")
+    for material in ("minecraft:stone", "minecraft:cobblestone", "minecraft:dirt",
+                     "minecraft:oak_planks", "minecraft:sand", "minecraft:gravel",
+                     "minecraft:iron_block", "minecraft:gold_block", "minecraft:diamond_block",
+                     "minecraft:bricks"):
+        game.command(f"bc inv fill 4 200 0 center {material} 1")
+    game.command("bc inv fill 4 200 0 center minecraft:redstone 1")
+    game.wait(30)
+    page_state = game.command("bc silicon state 4 200 0")[0]
+    entries = re.search(r"entries=\[(.*?)\]", page_state)
+    count = len([entry for entry in entries[1].split(",") if entry]) if entries else 0
+    checks.that("gui: more than twelve recipes fill a second page", count > 12, page_state)
+    if not game.open_menu(table2):
+        checks.that("gui: the multi-page menu opens", False, game.screen())
+        return world
+    game._origin = game.origin((8, 36))
+    game.away()
+    game.wait(6)
+    page1 = game.shot("assembly-page1.png")
+    game.click((157, 109, 15, 12), right=True)
+    game.wait(8)
+    game.away()
+    game.wait(4)
+    page1_right = game.shot("assembly-page1-right.png")
+    checks.that("gui: right clicking the next-page arrow leaves the page unchanged",
+                changed(page1, page1_right, (116, 36, 54, 80)) < 0.005,
+                changed(page1, page1_right, (116, 36, 54, 80)))
+    game.click((157, 109, 15, 12))
+    game.wait(10)
+    game.away()
+    game.wait(4)
+    page2 = game.shot("assembly-page2.png")
+    page_change = changed(page1, page2, (116, 36, 54, 80))
+    checks.that("gui: left clicking the next-page arrow shows the second page",
+                page_change > 0.01, page_change)
+    game.click((116, 36, 16, 16))
+    game.wait(8)
+    paged = game.command("bc silicon state 4 200 0")[0]
+    checks.that("gui: clicking a preview on the second page saves that recipe",
+                paged.count(":3") == 1 and "buildcraftsilicon:special/facade:3" in paged, paged)
+    game.click((119, 109, 16, 12))
+    game.wait(10)
+    game.away()
+    game.wait(4)
+    page1_back = game.shot("assembly-page1-back.png")
+    checks.that("gui: the previous-page arrow returns to the first page",
+                changed(page1, page1_back, (116, 36, 54, 80)) < 0.01,
+                changed(page1, page1_back, (116, 36, 54, 80)))
+    game.click((119, 109, 16, 12))
+    game.wait(10)
+    game.away()
+    game.wait(4)
+    page1_again = game.shot("assembly-page1-clamped.png")
+    checks.that("gui: the previous-page arrow at the first page stays there instead of wrapping",
+                changed(page1_back, page1_again, (116, 36, 54, 80)) < 0.005,
+                changed(page1_back, page1_again, (116, 36, 54, 80)))
     return world
 
 

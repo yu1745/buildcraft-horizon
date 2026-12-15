@@ -925,12 +925,12 @@ pub(crate) fn menu_press(
     let mut changed = false;
     match id.0 {
         1 => {
-            runtime.page = (runtime.page.min(pages - 1) + pages - 1) % pages;
+            runtime.page = runtime.page.min(pages - 1).saturating_sub(1);
             runtime.menu_force = true;
             changed = true;
         }
         2 => {
-            runtime.page = (runtime.page.min(pages - 1) + 1) % pages;
+            runtime.page = (runtime.page.min(pages - 1) + 1).min(pages - 1);
             runtime.menu_force = true;
             changed = true;
         }
