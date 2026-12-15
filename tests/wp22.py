@@ -416,12 +416,15 @@ def window(g, name):
 def perf(g, c):
     world(g, "perf")
     g.raw("options-set", "inactivityFpsLimit", "minimized")
-    g.raw("options-set", "maxFps", "260")
+    g.raw("options-set", "maxFps", "60")
+    g.command("gamerule minecraft:random_tick_speed 0")
+    g.command("gamerule minecraft:mob_drops false")
     g.command("gamerule minecraft:advance_weather false")
     g.command("weather clear")
     g.raw("options-set", "renderDistance", 8)
     # 测试世界初次生成时带有自然生物，统一在第一对空场前清场。
     g.command("kill @e[type=!minecraft:player]")
+    g.command("kill @e[type=minecraft:item]")
     g.command(f"fill 0 {Y-1} 0 63 {Y-1} 66 minecraft:stone")
     g.command(f"fill 0 {Y-5} 0 63 {Y-2} 63 minecraft:stone")
     for y in [Y, Y + 5]:
@@ -469,7 +472,9 @@ def perf(g, c):
     for i in range(3):
         start = state(g)
         full.append(window(g, f"full-{i+1}"))
+        g.raw("options-set","maxFps","260")
         frames.append(g.bench(4)["frame_p95_ms"])
+        g.raw("options-set","maxFps","60")
         end = state(g)
         c.that(
             f"满速窗口 {i+1} 实际挖掘",
@@ -479,9 +484,11 @@ def perf(g, c):
             (start, end),
         )
         # 两种计时共用宿主 profiler，按窗口串行启停。短窗防止采样环覆盖。
-        before = base.profile_start(g)
-        g.wait(30)
-        profiles.append(base.profile_stop(g, f"profile-{i+1}.json", before))
+        # 每线程只有 4096 个记录。连续五段合计仍覆盖至少 30 刻。
+        for j in range(5):
+            before=base.profile_start(g)
+            g.wait(6)
+            profiles.append(base.profile_stop(g,f"profile-{i+1}-{j+1}.json",before))
     peak = max(v["peak_ms"] for profile in profiles for v in profile["hooks"].values())
     dropped = sum(profile["dropped"] for profile in profiles)
     delta = [a - b for a, b in zip(idle, empty)]
@@ -645,7 +652,7 @@ def missing(g, c):
             " ".join(g.command("forceload query")) == "No force loaded chunks were found in minecraft:overworld",
         )
         # 方块实体同时受视距与模拟距离限制。主机距离 5 区块，矿石距离 8。
-        g.raw("options-set", "renderDistance", 5)
+        g.raw("options-set", "renderDistance", 4)
         g.raw("options-set", "simulationDistance", 5)
         power(g)
         g.stand(-65.5, Y, -1.5)
