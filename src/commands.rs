@@ -1057,6 +1057,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("last") => Ok(crate::core::marker::last_use()),
             _ => Ok(crate::core::marker::describe_boxes(&*host)),
         },
+        "zone" => block_pos(argument("pos")).map(|pos| crate::robotics::zone::inspect(host,pos)),
         "map" => map_line(host),
         // The advancement criteria the game told the mod about, and the acting player's saved
         // progress: a code trigger is written through `player.set_advancements`, which replaces
@@ -1295,6 +1296,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc builder charge <pos:block_pos> <mj:integer>",
         "bc advancement",
         "bc map",
+        "bc zone <pos:block_pos>",
         "bc chunk <pos:block_pos>",
         "bc chunk list",
         "bc chunk orphan <x:integer> <z:integer>",

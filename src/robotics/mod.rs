@@ -648,3 +648,4 @@ pub fn set_work_area(host: &mut dyn ServerHost, entity: EntityRef, area: Option<
         s.item_active=false;
     }).is_some()
 }
+pub mod zone;

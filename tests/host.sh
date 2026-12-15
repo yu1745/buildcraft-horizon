@@ -138,10 +138,15 @@ wp18() {
     "$out/wp18-oracle" | cmp - <(gzip -dc "$root/tests/wp18_oracle.gz")
 }
 
+wp28() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp28.rs" -o "$out/wp28-tests"
+    "$out/wp28-tests"
+}
+
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|quarry|filler|bake|wp15|wp17|wp18|wp28) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -171,4 +176,5 @@ else
     wp15
     wp17
     wp18
+    wp28
 fi

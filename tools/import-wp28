@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""从物化 BCCE 导入机器人处理器、板、控制器、硬盘和可解析的配方。"""
+import sys
+sys.dont_write_bytecode = True
+from pathlib import Path
+import runpy
+import subprocess
+from import_resources import json_bytes, load_json, recipe, write
+
+root = Path(__file__).resolve().parents[1]
+common = runpy.run_path(str(root/'tools/import-wp26'))
+res = Path(subprocess.check_output([sys.executable,'-B',str(root/'tools/bcce_source.py')],text=True).strip())/'src/main/resources'
+ns = 'buildcraftrobotics'
+a = Path('assets')/ns
+d = Path('data')/ns
+panel = 'robot_processor'
+files = {}
+
+
+def get(path):
+    return load_json(path.read_bytes())
+
+
+def put(path, obj):
+    files[path] = json_bytes(obj)
+
+
+def copy(path):
+    files[path] = (res/path).read_bytes()
+
+
+for name,slots,n in [('zone_planner',3,1),('requester',20,40)]:
+    key=f'block.{ns}.{name}'
+    files.update(common['item_files'](name,key,64))
+    put(d/f'horizon/item/{name}.json',dict(template='minecraft:iron_block',block=ns+':'+name,
+        components={'minecraft:item_name':{'translate':key}}))
+    block=get(root/d/'horizon/block/robot_processor.json')
+    for section in ['state_properties','default_state']:
+        del block[section]['active']
+    block['properties']['requires_tool']=True
+    put(d/f'horizon/block/{name}.json',block)
+    put(d/f'horizon/menu/{name}.json',dict(slots=slots,data_slots=n))
+    for folder in ['blockstates','models/item','models/block']:
+        copy(a/f'{folder}/{name}.json')
+    for path in sorted((res/a/'textures/blocks'/name).glob('*.png')):
+        copy(path.relative_to(res))
+    p=d/f'loot_table/blocks/{name}.json'
+    doc=get(res/p)
+    for pool in doc['pools']:
+        pool['condition']={'type':pool.pop('conditions')[0]['condition']}
+    put(p,doc)
+for name in ['zone_planner','requester','robot_processor']:
+    p=d/f'recipe/{name}.json'
+    put(p,recipe(get(res/p)))
+for name in ['zone_planner','zone_planner_legacy','zone_planner_buttons','eraser','pen','requester_gui']:
+    copy(a/f'textures/gui/{name}.png')
+for name in ['2d_circle','2d_square']:
+    files[a/f'textures/gui/{name}.png']=(res/f'assets/buildcraftbuilders/textures/filler/patterns/{name}.png').read_bytes()
+p=Path('data/minecraft/tags/block/mineable/pickaxe.json')
+doc=get(root/p)
+for name in ['zone_planner','requester']:
+    if ns+':'+name not in doc['values']:
+        doc['values'].append(ns+':'+name)
+put(p,doc)
+for lang,table in common['localizations'](res).items():
+    p=Path(f'assets/buildcraft/lang/{lang}.json')
+    doc=get(root/p)
+    for k,v in table.items():
+        if any(s in k for s in ('zone_planner','requester','gui.list.','help.list.','item.buildcraftcore.list')):
+            doc.setdefault(k,v)
+    put(p,doc)
+for path,data in sorted(files.items()):
+    write(root/path,data)
+write(root/'.bc-generated-wp28.json',json_bytes(sorted(map(str,files))))

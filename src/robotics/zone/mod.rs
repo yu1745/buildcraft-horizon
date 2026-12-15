@@ -1,0 +1,979 @@
+//! 规划器，按 spike-07 在客户端维护一张动态纹理。
+pub mod codec;
+mod machine;
+pub mod map;
+use crate::gui::menu;
+use crate::util::Pos as Cell;
+pub use machine::{click, inspect, register};
+use map::{Area, Tile, Tool};
+use mod_api::*;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{LazyLock, Mutex, OnceLock};
+pub const MENU: &str = "buildcraftrobotics:zone_planner";
+/// The map window's image (BCCE: `buildcraftrobotics:dynamic/zone_planner_map`).
+pub const TEXTURE: &str = "buildcraftrobotics:zone/map";
+const BACKGROUND: &str = "buildcraftrobotics:gui/zone_planner";
+const BUTTONS: &str = "buildcraftrobotics:gui/zone_planner_buttons";
+/// BCCE's window and its map window (`SIZE_X`, `SIZE_Y`, 213 x 100 at (8, 8)).
+pub const WIDTH: f32 = 256.0;
+pub const HEIGHT: f32 = 228.0;
+pub const MAP: [f32; 4] = [8.0, 8.0, 213.0, 100.0];
+const HISTORY_Y: f32 = 110.0;
+const TOOL_Y: f32 = 128.0;
+const COLOUR: [f32; 2] = [8.0, 146.0];
+const STEP: f32 = 18.0;
+/// The editor's selection frame on the background (BCCE `drawEditorSelection`).
+const SELECTED: [f32; 4] = [0.0, 228.0, 16.0, 16.0];
+/// BCCE's zoom range (`blocksPerPixel`).
+pub const MIN_BPP: f64 = 0.125;
+pub const MAX_BPP: f64 = 8.0;
+/// Chunks coloured a level tick.
+pub const PER_TICK: usize = 2;
+/// Client ticks between two rebuilds of the image (BCCE: 100 ms).
+const REFRESH_EVERY: u8 = 2;
+/// Client ticks between two requests, and the chunks a request asks for at most.
+const ASK_EVERY: u32 = 10;
+const ASK_MOST: usize = 24;
+/// A chunk the server had not loaded is asked for again after this.
+const ASK_AGAIN: u32 = 400;
+/// A chunk's colours are dropped and asked for again after this (BCCE revalidates every two
+/// minutes; the spike is quicker so that a test can watch the map follow the world).
+const TILE_TTL: u32 = 200;
+/// No request at all when the view spans more chunks than this.
+const SPAN_MOST: usize = 4096;
+/// Strokes kept for undo (BCCE: 24).
+const HISTORY: usize = 24;
+/// The key the planner's zones are saved under.
+const ZONES: &str = "Zones";
+/// `DyeColor.getTextColor`, the sixteen brushes in BCCE's order.
+const DYES: [[u8; 3]; 16] = [
+    [0xF9, 0xFF, 0xFE],
+    [0xF9, 0x80, 0x1D],
+    [0xC7, 0x4E, 0xBD],
+    [0x3A, 0xB3, 0xDA],
+    [0xFE, 0xD8, 0x3D],
+    [0x80, 0xC7, 0x1F],
+    [0xF3, 0x8B, 0xAA],
+    [0x47, 0x4F, 0x52],
+    [0x9D, 0x9D, 0x97],
+    [0x2E, 0xB1, 0xA6],
+    [0x89, 0x32, 0xB8],
+    [0x3C, 0x44, 0xAA],
+    [0x83, 0x54, 0x32],
+    [0x54, 0x6D, 0x1B],
+    [0xA1, 0x27, 0x22],
+    [0x14, 0x15, 0x19],
+];
+
+// ---- What crosses the wire and what is saved ----
+
+/// A zone of one colour: for each chunk it covers `cx, cz` and the chunk's 256 bits
+/// (`zone_map::pack`).
+#[derive(Clone, Debug, Default, PartialEq, PayloadCodec)]
+pub struct ZoneData {
+    pub color: u8,
+    pub chunks: Vec<i32>,
+}
+
+impl ZoneData {
+    pub fn cells(&self) -> usize {
+        map::count(&map::unpack(&self.chunks))
+    }
+}
+
+/// The chunks a client wants coloured, as `cx, cz` pairs.
+#[derive(Clone, Debug, Default, PartialEq, PayloadCodec)]
+pub struct ChunkRequest {
+    pub token: i32,
+    pub chunks: Vec<i32>,
+}
+
+/// One chunk's map: 256 map colour ids and the height of each column (the block above its highest
+/// one), or nothing at all for a chunk the server has not loaded.
+#[derive(Clone, Debug, Default, PartialEq, PayloadCodec)]
+pub struct ChunkColors {
+    pub token: i32,
+    pub x: i32,
+    pub z: i32,
+    pub colors: Vec<u8>,
+    pub heights: Vec<i16>,
+}
+
+/// The planner at `at` and its zones, sent to whoever opens it.
+#[derive(Clone, Debug, Default, PartialEq, PayloadCodec)]
+pub struct Zones {
+    pub token: i32,
+    pub at: Vec<i32>,
+    pub list: Vec<ZoneData>,
+    pub layer: u8,
+}
+
+/// The client's whole set of zones for the planner at `at`: what a stroke, an undo or a clear left.
+#[derive(Clone, Debug, Default, PartialEq, PayloadCodec)]
+pub struct ZoneEdit {
+    pub token: i32,
+    pub at: Vec<i32>,
+    pub zones: Vec<ZoneData>,
+    pub layer: u8,
+}
+
+pub static COLORS: OnceLock<ToClient<ChunkColors>> = OnceLock::new();
+pub static ZONE_SET: OnceLock<ToClient<Zones>> = OnceLock::new();
+pub static REQUEST: OnceLock<ToServer<ChunkRequest>> = OnceLock::new();
+pub static EDIT: OnceLock<ToServer<ZoneEdit>> = OnceLock::new();
+/// The chunk's map colours; `None` for a chunk the server has not loaded.
+fn colour(host: &dyn Host, level: LevelRef, [cx, cz]: [i32; 2]) -> Option<(Vec<u8>, Vec<i16>)> {
+    let chunk = host.chunk(level, [cx, cz])?;
+    let heights = chunk.heightmap(host, Heightmap::WorldSurface)?;
+    let states = host.block_states();
+    let mut colors = Vec::with_capacity(256);
+    for z in 0..16usize {
+        for x in 0..16usize {
+            let top = i32::from(heights.get(x + z * 16).copied().unwrap_or(0));
+            // As BCCE's `sampleSurface`: from the top block down to the first one with a colour.
+            colors.push(
+                (top - 4..top)
+                    .rev()
+                    .find_map(|y| {
+                        level
+                            .block_state(host, [cx * 16 + x as i32, y, cz * 16 + z as i32])
+                            .and_then(|state| states.map_color(state))
+                            .filter(|color| *color != 0)
+                    })
+                    .unwrap_or(0),
+            );
+        }
+    }
+    Some((colors, heights))
+}
+
+static QUEUE: Mutex<VecDeque<(String, PlayerRef, i32, [i32; 2])>> = Mutex::new(VecDeque::new());
+pub fn reset_server() {
+    QUEUE.lock().unwrap().clear()
+}
+fn valid(h: &dyn ServerHost, p: PlayerRef, t: i32) -> Option<(LevelRef, Cell)> {
+    let (l, pos) = menu::open_for(h, p, t)?;
+    (l.block(h, pos) == h.block_key(MENU)).then_some((l, pos))
+}
+fn on_request(r: ChunkRequest, c: &mut dyn IPayloadContext) -> Result<(), String> {
+    let Ok(p) = c.player() else { return Ok(()) };
+    let Ok(h) = c.server_host() else {
+        return Ok(());
+    };
+    let Some((l, pos)) = valid(h, p, r.token) else {
+        return Ok(());
+    };
+    if r.chunks.is_empty() {
+        let (layer, list) = machine::load(h, pos);
+        if let Some(tx) = ZONE_SET.get() {
+            let _ = tx.send(
+                h,
+                p,
+                &Zones {
+                    token: r.token,
+                    at: pos.to_vec(),
+                    list,
+                    layer,
+                },
+            );
+        }
+        return Ok(());
+    }
+    let Some(dim) = l.dimension().id(&*h) else {
+        return Ok(());
+    };
+    let mut q = QUEUE.lock().unwrap();
+    for pair in r.chunks.chunks_exact(2).take(ASK_MOST) {
+        if q.len() >= 512 {
+            break;
+        }
+        if pair[0].abs_diff(pos[0] >> 4) <= 128 && pair[1].abs_diff(pos[2] >> 4) <= 128 {
+            q.push_back((dim.clone(), p, r.token, [pair[0], pair[1]]));
+        }
+    }
+    Ok(())
+}
+pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
+    for _ in 0..PER_TICK {
+        let Some((_, p, token, [x, z])) = ({
+            let mut q = QUEUE.lock().unwrap();
+            q.iter().position(|v| v.0 == dim).and_then(|i| q.remove(i))
+        }) else {
+            break;
+        };
+        if valid(h, p, token).is_none() {
+            QUEUE.lock().unwrap().retain(|v| v.2 != token);
+            continue;
+        }
+        let (colors, heights) = colour(h, l, [x, z]).unwrap_or_default();
+        if let Some(tx) = COLORS.get() {
+            let _ = tx.send(
+                h,
+                p,
+                &ChunkColors {
+                    token,
+                    x,
+                    z,
+                    colors,
+                    heights,
+                },
+            );
+        }
+    }
+}
+fn on_edit(e: ZoneEdit, c: &mut dyn IPayloadContext) -> Result<(), String> {
+    let Ok(p) = c.player() else { return Ok(()) };
+    let Ok(h) = c.server_host() else {
+        return Ok(());
+    };
+    let Some((l, pos)) = valid(h, p, e.token) else {
+        return Ok(());
+    };
+    if e.layer >= 16 || e.at != pos || e.zones.len() > 16 {
+        return Ok(());
+    }
+    let mut seen = 0u16;
+    for zone in &e.zones {
+        if zone.color >= 16
+            || seen & (1 << zone.color) != 0
+            || zone.chunks.len() > 40960
+            || zone.chunks.len() % 10 != 0
+        {
+            return Ok(());
+        }
+        seen |= 1 << zone.color;
+        for row in zone.chunks.chunks_exact(10) {
+            if row[0].abs_diff(pos[0] >> 4) > 128
+                || row[1].abs_diff(pos[2] >> 4) > 128
+                || h.chunk(l, [row[0], row[1]]).is_none()
+            {
+                return Ok(());
+            }
+        }
+    }
+    machine::store(h, pos, e.layer, &e.zones);
+    Ok(())
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    /// A stroke between two cells.
+    Stroke { from: [i32; 2], to: [i32; 2] },
+    /// The map's centre is `start` (the centre at the press) less the pointer's way since
+    /// `anchor` (window pixels), so the map follows the pointer; `held` is the world point first
+    /// under the pointer, where a click (no drag, `moved` false) centres as BCCE's does.
+    Pan {
+        start: [f64; 2],
+        held: [f64; 2],
+        anchor: [f32; 2],
+        moved: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hit {
+    Undo,
+    Redo,
+    Clear,
+    Tool(Tool),
+    Colour(u8),
+}
+
+pub struct Client {
+    /// The planner whose screen is up.
+    pub planner: Option<Cell>,
+    /// The world point the map is centred on, and its scale, blocks a pixel.
+    pub center: [f64; 2],
+    pub bpp: f64,
+    tiles: HashMap<[i32; 2], Tile>,
+    /// When each chunk's colours arrived.
+    ages: HashMap<[i32; 2], u32>,
+    /// When each chunk was last asked for.
+    asked: HashMap<[i32; 2], u32>,
+    /// The server named the planner (`Zones` came): its menu data is not looked at any more.
+    named: bool,
+    pub zones: Vec<ZoneData>,
+    tool: Tool,
+    color: u8,
+    undo: Vec<Vec<ZoneData>>,
+    redo: Vec<Vec<ZoneData>>,
+    drag: Option<Drag>,
+    /// What the stroke under way would paint.
+    preview: Area,
+    /// The image exists.
+    made: bool,
+    /// The image is out of date.
+    dirty: bool,
+    cooldown: u8,
+    /// The zones changed and are not sent yet.
+    saving: bool,
+    /// Tell the server at once what the client shows.
+    tick: u32,
+    token: i32,
+}
+
+impl Client {
+    fn new() -> Self {
+        Self {
+            planner: None,
+            center: [0.5; 2],
+            bpp: 1.0,
+            tiles: HashMap::new(),
+            ages: HashMap::new(),
+            asked: HashMap::new(),
+            named: false,
+            zones: Vec::new(),
+            tool: Tool::Rect,
+            color: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            drag: None,
+            preview: Area::new(),
+            made: false,
+            dirty: true,
+            cooldown: 0,
+            saving: false,
+
+            tick: 0,
+            token: 0,
+        }
+    }
+
+    /// The planner's screen is up: another planner centres the map on itself.
+    fn opened(&mut self, planner: Cell) {
+        if self.planner == Some(planner) {
+            return;
+        }
+        self.planner = Some(planner);
+        self.ages.clear();
+        self.center = [f64::from(planner[0]) + 0.5, f64::from(planner[2]) + 0.5];
+        self.bpp = 1.0;
+        self.asked.clear();
+        self.drag = None;
+        self.undo.clear();
+        self.redo.clear();
+        self.dirty = true;
+    }
+
+    /// The world point a point of the window shows.
+    fn world_at(&self, at: [f32; 2]) -> [f64; 2] {
+        std::array::from_fn(|axis| {
+            self.center[axis] + f64::from(at[axis] - MAP[axis] - MAP[axis + 2] / 2.0) * self.bpp
+        })
+    }
+
+    /// The block at a point of the window.
+    fn cell_at(&self, at: [f32; 2]) -> [i32; 2] {
+        self.world_at(at).map(|value| value.floor() as i32)
+    }
+
+    /// Where a block's near corner is in the window.
+    fn screen_at(&self, cell: [i32; 2]) -> [f32; 2] {
+        std::array::from_fn(|axis| {
+            MAP[axis]
+                + MAP[axis + 2] / 2.0
+                + ((f64::from(cell[axis]) - self.center[axis]) / self.bpp) as f32
+        })
+    }
+
+    /// The map window's pixels: each takes the colour of the block under its centre (`zone_map::pixel`).
+    fn build(&mut self) -> Vec<u8> {
+        let (width, height) = (MAP[2] as usize, MAP[3] as usize);
+        let zones: Vec<(Area, [u8; 3])> = self
+            .zones
+            .iter()
+            .map(|zone| {
+                (
+                    map::unpack(&zone.chunks),
+                    DYES[usize::from(zone.color % 16)],
+                )
+            })
+            .collect();
+        let mut pixels = vec![0u8; width * height * 4];
+        for py in 0..height {
+            let wz = (self.center[1] + (py as f64 + 0.5 - height as f64 / 2.0) * self.bpp).floor()
+                as i32;
+            for px in 0..width {
+                let wx = (self.center[0] + (px as f64 + 0.5 - width as f64 / 2.0) * self.bpp)
+                    .floor() as i32;
+                pixels[(py * width + px) * 4..(py * width + px) * 4 + 4]
+                    .copy_from_slice(&map::pixel(&self.tiles, &zones, wx, wz));
+            }
+        }
+        self.dirty = false;
+        self.cooldown = REFRESH_EVERY;
+        pixels
+    }
+
+    fn remember(&mut self) {
+        // A copy: the stroke is painted over the zones as they are.
+        self.undo.push(self.zones.clone());
+        if self.undo.len() > HISTORY {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// The zones changed: the image and the server's copy are out of date.
+    fn changed(&mut self) {
+        self.dirty = true;
+        self.saving = true;
+    }
+
+    /// Paints `cells` as the tool means it: a brush moves every cell to its colour's zone, the
+    /// eraser takes the cells out of every zone.
+    fn paint(&mut self, cells: Area) {
+        let mut zones: Vec<(u8, Area)> = self
+            .zones
+            .iter()
+            .map(|zone| (zone.color, map::unpack(&zone.chunks)))
+            .collect();
+        if self.tool.adds() && !zones.iter().any(|(color, _)| *color == self.color) {
+            zones.push((self.color, Area::new()));
+        }
+        for cell in map::cells_of(&cells) {
+            for (_, area) in &mut zones {
+                map::set(area, cell, false);
+            }
+            if self.tool.adds()
+                && let Some((_, area)) = zones.iter_mut().find(|(color, _)| *color == self.color)
+            {
+                map::set(area, cell, true);
+            }
+        }
+        self.zones = zones
+            .into_iter()
+            .filter(|(_, area)| map::count(area) > 0)
+            .map(|(color, area)| ZoneData {
+                color,
+                chunks: map::pack(&area),
+            })
+            .collect();
+        self.changed();
+    }
+
+    /// The chunks in view that are neither kept nor just asked for, the nearest first.
+    fn wanted(&mut self) -> Option<ChunkRequest> {
+        if self.planner.is_none() || self.tick % ASK_EVERY != 0 {
+            return None;
+        }
+        // Colours older than their time are dropped, so that they are asked for again.
+        let stale: Vec<[i32; 2]> = self
+            .ages
+            .iter()
+            .filter(|(_, at)| self.tick.wrapping_sub(**at) >= TILE_TTL)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in &stale {
+            self.tiles.remove(key);
+            self.ages.remove(key);
+            self.asked.remove(key);
+        }
+        if !stale.is_empty() {
+            self.dirty = true;
+        }
+        let (half_w, half_h) = (
+            f64::from(MAP[2]) / 2.0 * self.bpp,
+            f64::from(MAP[3]) / 2.0 * self.bpp,
+        );
+        let low = [
+            (self.center[0] - half_w).floor() as i32 >> 4,
+            (self.center[1] - half_h).floor() as i32 >> 4,
+        ];
+        let high = [
+            (self.center[0] + half_w).ceil() as i32 >> 4,
+            (self.center[1] + half_h).ceil() as i32 >> 4,
+        ];
+        if (high[0] - low[0] + 1) as usize * (high[1] - low[1] + 1) as usize > SPAN_MOST {
+            return None;
+        }
+        let middle = [
+            self.center[0].floor() as i32 >> 4,
+            self.center[1].floor() as i32 >> 4,
+        ];
+        let mut missing: Vec<([i32; 2], i32)> = Vec::new();
+        for cx in low[0]..=high[0] {
+            for cz in low[1]..=high[1] {
+                let key = [cx, cz];
+                if self.tiles.contains_key(&key)
+                    || self
+                        .asked
+                        .get(&key)
+                        .is_some_and(|at| self.tick.wrapping_sub(*at) < ASK_AGAIN)
+                {
+                    continue;
+                }
+                let (dx, dz) = (cx - middle[0], cz - middle[1]);
+                missing.push((key, dx * dx + dz * dz));
+            }
+        }
+        if missing.is_empty() {
+            return None;
+        }
+        missing.sort_unstable_by_key(|(_, far)| *far);
+        missing.truncate(ASK_MOST);
+        let mut chunks = Vec::with_capacity(missing.len() * 2);
+        for (key, _) in &missing {
+            self.asked.insert(*key, self.tick);
+            chunks.extend_from_slice(key);
+        }
+        Some(ChunkRequest {
+            token: self.token,
+            chunks,
+        })
+    }
+}
+static CLIENT: LazyLock<Mutex<Client>> = LazyLock::new(|| Mutex::new(Client::new()));
+
+fn lock() -> std::sync::MutexGuard<'static, Client> {
+    CLIENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Another world: nothing of the old one is kept.
+pub fn reset() {
+    *lock() = Client::new();
+}
+
+/// The planner's screen is gone: the image and the colours stay, a stroke under way does not.
+pub fn closed() {
+    let mut client = lock();
+    client.planner = None;
+    client.tiles.clear();
+    client.zones.clear();
+    client.drag = None;
+    client.preview = Area::new();
+}
+
+/// The pointer's place in the window.
+fn local(screen: &ScreenView<'_>) -> [f32; 2] {
+    [
+        screen.mouse[0] - screen.rect[0],
+        screen.mouse[1] - screen.rect[1],
+    ]
+}
+
+fn in_map(at: [f32; 2]) -> bool {
+    (MAP[0]..MAP[0] + MAP[2]).contains(&at[0]) && (MAP[1]..MAP[1] + MAP[3]).contains(&at[1])
+}
+
+fn hit(at: [f32; 2]) -> Option<Hit> {
+    let over = |x: f32, y: f32| (x..x + 16.0).contains(&at[0]) && (y..y + 16.0).contains(&at[1]);
+    [Hit::Undo, Hit::Redo, Hit::Clear]
+        .into_iter()
+        .zip([8.0, 26.0, 62.0])
+        .find(|(_, x)| over(*x, HISTORY_Y))
+        .map(|(hit, _)| hit)
+        .or_else(|| {
+            [Tool::Eraser, Tool::Rect, Tool::Oval, Tool::Pen]
+                .into_iter()
+                .enumerate()
+                .find(|(index, _)| over(8.0 + STEP * *index as f32, TOOL_Y))
+                .map(|(_, tool)| Hit::Tool(tool))
+        })
+        .or_else(|| {
+            (0..16u8)
+                .find(|index| {
+                    over(
+                        COLOUR[0] + STEP * f32::from(index / 4),
+                        COLOUR[1] + STEP * f32::from(index % 4),
+                    )
+                })
+                .map(Hit::Colour)
+        })
+}
+
+fn is_planner(screen: &ScreenView<'_>) -> bool {
+    screen.menu == Some(MENU)
+}
+
+fn frame(draw: &mut dyn DrawContext, [x, y, width, height]: [f32; 4], argb: u32) {
+    draw.fill([x, y, width, 1.0], argb);
+    draw.fill([x, y + height - 1.0, width, 1.0], argb);
+    draw.fill([x, y + 1.0, 1.0, height - 2.0], argb);
+    draw.fill([x + width - 1.0, y + 1.0, 1.0, height - 2.0], argb);
+}
+
+fn dye(dye: [u8; 3]) -> u32 {
+    0xFF00_0000 | u32::from_be_bytes([0, dye[0], dye[1], dye[2]])
+}
+
+/// The planner's screen: the window, the map (the image), what is under the pointer, the tools.
+pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+    let cursor = host.cursor();
+    let [ox, oy] = event.origin;
+    let draw = &mut *event.draw;
+    let at = [cursor[0] - ox, cursor[1] - oy];
+    let mut client = lock();
+    // The menu's data slots name the planner until the server's `Zones` does: a merge of the
+    // planner's data empties them (the block entity is loaded anew).
+    drop(client);
+    let extra = menu::session(host).unwrap_or_default();
+    let mut client = lock();
+    if extra.len() >= 16 {
+        let i = |at: usize| i32::from_le_bytes(extra[at..at + 4].try_into().unwrap());
+        if client.token != i(0) || client.planner.is_none() {
+            client.token = i(0);
+            client.named = true;
+            client.opened([i(4), i(8), i(12)]);
+        }
+    }
+    let rect = |[x, y, width, height]: [f32; 4]| [ox + x, oy + y, width, height];
+    if !draw.sprite(
+        BACKGROUND,
+        [0.0, 0.0, WIDTH, HEIGHT],
+        rect([0.0, 0.0, WIDTH, HEIGHT]),
+        None,
+    ) {
+        draw.fill(rect([0.0, 0.0, WIDTH, HEIGHT]), 0xFF_C6_C6_C6);
+    }
+    let map = rect(MAP);
+    // BCCE's `MAP_BACKGROUND_COLOUR` until the image is there.
+    draw.fill(map, 0xFF_80_80_80);
+    if client.made && !draw.sprite(TEXTURE, [0.0, 0.0, MAP[2], MAP[3]], map, None) {}
+    let over = in_map(at);
+    if client.planner.is_some() && draw.push_clip(map).is_ok() {
+        let side = (1.0 / client.bpp as f32).max(1.0);
+        let stroke = match client.drag {
+            Some(Drag::Stroke { from, to }) => Some((from, to)),
+            Some(Drag::Pan { .. }) => None,
+            None => None,
+        };
+        if let Some((from, to)) = stroke {
+            // The stroke's bounds in its colour (BCCE `drawSelectionRect`).
+            let [ax, ay] = client.screen_at([from[0].min(to[0]), from[1].min(to[1])]);
+            let [bx, by] = client.screen_at([from[0].max(to[0]) + 1, from[1].max(to[1]) + 1]);
+            frame(
+                draw,
+                [ax + ox, ay + oy, (bx - ax).max(1.0), (by - ay).max(1.0)],
+                dye(DYES[usize::from(client.color)]),
+            );
+        } else if over {
+            let [x, y] = client.screen_at(client.cell_at(at));
+            frame(draw, [x + ox, y + oy, side, side], 0xFF_FF_FF_FF);
+        }
+        let _ = draw.pop_clip();
+    }
+    let icon = |draw: &mut dyn DrawContext, sprite: &str, at: [f32; 2], source: [f32; 4]| {
+        draw.sprite(sprite, source, rect([at[0], at[1], 16.0, 16.0]), None);
+    };
+    let hover = hit(at);
+    for (index, (hit, x)) in [Hit::Undo, Hit::Redo, Hit::Clear]
+        .into_iter()
+        .zip([8.0, 26.0, 62.0])
+        .enumerate()
+    {
+        icon(
+            draw,
+            BUTTONS,
+            [x, HISTORY_Y],
+            [
+                16.0 * index as f32,
+                if hover == Some(hit) { 16.0 } else { 0.0 },
+                16.0,
+                16.0,
+            ],
+        );
+    }
+    let tools = [Tool::Eraser, Tool::Rect, Tool::Oval, Tool::Pen];
+    let sprites = [
+        "buildcraftrobotics:gui/eraser",
+        "buildcraftrobotics:gui/2d_square",
+        "buildcraftrobotics:gui/2d_circle",
+        "buildcraftrobotics:gui/pen",
+    ];
+    for (index, tool) in tools.into_iter().enumerate() {
+        let at = [8.0 + STEP * index as f32, TOOL_Y];
+        icon(draw, sprites[index], at, [0.0, 0.0, 16.0, 16.0]);
+        if client.tool == tool {
+            icon(draw, BACKGROUND, at, SELECTED);
+        }
+    }
+    for index in 0..16u8 {
+        // BCCE numbers the brushes down each column: `column * 4 + row`.
+        let at = [
+            COLOUR[0] + STEP * f32::from(index / 4),
+            COLOUR[1] + STEP * f32::from(index % 4),
+        ];
+        draw.fill(
+            rect([at[0] + 2.0, at[1] + 2.0, 12.0, 12.0]),
+            dye(DYES[usize::from(index)]),
+        );
+        if client.color == index {
+            icon(draw, BACKGROUND, at, SELECTED);
+        }
+    }
+    // The map's state, where BCCE has the map's name.
+}
+fn stroke_of(tool: Tool, from: [i32; 2], to: [i32; 2]) -> Area {
+    map::cells(tool, from, to)
+        .into_iter()
+        .fold(Area::new(), |mut area, cell| {
+            map::set(&mut area, cell, true);
+            area
+        })
+}
+
+/// A press on the planner's screen; true when the mod took it.
+pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
+    if !is_planner(event.screen) {
+        return false;
+    }
+    let at = local(event.screen);
+    let mut client = lock();
+    let taken = match (event.button, hit(at)) {
+        (0, Some(Hit::Undo)) => {
+            if let Some(zones) = client.undo.pop() {
+                let old = std::mem::replace(&mut client.zones, zones);
+                client.redo.push(old);
+                client.changed();
+            }
+            true
+        }
+        (0, Some(Hit::Redo)) => {
+            if let Some(zones) = client.redo.pop() {
+                let old = std::mem::replace(&mut client.zones, zones);
+                client.undo.push(old);
+                client.changed();
+            }
+            true
+        }
+        (0, Some(Hit::Clear)) => {
+            if !client.zones.is_empty() {
+                client.remember();
+                client.zones.clear();
+                client.changed();
+            }
+            true
+        }
+        (0, Some(Hit::Tool(tool))) => {
+            client.tool = tool;
+            true
+        }
+        (0, Some(Hit::Colour(color))) => {
+            client.color = color;
+            client.changed();
+            true
+        }
+        // A left press on the map starts a stroke.
+        (0, None) if in_map(at) => {
+            let cell = client.cell_at(at);
+            client.preview = stroke_of(client.tool, cell, cell);
+            client.drag = Some(Drag::Stroke {
+                from: cell,
+                to: cell,
+            });
+            client.dirty = true;
+            true
+        }
+        // A right press takes hold of the map where the pointer is; a right drag carries it
+        // along, a right click (no drag) centres it there as BCCE's does (`released`).
+        (1, _) if in_map(at) => {
+            let held = client.world_at(at);
+            client.drag = Some(Drag::Pan {
+                start: client.center,
+                held,
+                anchor: at,
+                moved: false,
+            });
+            client.dirty = true;
+            true
+        }
+        _ => false,
+    };
+    taken
+}
+
+/// The pointer moves with a button down on the planner's screen.
+pub fn dragged(event: &mut ScreenMouseDraggedPreEvent<'_>) -> bool {
+    if !is_planner(event.screen) {
+        return false;
+    }
+    let at = local(event.screen);
+    let mut client = lock();
+    client.drag = match client.drag {
+        Some(Drag::Stroke { from, .. }) => {
+            let to = client.cell_at(at);
+            client.preview = stroke_of(client.tool, from, to);
+            client.dirty = true;
+            Some(Drag::Stroke { from, to })
+        }
+        Some(Drag::Pan {
+            start,
+            held,
+            anchor,
+            ..
+        }) => {
+            client.center = [
+                start[0] - f64::from(at[0] - anchor[0]) * client.bpp,
+                start[1] - f64::from(at[1] - anchor[1]) * client.bpp,
+            ];
+            client.dirty = true;
+            Some(Drag::Pan {
+                start,
+                held,
+                anchor,
+                moved: true,
+            })
+        }
+        None => None,
+    };
+    client.drag.is_some()
+}
+
+/// A button goes up on the planner's screen: a stroke ends and is painted.
+pub fn released(event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> bool {
+    if !is_planner(event.screen) {
+        return false;
+    }
+    let mut client = lock();
+    match client.drag.take() {
+        Some(Drag::Stroke { .. }) => {
+            let cells = std::mem::take(&mut client.preview);
+            if map::count(&cells) > 0 {
+                client.remember();
+                client.paint(cells);
+            }
+            client.dirty = true;
+            true
+        }
+        // A right click without a drag: BCCE centres on the block under the pointer
+        // (`screenToWorld`), not between blocks.
+        Some(Drag::Pan {
+            held, moved: false, ..
+        }) => {
+            client.center = held.map(|value| value.floor());
+            client.dirty = true;
+            true
+        }
+        Some(Drag::Pan { moved: true, .. }) => true,
+        None => false,
+    }
+}
+
+/// The wheel over the map: the scale halves or doubles about the pointer (BCCE `mouseScrolled`).
+pub fn scrolled(event: &mut ScreenMouseScrolledPreEvent<'_>) -> bool {
+    if !is_planner(event.screen) {
+        return false;
+    }
+    let at = local(event.screen);
+    if !in_map(at) {
+        return false;
+    }
+    let mut client = lock();
+    let factor = match event.scroll[1] {
+        value if value > 0.0 => 0.5,
+        value if value < 0.0 => 2.0,
+        _ => return false,
+    };
+    let next = (client.bpp * factor).clamp(MIN_BPP, MAX_BPP);
+    if (next - client.bpp).abs() < 1e-9 {
+        return false;
+    }
+    // The point under the pointer stays under it.
+    let shown = client.world_at(at);
+    client.bpp = next;
+    client.center = [
+        shown[0] - (shown[0] - client.center[0]) * factor,
+        shown[1] - (shown[1] - client.center[1]) * factor,
+    ];
+    client.dirty = true;
+    true
+}
+
+/// A client tick: the image when it is out of date (at most every [`REFRESH_EVERY`] ticks), the
+/// chunks to ask for, the zones to save, and every two seconds what the client did.
+pub fn client_tick(host: &mut dyn ClientHost) {
+    let (pixels, request, edit) = {
+        let mut client = lock();
+        if client.planner.is_none() {
+            return;
+        }
+        client.tick = client.tick.wrapping_add(1);
+        client.cooldown = client.cooldown.saturating_sub(1);
+        let pixels = (client.planner.is_some() && client.dirty && client.cooldown == 0)
+            .then(|| client.build());
+        let request = if client.named {
+            client.named = false;
+            Some(ChunkRequest {
+                token: client.token,
+                chunks: vec![],
+            })
+        } else {
+            client.wanted()
+        };
+        let edit = std::mem::take(&mut client.saving).then(|| ZoneEdit {
+            layer: client.color,
+            token: client.token,
+            at: client
+                .planner
+                .map(|planner| planner.to_vec())
+                .unwrap_or_default(),
+            zones: client.zones.clone(),
+        });
+        (pixels, request, edit)
+    };
+    if let Some(pixels) = pixels {
+        let id = Identifier::parse(TEXTURE).unwrap();
+        let made = lock().made;
+        let result = if made {
+            host.update_dynamic_texture(&id, MAP[2] as u32, MAP[3] as u32, &pixels)
+        } else {
+            host.create_dynamic_texture(&id, MAP[2] as u32, MAP[3] as u32, &pixels)
+        };
+        let mut client = lock();
+        match result {
+            Ok(()) => {
+                if std::mem::replace(&mut client.made, true) {
+                } else {
+                }
+            }
+            Err(error) => {
+                // Nothing comes of trying again at once.
+                client.cooldown = REFRESH_EVERY;
+            }
+        }
+    }
+    if let Some(request) = request
+        && let Some(token) = REQUEST.get()
+        && let Err(error) = token.send(host, &request)
+    {
+        let _ = error;
+    }
+    if let Some(edit) = edit
+        && let Some(token) = EDIT.get()
+    {
+        let _ = token.send(host, &edit);
+    }
+}
+pub fn on_colors(colors: ChunkColors, _: &mut dyn IPayloadContext) -> Result<(), String> {
+    let mut client = lock();
+    if client.token != colors.token {
+        return Ok(());
+    }
+    client.tiles.insert(
+        [colors.x, colors.z],
+        Tile::whole(colors.colors, colors.heights).unwrap_or_default(),
+    );
+    let tick = client.tick;
+    client.ages.insert([colors.x, colors.z], tick);
+    client.dirty = true;
+    Ok(())
+}
+
+pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String> {
+    let mut client = lock();
+    // The server names the planner and holds its zones, unless a stroke of ours is still on its way.
+    if let Some(at) = zones.at.get(..3) {
+        if client.token != zones.token {
+            return Ok(());
+        }
+        client.color = zones.layer;
+        client.opened(std::array::from_fn(|axis| at[axis]));
+    }
+    if !client.saving {
+        client.zones = zones.list;
+    }
+    client.dirty = true;
+    Ok(())
+}
