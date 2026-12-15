@@ -131,7 +131,10 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
         return false;
     }
     let block = l.block(h, c.pos);
-    if block == h.block_key(MENU) || block == h.block_key(super::super::requester::ID) {
+    if block == h.block_key(crate::core::list::display::BLOCK)
+        || block == h.block_key(MENU)
+        || block == h.block_key(super::super::requester::ID)
+    {
         if let HostSide::Server(h) = side {
             let _ = menu::open(h, c, l);
         }
@@ -167,6 +170,14 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
 struct Facing;
 #[mod_api::horizon_part]
 impl BlockPart for Facing {
+    fn has_analog_output(&self, _: &dyn LevelHost, e: &mut HasAnalogOutputEvent) {
+        e.output = true;
+    }
+    fn analog_output(&self, _: &dyn LevelHost, e: &mut AnalogOutputEvent) {
+        e.output =
+            super::super::requester::signal(e.dimension.key().id(), [e.pos.x, e.pos.y, e.pos.z]);
+    }
+
     fn state_for_placement(
         &self,
         level: &dyn LevelHost,
@@ -197,6 +208,27 @@ impl BlockEntityPart for Planner {
     fn block_entity_tick(&self, h: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
         *e.reply = BlockEntityTickReply::Unchanged;
         let be = &mut e.entity;
+        // 导入只在空槽变为非空时触发。标记随同槽位保存，读档不重复覆盖手工修改。
+        let present = be.items.get(2).is_some_and(Option::is_some);
+        if present != (crate::util::int(&be.nbt, "imported") != 0) {
+            be.nbt
+                .insert("imported".into(), Tag::Int(i32::from(present)));
+            *e.reply = BlockEntityTickReply::Changed;
+            if let Some(s) = be.items.get(2).and_then(Option::as_ref)
+                && let Some(chunks) = read_map(s, &h.dimension())
+            {
+                let (layer, mut list, name, rev) = load(h, e.pos);
+                list.retain(|z| z.color != layer);
+                if !chunks.is_empty() {
+                    list.push(ZoneData {
+                        color: layer,
+                        chunks,
+                    });
+                }
+                store(h, e.pos, layer, &list, &name, rev.wrapping_add(1));
+                broadcast(h, e.pos, layer, &list, &name, None);
+            }
+        }
         let old = crate::util::int(&be.nbt, "progress");
         let mut progress = 0;
         if be.items.len() >= 3
@@ -242,6 +274,28 @@ impl BlockEntityPart for Planner {
             own_labels: true,
             ..Default::default()
         })
+    }
+    fn screen_tooltip(&self, h: &dyn ClientHost, e: &mut ScreenTooltipEvent<'_>) {
+        let key = match hit(e.at) {
+            Some(Hit::Undo) => "undo",
+            Some(Hit::Redo) => "redo",
+            Some(Hit::Clear) => "clear",
+            Some(Hit::Tool(Tool::Rect)) => "rectangle",
+            Some(Hit::Tool(Tool::Oval)) => "oval",
+            Some(Hit::Tool(Tool::Pen)) => "pen",
+            Some(Hit::Tool(Tool::Eraser)) => "eraser",
+            Some(Hit::Colour(i)) => {
+                e.lines.push(format!("#{}", i + 1));
+                return;
+            }
+            _ => return,
+        };
+        if !lock().legacy
+            && let Some(t) =
+                h.translate(&format!("buildcraftrobotics.help.zone_planner.{key}.title"))
+        {
+            e.lines.push(t);
+        }
     }
     fn screen_draw(&self, h: &dyn ClientHost, e: &mut ScreenDrawEvent<'_>) {
         draw(h, e)

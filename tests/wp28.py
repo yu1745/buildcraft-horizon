@@ -92,6 +92,20 @@ def chain(g,c):
     g.select(MAP)
     line=g.bc('map')
     c.that('地图位置物品为区域','zone' in line,line)
+    other=(9,200,5)
+    g.set(other,PLAN)
+    g.raw('hotbar',3)
+    new_ui=open_block(g,c,other)
+    click(g,find(g,MAP))
+    click(g,new_ui['slot-302'])
+    imported=zones(g,1,other)
+    c.that('导入槽复制区域',imported=={0:wanted},str(imported))
+    g.shot('chain-import.png')
+    g.raw('key','shift','down')
+    click(g,new_ui['slot-302'])
+    g.raw('key','shift','up')
+    g.raw('close')
+    g.select(MAP)
     station=(1,200,2)
     rid,chest=launch(g,station,'lumberjack','iron_axe')
     g.stand(1.5,200,4.5)
@@ -117,6 +131,7 @@ def chain(g,c):
 
 REQ='buildcraftrobotics:requester'
 LIST='buildcraftcore:list'
+DISPLAY='buildcraftcore:list_display'
 
 
 def compare(g,c,name):
@@ -154,7 +169,19 @@ def interface(g,c):
     compare(g,c,'zone_planner')
     tap(g,418,58)
     compare(g,c,'zone_planner_legacy')
+    tap(g,261,200)
+    g.raw('type','legacy')
+    g.raw('key','enter','tap')
+    drag(g,(2,4),(7,6))
+    legacy=zones(g)
+    c.that('旧版地图偏移一格且可绘制',legacy=={0:{(x,z) for x in range(2,8) for z in range(3,6)}},str(legacy))
+    c.that('旧版保存区域名称','name="legacy"' in g.bc('zone',*P))
     tap(g,436,58)
+    tap(g,332,200)
+    g.raw('type','_2')
+    g.raw('key','enter','tap')
+    g.shot('zone-name.png')
+    c.that('新版继续编辑同一名称','name="legacy_2"' in g.bc('zone',*P))
     g.raw('close')
     g.set(P,REQ)
     open_block(g,c)
@@ -294,6 +321,8 @@ def lists(g,c):
         g.raw('look',0,-65)
         g.click()
         if i==0:
+            tap(g,283,100)
+            g.raw('type','ferrous')
             src=find(g,iron)
             click(g,src)
             tap(g,248,124)
@@ -313,7 +342,8 @@ def lists(g,c):
         g.raw('close')
         g.wait(3)
         c.that(mode+' 列表与参考物品仍各一件',g.inventory().get(LIST)==1 and g.inventory().get(iron)==1,g.inventory())
-        g.command('data get block 4 200 3')
+        nbt=g.command('data get block 4 200 3')
+        c.that(mode+' 列表标签保留','ferrous' in str(nbt),nbt)
         c.that(mode+' 拒绝前准星在请求器',g.aimed_block().get('pos')==list(P),g.aimed_block())
         rejected=g.bc('inv','fill',*P,'up',bad,4)
         c.that(mode+' 拒绝不符物品','went=0 left=4' in rejected and not any(g.raw('container',*P)['slots']),rejected)
@@ -323,13 +353,43 @@ def lists(g,c):
         c.that(mode+' 清点完库存为空',not any(g.raw('container',*P)['slots']))
 
 
+    # 清除显式首槽模板，移入显示器后只有末槽受相邻列表驱动。
+    open_block(g,c)
+    tap(g,239,104)
+    g.raw('close')
+    top=(4,201,3)
+    g.set(top,DISPLAY)
+    g.set((4,200,5),'minecraft:stone')
+    ui=open_block(g,c,top)
+    click(g,find(g,LIST))
+    click(g,ui['slot-300'])
+    g.shot('display-linked.png')
+    c.that('显示器保存实体列表',count(g,top,LIST)==1,g.raw('container',*top))
+    g.raw('close')
+    g.look_at((4.5,200.5,4))
+    g.wait(2)
+    c.that('联机输入瞄准请求器',g.aimed_block().get('pos')==list(P),g.aimed_block())
+    reply=g.bc('inv','fill',*P,'up',iron,4)
+    stocks=g.raw('container',*P)['slots']
+    c.that('显示器连接并独占末槽','went=1 left=3' in reply and [i for i,v in enumerate(stocks) if v]==[19],stocks)
+    g.bc('inv','empty',*P)
+    ui=open_block(g,c,top)
+    click(g,ui['slot-300'])
+    click(g,ui['slot-0'])
+    g.raw('close')
+    g.look_at((4.5,200.5,4))
+    g.wait(2)
+    c.that('断开后瞄准请求器',g.aimed_block().get('pos')==list(P),g.aimed_block())
+    reply=g.bc('inv','fill',*P,'up',iron,4)
+    c.that('取出列表后立即断开','went=0 left=4' in reply and count(g,P,iron)==0,reply)
+
+
 def placement(g,c):
     g.new_world('wp28-place')
-    for item in (PLAN,REQ):
+    for item in (PLAN,REQ,DISPLAY):
         g.command('clear')
         g.command('gamemode survival')
-        g.command('give @p '+item)
-        g.select(item)
+        g.give(item,select=True)
         g.stand(4.5,200,5.5)
         g.look_at((4.5,200,3.5))
         g.wait(2)
@@ -375,6 +435,7 @@ def perf(g,c):
         empty=profile()
         g.set(P,PLAN)
         g.set((6,200,2),REQ)
+        g.set((6,201,2),DISPLAY)
         idle=profile()
         open_block(g,c)
         tap(g,261,201)
@@ -398,6 +459,7 @@ def perf(g,c):
         g.shot(f'perf-{i}.png')
         g.raw('close')
         g.set(P,'minecraft:air')
+        g.set((6,201,2),'minecraft:air')
         g.set((6,200,2),'minecraft:air')
         samples.append(dict(empty=empty,idle=idle,delta=idle['total']-empty['total'],p95=bench['p95_ms'],peak=peak,drags=n))
         (OUT/'perf-data.json').write_text(json.dumps(samples,indent=2))
@@ -436,16 +498,19 @@ def dimension(g,c):
 
 def terrain(g,c):
     g.new_world('wp28-terrain')
+    g.command('gamerule minecraft:random_tick_speed 0')
+    g.command('weather clear')
     g.set(P,PLAN)
     open_block(g,c)
     def stats():
         return {k:int(v) for k,v in (f.split('=') for f in g.bc('zonestats').split())}
-    for _ in range(60):
+    g.raw('scroll-at',307,124,-1)
+    for _ in range(110):
         g.wait(4)
         a=stats()
-        if a['requests']>=5 and a['pending']==0:
+        if a['requests']>=16 and a['pending']==0:
             break
-    c.that('已加载块着色，未加载块不采样',a['views']==1 and a['pending']==0 and 0<a['coloured']<a['packets'],a)
+    c.that('已加载块着色，未加载块不采样',a['views']==1 and a['pending']==0 and a['coloured']>0 and a['unavailable']>0 and a['packets']==a['coloured']+a['unavailable'],a)
     g.shot('terrain.png')
     g.wait(220)
     b=stats()

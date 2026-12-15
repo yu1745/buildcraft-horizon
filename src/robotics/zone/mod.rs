@@ -158,6 +158,7 @@ struct Maps {
     requests: u64,
     coloured: u64,
     packets: u64,
+    unavailable: u64,
 }
 static MAPS: LazyLock<Mutex<Maps>> = LazyLock::new(Default::default);
 pub fn reset_server() {
@@ -166,12 +167,13 @@ pub fn reset_server() {
 pub fn stats() -> String {
     let m = MAPS.lock().unwrap();
     format!(
-        "requests={} coloured={} packets={} pending={} views={}",
+        "requests={} coloured={} packets={} pending={} views={} unavailable={}",
         m.requests,
         m.coloured,
         m.packets,
         m.queue.len(),
-        m.views.len()
+        m.views.len(),
+        m.unavailable
     )
 }
 pub fn close(uuid: u128) {
@@ -180,11 +182,24 @@ pub fn close(uuid: u128) {
     m.queue.retain(|v| v.1.uuid() != uuid);
 }
 pub fn changed(dim: &str, key: Point) {
+    invalidate(dim, key, None)
+}
+pub fn block_changed(dim: &str, [x, y, z]: Cell) {
+    invalidate(
+        dim,
+        [x >> 4, z >> 4],
+        Some((y, ((x & 15) + 16 * (z & 15)) as usize)),
+    )
+}
+fn invalidate(dim: &str, key: Point, column: Option<(i32, usize)>) {
     let mut m = MAPS.lock().unwrap();
     let Maps { views, queue, .. } = &mut *m;
     for v in views.iter() {
         if v.dimension == dim
-            && v.sent.contains_key(&key)
+            && v.sent.get(&key).is_some_and(|(_, heights)| {
+                column
+                    .is_none_or(|(y, i)| heights.get(i).is_some_and(|top| y >= i32::from(*top) - 4))
+            })
             && !queue.iter().any(|q| q.2 == v.token && q.3 == key)
         {
             queue.push_back((dim.to_owned(), v.viewer, v.token, key));
@@ -261,6 +276,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
         {
             let mut m = MAPS.lock().unwrap();
             m.coloured += u64::from(pixels.is_some());
+            m.unavailable += u64::from(pixels.is_none());
             let Some(v) = m.views.iter_mut().find(|v| v.token == token) else {
                 continue;
             };
@@ -288,6 +304,40 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
                     z,
                     colors,
                     heights,
+                },
+            );
+        }
+    }
+}
+fn broadcast(
+    h: &mut dyn ServerHost,
+    pos: Cell,
+    layer: u8,
+    list: &[ZoneData],
+    name: &str,
+    except: Option<i32>,
+) {
+    let Some(tx) = ZONE_SET.get() else { return };
+    let dim = h.dimension();
+    let viewers: Vec<_> = MAPS
+        .lock()
+        .unwrap()
+        .views
+        .iter()
+        .filter(|v| v.dimension == dim && except != Some(v.token))
+        .map(|v| (v.viewer, v.token))
+        .collect();
+    for (p, token) in viewers {
+        if menu::opening(token).is_some_and(|o| o.pos == pos && o.player == p.uuid()) {
+            let _ = tx.send(
+                h,
+                p,
+                &Zones {
+                    token,
+                    at: pos.to_vec(),
+                    list: list.to_vec(),
+                    name: name.into(),
+                    layer,
                 },
             );
         }
@@ -345,6 +395,7 @@ fn on_edit(e: ZoneEdit, c: &mut dyn IPayloadContext) -> Result<(), String> {
         &e.name.chars().take(32).collect::<String>(),
         rev.wrapping_add(1),
     );
+    broadcast(h, pos, e.layer, &list, &e.name, Some(e.token));
     Ok(())
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1112,6 +1163,7 @@ pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String>
         client.opened(std::array::from_fn(|axis| at[axis]));
     }
     if !client.saving {
+        client.history = Default::default();
         client.layers = Default::default();
         for z in zones.list {
             if z.color < 16 {

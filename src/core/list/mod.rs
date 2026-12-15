@@ -1,3 +1,4 @@
+pub mod display;
 mod rules;
 use crate::{
     core::data::{custom_data, stack_with_data},
@@ -84,11 +85,10 @@ static TAGS: std::sync::LazyLock<Mutex<Index>> = std::sync::LazyLock::new(Defaul
 pub fn reload(h: &dyn Host) {
     let mut index = Index::new();
     for tag in include_str!("tags.txt").lines() {
-        if let Ok(id) = Identifier::parse(tag)
-            && let Some(key) = h.tags().key(&id)
-            && let Some(items) = h.tags().items(key)
+        if let Ok(Some(ingredient)) = h.recipe_ingredient(&format!("\"#{tag}\""))
+            && let Ok(items) = ingredient.item_keys(h)
         {
-            for item in items {
+            for &item in items.iter() {
                 index.entry(item).or_default().push(tag.to_owned());
             }
         }
@@ -213,6 +213,7 @@ impl MenuPart for Sheet {
         (e.menu == ID).then(|| crate::gui::screen(&Sheet))
     }
 }
+static LABEL_TOKEN: Mutex<Option<i32>> = Mutex::new(None);
 static VIEW: Mutex<Option<(i32, Arc<List>)>> = Mutex::new(None);
 fn view(h: &dyn ClientHost) -> Option<(i32, Arc<List>)> {
     let b = h.screen_extra_data()?;
@@ -244,10 +245,24 @@ impl Menu for Sheet {
         ui.sprite(Rect::new(0., 0., 176., 191.), SHEET, [0., 0., 176., 191.]);
     }
     fn controls(&self, ui: &mut Ui<'_>) {
-        let Some((_, list)) = view(ui.host()) else {
+        let Some((token, mut list)) = view(ui.host()) else {
             return;
         };
-        ui.field(Id(30), Rect::new(10., 10., 156., 12.), 32);
+        let text = ui.field(Id(30), Rect::new(10., 10., 156., 12.), 32);
+        if LABEL_TOKEN.lock().unwrap().replace(token) != Some(token) {
+            ui.set_field(Id(30), &list.label);
+        } else if text != list.label {
+            Arc::make_mut(&mut list).label = text.clone();
+            *VIEW.lock().unwrap() = Some((token, list.clone()));
+            let mut queue = PENDING.lock().unwrap();
+            queue.retain(|v| v.token != token || v.id != 30);
+            queue.push(Edit {
+                token,
+                id: 30,
+                stack: vec![],
+                label: text,
+            });
+        }
         for row in 0..2 {
             let y = 32. + 34. * row as f32;
             let flags = list.flags[row];
@@ -417,6 +432,7 @@ impl PayloadWork for Edit {
     }
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    display::register(r)?;
     let key = r.item_key(ID);
     r.item_part(key, Sheet);
     r.menu_part(ID, Sheet);

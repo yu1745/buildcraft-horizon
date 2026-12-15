@@ -94,6 +94,29 @@ for form,metals,suffix in [('ingots',['iron','gold','copper','netherite'],'ingot
         if item not in doc['values']:
             doc['values'].append(item)
         put(p,doc)
+display='buildcraftcore:list_display'
+dc=Path('data/buildcraftcore')
+put(dc/'horizon/block/list_display.json',dict(template='minecraft:iron_block',item=False,properties=dict(requires_tool=True)))
+put(dc/'horizon/item/list_display.json',dict(template='minecraft:iron_block',block=display,components={'minecraft:item_name':{'translate':'block.buildcraftcore.list_display'}}))
+put(dc/'horizon/menu/list_display.json',dict(slots=1,data_slots=37))
+put(core/'blockstates/list_display.json',dict(variants={'':dict(model='buildcraftcore:block/list_display')}))
+put(core/'models/block/list_display.json',dict(parent='minecraft:block/cube_bottom_top',textures=dict(side='buildcraftrobotics:blocks/requester/side',bottom='buildcraftrobotics:blocks/requester/bottom',top='buildcraftcore:items/list/used')))
+put(core/'models/item/list_display.json',dict(parent='buildcraftcore:block/list_display'))
+put(core/'items/list_display.json',dict(model=dict(type='minecraft:model',model='buildcraftcore:item/list_display')))
+put(dc/'recipe/list_display.json',dict(type='minecraft:crafting_shapeless',ingredients=['minecraft:iron_block','minecraft:paper','minecraft:redstone'],result=dict(id=display)))
+put(dc/'loot_table/blocks/list_display.json',dict(type='minecraft:block',pools=[dict(rolls=1,entries=[dict(type='minecraft:item',name=display)])]))
+for key,zh,en in [('block.buildcraftcore.list_display','列表显示器','List Display'),('gui.list.connected','已连接下方请求器','Requester linked'),('gui.list.detached','下方无请求器','No requester below')]:
+    for lang,label in [('zh_cn',zh),('en_us',en)]:
+        import json
+        p=Path(f'assets/buildcraft/lang/{lang}.json')
+        doc=json.loads(files[p])
+        doc[key]=label
+        put(p,doc)
+for p,k in [(dc/'horizon/creative_tab/main.json','items'),(Path('data/minecraft/tags/block/mineable/pickaxe.json'),'values')]:
+    doc=json.loads(files[p])
+    if display not in doc[k]:
+        doc[k].append(display)
+    put(p,doc)
 tags={'minecraft:'+k for k in 'axes pickaxes shovels hoes swords head_armor chest_armor leg_armor foot_armor'.split()}
 for namespace in ['c','forge']:
     folder=Path(f'data/{namespace}/tags/item')

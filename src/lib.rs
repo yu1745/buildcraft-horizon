@@ -242,7 +242,7 @@ impl Hooks for BuildCraft {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let name = event.dimension.key().id();
-        robotics::zone::changed(&name,[pos[0]>>4,pos[2]>>4]);
+        robotics::zone::block_changed(&name,pos);
         core::marker::block_changed(&name, pos, event.old, event.new);
         chunkload::block_changed(&name, pos, event.old, event.new);
         let pipe = (event.new.block() == transport::block_key()).then(|| {
@@ -334,6 +334,7 @@ impl Hooks for BuildCraft {
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         robotics::zone::changed(event.dimension,event.chunk);
+        robotics::requester::forget(Some(event.dimension),Some(event.chunk));
         robotics::driver::forget_sides(event.dimension);
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
@@ -383,6 +384,7 @@ impl Hooks for BuildCraft {
         silicon::server_stopped();
         robotics::server_stopped();
         robotics::zone::reset_server();
+        robotics::requester::forget(None,None);
         core::list::reset();
         builders::reset();
         builders::quarry::world::reset();

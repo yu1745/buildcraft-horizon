@@ -38,7 +38,11 @@ fn request(h: &mut dyn ServerHost, l: LevelRef, pos: Pos) -> Option<(i32, ItemSt
     let be = h.block_entity(l, pos)?;
     let n = be.data(h)?;
     for i in 0..N {
-        let Some(mut t) = ghost::load(h, &n, REQUESTS, i) else {
+        let Some(mut t) = ghost::load(h, &n, REQUESTS, i).or_else(|| {
+            (i == 19)
+                .then(|| crate::core::list::display::above(h, l, pos))
+                .flatten()
+        }) else {
             continue;
         };
         let s = be.item_slot(h, i as u32).ok()?;
@@ -75,6 +79,11 @@ impl Storage {
             .entity(h)
             .and_then(|b| b.data(h))
             .and_then(|n| ghost::load(h, &n, REQUESTS, i))
+            .or_else(|| {
+                (i == 19)
+                    .then(|| crate::core::list::display::above(h, self.0.level, self.0.pos))
+                    .flatten()
+            })
         else {
             return 0;
         };
@@ -248,6 +257,7 @@ impl BlockEntityPart for Requests {
             publish(h, &mut e.entity);
             *e.reply = BlockEntityTickReply::Changed
         }
+        update_signal(h, e);
         menu::grown_if_pending(h, e);
     }
     fn block_entity_update_tag(&self, _: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
@@ -290,4 +300,57 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     });
     super::requests::register_provider(request);
     Ok(())
+}
+
+type SignalTable = std::collections::HashMap<(String, Pos), i32>;
+static SIGNAL: std::sync::LazyLock<std::sync::Mutex<SignalTable>> =
+    std::sync::LazyLock::new(Default::default);
+pub fn forget(dim: Option<&str>, chunk: Option<[i32; 2]>) {
+    SIGNAL.lock().unwrap().retain(|(d, p), _| {
+        dim.is_some_and(|id| id != d || chunk.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]))
+    });
+}
+pub fn signal(dim: &str, pos: Pos) -> i32 {
+    SIGNAL
+        .lock()
+        .unwrap()
+        .get(&(dim.to_owned(), pos))
+        .copied()
+        .unwrap_or_default()
+}
+fn update_signal(h: &dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
+    let mut total = 0.;
+    let mut count = 0;
+    for i in 0..N {
+        if e.entity.data.get(2 * i + 1).copied().unwrap_or_default() == 0 {
+            continue;
+        }
+        let Some(t) = ghost::load(h, &e.entity.nbt, REQUESTS, i) else {
+            continue;
+        };
+        count += 1;
+        if let Some(Some(s)) = e.entity.items.get(i)
+            && matching(h, &t, s)
+        {
+            total += f64::from(s.count().min(t.count())) / f64::from(t.count().max(1));
+        }
+    }
+    let next = if total > 0. {
+        1 + (14. * total / f64::from(count)).floor() as i32
+    } else {
+        0
+    };
+    let mut table = SIGNAL.lock().unwrap();
+    if next == 0 && table.is_empty() {
+        return;
+    }
+    let key = (h.dimension().to_owned(), e.pos);
+    if table.get(&key).copied().unwrap_or_default() != next {
+        if next == 0 {
+            table.remove(&key);
+        } else {
+            table.insert(key, next);
+        }
+        *e.reply = BlockEntityTickReply::Changed;
+    }
 }
