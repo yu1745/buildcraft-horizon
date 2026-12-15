@@ -2,7 +2,7 @@ use crate::statement::core::*;
 use crate::transport::plug::Fittings;
 use mod_api::ServerHost;
 struct Robot(&'static str, &'static str, &'static str);
-static ALL: [&dyn Statement; 5] = [
+static ALL: [&dyn Statement; 9] = [
     &Robot(
         "buildcraft:robot.in.station",
         "gate.trigger.robot.inStation",
@@ -28,6 +28,26 @@ static ALL: [&dyn Statement; 5] = [
         "gate.action.robot.wakeUp",
         "buildcraftrobotics:triggers/action_robot_wakeup",
     ),
+    &Robot(
+        super::logistics::PROVIDE,
+        "gate.action.station.provideItems",
+        "buildcraftrobotics:triggers/action_station_provide_items",
+    ),
+    &Robot(
+        super::logistics::ACCEPT,
+        "gate.action.station.acceptItems",
+        "buildcraftrobotics:triggers/action_station_accept_items",
+    ),
+    &Robot(
+        super::logistics::FILL,
+        "gate.action.station.provideFluids",
+        "buildcraftrobotics:triggers/action_station_provide_fluids",
+    ),
+    &Robot(
+        super::logistics::DRAIN,
+        "gate.action.station.acceptFluids",
+        "buildcraftrobotics:triggers/action_station_accept_fluids",
+    ),
 ];
 pub fn register() {
     for s in ALL {
@@ -52,7 +72,7 @@ impl Statement for Robot {
         self.0
     }
     fn class(&self) -> StatementClass {
-        if self.0 == "buildcraft:robot.wakeup" {
+        if self.0 == "buildcraft:robot.wakeup" || self.0.starts_with("buildcraft:station.") {
             StatementClass::Action
         } else {
             StatementClass::Trigger
@@ -71,7 +91,11 @@ impl Statement for Robot {
         match self.0 {
             "buildcraft:robot.in.station" => &ALL[0..1],
             "buildcraft:robot.sleep" => &ALL[1..2],
-            "buildcraft:robot.wakeup" => &ALL[4..],
+            "buildcraft:robot.wakeup" => &ALL[4..5],
+            super::logistics::PROVIDE => &ALL[5..6],
+            super::logistics::ACCEPT => &ALL[6..7],
+            super::logistics::FILL => &ALL[7..8],
+            super::logistics::DRAIN => &ALL[8..],
             _ => &ALL[2..4],
         }
     }
@@ -96,6 +120,12 @@ pub fn evaluate(host: &mut dyn ServerHost, dim: &str, pos: Pos, op: &str) -> boo
     else {
         return false;
     };
+    if op.starts_with("buildcraft:station.") {
+        return host
+            .level(dim)
+            .and_then(|l| l.game_time(&*host))
+            .is_some_and(|now| super::logistics::publish(dim, pos, now as i64, op));
+    }
     let key = super::core::StationKey::new(pos, Some(side as u8));
     let Some((id, main)) = super::entity::station_owner(dim, key) else {
         return false;

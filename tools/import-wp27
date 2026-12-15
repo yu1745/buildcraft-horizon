@@ -78,7 +78,7 @@ for lang,table in common['localizations'](res).items():
     p=Path(f'assets/buildcraft/lang/{lang}.json')
     doc=get(root/p)
     for k,v in table.items():
-        if k.startswith(('item.buildcraftrobotics.redstone_board','gui.buildcraftrobotics.robot_processor','block.buildcraftrobotics.robot_processor','item.buildcraftrobotics.controller','item.buildcraftrobotics.hard_disk','gate.trigger.robot.','gate.action.robot.')):
+        if k.startswith(('item.buildcraftrobotics.redstone_board','gui.buildcraftrobotics.robot_processor','block.buildcraftrobotics.robot_processor','item.buildcraftrobotics.controller','item.buildcraftrobotics.hard_disk','gate.trigger.robot.','gate.action.robot.','gate.action.station.')):
             doc.setdefault(k,v)
     put(p,doc)
 for path,data in sorted(files.items()):

@@ -2,6 +2,7 @@
 //! docking stations. The host-independent rules live in [`core`]; everything that names a Horizon
 //! type is in the sibling modules.
 
+pub mod logistics;
 pub mod processor;
 pub mod requests;
 pub mod statements;
@@ -526,12 +527,14 @@ pub fn server_stopping(host: &mut dyn ServerHost) {
 }
 
 pub fn server_stopped() {
+    logistics::reset(None);
     driver::clear(None);
     entity::reset();
     station::reset();
 }
 
 pub fn level_unloaded(dimension: &str) {
+    logistics::reset(Some(dimension));
     driver::clear(Some(dimension));
     entity::level_unloaded(dimension);
     station::reset();

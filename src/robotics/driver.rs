@@ -46,6 +46,7 @@ struct Scene<'a> {
     board: &'static str,
     held: Option<&'a ItemStack>,
     scan_limit: usize,
+    sources: Option<Vec<Pos>>,
 }
 impl Scene<'_> {
     fn block(&self, p: Pos) -> Option<String> {
@@ -60,6 +61,9 @@ impl World for Scene<'_> {
         self.scan_limit
     }
     fn candidates(&self, lo: Pos, hi: Pos) -> Option<Vec<Pos>> {
+        if let Some(sources) = &self.sources {
+            return Some(sources.clone());
+        }
         if self.board != "picker" {
             return None;
         }
@@ -85,6 +89,9 @@ impl World for Scene<'_> {
         )
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
+        if let Some(sources) = &self.sources {
+            return sources.contains(&p).then_some(1);
+        }
         if self.board == "picker" {
             return self.candidates(p, p)?.contains(&p).then_some(6);
         }
@@ -193,6 +200,7 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
 pub enum Effect {
     Unload(Pos),
     Work(Pos, &'static str),
+    Transfer(Pos, bool, bool),
 }
 pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
     let Some(l) = h.level(dim) else { return };
@@ -200,6 +208,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
         return;
     };
     match effect {
+        Effect::Transfer(p, fluid, load) => super::logistics::transfer(h, l, e, p, fluid, load),
         Effect::Work(p, board) => {
             let Some(state) = super::entity::state_of_in(h, dim, e) else {
                 return;
@@ -211,6 +220,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 board,
                 held,
                 scan_limit: 0,
+                sources: None,
             };
             if scene.candidate(p).is_none() {
                 return;
@@ -352,13 +362,32 @@ pub fn tick(
             | "harvester"
             | "planter"
             | "picker"
+            | "carrier"
+            | "fluid_carrier"
     ) {
         return None;
     }
     let l = h.level(dim)?;
     let id = e.id();
     let docked = s.current_station == Some(station);
-    if !matches!(board, "harvester" | "picker")
+    let carrier = matches!(board, "carrier" | "fluid_carrier");
+    let fluid = board == "fluid_carrier";
+    let now = l.game_time(&*h)? as i64;
+    let sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
+    if carrier
+        && docked
+        && (if fluid {
+            s.fluid.is_some()
+        } else {
+            s.cargo.iter().any(Option::is_some)
+        })
+    {
+        if sources.as_ref().is_some_and(|v| !v.is_empty()) && (now + i64::from(id)) % 20 == 0 {
+            return Some(Effect::Transfer(station.pos, fluid, false));
+        }
+        return None;
+    }
+    if !matches!(board, "harvester" | "picker" | "carrier" | "fluid_carrier")
         && s.item_in_use.is_none()
         && docked
         && !s.job.returning
@@ -370,7 +399,7 @@ pub fn tick(
         *dirty = true;
     }
     if !s.job.returning
-        && !matches!(board, "harvester" | "picker")
+        && !matches!(board, "harvester" | "picker" | "carrier" | "fluid_carrier")
         && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
     {
         return None;
@@ -396,6 +425,7 @@ pub fn tick(
         ]
     };
     let mut scene = Scene {
+        sources,
         scan_limit: 0,
         h: &*h,
         l,
@@ -463,8 +493,12 @@ pub fn tick(
             s.current_station = Some(station);
             s.target = None;
             *dirty = true;
+            if carrier {
+                return None;
+            }
             return Some(Effect::Unload(station.pos));
         }
+        Action::Harvest(p) if carrier => return Some(Effect::Transfer(p, fluid, true)),
         Action::Harvest(p) => return Some(Effect::Work(p, board)),
     }
     if s.target.is_some() {

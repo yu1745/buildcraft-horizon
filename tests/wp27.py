@@ -78,6 +78,34 @@ def gate(g,c):
     c.that('睡眠触发器经门唤醒机器人',after['asleep']=='0' and after['dock']==asleep['dock'],(status,after))
 
 
+def logistics(g,c):
+    g.new_world('logistics')
+    home=(3,200,4)
+    source=(8,200,7)
+    origin=(9,200,7)
+    dest=(2,200,4)
+    for station,op in [(home,'accept_items'),(source,'provide_items')]:
+        base.setup_station(g,station)
+        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_no_modifier')
+        g.bc('gate',*station,'south',f'1/buildcraftcore:trigger.true=buildcraft:station.{op};buildcraftcore:trigger.true=-')
+    for p in (dest,origin):
+        g.set(p,'minecraft:barrel')
+    item='minecraft:cobblestone'
+    g.raw('container',*origin,item,9)
+    rid=base.spawn(g,(3,201,4),'carrier')
+    g.bc('robot','dock',rid,*home,'up')
+    loaded=None
+    for _ in range(90):
+        g.wait(3)
+        if count(g,origin,item)==0 and base.cargo_of(g,rid).get('cobblestone')=='9':
+            loaded=base.robot_by_id(g,rid)
+        if count(g,dest,item)==9:
+            break
+    c.that('供货站取完九件后携货飞行',loaded and loaded['dock']=='none',loaded)
+    c.that('收货门卸货，无复制或残留',count(g,origin,item)==0 and count(g,dest,item)==9 and
+           'cobblestone' not in base.cargo_of(g,rid), (g.raw('container',*dest),base.robot_list(g)))
+
+
 def processor(g,c):
     import subprocess
     world=g.new_world('processor')
@@ -372,7 +400,7 @@ def dimension(g,c):
     g.command('forceload remove 0 0')
 
 
-PARTS={'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

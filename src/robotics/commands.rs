@@ -147,7 +147,7 @@ fn describe(host: &mut dyn ServerHost, entity: EntityRef) -> Answer {
 }
 
 fn entity_for(host: &mut dyn ServerHost, id: i64) -> Result<EntityRef, String> {
-    entity::find_entity(host, id).ok_or_else(|| format!("no robot {id}"))
+    entity::loaded_in(&host.dimension(), id).or_else(|| entity::find_entity(host, id)).ok_or_else(|| format!("no robot {id}"))
 }
 
 fn state_word(state: StationState) -> &'static str {
