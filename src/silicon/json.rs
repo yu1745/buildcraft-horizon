@@ -164,4 +164,3 @@ pub fn parse(text: &str) -> Result<Json, String> {
     reader.skip();
     (reader.at == reader.text.len()).then_some(value).ok_or_else(|| "trailing text after JSON".into())
 }
-

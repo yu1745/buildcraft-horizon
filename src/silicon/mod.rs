@@ -2076,4 +2076,3 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
     let _ = host.commands().feedback(Text::literal(&line));
     Flow::Cancel
 }
-

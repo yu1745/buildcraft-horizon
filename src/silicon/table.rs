@@ -193,4 +193,3 @@ impl TableState {
         true
     }
 }
-

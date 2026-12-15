@@ -332,4 +332,3 @@ pub fn beam_end(target: [i32; 3], random_x: u32, random_z: u32) -> [f32; 3] {
 pub fn render_power(transferred: i64, average_long: i64) -> i64 {
     if transferred > 0 { transferred.max(average_long) } else { 0 }
 }
-

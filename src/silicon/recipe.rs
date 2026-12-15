@@ -100,4 +100,3 @@ pub fn consume(recipe: &RecipeDef, slots: &mut [Option<StackView>], simulate: bo
     }
     true
 }
-
