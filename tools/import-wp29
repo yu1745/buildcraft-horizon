@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """从物化后的 BCCE 与锁定的翻译包生成指南书。"""
+import argparse
+import os
 import json
 import re
 import shutil
@@ -7,6 +9,9 @@ import subprocess
 from pathlib import Path
 from import_resources import recipe
 
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--fault', action='store_true',help='仅验收用，注入一条未闭合的石齿轮正文')
+args=parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 src = Path(subprocess.check_output(['python3', '-B', root/'tools/bcce_source.py'], text=True).strip())/'src/main/resources'
 guide = src/'assets/buildcraft/guide'
@@ -38,13 +43,30 @@ for lang in ['en_us','zh_cn']:
     pack = read((local if lang=='zh_cn' else src/'assets/buildcraft')/f'lang/{lang}.json')
     texts.setdefault('item.buildcraft.guide', pack['item.buildcraft.guide'])
     write(path,texts)
+book_id='buildcraftlib:guide'
+path=Path('data/buildcraftlib/recipe/guide_book.json')
+write(root/path,recipe(read(src/path)))
+tab=root/'data/buildcraftcore/horizon/creative_tab/main.json'
+main=read(tab)
+if book_id not in main['items']:
+    main['items'].insert(0,book_id)
+    write(tab,main)
+
 layouts = read(guide/'page_layouts.json')['pages']
 entries = read(guide/'original_manifest.json')['entries']
 english = read(guide/'text/en_us.json')['pages']
 base = read(src/'assets/buildcraft/lang/en_us.json')
 
-def title(e, tr):
+def title(e, tr, body):
     item = e.get('stack','').replace(':','.').replace('/','.')
+    if e['id'].startswith('buildcraftrobotics:robot/'):
+        return tr.get('item.buildcraftrobotics.robot.'+e['id'].split('/')[1],e['name'])
+    if e['id']=='buildcraftlib:item/guide':
+        return tr['item.buildcraft.guide']
+    if not e.get('listed') and 'stack' not in e:
+        first=re.search(r'<chapter name="([^"]+)"',body)
+        if first:
+            return first[1]
     if 'stack' in e:
         ns, path = e['stack'].split(':',1)
         file = root/f'data/{ns}/horizon/item/{path}.json'
@@ -56,6 +78,19 @@ def title(e, tr):
     kind = e['type']
     key = {'redstone.output':'redstone.signal','robot.work_filter':'robot.filter',
            'robot.work_filter_tool':'robot.filter_tool'}.get(statement,statement)
+    key={'buildcraftcore:trigger.true':'true','station.provide_fluids':'station.povide_fluids',
+         'pipe_contains_items':'pipe.containsItems','pipe_contains_fluids':'pipe.containsFluids',
+         'pipe_empty':'pipe.empty','light_bright':'light.bright','light_dark':'light.dark',
+         'powerRequested':'pipe.requestsEnergy'}.get(key,key)
+    key=key.replace('engine.stage.','engine.').replace('work.','machine.')
+    if key.startswith('timer_'):
+        return tr['gate.trigger.timer'].replace('%s',{'timer_short':'5','timer_medium':'10','timer_long':'15'}[key])
+    if key.startswith('pipe.wire.input.black.'):
+        return tr['gate.trigger.pipe.wire.'+key.split('.')[-1]].replace('%s','黑色' if lang=='zh_cn' else 'Black')
+    match=re.fullmatch(r'(fluid|inventorylevel)\.below(25|50|75)',key)
+    if match:
+        name='fluidlevel' if match[1]=='fluid' else match[1]
+        return tr['gate.trigger.'+name+'.below'].replace('%d',match[2]).replace('%%','%')
     for prefix,label in [('pipe.dir.','pipe.direction'),('pipe.wire.output.','pipe.wire'),
                          ('pipe.color.','pipe.item.color'),('extraction.preset.','extraction')]:
         if statement.startswith(prefix):
@@ -63,7 +98,7 @@ def title(e, tr):
             word = tr.get('color.minecraft.'+arg, tr.get('direction.'+arg,arg.title()))
             if lang=='zh_cn': word={'red':'红色','black':'黑色'}.get(arg,word)
             return tr.get('gate.'+kind+'.'+label,label).replace('%s',word)
-    for k in ['item.'+item,'block.'+item,'gate.'+kind+'.'+key,'buildcraft.guide.page.'+e['name']]:
+    for k in ['pipe.'+item,'item.'+item,'block.'+item,'gate.'+kind+'.'+key,'buildcraft.guide.page.'+e['name']]:
         if k in tr and '%s' not in tr[k]:
             return tr[k]
     return e['name'].replace('_',' ').title()
@@ -89,16 +124,44 @@ for lang in ['en_us','zh_cn']:
     tr.update(read(root/f'assets/buildcraft/lang/{lang}.json'))
     rows=[]
     for e in entries:
+        if e.get('stack','').startswith('buildcrafttransport:pipe_'):
+            e['stack']=e['stack'].replace(':pipe_',':').replace(':cobble_',':cobblestone_')
+        if e.get('id')=='buildcraftlib:item/guide':
+            e['stack']=book_id
+        if e.get('statement','').startswith('buildcraft.'):
+            e['statement']=e['statement'].replace('buildcraft.','buildcraft:',1)
         if e.get('requires_mod'):
             continue
         try:
             body=content(e,pack,tr)
         except (IndexError,KeyError,TypeError):
             body='<invalid/>'
+        if args.fault and e['id']=='buildcraftcore:item/gear_stone':
+            body='<lore>\nBroken page'
         rows.append((e['id'],e['type'],e['subtype'],int(e['listed'] and e['book']=='buildcraftcore:main'),
-                     e.get('stack',''),e.get('statement',''),title(e,tr),body))
+                     e.get('stack',''),e.get('statement',''),re.sub("§.","",title(e,tr,body)),body))
     table(lang+'.tsv',rows)
     table(lang+'-labels.tsv',[(k[17:],v) for k,v in sorted(tr.items()) if k.startswith('buildcraft.guide.')])
+tags={}
+vanilla=Path(os.environ.get('BC_HORIZON_HOME',Path.home()/'Desktop/mc/horizon'))/'resources/data'
+def members(tag,seen):
+    if tag in seen:
+        return []
+    ns,name=tag[1:].split(':',1)
+    result=[]
+    for base_dir in [vanilla,root/'data']:
+        path=base_dir/ns/'tags/item'/f'{name}.json'
+        if not path.exists():
+            continue
+        data=read(path)
+        if data.get('replace'):
+            result.clear()
+        for v in data['values']:
+            if isinstance(v,dict):
+                v=v['id']
+            result.extend(members(v,seen|{tag}) if v.startswith('#') else [v])
+    return list(dict.fromkeys(result))
+
 def stack(value, count=1):
     if not value:
         return ''
@@ -109,6 +172,10 @@ def stack(value, count=1):
         value=value.get('id') or value['item']
     if isinstance(value,list):
         value='|'.join(value)
+    if value.startswith('#'):
+        tags[value]='|'.join(members(value,set()))
+        if not tags[value]:
+            raise RuntimeError('无法展开物品标签 '+value)
     return f'{value}*{count}*{nbt}'
 
 def recipes():
@@ -130,3 +197,4 @@ def recipes():
         except (ValueError,KeyError,TypeError) as error:
             print('跳过配方',rid,error)
 table('recipes.tsv',sorted(recipes()))
+table('tags.tsv',sorted(tags.items()))

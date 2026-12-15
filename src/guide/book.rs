@@ -30,28 +30,12 @@ impl Stack {
         })
     }
     pub fn choices(&self) -> Vec<&str> {
-        match self.id {
-            "#minecraft:planks" => vec![
-                "minecraft:oak_planks",
-                "minecraft:spruce_planks",
-                "minecraft:birch_planks",
-                "minecraft:jungle_planks",
-                "minecraft:acacia_planks",
-                "minecraft:dark_oak_planks",
-                "minecraft:mangrove_planks",
-                "minecraft:cherry_planks",
-                "minecraft:bamboo_planks",
-                "minecraft:crimson_planks",
-                "minecraft:warped_planks",
-                "minecraft:pale_oak_planks",
-            ],
-            "#minecraft:stone_tool_materials" | "#minecraft:stone_crafting_materials" => vec![
-                "minecraft:cobblestone",
-                "minecraft:blackstone",
-                "minecraft:cobbled_deepslate",
-            ],
-            _ => self.id.split('|').collect(),
-        }
+        let values = include_str!("tags.tsv")
+            .lines()
+            .filter_map(|s| s.split_once('\t'))
+            .find_map(|(tag, values)| (tag == self.id).then_some(values))
+            .unwrap_or(self.id);
+        values.split('|').collect()
     }
 }
 #[derive(Debug)]

@@ -1,6 +1,6 @@
-use mod_api::client::hud_layout::PoseOp;
 use super::book::Recipe;
 use super::*;
+use mod_api::client::hud_layout::PoseOp;
 use std::fmt::Write;
 const INK: u32 = 0xff30251d;
 const LINK: u32 = 0xff315e86;
