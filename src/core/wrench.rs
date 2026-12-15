@@ -27,24 +27,14 @@ use mod_api::*;
 use super::items;
 use super::rotate::{self, Outcome};
 
-thread_local! {
-    static TAGGED: std::cell::RefCell<Vec<ItemKey>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-// 客户端点击上下文不提供 Tags 服务。与配方一样，在服务端数据更新时重建成员表。
-pub fn tags_updated(host: &dyn ServerHost) {
-    let members = Identifier::parse("c:tools/wrench").ok()
-        .and_then(|id| host.tags().key(&id))
-        .and_then(|tag| host.tags().items(tag))
-        .unwrap_or_default();
-    TAGGED.set(members);
-}
-
-/// Whether `stack` is BCCE's wrench.
+/// BCCE 自带扳手始终可用。宿主的通用注册表查询可在 WASM 的点击阶段使用。
 pub fn is_wrench(host: &dyn Host, stack: &ItemStack) -> bool {
     let Some(key) = items::WRENCH_KEY.get() else { return false };
-    stack.item() == *key || stack.item().id(host) == items::WRENCH
-        || (crate::config::get().wrench && TAGGED.with_borrow(|items| items.contains(&stack.item())))
+    if stack.item() == *key { return true; }
+    let id = stack.item().id(host);
+    id == items::WRENCH || (crate::config::get().wrench
+        && host.registry_entry("minecraft:item", &id)
+            .and_then(|item| host.registry_entry_in_tag(&item, "c:tools/wrench")) == Some(true))
 }
 
 /// The wrench's part: one right click, one turn.

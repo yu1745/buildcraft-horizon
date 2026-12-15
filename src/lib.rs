@@ -273,8 +273,7 @@ impl Hooks for BuildCraft {
     /// read again from the item registry and its data-pack components.
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
-        if let HostSide::Server(server) = &host {
-            core::wrench::tags_updated(&**server);
+        if matches!(&host, HostSide::Server(_)) {
             factory::recipes_reloaded();
         }
         energy::tags_updated(host, event);
