@@ -261,6 +261,37 @@ def order(g, c):
         (paid, end),
     )
     c.that("完工释放区块", "chunks=[]" in g.bc("chunk", "list"))
+    # 在已经处理过的列重新放置障碍，并在预扣时由外部移除。
+    backfill = (4, Y - 1, 1)
+    g.set(*backfill, "minecraft:obsidian")
+    partial = wait_state(g, lambda v: v.get("kind") == 1 and v["reserved"] > 0)
+    c.that(
+        "已挖列重新开工并申请区块",
+        partial["dest"] == list(backfill)
+        and partial["target"] == 1632000000
+        and "owners=1" in g.bc("chunk", "list"),
+        partial,
+    )
+    g.set(*backfill, "minecraft:air")
+    cancelled = wait_state(g, lambda v: v.get("phase") == 3)
+    c.that(
+        "外部移除目标退回预扣，没有额外掉落",
+        cancelled["spent"] == partial["spent"]
+        and cancelled["received"] == cancelled["spent"] + cancelled["battery"]
+        and cancelled["reserved"] == cancelled["refund"] == 0
+        and cancelled["mined"] == 6
+        and counts(g) == expected,
+        cancelled,
+    )
+    g.set(*backfill, "minecraft:diamond_ore")
+    g.set(1, Y, -2, "minecraft:redstone_block")
+    again = wait_state(g, lambda v: v.get("phase") == 3 and v["mined"] == 7)
+    expected["minecraft:diamond"] += 1
+    c.that(
+        "回扫只补挖新矿石",
+        air(g, backfill) and counts(g) == expected and "chunks=[]" in g.bc("chunk", "list"),
+        again,
+    )
 
 
 def hold(g, c):
