@@ -497,9 +497,7 @@ pub fn robots_in(host: &mut dyn ServerHost, dimension: &str) -> Vec<RobotInfo> {
 }
 
 pub fn tick_listened(event: &mut EntityTickListenedEvent) {
-    // 即使全体停靠也要取消原生生物 tick，避免 effects_dirty 在首次更新时
-    // 按药水状态覆盖共享隐身位。停站的 Pre 只取消，不进入 AI。
-    event.listened = true;
+    if !entity::all_parked() { event.listened = true; }
 }
 
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {

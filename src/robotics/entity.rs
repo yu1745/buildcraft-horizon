@@ -644,6 +644,7 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str, tick:i64) {
 }
 
 pub fn mark_touched(entity: EntityRef) {
+    PARKED_CACHE.set(None);
     if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
         hot.parked = 0;
     }
@@ -679,6 +680,8 @@ struct LiveRobot {
     dirty: bool,
     // 变更通知提前唤醒，静默写槽按原取工具的时点复查。
     parked: u8,
+    // 停靠后尚未经过原生生物更新、已进入整组休眠、已复核共享隐身位。
+    visibility: ParkedVisibility,
 }
 
 /// The BCCE robot keys in an entity's save NBT. `/data merge entity` changes these; `/data get`
@@ -878,6 +881,7 @@ fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
     // 停靠时模型由站点绘制。关闭原生实体的重复提交，
     // 离站时恢复实体插值渲染。这里只在停靠状态切换或加入世界时同步。
     if hot.view.is_none_or(|old| old.docked != view.docked) {
+        hot.visibility = ParkedVisibility::Pending;
         let _ = hot.entity.set_invisible(host, view.docked);
     }
     hot.view = Some(view);
@@ -900,12 +904,14 @@ fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState
 }
 
 fn put_hot(hot: LiveRobot) {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.insert(hot.entity.id(), hot);
     }
 }
 
 fn take_hot(entity: u32) -> Option<LiveRobot> {
+    PARKED_CACHE.set(None);
     robots().lock().ok().and_then(|mut table| table.remove(&entity))
 }
 
@@ -920,6 +926,7 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
         parked: 0,
+        visibility: ParkedVisibility::Pending,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1477,6 +1484,7 @@ pub fn summon_centered(
 }
 
 pub fn clear_all(host: &mut dyn ServerHost) {
+    PARKED_CACHE.set(None);
     let ids: Vec<u32> = robots()
         .lock()
         .map(|table| table.keys().copied().collect())
@@ -1540,6 +1548,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
         parked: 0,
+        visibility: ParkedVisibility::Pending,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1573,6 +1582,7 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
 }
 
 pub fn level_unloaded(dimension: &str) {
+    PARKED_CACHE.set(None);
     let mut gone = Vec::new();
     if let Ok(mut table) = robots().lock() {
         gone.extend(table.values().filter(|hot| hot.dimension == dimension).map(|hot| hot.entity.id()));
@@ -1587,6 +1597,20 @@ pub fn level_unloaded(dimension: &str) {
         map.retain(|(dim, _), _| dim != dimension);
     }
     forget_book(dimension);
+}
+
+/// 只有已知的整组都进入停靠休眠时，才让宿主跳过整批 Pre。
+/// 表为空仍走原来的实体发现路径（tick_pre 可以补入尚无热状态的实体）。
+pub fn all_parked() -> bool {
+    if let Some(answer)=PARKED_CACHE.get() {return answer}
+    let table = robots().lock().unwrap();
+    let answer=!table.is_empty() && table.values().all(|hot| hot.parked > 0);
+    PARKED_CACHE.set(Some(answer));
+    answer
+}
+
+thread_local! {
+    static PARKED_CACHE: Cell<Option<bool>> = const {Cell::new(None)};
 }
 
 /// 原版容器的正常事务提交只登记唤醒，不在通知里递归抽取。兼顾双箱远半边。
@@ -1606,15 +1630,42 @@ impl BlockPart for ToolSupply {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ParkedVisibility {
+    Pending,
+    Sleeping,
+    Checked,
+}
+
 /// 静默写槽不触发 contents_changed。保持 40 刻的兜底复查，空库存不进 tick_robot。
 pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, now:i64) {
+    let sleeping = all_parked();
+    let mut verify = Vec::new();
     let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
         if hot.parked == 0 || hot.dimension != dimension { return None; }
+        // 整组休眠的下一次原生更新会消费初始 effects_dirty，按药水状态
+        // 重置 invisible。只在该次更新结束后复核，避免空模型逐帧进入 WASM。
+        if sleeping && hot.view.is_some_and(|view| view.docked) {
+            match hot.visibility {
+                ParkedVisibility::Pending => hot.visibility = ParkedVisibility::Sleeping,
+                ParkedVisibility::Sleeping => {
+                    verify.push(hot.entity);
+                    hot.visibility = ParkedVisibility::Checked;
+                }
+                ParkedVisibility::Checked => {}
+            }
+        }
         hot.parked -= 1;
         if hot.parked != 0 {return None}
         Some((hot.entity, hot.state.current_station?, board_by_id(&hot.state.board_id).key))
     }).collect();
+    for entity in verify {
+        if entity.is_invisible(&*host) == Some(false) {
+            let _ = entity.set_invisible(host, true);
+        }
+    }
     if due.is_empty() {return}
+    PARKED_CACHE.set(None);
     for (entity, key, board) in due {
         let Some(center) = station_center(key) else { continue };
         if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) != Some(true) {
@@ -2107,6 +2158,7 @@ pub fn flush_in(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn reset() {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.clear();
     }
