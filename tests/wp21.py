@@ -48,6 +48,12 @@ PARTS = {
     "shortage": ("shortage:", ("wp21-shortage-",)),
     "energy": ("energy:", ("wp21-energy-",)),
     "pause": ("pause:", ("wp21-pause-",)),
+    "reenter": ("reenter:", ("wp21-reenter-",)),
+    "unload": ("unload:", ("wp21-unload-",)),
+    "crosschunk": ("crosschunk:", ("wp21-crosschunk-",)),
+    "cancel": ("cancel:", ("wp21-cancel-",)),
+    "external": ("external:", ("wp21-external-",)),
+    "path": ("path:", ("wp21-path-",)),
 }
 
 
@@ -326,7 +332,11 @@ def wait_ticks(game, predicate, limit=300, step=3):
 
 
 def supply(game, builder, item, count):
-    game.raw("container", *builder, item, count, timeout=30)
+    left = count
+    while left > 0:
+        part = min(64, left)
+        game.raw("container", *builder, item, part, timeout=30)
+        left -= part
 
 
 def close_menu(game):
@@ -1035,6 +1045,63 @@ def inventory_count(game, item):
     return game.raw("inventory", timeout=30)["counts"].get(item, 0)
 
 
+def box_cells(low, high):
+    return [(x, y, z) for y in range(low[1], high[1] + 1)
+            for z in range(low[2], high[2] + 1) for x in range(low[0], high[0] + 1)]
+
+
+def box_counts(game, low, high):
+    reply = game.raw("blocks", *low, *high, timeout=60)
+    return reply.get("counts", {}), reply.get("blocks", [])
+
+
+def tank_fluid(game, builder, fluid="minecraft:water"):
+    line = game.bc("fluid", "contents", *builder)
+    total = 0
+    prefix = fluid + ":"
+    for part in line.split():
+        if not part.startswith("tank") or "=" not in part:
+            continue
+        rest = part.split("=", 1)[1]
+        if rest.startswith(prefix):
+            total += int(rest[len(prefix):].split("/", 1)[0])
+    return total
+
+
+def drop_counts(game, radius=24):
+    out = {}
+    reply = game.raw("entities", radius, "item", timeout=30)
+    for entity in reply.get("entities", []):
+        stack = entity.get("item") or {}
+        if stack.get("item"):
+            out[stack["item"]] = out.get(stack["item"], 0) + int(stack.get("count", 0))
+    return out
+
+
+def wait_for(game, predicate, limit=200, step=3):
+    for _ in range(limit):
+        game.wait(step)
+        value = predicate()
+        if value:
+            return value
+    return predicate()
+
+
+def fill_from_bucket(game, builder, face, item="minecraft:water_bucket"):
+    game.give(item, 1, select=True)
+    (dx, dz), _ = STAND_FOR[face]
+    game.stand(builder[0] + dx, TOP, builder[2] + dz)
+    # A single click: in creative the bucket is not consumed, so a held interaction would fill
+    # once per use tick instead of dropping exactly one bucket into the tank.
+    hit = game.aim(builder, face)
+    if "block" not in hit:
+        raise SystemExit(f"could not aim at the builder at {builder}")
+    game.click()
+    game.wait(8)
+    if game.status().get("screen") == "container":
+        close_menu(game)
+
+
 def energy(game, checks):
     """A real engine charges the builder; the engine's push, received and spent all balance."""
     game.new_world("energy")
@@ -1224,6 +1291,506 @@ def pause(game, checks):
                 final.get("done") == "true" and final.get("placed") == "512"
                 and all(text.startswith("minecraft:stone") for text in corners),
                 f"state={final} corners={corners}")
+
+
+def reenter(game, checks):
+    """Quit in the middle of a job and finish it from a fresh client process."""
+    game.new_world("reenter")
+    source, size = (10, TOP, 0), (3, 3, 3)
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=lambda: game.command(
+        f"fill 10 {TOP} 0 12 {TOP + 2} 2 minecraft:stone"))
+    checks.that("reenter: the 3x3x3 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    cells = box_cells(low, high)
+    charge_full(game, builder)
+    # Only ten stones: the builder finishes ten cells and stays unfinished on the other 17.
+    supply(game, builder, "minecraft:stone", 10)
+    for _ in range(120):
+        game.wait(3)
+        candidate = builder_state(game, builder)
+        if candidate.get("placed") == "10":
+            break
+    game.wait(10)
+    before = builder_state(game, builder)
+    placed_before = int(before.get("placed", "0"))
+    left_before = resource_counts(game, builder).get("minecraft:stone", 0)
+    checks.that("reenter: the job is half built with no material lost before quitting",
+                before.get("kind") == "blueprint" and before.get("done") == "false"
+                and placed_before == 10 and placed_before < len(cells)
+                and placed_before + left_before == 10,
+                f"state={before} left={left_before}")
+    world = game.worlds[-1]
+    game.quit()
+    game.start()
+    game.open_world(world)
+    game.wait(10)
+    after = builder_state(game, builder)
+    placed_after = int(after.get("placed", "0"))
+    left_after = resource_counts(game, builder).get("minecraft:stone", 0)
+    snapshot_slot = game.slots(builder)[0]
+    checks.that("reenter: a new process reloads the half-built job without double charging",
+                after.get("kind") == "blueprint" and after.get("done") == "false"
+                and placed_after >= placed_before and placed_after < len(cells)
+                and placed_after + left_after == 10
+                and snapshot_slot is not None and snapshot_slot.get("item") == BLUEPRINT,
+                f"before={before} after={after} left={left_after} slot={snapshot_slot}")
+    supply(game, builder, "minecraft:stone", len(cells) - placed_after)
+    charge_full(game, builder)
+    wait_done(game, builder, checks, "reenter", keep_full=True)
+    final = builder_state(game, builder)
+    counts, _ = box_counts(game, low, high)
+    left = resource_counts(game, builder)
+    spent = int(final.get("spent", "0"))
+    expected = expected_place_spend(builder, cells)
+    checks.that("reenter: the reloaded job finishes every cell and returns the blueprint",
+                final.get("done") == "true" and final.get("placed") == str(len(cells))
+                and counts.get("minecraft:stone") == len(cells)
+                and left.get("minecraft:stone", 0) == 0
+                and left.get(BLUEPRINT, 0) == 1
+                and spent == expected,
+                f"state={final} counts={counts} left={left} spent={spent} expected={expected}")
+
+
+def chunk_unloaded(game, pos):
+    lines = game.command(f"data get block {pos[0]} {pos[1]} {pos[2]}")
+    return any("not loaded" in line.lower() for line in lines)
+
+
+def unload(game, checks):
+    """Walk far away until the builder's chunk really unloads, then come back and finish."""
+    game.new_world("unload")
+    source, size = (10, TOP, 0), (8, 8, 8)
+    hsh = scan_area(game, (20, TOP, 4), source, size, setup=lambda: game.command(
+        f"fill 10 {TOP} 0 17 {TOP + 7} 7 minecraft:stone"))
+    checks.that("unload: the 8x8x8 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    cells = box_cells(low, high)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", len(cells))
+    moving = None
+    for _ in range(80):
+        game.wait(2)
+        moving = builder_state(game, builder)
+        if int(moving.get("placed", "0")) > 0:
+            break
+    placed_before = int((moving or {}).get("placed", "0"))
+    checks.that("unload: the builder starts before the player leaves",
+                placed_before > 0 and moving.get("done") == "false", moving)
+    game.command("gamemode spectator")
+    game.raw("tp", 4000, TOP + 30, 4000, timeout=30)
+    unloaded = wait_for(game, lambda: chunk_unloaded(game, builder), limit=60, step=5)
+    checks.that("unload: the builder's chunk is genuinely unloaded after walking away",
+                bool(unloaded), game.command(f"data get block {builder[0]} {builder[1]} {builder[2]}"))
+    frozen_a = builder_state(game, builder)
+    game.wait(40)
+    frozen_b = builder_state(game, builder)
+    checks.that("unload: nothing progresses while the chunk is unloaded",
+                frozen_a.get("placed") == frozen_b.get("placed")
+                and frozen_a.get("spent") == frozen_b.get("spent"),
+                f"a={frozen_a} b={frozen_b}")
+    game.command("gamemode creative")
+    game.stand(8.5, TOP, 12.5)
+    loaded = wait_for(game, lambda: not chunk_unloaded(game, builder), limit=60, step=2)
+    checks.that("unload: returning loads the builder's chunk again", bool(loaded))
+    game.wait(10)
+    returned = builder_state(game, builder)
+    checks.that("unload: the reloaded builder keeps at least the progress it saved",
+                returned.get("kind") == "blueprint"
+                and int(returned.get("placed", "0")) >= placed_before,
+                f"before={placed_before} returned={returned}")
+    charge_full(game, builder)
+    wait_done(game, builder, checks, "unload", keep_full=True)
+    final = builder_state(game, builder)
+    counts, _ = box_counts(game, low, high)
+    left = resource_counts(game, builder)
+    expected = expected_place_spend(builder, cells)
+    checks.that("unload: the job finishes after reloading and the energy ledger still matches",
+                final.get("done") == "true" and final.get("placed") == str(len(cells))
+                and counts.get("minecraft:stone") == len(cells)
+                and left.get("minecraft:stone", 0) == 0
+                and left.get(BLUEPRINT, 0) == 1
+                and int(final.get("spent", "0")) == expected,
+                f"state={final} counts={counts} left={left} expected={expected}")
+
+
+def crosschunk(game, checks):
+    """A blueprint that crosses into an unloaded chunk waits for that chunk to load."""
+    try:
+        game.new_world("crosschunk")
+        # A command's block access follows the view distance. Keep the whole 128-cell source
+        # (chunks 0..8) loaded while scanning and clearing the platform.
+        game.raw("options-set", "renderDistance", 12, timeout=20)
+        game.raw("options-set", "simulationDistance", 10, timeout=20)
+        game.wait(20)
+        # The blueprint line lands along z=-2 at x=0..143 (chunks 0..8). Extend the floor and
+        # clear air well past the far end so the scan and the player can both stand out there.
+        # With simulation distance 5 the resident radius is 7 chunks, so chunk 8 unloads while
+        # the builder's chunk 0 stays loaded.
+        game.command(f"fill 40 {TOP - 1} -8 160 {TOP - 1} 16 minecraft:stone")
+        game.command(f"fill 40 {TOP} -8 160 {TOP + 3} 16 minecraft:air")
+        source, size = (10, TOP, 0), (144, 1, 1)
+        hsh = scan_area(game, (10, TOP, 4), source, size, setup=lambda: game.command(
+            f"fill 10 {TOP} 0 153 {TOP} 0 minecraft:stone"))
+        checks.that("crosschunk: the 144-long blueprint scans", hsh is not None, hsh)
+        builder = (0, TOP, 2)
+        face = place_builder(game, builder, "south")
+        put_blueprint_in_builder(game, builder, face)
+        state = builder_state(game, builder)
+        low, high = blueprint_box(state)
+        cells = box_cells(low, high)
+        far_cell = high if high in cells else cells[-1]
+        checks.that("crosschunk: the blueprint is a 144-cell line over chunk borders",
+                    len(cells) == 144 and high[0] - low[0] == 143,
+                    f"low={low} high={high}")
+        # A chest at the far end is a block entity probe: `data get block` answers "not loaded"
+        # only while its chunk is really gone (a non-block-entity answers "not a block entity").
+        probe = (far_cell[0], TOP + 1, far_cell[2])
+        game.set(*probe, "minecraft:chest")
+        # The resident radius is max(view+1, 32-(31-simulation)) chunks: with simulation 5
+        # (the option minimum) it is 6. From chunk 0 chunks 7..8 (x>=112) are out of range.
+        game.raw("options-set", "renderDistance", 2, timeout=20)
+        game.raw("options-set", "simulationDistance", 5, timeout=20)
+        game.stand(8.5, TOP, 12.5)
+        game.wait(20)
+        unloaded = wait_for(game, lambda: chunk_unloaded(game, probe), limit=40, step=3)
+        checks.that("crosschunk: the far end starts in an unloaded chunk",
+                    bool(unloaded), game.command(f"data get block {probe[0]} {probe[1]} {probe[2]}"))
+        # Charge and supply only after the far chunk is gone, so the builder's checks see the
+        # unloaded cells as unknown rather than classifying them while they were still loaded.
+        charge_full(game, builder)
+        supply(game, builder, "minecraft:stone", len(cells))
+        # The place order is BCCE's far-first order, so the 64 queued cells are the farthest
+        # loaded ones and need repeated charging before the first placement lands.
+        for _ in range(120):
+            charge_full(game, builder)
+            game.wait(3)
+            if int(builder_state(game, builder).get("placed", "0")) > 0:
+                break
+        partial = builder_state(game, builder)
+        near_counts, _ = box_counts(game, low, (low[0] + 60, high[1], high[2]))
+        checks.that("crosschunk: loaded cells are built while the unloaded half remains pending",
+                    partial.get("done") == "false" and 0 < int(partial.get("placed", "0")) < len(cells)
+                    and int(partial.get("unknown", "0")) > 0
+                    and near_counts.get("minecraft:stone", 0) > 0
+                    and chunk_unloaded(game, probe),
+                    f"state={partial} near={near_counts}")
+        # Chunk 4 keeps chunk 0 (the builder) and chunk 8 (the far end) loaded together.
+        game.stand(72.5, TOP, 12.5)
+        loaded = wait_for(game, lambda: not chunk_unloaded(game, probe), limit=60, step=2)
+        checks.that("crosschunk: moving the player loads the far chunk while keeping the builder loaded",
+                    bool(loaded) and not chunk_unloaded(game, builder),
+                    game.command(f"data get block {probe[0]} {probe[1]} {probe[2]}"))
+        game.raw("options-set", "renderDistance", 12, timeout=20)
+        game.raw("options-set", "simulationDistance", 10, timeout=20)
+        game.wait(30)
+        charge_full(game, builder)
+        wait_done(game, builder, checks, "crosschunk", keep_full=True)
+        final = builder_state(game, builder)
+        final_counts, _ = box_counts(game, low, high)
+        left = resource_counts(game, builder)
+        checks.that("crosschunk: once the far chunk loads the rest of the line finishes",
+                    final.get("done") == "true" and final.get("placed") == str(len(cells))
+                    and final_counts.get("minecraft:stone") == len(cells)
+                    and left.get("minecraft:stone", 0) == 0
+                    and left.get(BLUEPRINT, 0) == 1,
+                    f"state={final} counts={final_counts} left={left}")
+    finally:
+        game.raw("options-set", "renderDistance", 12, timeout=20)
+        game.raw("options-set", "simulationDistance", 10, timeout=20)
+
+
+def block_id_of(state):
+    return state.split("[", 1)[0]
+
+
+def water_shards(game, radius=24):
+    count = 0
+    total = 0
+
+    def add(stack):
+        nonlocal count, total
+        if stack.get("item") != "buildcraftcore:fragile_fluid_shard":
+            return
+        components = stack.get("components", "")
+        if not isinstance(components, str):
+            components = json.dumps(components)
+        if not re.search(r'id:\s*"minecraft:water"', components):
+            return
+        match = re.search(r"amount:\s*(\d+)", components)
+        if match:
+            amount = int(match.group(1))
+            copies = int(stack.get("count", 1))
+            count += copies
+            total += amount * copies
+
+    reply = game.raw("entities", radius, "item", timeout=30)
+    for entity in reply.get("entities", []):
+        add(entity.get("item") or {})
+    inventory = game.raw("inventory", timeout=30)
+    for stack in inventory.get("hotbar", []) + inventory.get("main", []):
+        if stack:
+            add(stack)
+    return count, total
+
+
+def cancel(game, checks):
+    """Replacing a blueprint mid-job and breaking a builder conserve every item and fluid."""
+    game.new_world("cancel")
+    source, size = (10, TOP, 0), (3, 1, 1)
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=lambda: game.command(
+        f"fill 10 {TOP} 0 12 {TOP} 0 minecraft:stone"))
+    checks.that("cancel: the 3-cell stone blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 1)
+    placed = wait_for(game, lambda: builder_state(game, builder).get("placed") == "1", limit=60, step=2)
+    before = builder_state(game, builder)
+    checks.that("cancel: one cell is built before the blueprint is swapped",
+                bool(placed) and before.get("done") == "false", before)
+    for _ in range(2):
+        fill_from_bucket(game, builder, face, "minecraft:water_bucket")
+    checks.that("cancel: two water buckets fill the builder tank with 2000 mB",
+                tank_fluid(game, builder) == 2000, game.bc("fluid", "contents", *builder))
+    # A different 3-cell blueprint: two stone and one water, in the same builder box. Reuse the
+    # first table's position (after clearing its architect) so the blueprint offset matches the
+    # first scan's; the water source sits in a small stone pocket outside the scanned box.
+    game.set(10, TOP, 4, "minecraft:air")
+    hsh3 = scan_area(game, (10, TOP, 4), source, size, setup=lambda: (
+        game.set(10, TOP, 0, "minecraft:stone"),
+        game.set(11, TOP, 0, "minecraft:stone"),
+        game.set(13, TOP, 0, "minecraft:stone"),
+        game.set(12, TOP, -1, "minecraft:stone"),
+        game.set(12, TOP, 1, "minecraft:stone"),
+        game.set(12, TOP, 0, "minecraft:water"),
+    ))
+    checks.that("cancel: the stone/stone/water blueprint scans", hsh3 is not None, hsh3)
+    (dx, dz), _ = STAND_FOR[face]
+    game.stand(builder[0] + dx, TOP, builder[2] + dz)
+    open_builder(game, builder, face)
+    click_widget(game, "slot-0", "slot-300")
+    click_widget(game, "slot-0")
+    close_menu(game)
+    game.wait(6)
+    after_swap = builder_state(game, builder)
+    checks.that("cancel: swapping in the GUI returns the old blueprint to the player",
+                after_swap.get("kind") == "blueprint"
+                and inventory_count(game, BLUEPRINT) >= 1,
+                f"state={after_swap} inventory={game.raw('inventory', timeout=30)['counts']}")
+    supply(game, builder, "minecraft:stone", 2)
+    wait_done(game, builder, checks, "cancel swap", keep_full=True)
+    final = builder_state(game, builder)
+    final_counts, _ = box_counts(game, low, high)
+    resources = resource_counts(game, builder)
+    inventory = game.raw("inventory", timeout=30)["counts"]
+    drops = drop_counts(game)
+    stone_total = (final_counts.get("minecraft:stone", 0)
+                   + resources.get("minecraft:stone", 0)
+                   + inventory.get("minecraft:stone", 0)
+                   + drops.get("minecraft:stone", 0))
+    water_total = final_counts.get("minecraft:water", 0) * 1000 + tank_fluid(game, builder)
+    checks.that("cancel: the swapped-in blueprint completes with its stone and water",
+                final.get("done") == "true"
+                and final_counts.get("minecraft:stone") == 2
+                and final_counts.get("minecraft:water") == 1
+                and water_total == 2000,
+                f"state={final} counts={final_counts} tank={tank_fluid(game, builder)}")
+    checks.that("cancel: every stone and millibucket is accounted for after the swap",
+                stone_total == 3 and water_total == 2000,
+                f"stone={stone_total} water={water_total} counts={final_counts} res={resources} inv={inventory} drops={drops}")
+
+    # Breaking a mid-job builder drops its inventory, blueprint and tank fluid as shards.
+    game.new_world("cancel-break")
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=lambda: game.command(
+        f"fill 10 {TOP} 0 12 {TOP} 0 minecraft:stone"))
+    checks.that("cancel-break: the 3-cell stone blueprint scans", hsh is not None, hsh)
+    builder2 = (0, TOP, 2)
+    face2 = place_builder(game, builder2, "south")
+    put_blueprint_in_builder(game, builder2, face2)
+    state2 = builder_state(game, builder2)
+    low2, high2 = blueprint_box(state2)
+    # Only one stone is supplied so the builder stops after one cell, still holding its blueprint
+    # and tanks; add seven cobblestone that the job never touches.
+    charge_full(game, builder2)
+    supply(game, builder2, "minecraft:stone", 1)
+    supply(game, builder2, "minecraft:cobblestone", 7)
+    wait_for(game, lambda: builder_state(game, builder2).get("placed") == "1", limit=60, step=2)
+    for _ in range(2):
+        fill_from_bucket(game, builder2, face2, "minecraft:water_bucket")
+    checks.that("cancel-break: the mid-job builder holds 2000 mB of water",
+                tank_fluid(game, builder2) == 2000, game.bc("fluid", "contents", *builder2))
+    game.command("gamemode survival")
+    game.empty_hand()
+    game.give("minecraft:iron_pickaxe")
+    (dx, dz), _ = STAND_FOR[face2]
+    game.stand(builder2[0] + dx, TOP, builder2[2] + dz)
+    game.raw("break", *builder2, timeout=120)
+    game.wait(30)
+    check_block = game.block(*builder2)
+    drops = drop_counts(game, radius=32)
+    shard_count, shard_water = water_shards(game, radius=32)
+    checks.that("cancel-break: breaking the builder scatters its items and blueprint",
+                check_block == "minecraft:air"
+                and drops.get(BUILDER, 0) == 1
+                and drops.get(BLUEPRINT, 0) == 1
+                and drops.get("minecraft:cobblestone", 0) == 7,
+                f"block={check_block} drops={drops}")
+    checks.that("cancel-break: every millibucket in the tanks drops as water shards",
+                shard_water == 2000 and shard_count == 4,
+                f"shards={shard_count} water={shard_water} drops={drops}")
+
+
+def external(game, checks):
+    """Player edits during a build are rechecked and the final world still matches the blueprint."""
+    game.new_world("external")
+    source, size = (10, TOP, 0), (3, 1, 3)
+    hsh = scan_area(game, (10, TOP, 4), source, size, setup=lambda: game.command(
+        f"fill 10 {TOP} 0 12 {TOP} 2 minecraft:stone"))
+    checks.that("external: the 3x1x3 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    cells = box_cells(low, high)
+    charge_full(game, builder)
+    supply(game, builder, "minecraft:stone", 5)
+    wait_for(game, lambda: builder_state(game, builder).get("placed") == "5", limit=80, step=2)
+    game.wait(5)
+    before = builder_state(game, builder)
+    _, blocks = box_counts(game, low, high)
+    placed = [(b[0], b[1], b[2]) for b in blocks if b[3].startswith("minecraft:stone")]
+    empty = [cell for cell in cells if cell not in set(placed)]
+    checks.that("external: five cells are built and the remaining four wait",
+                before.get("done") == "false" and len(placed) == 5 and len(empty) == 4,
+                f"state={before} placed={placed} empty={empty}")
+
+    def stand_near(target, avoid):
+        offsets = [(dx, dz) for dx in range(-3, 4) for dz in range(-3, 4)
+                   if (dx, dz) != (0, 0)]
+        offsets.sort(key=lambda pair: pair[0] * pair[0] + pair[1] * pair[1])
+        for dx, dz in offsets:
+            sx, sz = target[0] + dx, target[2] + dz
+            if (sx, TOP, sz) in avoid:
+                continue
+            if block_id_of(game.block(sx, TOP, sz)) != "minecraft:air":
+                continue
+            if block_id_of(game.block(sx, TOP + 1, sz)) != "minecraft:air":
+                continue
+            floor = block_id_of(game.block(sx, TOP - 1, sz))
+            if floor in ("minecraft:air", "minecraft:cave_air", "minecraft:void_air"):
+                continue
+            game.stand(sx + 0.5, TOP, sz + 0.5)
+            return True
+        return False
+
+    # The player places cobblestone on an unbuilt blueprint cell through the real place path.
+    avoid = set(cells) | {builder}
+    place_target = empty[0]
+    checks.that("external: a standing spot beside the target is found", stand_near(place_target, avoid))
+    game.give("minecraft:cobblestone", 8)
+    game.raw("place", *place_target, "--item", "minecraft:cobblestone", timeout=60)
+    dug = wait_for(game, lambda: block_id_of(game.block(*place_target)) == "minecraft:air"
+                   and int(builder_state(game, builder).get("broken", "0")) >= 1,
+                   limit=60, step=3)
+    checks.that("external: the player's cobblestone blocks the cell and the builder excavates it",
+                bool(dug) and block_id_of(game.block(*place_target)) == "minecraft:air"
+                and int(builder_state(game, builder).get("broken", "0")) >= 1,
+                f"block={game.block(*place_target)} state={builder_state(game, builder)}")
+    # The player mines one of the builder's finished stone cells through the real break path.
+    break_target = placed[0]
+    stand_near(break_target, avoid)
+    game.empty_hand()
+    game.raw("break", *break_target, timeout=60)
+    game.wait(20)
+    rechecked = wait_for(game, lambda: builder_state(game, builder).get("correct") == "4"
+                         and builder_state(game, builder).get("to_place") == "5",
+                         limit=40, step=2)
+    checks.that("external: mining a built cell is rechecked to five pending placements",
+                bool(rechecked) and block_id_of(game.block(*break_target)) == "minecraft:air",
+                f"block={game.block(*break_target)} state={builder_state(game, builder)}")
+    supply(game, builder, "minecraft:stone", 6)
+    wait_done(game, builder, checks, "external", keep_full=True)
+    final = builder_state(game, builder)
+    counts, _ = box_counts(game, low, high)
+    left = resource_counts(game, builder)
+    checks.that("external: the final build matches the blueprint everywhere",
+                final.get("done") == "true" and counts.get("minecraft:stone") == 9
+                and final.get("placed") == "10" and int(final.get("broken", "0")) >= 1
+                and left.get("minecraft:stone", 0) == 1,
+                f"state={final} counts={counts} left={left}")
+
+
+def path(game, checks):
+    """A three-marker bent path takes the path, builds every expanded base and returns the blueprint."""
+    game.new_world("path")
+    game.bc("marker", "line", 0, TOP, 1, 1, 0, 0, 3)
+    game.bc("marker", "line", 2, TOP, 1, 0, 0, 1, 3)
+    game.wait(10)
+    marker_positions = [(0, TOP, 1), (1, TOP, 1), (2, TOP, 1), (2, TOP, 2), (2, TOP, 3)]
+    path_line = game.bc("marker", *marker_positions[0])
+    checks.that("path: five path markers stand in a bent line",
+                all(block_id_of(game.block(*pos)) == "buildcraftcore:marker_path" for pos in marker_positions),
+                [game.block(*pos) for pos in marker_positions])
+    checks.that("path: the markers form one connected five-point path",
+                "members=[" in path_line and path_line.count(",") >= 10, path_line)
+    source, size = (10, TOP, 0), (1, 1, 1)
+    hsh = scan_area(game, (10, TOP, 4), source, size,
+                    setup=lambda: game.set(10, TOP, 0, "minecraft:stone"))
+    checks.that("path: the 1x1x1 blueprint scans", hsh is not None, hsh)
+    builder = (0, TOP, 2)
+    face = place_builder(game, builder, "south")
+    checks.that("path: placing the builder takes the path markers",
+                all(block_id_of(game.block(*pos)) == "minecraft:air" for pos in marker_positions)
+                and "not a marker" in game.bc("marker", *marker_positions[0]),
+                f"blocks={[game.block(*pos) for pos in marker_positions]} probe={game.bc('marker', *marker_positions[0])}")
+    put_blueprint_in_builder(game, builder, face)
+    state = builder_state(game, builder)
+    low, high = blueprint_box(state)
+    bases = [(0, TOP, 1), (1, TOP, 1), (2, TOP, 1), (2, TOP, 2), (2, TOP, 3)]
+    offset = tuple(low[i] - bases[0][i] for i in range(3))
+    expected = [tuple(base[i] + offset[i] for i in range(3)) for base in bases]
+    checks.that("path: the three markers expand to five disjoint bases",
+                state.get("bases") == "5" and len(set(expected)) == 5,
+                f"state={state} expected={expected}")
+    supply(game, builder, "minecraft:stone", len(expected))
+    game.bc("builder", "charge", *builder, 25)
+    moving = None
+    for _ in range(80):
+        game.wait(2)
+        moving = builder_state(game, builder)
+        if int(moving.get("base_index", "0")) >= 1:
+            break
+    checks.that("path: the builder advances along the path before finishing",
+                moving is not None and int(moving.get("base_index", "0")) >= 1
+                and moving.get("bases") == "5" and moving.get("done") == "false",
+                moving)
+    charge_full(game, builder)
+    wait_done(game, builder, checks, "path")
+    final = builder_state(game, builder)
+    counts = {pos: block_id_of(game.block(*pos)) for pos in expected}
+    left = resource_counts(game, builder)
+    lo = tuple(min(pos[i] for pos in expected) for i in range(3))
+    hi = tuple(max(pos[i] for pos in expected) for i in range(3))
+    region_counts, _ = box_counts(game, lo, hi)
+    checks.that("path: every expanded base received one block and the blueprint returned",
+                final.get("done") == "true" and final.get("placed") == "5"
+                and all(block == "minecraft:stone" for block in counts.values())
+                and region_counts.get("minecraft:stone") == 5
+                and left.get("minecraft:stone", 0) == 0
+                and left.get(BLUEPRINT, 0) == 1,
+                f"state={final} cells={counts} counts={region_counts} left={left}")
 
 
 def main():

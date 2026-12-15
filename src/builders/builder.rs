@@ -1321,6 +1321,9 @@ fn has_enough_index(
 
 fn check_cell(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Runtime, index: usize) -> bool {
     let Some(pos) = runtime.world_of(index) else { return false };
+    if !level.is_loaded(&*host, pos) {
+        return false;
+    }
     let Some(world) = level.block_state(&*host, pos) else { return false };
     let world_empty = host
         .block_state_string(world)
@@ -1433,6 +1436,9 @@ fn add_break_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
     let space = task::MAX_QUEUED_TASKS.saturating_sub(runtime.break_tasks.len());
     for index in found.into_iter().take(space) {
         let Some(pos) = runtime.world_of(index) else { continue };
+        if !level.is_loaded(&*host, pos) {
+            continue;
+        }
         let Some(world) = level.block_state(&*host, pos) else { continue };
         let Some(name) = host.block_state_string(world) else { continue };
         if block_is_fluid(&*host, &name) || block_is_unbreakable(&*host, &name) {
@@ -1488,6 +1494,9 @@ fn add_place_tasks(host: &mut dyn ServerHost, level: LevelRef, runtime: &mut Run
             Some(pos) => pos,
             None => continue,
         };
+        if !level.is_loaded(&*host, pos) {
+            continue;
+        }
         let task = HostPlaceTask {
             task: PlaceTask { pos, power: 0, reserved: 0 },
             items: req_items,
@@ -2697,6 +2706,9 @@ fn tick_builder(
                     let mut done_breaks = Vec::new();
                     for index in 0..runtime.break_tasks.len() {
                         let task = runtime.break_tasks[index];
+                        if !level.is_loaded(&*host, task.pos) {
+                            continue;
+                        }
                         let target = {
                             let Some(world) = level.block_state(&*host, task.pos) else { continue };
                             let hardness = host.block_states().destroy_speed(world).unwrap_or(0.0);
@@ -2730,6 +2742,9 @@ fn tick_builder(
                     let mut done_places = Vec::new();
                     for index in 0..runtime.place_tasks.len() {
                         let task = runtime.place_tasks[index].task;
+                        if !level.is_loaded(&*host, task.pos) {
+                            continue;
+                        }
                         let target = task::place_target(at, task.pos);
                         let remaining = (target - task.power).max(0);
                         let wanted = task::power_wanted(remaining).min(share);
@@ -2866,6 +2881,29 @@ fn menu_view(runtime: &Runtime) -> crate::builders::builder_gui::MenuView {
 }
 
 pub struct BuilderBlock;
+
+/// `TileBC_Neptune.addDrops` → `TankManager.addDrops` → `ItemFragileFluidContainer`: every
+/// millibucket a builder holds comes out as fragile fluid shards (500 mB each, the last one
+/// carrying the remainder). The pre-remove hook writes the same `custom_data.fluid` shape the
+/// tank block uses so the shard item reads both identically.
+fn builder_fluid_shards(fluid: &str, amount: u32) -> Vec<ItemStack> {
+    let Some(item) = crate::core::items::FRAGILE_KEY.get().copied() else { return Vec::new() };
+    let mut out = Vec::new();
+    for part in crate::fluid::drops::shard_amounts(u64::from(amount)) {
+        let mut saved = Compound::new();
+        saved.insert("id".into(), Tag::String(fluid.into()));
+        saved.insert("amount".into(), Tag::Int(i32::try_from(part).unwrap_or(i32::MAX)));
+        let mut data = Compound::new();
+        data.insert("fluid".into(), Tag::Compound(saved));
+        let mut components = Compound::new();
+        components.insert("minecraft:custom_data".into(), Tag::Compound(data));
+        let mut stack = ItemStack::of(item);
+        if stack.set_components(components).is_ok() {
+            out.push(stack);
+        }
+    }
+    out
+}
 
 fn consume_one_held(
     host: &mut dyn ServerHost,
@@ -3039,6 +3077,22 @@ impl BlockPart for BuilderEntity {}
 impl BlockEntityPart for BuilderEntity {
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
         event.ticks = true;
+    }
+
+    fn pre_remove_side_effects(&self, level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {
+        let pos: Pos = [event.pos.x, event.pos.y, event.pos.z];
+        if let Some(stored) = fluid_store::held_in(level, pos) {
+            for (_, fluid) in stored.tanks {
+                let Some(fluid) = fluid else { continue };
+                if fluid.amount == 0 || fluid.fluid.0.is_empty() {
+                    continue;
+                }
+                event.drops.extend(builder_fluid_shards(
+                    &fluid.fluid.0,
+                    u32::try_from(fluid.amount).unwrap_or(u32::MAX),
+                ));
+            }
+        }
     }
 
     fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
