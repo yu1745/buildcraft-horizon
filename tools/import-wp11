@@ -4,4 +4,12 @@
 # Run after tools/import-slice1 and tools/import-wp10. Re-running leaves the tree unchanged.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+localizations=$root/.build-localizations
+commit=$(cat "$root/../ui-baseline/bcce/localizations-commit.txt")
+if [[ ! -f $localizations/buildcraft/lang/zh_cn.json ]]; then
+    git init -q "$localizations"
+    git -C "$localizations" fetch -q --depth=1 https://github.com/BCCE-team/Localizations.git "$commit"
+    git -C "$localizations" checkout -q --detach FETCH_HEAD
+fi
 python3 -B "$root/tools/wp11_assets.py"
+python3 -B "$root/tools/registry_audit.py"

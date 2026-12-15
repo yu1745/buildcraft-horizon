@@ -244,19 +244,19 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:diamond_fluid` | 10 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_wood_fluid` | 10 | 已有（模型断链） |  |
 | `buildcrafttransport:wood_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:wood_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:wood_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:cobblestone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:cobblestone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:cobblestone_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:stone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:stone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:stone_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:quartz_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:quartz_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:quartz_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:iron_power` | 11 | 已有（模型断链） |  |
 | `buildcrafttransport:iron_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:gold_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:gold_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:gold_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:sandstone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:sandstone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
+| `buildcrafttransport:sandstone_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:diamond_power` | 11 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:diamond_wood_power` | 11 | 已有（模型断链） |  |

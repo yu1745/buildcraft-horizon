@@ -51,10 +51,6 @@ pub fn cached_quads(pos: [i32; 3]) -> Option<usize> {
     CACHE.lock().ok()?.get(&pos).map(|(_, quads)| quads.len())
 }
 
-fn interp(t: f64, a: f64, b: f64) -> f64 {
-    a + (b - a) * t
-}
-
 /// A box given BCCE's `centre` (block coordinates) and `radius` (half extents): the positions
 /// are the full block coordinates, while the UVs come from the box scaled by 0.5 and moved by
 /// `offset` (`ModelUtil.mapBoxToUvs` on the moved, halved AABB; `createFace` with the unscaled
@@ -70,9 +66,15 @@ fn power_box(out: &mut Vec<Quad>, centre: [f64; 3], radius: [f64; 3], offset: [f
         }
         let Some(quad) = geom::face(face, min, max) else { continue };
         let Some(uv_quad) = geom::face(face, uv_min, uv_max) else { continue };
+        let mut uv = uv_quad.uv.map(|value| value as f32);
+        match face {
+            1 => uv.swap(1, 3),
+            2 | 5 => uv.swap(0, 2),
+            _ => {}
+        }
         out.push(Quad {
             corners: quad.corners.map(|corner| corner.map(|value| value as f32)),
-            uv: uv_quad.uv.map(|value| value as f32),
+            uv,
         });
     }
 }
@@ -153,8 +155,3 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(pos, (key, quads));
 }
 
-/// The texture offset a face is drawn with, exposed for the acceptance's comparison.
-pub fn face_offset(pos: [i32; 3], face: usize, partial: f32) -> Option<f64> {
-    let render = client::for_render(pos, partial)?;
-    Some(interp(f64::from(partial), render.offsets[face], render.offsets[face]))
-}

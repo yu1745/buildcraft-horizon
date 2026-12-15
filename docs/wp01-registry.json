@@ -1018,7 +1018,7 @@
    "id": "buildcrafttransport:wood_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:cobblestone_power",
@@ -1030,7 +1030,7 @@
    "id": "buildcrafttransport:cobblestone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:stone_power",
@@ -1042,7 +1042,7 @@
    "id": "buildcrafttransport:stone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:quartz_power",
@@ -1054,7 +1054,7 @@
    "id": "buildcrafttransport:quartz_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:iron_power",
@@ -1078,7 +1078,7 @@
    "id": "buildcrafttransport:gold_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:sandstone_power",
@@ -1090,7 +1090,7 @@
    "id": "buildcrafttransport:sandstone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "已有（模型断链、无中文名）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:diamond_power",

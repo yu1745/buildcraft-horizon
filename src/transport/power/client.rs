@@ -25,12 +25,11 @@ struct Known {
     offset_last: [f64; 6],
     /// The centre's per-axis offset, in `[0, 16)`.
     centre: [f64; 3],
-    centre_last: [f64; 3],
 }
 
 impl Known {
     fn new() -> Self {
-        Self { filled: 0, display: [0; 6], flow: [0; 6], offset: [0.0; 6], offset_last: [0.0; 6], centre: [0.0; 3], centre_last: [0.0; 3] }
+        Self { filled: 0, display: [0; 6], flow: [0; 6], offset: [0.0; 6], offset_last: [0.0; 6], centre: [0.0; 3] }
     }
 
     /// `onTick` on the client: `diff = flow.value * 2.4 * step`; each face's offset and each
@@ -41,7 +40,6 @@ impl Known {
             let diff = f64::from(self.flow[face]) * FLOW_MULTIPLIER * f64::from(AXIS_STEP[face]);
             self.offset[face] = (self.offset[face] + 16.0 + diff).rem_euclid(16.0);
             let axis = axis_of(face);
-            self.centre_last[axis] = self.centre[axis];
             self.centre[axis] = (self.centre[axis] + 16.0 + diff / 2.0).rem_euclid(16.0);
         }
     }
@@ -148,7 +146,7 @@ pub fn for_render(pos: Pos, partial: f32) -> Option<Render> {
     Some(Render {
         display: known.display,
         offsets: std::array::from_fn(|face| known.offset_last[face] * (1.0 - t) + known.offset[face] * t),
-        centre: std::array::from_fn(|axis| known.centre_last[axis] * (1.0 - t) + known.centre[axis] * t),
+        centre: known.centre,
     })
 }
 

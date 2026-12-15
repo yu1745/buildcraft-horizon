@@ -1303,6 +1303,20 @@ pub struct PipeItem;
 
 #[mod_api::horizon_part]
 impl ItemPart for PipeItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        struct PipePlaced;
+        impl CriterionTest for PipePlaced {
+            fn test(&self, _: &dyn CriterionContext) -> Result<bool, CriterionTestError> {
+                Ok(true)
+            }
+        }
+        if let Some(player) = event.placer
+            && let Ok(trigger) = Identifier::parse("buildcrafttransport:pipe_placed")
+        {
+            let _ = player.trigger_criterion(host, &trigger, std::sync::Arc::new(PipePlaced));
+        }
+    }
+
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
         let Some(kind) = kind_of(event.stack.item()) else { return };
         if let Some(params) = power::params_named(kind) {

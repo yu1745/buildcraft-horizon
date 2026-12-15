@@ -57,6 +57,9 @@ LANG_KEYS = (
     "chat.pipe.power.iron.mode", "chat.pipe.fe.iron.mode",
     "gate.action.pipe.power_limit", "gate.action.pipe.fe_limit",
     *(f"pipe.buildcrafttransport.{kind}" for kind in ALL_POWER_KINDS),
+    *(f"tip.pipe.buildcrafttransport.{kind}" for kind in ALL_POWER_KINDS),
+    *(f"advancements.buildcrafttransport.{name}.{field}"
+      for name in ("pipe_dream", "pipe_diversification", "pipe_fanatic") for field in ("title", "description")),
 )
 
 
@@ -185,17 +188,27 @@ def main():
         })
         files[Path("data", NS, "recipe", f"{target_kind}_undo.json")] = json_bytes(undo)
 
-    # Names and tooltip strings. A key is imported only when BCCE's en_us has it and our own en_us
-    # has not already been given it; zh_cn keeps whatever it already had.
-    en_source = load_json((resources / "assets/buildcraft/lang/en_us.json").read_bytes())
-    for language in ("en_us", "zh_cn"):
+    advancements = Path("data", NS, "advancement")
+    for name in ("pipe_dream", "pipe_diversification", "pipe_fanatic"):
+        path = advancements / f"{name}.json"
+        document = load_json((resources / path).read_bytes())
+        if name == "pipe_dream":
+            document["criteria"]["code_trigger"]["trigger"] = f"{NS}:pipe_placed"
+        files[path] = json_bytes(document)
+    for kind in POWER_KINDS:
+        path = advancements / "recipe/buildcraft.pipes" / f"{kind}.json"
+        files[path] = (resources / path).read_bytes()
+
+    for language, source_path in (
+        ("en_us", resources / "assets/buildcraft/lang/en_us.json"),
+        ("zh_cn", ROOT / ".build-localizations/buildcraft/lang/zh_cn.json"),
+    ):
+        translations = load_json(source_path.read_bytes())
         path = Path("assets/buildcraft/lang", f"{language}.json")
         merged = load_json((ROOT / path).read_bytes()) if (ROOT / path).is_file() else {}
-        changed = False
         for key in LANG_KEYS:
-            if key in en_source and key not in merged and language == "en_us":
-                merged[key] = en_source[key]
-                changed = True
+            if key in translations:
+                merged.setdefault(key, translations[key])
         files[path] = json_bytes(merged)
 
     files.update(sprites.files)
