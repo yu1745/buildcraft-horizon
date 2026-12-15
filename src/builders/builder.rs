@@ -3637,7 +3637,8 @@ pub fn filler_step(
         }
         runtime.last_sync_tick = runtime.ticks;
     }
-    if !runtime.done {
+    // 循环完成后沿用已建好的位图和排序，等待世界变化，不重新分配整个体积。
+    if !runtime.done || int(nbt, "Mode") == 2 {
         RUNTIMES.lock().unwrap().insert(key, owned);
         RUNTIMES_ANY.store(true, Ordering::Relaxed);
     }

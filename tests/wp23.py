@@ -505,6 +505,33 @@ def controls(g,c):
     grid(g,c,size,mask(size,1))
 
 
+def loop(g,c):
+    size=(5,3,4)
+    g.new_world('wp23-loop')
+    box(g,c,size)
+    place(g,c)
+    menu(g)
+    click(g,28,48)
+    click(g,40,22)
+    base.close_menu(g)
+    base.supply(g,AT,'minecraft:oak_planks',62)
+    engine(g)
+    g.wait(20)
+    hit=g.aim(AT)
+    c.that('关闭模式有电仍保持原样',hit.get('pos')==list(AT) and number(g,'Mode')==1 and number(g,'battery.stored')>0 and stock(g)==62,hit)
+    grid(g,c,size,mask(size,0))
+    menu(g)
+    click(g,40,22)
+    base.close_menu(g)
+    done(g,c)
+    grid(g,c,size,mask(size,1))
+    c.that('循环首轮实际完成',number(g,'Mode')==2 and number(g,'Placed')==60 and stock(g)==2)
+    for pos in [(11,Y+2,9),(8,Y+1,11)]:
+        g.set(*pos,'minecraft:air')
+    c.that('循环发现两个外部缺口并只补两格',base.wait_for(g,lambda:number(g,'Placed')==62) and stock(g)==0)
+    grid(g,c,size,mask(size,1))
+
+
 def portable(g,c):
     item='buildcraftbuilders:filler_planner'
     size=(5,3,4)
@@ -547,7 +574,7 @@ def portable(g,c):
     grid(g,c,size,mask(size,7,1))
 
 
-PARTS={'probe':probe,'controls':controls,'portable':portable,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+PARTS={'probe':probe,'controls':controls,'loop':loop,'portable':portable,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')
