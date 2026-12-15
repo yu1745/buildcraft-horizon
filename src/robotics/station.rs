@@ -2,7 +2,7 @@
 //!
 //! The station's identity, claims and bindings live in the dimension's station book
 //! (`buildcraftrobotics:robots`), never in plug data. Plug data carries only the client-facing
-//! state byte (`none=0, available=1, reserved=2, linked=3`) which drives the model choice.
+//! derived robot appearance and the state byte (`none=0, available=1, reserved=2, linked=3`) which drives the model choice.
 
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -112,6 +112,7 @@ impl Pluggable for RobotStation {
             _ => return,
         };
         crate::transport::plug::render::draw_model(draw, host, model, side);
+        super::render::parked(draw, side, data);
     }
 
     fn tick(&self, pipe: &mut Pipe<'_>, data: &mut Compound) {
@@ -308,6 +309,20 @@ fn refresh_views(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             let key = key_for(pos, side);
             entity::ensure_station_in(host, name, key);
             let value = state_byte(current_state(host, name, key));
+            let appearance = entity::docked_view(name, key).map(|view| {
+                let look = view.look();
+                Tag::IntArray(vec![i32::from(view.board_index), view.aim_yaw.to_bits() as i32,
+                    if look.overlays { i32::from(look.red) } else { -1 }])
+            });
+            if part.data.get(&"robotLook".into()) != appearance.as_ref() {
+                let data = std::sync::Arc::make_mut(&mut part.data);
+                if let Some(tag) = appearance {
+                    data.insert("robotLook".into(), tag);
+                } else {
+                    data.remove(&"robotLook".into());
+                }
+                changed = true;
+            }
             if state_of(&part.data) != value {
                 set_state(std::sync::Arc::make_mut(&mut part.data), value);
                 changed = true;

@@ -872,7 +872,14 @@ fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
     if hot.view == Some(view) {
         return false;
     }
-    // 停靠时模型由客户端按站面分组绘制。关闭原生实体的重复提交，
+    // 站点模型依赖同步的插件外观，旧站和新站都要重新核对。
+    if let Some(old) = hot.view.filter(|old| old.docked) {
+        super::station::refresh(&hot.dimension, old.dock_pos);
+    }
+    if view.docked {
+        super::station::refresh(&hot.dimension, view.dock_pos);
+    }
+    // 停靠时模型由站点绘制。关闭原生实体的重复提交，
     // 离站时恢复实体插值渲染。这里只在停靠状态切换或加入世界时同步。
     if hot.view.is_none_or(|old| old.docked != view.docked) {
         let _ = hot.entity.set_invisible(host, view.docked);
@@ -1547,6 +1554,7 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
     if let Some(mut hot) = take_hot(event.entity) {
         let robot_id = hot.state.robot_id;
         let docked = hot.state.current_station;
+        if let Some(key) = docked { super::station::refresh(&dimension, key.pos); }
         let was_loaded = robot_id > 0
             && robot_id != NULL_ROBOT_ID
             && book_snapshot_in(host, &dimension).loaded.contains(&robot_id);
@@ -2115,4 +2123,13 @@ pub fn vacant_stations(dimension: &str) -> Vec<StationKey> {
     let books = BOOKS.lock().unwrap();
     let Some(book) = books.get(dimension) else {return Vec::new()};
     book.stations.iter().filter_map(|(&k,s)| (s.robot_id == NULL_ROBOT_ID).then_some(k)).collect()
+}
+
+// 仅在站点外观队列消费时读取，不复制物品、任务或站点表。
+pub fn docked_view(dimension: &str, key: StationKey) -> Option<RobotView> {
+    let table = robots().lock().ok()?;
+    table.values().find_map(|r| {
+        if r.dimension != dimension || r.state.current_station != Some(key) {return None}
+        r.view.filter(|v| v.docked && v.dock_pos == key.pos && v.dock_side == key.side)
+    })
 }

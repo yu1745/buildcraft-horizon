@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
-use super::core::{BOARDS, RobotView, StationKey, render_layers};
+use super::core::{BOARDS, RobotView, red_overlay_tint};
 use super::entity::{MOD, VIEW};
 
 // 模型顶点以脚为原点，在资源加载时一次烘焙。覆盖层由模型提供 15 级自发光。
@@ -29,7 +29,6 @@ pub fn forms(forms: &mut Vec<StandaloneModelForm>) {
     }));
 }
 pub fn baked(host: &mut dyn ClientHost) {
-    GROUPS.lock().unwrap().clear();
     let models = textures()
         .map(|t| {
             Identifier::parse(&format!("{MOD}:live/{t}"))
@@ -46,7 +45,6 @@ static SHOWN: LazyLock<Mutex<HashMap<u32, RobotView>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn reset() {
-    GROUPS.lock().unwrap().clear();
     if let Ok(mut shown) = SHOWN.lock() {
         shown.clear();
     }
@@ -68,7 +66,6 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         seen.push(entity.id());
         rows.push((entity.id(), view));
     }
-    update_parked(host, &rows);
     if let Ok(mut shown) = SHOWN.lock() {
         shown.retain(|id, _| seen.contains(id));
         for (id, view) in rows {
@@ -90,27 +87,32 @@ impl EntityRenderer for RobotRenderer {
             .ok()
             .and_then(|shown| shown.get(&entity.id).copied())
             .unwrap_or_default();
-        if view.docked && !GROUPS.lock().unwrap().is_empty() {
+        if view.docked {
             return Ok(());
         }
-        let layers = render_layers(&view);
-
-        let models = MODELS.lock().unwrap();
-        let indices = [
-            usize::from(view.board_index),
-            BOARDS.len(),
-            BOARDS.len() + 1,
-        ];
-        draw.rotate_about([0.0, 1.0, 0.0], 180.0 - entity.yaw, [0.0; 3]);
-        for (index, layer) in indices
-            .into_iter()
-            .zip([Some(layers.body), layers.red, layers.cyan])
-        {
-            if let (Some(Some(model)), Some(layer)) = (models.get(index), layer) {
-                let _ = draw.model(*model, 0xff000000 | layer.tint);
-            }
-        }
+        let look = view.look();
+        draw_robot(
+            draw,
+            view.board_index,
+            entity.yaw,
+            look.overlays.then_some(look.red),
+        );
         Ok(())
+    }
+}
+
+fn draw_robot(draw: &mut dyn BlockEntityDrawContext, board: u8, yaw: f32, red: Option<u8>) {
+    let models = MODELS.lock().unwrap();
+    let indices = [usize::from(board), BOARDS.len(), BOARDS.len() + 1];
+    draw.rotate_about([0.0, 1.0, 0.0], 180.0 - yaw, [0.0; 3]);
+    for (index, layer) in indices.into_iter().zip([
+        Some(0xffffff),
+        red.map(red_overlay_tint),
+        red.map(|_| 0xffffff),
+    ]) {
+        if let (Some(Some(model)), Some(layer)) = (models.get(index), layer) {
+            let _ = draw.model(*model, 0xff000000 | layer);
+        }
     }
 }
 
@@ -118,113 +120,24 @@ pub fn renderer() -> Arc<dyn EntityRenderer> {
     Arc::new(RobotRenderer)
 }
 
-// 停站位置由站面确定。按模型保留实例，只有灯光、姿态或附件改变才重写。
-// 保留组分配或提交失败时，改用同一批实例即时绘制。
-struct Parked {
-    group: Option<InstanceGroupRef>,
-    model: ModelRef,
-    capacity: usize,
-    instances: Vec<ModelInstance>,
-}
-static GROUPS: LazyLock<Mutex<HashMap<usize, Parked>>> = LazyLock::new(Default::default);
-
-fn update_parked(host: &dyn ClientHost, rows: &[(u32, RobotView)]) {
-    let mut groups = GROUPS.lock().unwrap();
-    let mut batches: HashMap<usize, Vec<ModelInstance>> = HashMap::new();
-    if let Some(level) = host.local_player().and_then(|p| p.level(host)) {
-        for (_, view) in rows.iter().filter(|(_, v)| v.docked) {
-            let key = StationKey {
-                pos: view.dock_pos,
-                side: view.dock_side,
-            };
-            let Some(mut feet) = super::entity::station_center(key) else {
-                continue;
-            };
-            feet[1] -= 0.25;
-            let block = feet.map(|v| v.floor() as i32);
-            let light = |layer| {
-                level
-                    .brightness(host, layer, block)
-                    .unwrap_or(0)
-                    .clamp(0, 15) as u8
-            };
-            let ambient =
-                LightCoords::new(light(LightLayer::Block), light(LightLayer::Sky)).unwrap();
-            let (s, c) = (180. - view.aim_yaw).to_radians().sin_cos();
-            let pose = [c, 0., s, 0., 0., 1., 0., 0., -s, 0., c, 0.];
-            let layers = render_layers(view);
-            let indices = [
-                usize::from(view.board_index),
-                BOARDS.len(),
-                BOARDS.len() + 1,
-            ];
-            for (index, layer) in
-                indices
-                    .into_iter()
-                    .zip([Some(layers.body), layers.red, layers.cyan])
-            {
-                let Some(layer) = layer else { continue };
-                let light = if layer.full_bright {
-                    LightCoords::new(15, 15).unwrap()
-                } else {
-                    ambient
-                };
-                batches.entry(index).or_default().push(ModelInstance::new(
-                    feet,
-                    pose,
-                    0xff000000 | layer.tint,
-                    light,
-                    Overlay::NONE,
-                ));
-            }
-        }
-    }
-    groups.retain(|i, g| {
-        if batches.get(i).is_some_and(|b| b.len() <= g.capacity) {
-            return true;
-        }
-        if let Some(group) = g.group {
-            let _ = group.destroy(host);
-        }
-        false
-    });
-    let models = MODELS.lock().unwrap();
-    for (index, batch) in batches {
-        let Some(model) = models.get(index).copied().flatten() else {
-            continue;
-        };
-        let g = groups.entry(index).or_insert_with(|| {
-            let capacity = batch.len().next_power_of_two();
-            Parked {
-                model,
-                group: host
-                    .instance_groups()
-                    .create_group(model, capacity as u32)
-                    .ok(),
-                capacity,
-                instances: Vec::new(),
-            }
-        });
-        if g.instances != batch {
-            if let Some(group) = g.group
-                && (group.write(host, 0, &batch).is_err()
-                    || (batch.len() < g.instances.len()
-                        && group.set_len(host, batch.len() as u32).is_err()))
-            {
-                let _ = group.destroy(host);
-                g.group = None;
-            }
-            g.instances = batch;
-        }
-    }
-}
-
-pub fn draw(event: &mut SubmitCustomGeometryEvent<'_>) {
-    for g in GROUPS.lock().unwrap().values() {
-        if g.group
-            .is_none_or(|group| event.draw.draw_instance_group(group).is_err())
-        {
-            let _ = event.draw.draw_model_instances(g.model, &g.instances);
-        }
-    }
+// 停站的机身与灯条跟随插件一起提交，由管道的 keep 保留至外观或亮度变化。
+// 服务端只发送显示所需的板索引、偏航和量化亮度，不能据此恢复机器人或电池。
+pub fn parked(draw: &mut dyn BlockEntityDrawContext, side: usize, data: &Compound) {
+    let Some(Tag::IntArray(values)) = data.get(&"robotLook".into()) else {
+        return;
+    };
+    let &[board, yaw, red] = values.as_slice() else {
+        return;
+    };
+    let mut origin = crate::util::NORMAL[side].map(|d| 0.5 + 0.5 * d as f32);
+    origin[1] -= 0.25;
+    draw.push();
+    draw.translate(origin);
+    draw_robot(
+        draw,
+        board as u8,
+        f32::from_bits(yaw as u32),
+        u8::try_from(red).ok(),
+    );
+    draw.pop();
 }
