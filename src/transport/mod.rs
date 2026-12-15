@@ -1243,14 +1243,17 @@ impl BlockEntityPart for PipeEntity {
         body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
-        let kind = sim::material(kind_of_state(host, event.state));
+        let name = kind_of_state(host, event.state);
+        if let Some(params) = power::params_named(name) {
+            power::render::submit(host, event.draw, event.pos, event.state, params);
+            return;
+        }
+        let kind = sim::material(name);
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
-        let power = power::params_named(kind_of_state(host, event.state)).is_some();
-        if !fluid && !power {
+        if !fluid {
             client::submit(event.draw, event.pos);
         }
         fluid::render::submit(host, event.draw, event.pos, event.state);
-        power::render::submit(host, event.draw, event.pos, event.state);
     }
 }
 

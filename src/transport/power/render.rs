@@ -4,17 +4,97 @@
 //! `power_flow` or `fe_flow`, full bright and cutout, walking along the flow direction.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
 use crate::fluid::geom;
 use crate::transport::power::sim;
-use crate::transport::power::{client, kind_of_state};
+use crate::transport::power::client;
 use crate::transport::mask_of;
 
 const POWER_FLOW: &str = "buildcrafttransport:pipes/power_flow";
 const FE_FLOW: &str = "buildcrafttransport:pipes/fe_flow";
+
+type Lines = BTreeMap<[i32; 3], (usize, usize)>;
+static STRAIGHT: LazyLock<Mutex<Arc<Lines>>> = LazyLock::new(|| Mutex::new(Arc::new(Lines::new())));
+static MODELS: Mutex<[Option<ModelRef>; 64]> = Mutex::new([None; 64]);
+
+pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
+    for medium in ["mj", "fe"] {
+        for phase in 0..32 {
+            let name = format!("flow_{medium}_{phase}");
+            forms.push(StandaloneModelForm::Combined {
+                id: format!("buildcrafttransport:{name}"),
+                parts: vec![format!("buildcrafttransport:block/pipe/{name}")],
+            });
+        }
+    }
+}
+
+pub fn baked(host: &mut dyn ClientHost) {
+    let mut forms = Vec::new();
+    standalone_models(&mut forms);
+    let mut models = MODELS.lock().unwrap();
+    for (model, form) in models.iter_mut().zip(forms) {
+        *model = Identifier::parse(form.id()).ok().and_then(|id| host.render_assets().model(&id).ok());
+    }
+}
+
+pub fn forget(pos: [i32; 3]) {
+    Arc::make_mut(&mut STRAIGHT.lock().unwrap()).remove(&pos);
+    CACHE.lock().unwrap().remove(&pos);
+}
+
+pub fn draw_straight(event: &mut SubmitCustomGeometryEvent<'_>) {
+    let lines = STRAIGHT.lock().unwrap().clone();
+    if lines.is_empty() {
+        return;
+    }
+    let mut batches: [Vec<ModelInstance>; 64] = std::array::from_fn(|_| Vec::new());
+    for (&pos, &(face, base)) in lines.iter() {
+        let Some(render) = client::for_render(pos, event.view.partial_tick) else { continue };
+        let peak = render.display.iter().copied().max().unwrap_or(0);
+        if peak == 0 {
+            continue;
+        }
+        let offset = render.offsets[face];
+        let phase = (offset * 2.0).round() as usize % 32;
+        let centre = 0.248 * peak as f32 / sim::MICRO as f32;
+        let mut add = |start: f32, end: f32, radius: f32| {
+            if radius <= 0.0 {
+                return;
+            }
+            let width = radius * 2.0;
+            let low = 0.5 - radius;
+            let high = 0.5 + radius;
+            let length = end - start;
+            let transform = match face {
+                0 => [0., -width, 0., high, length, 0., 0., start, 0., 0., width, low],
+                2 => [0., 0., -width, high, 0., width, 0., low, length, 0., 0., start],
+                _ => [length, 0., 0., start, 0., width, 0., low, 0., 0., width, low],
+            };
+            batches[base + phase].push(ModelInstance::new(
+                pos.map(f64::from), transform, 0xffffffff, LightCoords::FULL_BRIGHT, Overlay::NONE,
+            ));
+        };
+        let left = render.display[face];
+        let right = render.display[face + 1];
+        if left == peak && right == peak {
+            add(0.0, 1.0, centre);
+        } else {
+            add(0.0, 0.5 - centre, 0.248 * left as f32 / sim::MICRO as f32);
+            add(0.5 - centre, 0.5 + centre, centre);
+            add(0.5 + centre, 1.0, 0.248 * right as f32 / sim::MICRO as f32);
+        }
+    }
+    let models = MODELS.lock().unwrap();
+    for (model, batch) in models.iter().zip(&batches) {
+        if let Some(model) = model && !batch.is_empty() {
+            let _ = event.draw.draw_model_instances(*model, batch);
+        }
+    }
+}
 
 /// One quad of a pipe's power geometry. The sprite and cache key are separate; a replay only
 /// submits the vertices.
@@ -36,6 +116,8 @@ static CACHE: LazyLock<Mutex<BTreeMap<[i32; 3], (Key, Vec<Quad>)>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 pub fn forget_chunk(chunk: (i32, i32)) {
+    Arc::make_mut(&mut STRAIGHT.lock().unwrap())
+        .retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
     CACHE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -43,6 +125,7 @@ pub fn forget_chunk(chunk: (i32, i32)) {
 }
 
 pub fn clear() {
+    *STRAIGHT.lock().unwrap() = Arc::new(Lines::new());
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
 }
 
@@ -106,16 +189,28 @@ fn centre_quads(out: &mut Vec<Quad>, power: f64, offset: [f64; 3]) {
 }
 
 /// One power pipe's column, from `block_entity_submit`.
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState) {
-    let kind = kind_of_state(host, state);
-    let Some(params) = sim::params_named(kind) else { return };
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState, params: &sim::Params) {
+    let states = host.block_states();
+    let mask = mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned));
+    if !params.extracts && !params.limiter && matches!(mask, 0 | 3 | 12 | 48) {
+        let base = if params.medium == sim::Medium::Fe { 32 } else { 0 };
+        if mask == 0 {
+            forget(pos);
+            draw.keep();
+            return;
+        }
+        if MODELS.lock().unwrap()[base..base + 32].iter().all(Option::is_some) {
+            Arc::make_mut(&mut STRAIGHT.lock().unwrap()).insert(pos, (mask.trailing_zeros() as usize, base));
+            draw.keep();
+            return;
+        }
+    }
+    Arc::make_mut(&mut STRAIGHT.lock().unwrap()).remove(&pos);
     let Some(render) = client::for_render(pos, draw.partial()) else { return };
     if render.display.iter().all(|value| *value == 0) {
         CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&pos);
         return;
     }
-    let states = host.block_states();
-    let mask = mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned));
     let key = Key {
         mask,
         display: render.display,

@@ -86,6 +86,25 @@ def main():
         path = resources / "assets" / NS / "textures" / f"{sprite}.png"
         files[Path("assets", NS, "textures", f"{sprite}.png")] = path.read_bytes()
 
+    for medium, sprite in (("mj", "power_flow"), ("fe", "fe_flow")):
+        for phase in range(32):
+            start = phase / 4
+            end = start + 8
+            faces = {
+                "down": [start, 10.016, end, 13.984],
+                "up": [start, 5.984, end, 2.016],
+                "north": [16 - start, 10.016, 16 - end, 13.984],
+                "south": [start, 10.016, end, 13.984],
+                "west": [2.016, 10.016, 5.984, 13.984],
+                "east": [13.984, 10.016, 10.016, 13.984],
+            }
+            files[Path("assets", NS, "models/block/pipe", f"flow_{medium}_{phase}.json")] = json_bytes({
+                "render_type": "minecraft:cutout", "ambientocclusion": False,
+                "textures": {"flow": f"{NS}:pipes/{sprite}"},
+                "elements": [{"from": [0, 0, 0], "to": [16, 16, 16], "shade": False,
+                              "faces": {face: {"texture": "#flow", "uv": uv} for face, uv in faces.items()}}],
+            })
+
     sprites = s1.Sprites(resources)
     block = load_json((ROOT / "assets" / NS / "blockstates/pipe_holder.json").read_bytes())
     kinds_now = [entry["when"].get("kind") for entry in block["multipart"] if isinstance(entry.get("when"), dict)]

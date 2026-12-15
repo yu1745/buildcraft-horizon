@@ -87,7 +87,9 @@ pub fn tick() {
     let mut client = lock();
     client.now += 1;
     for pipe in client.pipes.values_mut() {
-        pipe.tick();
+        if pipe.display != [0; 6] {
+            pipe.tick();
+        }
     }
 }
 
@@ -108,6 +110,12 @@ pub fn received(_host: &dyn ClientHost, message: &wire::Message) {
     }
     client.received += message.entries.len() as u64;
     for entry in &message.entries {
+        if entry.reset {
+            client.pipes.remove(&entry.pos);
+            client.limits.remove(&entry.pos);
+            super::render::forget(entry.pos);
+            continue;
+        }
         let known = client.pipes.entry(entry.pos).or_insert_with(Known::new);
         known.filled = entry.filled;
         known.display = entry.display;
@@ -122,6 +130,15 @@ pub fn received_limit(pos: Pos, shift: u8) {
 
 pub fn filled_of(pos: Pos) -> u8 {
     lock().pipes.get(&pos).map_or(0, |known| known.filled)
+}
+
+pub fn displays(start: Pos, end: Pos) -> String {
+    let client = lock();
+    let values: Vec<_> = client.pipes.iter()
+        .filter(|(pos, _)| (0..3).all(|axis| (start[axis]..=end[axis]).contains(&pos[axis])))
+        .map(|(pos, known)| format!("{},{},{}={}", pos[0], pos[1], pos[2], known.display.iter().max().unwrap()))
+        .collect();
+    values.join(" ")
 }
 
 pub fn loss_enabled() -> bool {

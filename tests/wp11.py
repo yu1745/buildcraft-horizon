@@ -276,11 +276,11 @@ class Game:
         self.bc("perf", ticks)
         if frames is not None:
             frames.append(self.bench())
-        self.wait(ticks + 10 if frames is None else ticks - 80)
+        self.wait(ticks + 10 if frames is None else ticks - 100)
         report = None
         for _ in range(40):
             lines = self.raw("command", "bc perf", timeout=120).get("chat") or []
-            if lines:
+            if lines and "running=false" in lines[-1]:
                 report = lines[-1]
                 break
             self.wait(5)
@@ -1043,12 +1043,11 @@ def part_render(game, checks):
             load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 14)
             checks.that(f"render.load_{label}_sources", "count=18 " in load, load)
             game.wait(13)
+        line = game.bc("ppipe", "displays", 0, y + 2, 0, 24, y + 6, 0)
         game.shot(f"render-load-{label}.png")
-        values = {}
-        for kind, medium, base, pos in pipes:
-            line = game.bc("ppipe", "client", *pos)
-            match = re.search(r"display=(\[[^]]+\])", line)
-            values[kind] = max(json.loads(match[1])) if match else -1
+        observed = {tuple(map(int, coords.split(","))): int(value)
+                    for coords, value in re.findall(r"([\d,-]+)=(\d+)", line)}
+        values = {kind: observed.get(pos, -1) for kind, medium, base, pos in pipes}
         checks.that(f"render.load_{label}_display",
                     all(value > 0 if label else value == 0 for value in values.values()), values)
         game.wait(24)
@@ -1095,7 +1094,7 @@ def part_perf(game, checks):
     game.new_world("perf")
     game.raw("fill", -16, TOP - 1, -12, 40, TOP - 1, 60, "minecraft:stone", timeout=90)
     game.raw("fill", -16, TOP, -12, 40, TOP + 12, 60, "minecraft:air", timeout=90)
-    camera(game, (19.5, TOP + 24, 21.5), (19.5, TOP, 13.5))
+    camera(game, (10.0, TOP + 19, 17.5), (10.0, TOP, 13.5))
     ticks = 200
 
     def hook_ms(profile):
@@ -1110,28 +1109,30 @@ def part_perf(game, checks):
         runs, clocks = [], []
         for index in range(count):
             if with_clock:
-                for block in ("minecraft:stone", CONVERTER):
-                    game.raw("fill", 0, TOP - 1, 4, 38, TOP - 1, 22, block)
-                game.wait(6)
-                load = game.bc("ppipe", "load", 0, TOP, 4, 38, TOP, 22, "west", 100, 245)
-                checks.that(f"perf.window_{index}_200_sources", "count=200 " in load, load)
-                game.wait(14)
+                for row in range(4, 24, 2):
+                    set_converter(game, (20, TOP, row), 0)
+                load = game.bc("ppipe", "load", 0, TOP, 4, 0, TOP, 22, "west", 100, 249)
+                checks.that(f"perf.window_{index}_10_sources", "count=10 " in load, load)
+                game.wait(32)
                 if index == 0:
                     game.shot("perf-200-power-pipes.png")
+                state = game.bc("ppipe", "region", 0, TOP, 4, 19, TOP, 22)
+                checks.that(f"perf.window_{index}_200_loaded", "count=200 micro=760000000 " in state, state)
             runs.append(game.profile(ticks, frames if with_clock else None))
             if with_clock:
                 clocks.append(game.stats()["clock"])
-                state = game.bc("ppipe", "region", 0, TOP, 4, 38, TOP, 22)
-                sink = converter(game, (38, TOP - 1, 22))
-                checks.that(f"perf.window_{index}_full_rate", 8000 <= sink["fe"] < 10000
-                            and "count=200 micro=0 " in state, {"sample": sink, "region": state})
-                game.wait(30)
+                state = game.bc("ppipe", "region", 0, TOP, 4, 19, TOP, 22)
+                sinks = [converter(game, (20, TOP, row))["fe"] for row in range(4, 24, 2)]
+                checks.that(f"perf.window_{index}_full_rate", all(8000 <= value < 10000 for value in sinks)
+                            and "count=200 micro=760000000 " in state, {"sinks": sinks, "region": state})
+                game.wait(35)
         values = [hook_ms(run) for run in runs]
         ordered = sorted(values)
         return {"runs": [{"report": run["report"], "ms_per_tick": value} for run, value in zip(runs, values)],
                 "values": values, "median_ms": ordered[len(ordered) // 2], "clocks": clocks}
 
-    # 200 isolated idle pipes: the sleeping case the 0.1 ms threshold is about.
+    baseline = windows()
+    game.say(f"空场每 tick 毫秒 {baseline['values']}")
     isolated = [(x, TOP, z) for z in range(4, 24, 2) for x in range(0, 40, 2)]
     for pos in isolated[:200]:
         game.setblock(pos, pipe("gold_power"))
@@ -1139,12 +1140,15 @@ def part_perf(game, checks):
     stats = game.bc("ppipe", "stats")
     idle = windows()
     idle_ms = idle["median_ms"]
-    checks.that("perf.idle_200_under_0_1ms", idle_ms <= 0.1, {"stats": stats, "median_ms": idle_ms, "values": idle["values"]})
+    checks.that("perf.idle_200_under_0_1ms", idle_ms <= 0.1 and "pipes=200 awake=0 " in stats,
+                {"stats": stats, "median_ms": idle_ms, "values": idle["values"], "baseline": baseline["values"]})
     for pos in isolated[:200]:
         game.setblock(pos, "minecraft:air")
 
-    for pos in isolated:
-        game.setblock(pos, pipe("cobblestone_power"))
+    for row in range(4, 24, 2):
+        game.raw("fill", 0, TOP, row, 19, TOP, row, pipe("cobblestone_power"))
+        game.setblock((20, TOP, row), CONVERTER)
+    game.wait(30)
     flowing = windows(with_clock=True)
     flowing_ms = flowing["median_ms"]
     rows_stats = game.bc("ppipe", "stats")

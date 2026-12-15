@@ -744,6 +744,11 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
         "ppipe" => match event.command.literals.get(2).map(String::as_str) {
+            Some("displays") => (|| -> Answer {
+                let start = block_pos(argument("pos"))?;
+                let end = block_pos(argument("end"))?;
+                Ok(transport::power::client::displays(start, end))
+            })(),
             Some("load") => (|| -> Answer {
                 let start = block_pos(argument("pos"))?;
                 let end = block_pos(argument("end"))?;
@@ -1069,6 +1074,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe stats",
         "bc ppipe <pos:block_pos>",
         "bc ppipe region <pos:block_pos> <end:block_pos>",
+        "bc ppipe displays <pos:block_pos> <end:block_pos>",
         "bc ppipe load <pos:block_pos> <end:block_pos> <side:word> <percent:integer> <ticks:integer>",
         "bc ppipe meter <pos:block_pos>",
         "bc ppipe seed <pos:block_pos> <side:word> <amount:integer>",

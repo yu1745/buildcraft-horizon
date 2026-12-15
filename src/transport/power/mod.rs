@@ -201,7 +201,7 @@ impl Entry {
 
 #[derive(Default)]
 struct Level {
-    pipes: BTreeMap<Pos, Entry>,
+    pipes: BTreeMap<Pos, Box<Entry>>,
     awake: BTreeSet<Pos>,
     reload: BTreeMap<Pos, Vec<PowerPipe>>,
     last_hash: BTreeMap<Pos, u64>,
@@ -302,7 +302,7 @@ fn save_sections(host: &mut dyn ServerHost, pos: Pos, pipe: &PowerPipe) {
     let _ = SECTIONS.set(host, holder(pos), stored_of(pipe));
 }
 
-fn make_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, params: &'static Params) -> Entry {
+fn make_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, params: &'static Params) -> Box<Entry> {
     let mut pipe = match params.medium {
         sim::Medium::Mj => PowerPipe::Mj(sim::MjPipe::new(params)),
         sim::Medium::Fe => PowerPipe::Fe(sim::FePipe::new(params)),
@@ -313,7 +313,7 @@ fn make_pipe(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, params: &'sta
     }
     load_sections(host, pos, &mut pipe);
     let connected = level.block_state(&*host, pos).map_or(0, |state| mask_of_state(&*host, state));
-    Entry::new(pipe, connected)
+    Box::new(Entry::new(pipe, connected))
 }
 
 fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> Option<()> {
@@ -550,7 +550,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
                 let mut entry = Entry::new(pipe, 0);
                 entry.pipe.set_loss_enabled(LOSS_ENABLED.load(Ordering::Relaxed));
                 table.last_hash.insert(pos, save_hash(&entry.pipe));
-                table.pipes.insert(pos, entry);
+                table.pipes.insert(pos, Box::new(entry));
                 table.awake.insert(pos);
             }
         }
@@ -719,19 +719,20 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             server.level(name).last_hash.remove(&pos);
         }
         let positions: Vec<Pos> = server.level(name).awake.iter().copied().collect();
-        if positions.is_empty() {
-            // Still run the periodic save check below.
-        }
         // Phase A: step every awake pipe (sorted by position, from the BTreeSet) and settle any
         // handler write. A rolled-back transaction is noticed here before anything reads it.
         for pos in &positions {
-            let Some(mut entry) = server.level(name).pipes.remove(pos) else { continue };
-            reload_pending(host, server.level(name), *pos, &mut entry, true);
+            let table = server.level(name);
+            if table.reload.contains_key(pos) {
+                let Some(mut entry) = table.pipes.remove(pos) else { continue };
+                reload_pending(host, table, *pos, &mut entry, true);
+                table.pipes.insert(*pos, entry);
+            }
+            let Some(entry) = table.pipes.get_mut(pos) else { continue };
             if !entry.neighbours_valid {
-                refresh_neighbours(host, level, *pos, &mut entry);
+                refresh_neighbours(host, level, *pos, entry);
             }
             entry.pipe.step(now);
-            server.level(name).pipes.insert(*pos, entry);
         }
         // Phase B: distribute, display, poll, propagate, sync — one pipe at a time in order.
         for pos in &positions {
@@ -758,7 +759,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                             match neighbours[face] {
                                 Neighbour::Pipe(_) => {
                                     let at = items_sim::offset(*pos, face as u8);
-                                    let Some(mut target) = server.level(name).pipes.remove(&at) else { return 0 };
+                                    let Some(target) = server.level(name).pipes.get_mut(&at) else { return 0 };
                                     let delivered = match &mut target.pipe {
                                         PowerPipe::Mj(other) => {
                                             let leftover = other.receive_power_internal(face ^ 1, offered);
@@ -766,7 +767,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                                         }
                                         PowerPipe::Fe(_) => 0,
                                     };
-                                    server.level(name).pipes.insert(at, target);
                                     delivered
                                 }
                                 Neighbour::Mj | Neighbour::Fe => {
@@ -808,7 +808,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                             match neighbours[face] {
                                 Neighbour::Pipe(_) => {
                                     let at = items_sim::offset(*pos, face as u8);
-                                    let Some(mut target) = server.level(name).pipes.remove(&at) else { return (0, false) };
+                                    let Some(target) = server.level(name).pipes.get_mut(&at) else { return (0, false) };
                                     let result = match &mut target.pipe {
                                         PowerPipe::Fe(other) => {
                                             if offered <= 0 {
@@ -821,7 +821,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                                         }
                                         PowerPipe::Mj(_) => (0, false),
                                     };
-                                    server.level(name).pipes.insert(at, target);
                                     result
                                 }
                                 Neighbour::Fe | Neighbour::Mj => {
@@ -862,9 +861,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             flush(server.level(name), *pos, &mut entry);
             let wants = !entry.pipe.is_idle() || entry.connected != 0 || entry.sinks != 0;
             server.level(name).pipes.insert(*pos, entry);
-            if wants {
-                server.level(name).awake.insert(*pos);
-            } else {
+            if !wants {
                 server.level(name).awake.remove(pos);
             }
         }
@@ -1039,11 +1036,10 @@ fn propagate_power_requests(
                 match neighbours[face] {
                     Neighbour::Pipe(_) => {
                         let at = items_sim::offset(pos, face as u8);
-                        let Some(mut target) = server.level(name).pipes.remove(&at) else { continue };
+                        let Some(target) = server.level(name).pipes.get_mut(&at) else { continue };
                         if let PowerPipe::Mj(other) = &mut target.pipe {
                             other.request_power(now, face ^ 1, query);
                         }
-                        server.level(name).pipes.insert(at, target);
                     }
                     Neighbour::Mj if pipe.is_receiver && !pipe.disabled => {
                         let Some(handler) = level.capability(host, &MJ, at_of(pos, face), Some(crate::fluid::util::direction(face ^ 1))) else { continue };
@@ -1096,11 +1092,10 @@ fn propagate_power_requests(
                 match neighbours[face] {
                     Neighbour::Pipe(_) => {
                         let at = items_sim::offset(pos, face as u8);
-                        let Some(mut target) = server.level(name).pipes.remove(&at) else { continue };
+                        let Some(target) = server.level(name).pipes.get_mut(&at) else { continue };
                         if let PowerPipe::Fe(other) = &mut target.pipe {
                             other.request_power(now, face ^ 1, query);
                         }
-                        server.level(name).pipes.insert(at, target);
                     }
                     Neighbour::Fe if pipe.is_receiver && !pipe.disabled => {
                         let Some(handler) = level.capability(host, &ENERGY, at_of(pos, face), Some(crate::fluid::util::direction(face ^ 1))) else { continue };

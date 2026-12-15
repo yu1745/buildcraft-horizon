@@ -424,11 +424,13 @@ impl Hooks for BuildCraft {
     fn standalone_models(&self, _: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         transport::plug::render::standalone_models(&mut event.forms);
         transport::body::standalone_models(&mut event.forms);
+        transport::power::render::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
         transport::body::baked(host);
+        transport::power::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
@@ -439,6 +441,7 @@ impl Hooks for BuildCraft {
     }
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
+        transport::power::render::draw_straight(event);
         transport::plug::render::outline(host, event);
     }
 
