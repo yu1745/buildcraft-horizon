@@ -365,6 +365,7 @@ def lists(g,c):
     ui=open_block(g,c,top)
     click(g,find(g,LIST))
     click(g,ui['slot-300'])
+    g.raw('scroll-at',8,8,0)
     g.shot('display-linked.png')
     c.that('显示器保存实体列表',count(g,top,LIST)==1,g.raw('container',*top))
     g.raw('close')
