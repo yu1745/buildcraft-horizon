@@ -129,6 +129,9 @@ impl World for Scene<'_> {
         }
         let state = self.l.block_state(self.h, p)?;
         let key = state.block();
+        if self.board == "stripes" {
+            return (self.h.block_key("minecraft:air") == Some(key)).then_some(14);
+        }
         if self.h.block_key("minecraft:air") == Some(key) {
             return None;
         }
@@ -213,6 +216,7 @@ impl World for Scene<'_> {
 }
 fn tool(board: &str, item: &str) -> bool {
     match board {
+        "stripes" => true,
         "beekeeper" => matches!(item, "minecraft:shears" | "minecraft:glass_bottle"),
         "knight" | "butcher" => item.ends_with("_sword"),
         "shepherd" | "leave_cutter" => item == "minecraft:shears",
@@ -258,6 +262,7 @@ fn equip(
         }
         for (r, amount) in page.entries() {
             if *amount > 0
+                && (board != "stripes" || h.item_block(r.as_stack().item()).is_some())
                 && tool(board, &r.as_stack().item().id(&*h))
                 && (filters.is_empty()
                     || filters.iter().any(|f| {
@@ -330,6 +335,21 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 nav: None,
             };
             if scene.candidate(p).is_none() {
+                return;
+            }
+            if board == "stripes" {
+                if let Some(held) = held
+                    && let Some(at) = e.position(&*h)
+                {
+                    let from = [
+                        at[0].floor() as i32,
+                        (at[1] + 0.25).floor() as i32,
+                        at[2].floor() as i32,
+                    ];
+                    if crate::transport::stripes::robot_place(h, l, dim, from, p, held) {
+                        super::entity::with_state_in(h, dim, e, |s| s.item_in_use = None);
+                    }
+                }
                 return;
             }
             if board == "pump" {
@@ -515,6 +535,7 @@ pub fn tick(
     if !matches!(
         board,
         "lumberjack"
+            | "stripes"
             | "shepherd"
             | "butcher"
             | "knight"
@@ -786,7 +807,7 @@ pub fn tick(
                 16
             } else if board == "shepherd" {
                 12
-            } else if board == "picker" {
+            } else if matches!(board, "picker" | "stripes") {
                 15
             } else if matches!(board, "harvester" | "planter") {
                 1

@@ -70,6 +70,7 @@ def agriculture(g,c):
             (-10,'farmer','iron_hoe','dirt','farmland',None),
             (0,'planter','wheat_seeds','farmland[moisture=7]','wheat',None),
             (10,'harvester',None,'wheat[age=7]','air','wheat'),
+            (-20,'stripes','cobblestone','air','cobblestone',None),
             (20,'miner','iron_pickaxe','diamond_ore','air','diamond')]:
         home=(x,200,4)
         chest=(x-1,200,4)
