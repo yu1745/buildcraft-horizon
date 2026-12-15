@@ -449,7 +449,11 @@ def faces(g,c):
              ("east",3.5,1,0.5),("south",0.5,1,3.5),("west",-2.5,1,0.5),("up",0.5,3,2.5)]):
         if y:
             g.raw("setblock",int(x//1),TOP+y-1,int(z//1),"minecraft:stone")
-        g.stand(x,TOP+y,z)
+        # 控制端 tp 从管下斜向上移动时会被上方碰撞箱挡回。用服务端瞬移并核对落点。
+        g.command(f"tp @s {x} {TOP+y} {z}")
+        g.wait(4)
+        actual=g.player()["position"]
+        c.that("站位 "+side,all(abs(a-b)<0.05 for a,b in zip(actual,[x,TOP+y,z])),actual)
         g.look_at(face_point(pos,side))
         g.click()
         g.wait(4)
@@ -574,9 +578,9 @@ def main():
         for part in args.only.split(","):
             try:
                 PARTS[part](g,c)
-            except Exception as exc:
+            except (Exception,SystemExit) as exc:
                 import traceback
-                c.that(part+" 脚本执行",False,traceback.format_exc())
+                c.that(part+" 脚本执行",False,{"错误":str(exc),"栈":traceback.format_exc()})
                 if "stopped its group" in log.read_text(errors="replace"):
                     raise
                 g.shot(part+"-error.png")
