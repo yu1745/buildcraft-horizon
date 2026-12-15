@@ -98,7 +98,7 @@ struct LaserRuntime {
     level_has_updated: bool,
     move_tracker: SafeTimeTracker,
     sync_tracker: SafeTimeTracker,
-    last_sent_active: bool,
+    last_sent_band: Option<usize>,
     last_saved_battery: i64,
     last_saved_target: Option<Pos>,
     average_save_timer: u8,
@@ -121,7 +121,7 @@ impl LaserRuntime {
             level_has_updated: true,
             move_tracker: SafeTimeTracker::with_random(laser::TARGET_MOVE_DELAY, laser::TARGET_MOVE_RANDOM),
             sync_tracker: SafeTimeTracker::new(laser::SERVER_RENDER_SYNC_INTERVAL),
-            last_sent_active: false,
+            last_sent_band: None,
             last_saved_battery: -1,
             last_saved_target: None,
             average_save_timer: 0,
@@ -836,11 +836,10 @@ fn table_energy_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Opti
     Some((runtime.base.power, runtime.base.capacity()))
 }
 
-fn target_accepts(host: &mut dyn ServerHost, level: LevelRef, target: Pos, side: usize) -> bool {
-    let Some(port) = level.capability(host, &energy::MJ, target, Some(Direction::ALL[side])) else {
-        return false;
-    };
-    port.capacity(host) > port.amount(host)
+fn target_accepts(name: &str, target: Pos) -> bool {
+    TABLES.lock().unwrap().get(name)
+        .and_then(|entry| entry.tables.get(&target))
+        .is_some_and(|table| table.base.requested() > 0)
 }
 
 fn path_clear(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, target: Pos) -> bool {
@@ -864,42 +863,22 @@ fn target_available(
     level: LevelRef,
     pos: Pos,
     target: Pos,
-    side: usize,
+    name: &str,
     check_path: bool,
 ) -> bool {
     (!check_path || path_clear(host, level, pos, target))
-        && target_accepts(host, level, target, side)
+        && target_accepts(name, target)
 }
 
-fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, facing: usize) -> Vec<Pos> {
-    let air = host.block_key("minecraft:air");
-    let table = host.block_key(TABLE_BLOCK);
-    let mut all_visible = BTreeSet::new();
-    all_visible.insert(pos);
-    let mut targets = Vec::new();
-    for candidate in laser::square_cone(pos, facing, laser::TARGET_RANGE) {
-        let required = laser::path_on(candidate, pos);
-        let unknown: Vec<Pos> = required.into_iter().filter(|cell| !all_visible.contains(cell)).collect();
-        let mut visible = true;
-        for cell in unknown {
-            if !level.is_loaded(&*host, cell) {
-                visible = false;
-                break;
-            }
-            if level.block_state(&*host, cell).is_some_and(|state| Some(state.block()) == air) {
-                all_visible.insert(cell);
-            } else {
-                visible = false;
-                break;
-            }
-        }
-        if !visible || !level.is_loaded(&*host, candidate) {
-            continue;
-        }
-        if level.block_state(&*host, candidate).is_some_and(|state| Some(state.block()) == table) {
-            targets.push(candidate);
-        }
-    }
+fn visible_cone(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, facing: usize) -> Vec<Pos> {
+    let mut targets = {
+        let all = TABLES.lock().unwrap();
+        let Some(entry) = all.get(name) else { return Vec::new() };
+        laser::square_cone(pos, facing, laser::TARGET_RANGE).into_iter()
+            .filter(|candidate| entry.tables.contains_key(candidate))
+            .collect::<Vec<_>>()
+    };
+    targets.retain(|target| path_clear(host, level, pos, *target));
     targets
 }
 
@@ -989,7 +968,7 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
         runtime.level_has_updated = false;
         runtime.last_scan_time = now;
         runtime.last_scan_side = side;
-        runtime.targets = visible_cone(host, level, pos, facing);
+        runtime.targets = visible_cone(host, level, name, pos, facing);
         if let Some(target) = runtime.target
             && !runtime.targets.contains(&target)
         {
@@ -998,7 +977,7 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     }
 
     if let Some(target) = runtime.target
-        && !target_available(host, level, pos, target, side, runtime.level_has_updated)
+        && !target_available(host, level, pos, target, name, runtime.level_has_updated)
     {
         runtime.target = None;
     }
@@ -1009,8 +988,8 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
             runtime.target = None;
         } else {
             let mut needy = Vec::new();
-            for target in runtime.targets.clone() {
-                if target_available(host, level, pos, target, side, runtime.level_has_updated) {
+            for &target in &runtime.targets {
+                if target_available(host, level, pos, target, name, runtime.level_has_updated) {
                     needy.push(target);
                 }
             }
@@ -1043,14 +1022,15 @@ fn tick_one_laser(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: P
     }
 
     runtime.render_power = laser::render_power(transferred, runtime.average.get_average_long());
-    let beam_active = runtime.target.is_some() && runtime.render_power > 0;
+    let band = laser::power_index(runtime.render_power, laser::MAX_OUTPUT_PER_TICK);
     let target_changed = runtime.target != previous_target;
-    let beam_changed = beam_active != runtime.last_sent_active;
+    let beam_changed = band.is_some() != runtime.last_sent_band.is_some();
     let sync_random = fallback_random.rotate_left(13);
-    let periodic = beam_active && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
-    save_laser(host, level, pos, runtime, target_changed || beam_changed);
-    if target_changed || beam_changed || periodic {
-        runtime.last_sent_active = beam_active;
+    let band_changed = band != runtime.last_sent_band && runtime.sync_tracker.mark_time_if_delay(now, sync_random);
+    let sync = target_changed || beam_changed || band_changed;
+    save_laser(host, level, pos, runtime, sync);
+    if sync {
+        runtime.last_sent_band = band;
         host.block_entity_sync(pos);
     }
     true
@@ -1794,6 +1774,9 @@ impl BlockEntityPart for TableEntity {
         let Some(nbt) = event.entity.data(&*host) else { return };
         let mut runtime = TableRuntime::from_nbt(host, &nbt, &recipes[..], vec![None; INPUT_SLOTS]);
         runtime.inventory_dirty = true;
+        if let Some(lasers) = LASERS.lock().unwrap().get_mut(&name) {
+            lasers.changed(pos);
+        }
         let mut all = TABLES.lock().unwrap();
         let level_tables = all.entry(name).or_default();
         level_tables.tables.insert(pos, runtime);
