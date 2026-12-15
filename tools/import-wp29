@@ -192,6 +192,40 @@ def title(e, tr, body):
     return e["name"].replace("_", " ").title()
 
 
+def statement_icon(e):
+    key = e.get("statement", "")
+    if not key or e["id"].startswith("buildcraftcore:"):
+        return key
+    name = key.split(":")[-1]
+    module = e["id"].split(":")[0]
+    path = {
+        "pulsar.constant": "action_pulsar_on",
+        "pulsar.single": "action_pulsar_single",
+        "pipe_contains_items": "trigger_pipecontents_containsitems",
+        "pipe_contains_fluids": "trigger_pipecontents_containsfluids",
+        "powerRequested": "trigger_pipecontents_requestsenergy",
+        "pipe.wire.output.black": "trigger_pipesignal_black_active",
+        "pipe.wire.input.black.active": "trigger_pipesignal_black_active",
+        "pipe.wire.input.black.inactive": "trigger_pipesignal_black_inactive",
+        "extraction.preset.red": "extraction_preset_red",
+        "robot.work_filter": "action_robot_filter",
+        "robot.work_filter_tool": "action_robot_filter_tool",
+        "station.forbid_robot": "action_station_robot_forbidden",
+        "station.force_robot": "action_station_robot_mandatory",
+        "station.provide_machine_request": "action_station_machine_request",
+    }.get(name, e["type"] + "_" + name.replace(".", "_"))
+    if name.startswith("pipe.dir."):
+        module = "buildcraftcore"
+        path = "trigger_dir_" + name.split(".")[-1]
+    source = src / f"assets/{module}/textures/triggers/{path}.png"
+    if name == "pipe.color.black":
+        source = src / "assets/buildcraftcore/textures/items/paintbrush/black.png"
+    if name == "pipe_empty":
+        return ""
+    copy(source, lib / f"textures/gui/guide/{path}.png")
+    return "buildcraftlib:gui/guide/" + path
+
+
 def content(e, pack, tr):
     key = e["page"]
     template = layouts[key]["template"]
@@ -254,7 +288,7 @@ for lang in ["en_us", "zh_cn"]:
                 e["subtype"],
                 int(e["listed"] and e["book"] == "buildcraftcore:main"),
                 e.get("stack", ""),
-                e.get("statement", ""),
+                statement_icon(e),
                 e.get("stack_nbt", ""),
                 re.sub("§.", "", title(e, tr, body)),
                 body.rstrip(" "),

@@ -2,7 +2,7 @@ use super::book::Recipe;
 use super::*;
 use mod_api::client::hud_layout::PoseOp;
 use std::fmt::Write;
-const INK: u32 = 0xff30251d;
+const INK: u32 = 0xff2f251d;
 const LINK: u32 = 0xff315e86;
 const ICONS: &str = "buildcraftlib:gui/guide/icons";
 
@@ -73,6 +73,9 @@ impl Canvas<'_> {
         );
     }
     fn bar(&mut self, x: i32, y: i32, w: i32, c: u32, tab: bool) {
+        // 原版同时用着色器和顶点色调制纹理。
+        let square = |v: u32| ((v & 255).pow(2) + 127) / 255;
+        let c = 0xff000000 | square(c >> 16) << 16 | square(c >> 8) << 8 | square(c);
         let right = if tab { 0 } else { 8 };
         for (u, s, x, w) in [
             (0, 8, x, 8),
@@ -257,7 +260,10 @@ impl Canvas<'_> {
                 }
                 if let Some(e) = b.entry(id) {
                     let rect = self.area(base + 14, y - 5, 16, 16);
-                    if let Some(st) = crate::statement::core::find_statement(e.statement) {
+                    if e.statement.starts_with("buildcraftlib:gui/guide/") {
+                        self.d
+                            .sprite(e.statement, [0., 0., 16., 16.], rect.array(), None);
+                    } else if let Some(st) = crate::statement::core::find_statement(e.statement) {
                         self.d
                             .sprite(st.icon(), [0., 0., 16., 16.], rect.array(), None);
                     } else {

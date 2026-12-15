@@ -290,8 +290,12 @@ impl Book {
                         "action" | "pipe" => COLORS[0],
                         "block" | "trigger" => COLORS[1],
                         "item" => COLORS[2],
-                        "config" => 0xff957f82,
-                        _ => 0xff7c999a,
+                        _ => {
+                            let hash = chapter
+                                .encode_utf16()
+                                .fold(0u32, |h, v| h.wrapping_mul(31).wrapping_add(v as u32));
+                            0xff707070 + (hash & 0x3f3f3f)
+                        }
                     }
                 };
                 layout
