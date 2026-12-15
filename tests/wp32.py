@@ -316,6 +316,15 @@ def coal(g, pos, n=4):
     g.wait(3)
 
 
+class SurvivalGame(base.Game):
+    def stand(self, x, y, z):
+        # 客户端瞬移穿过刚放的管道会被服务端以 moved wrongly 回滚。
+        self.command(f'tp @s {x} {y} {z}')
+        self.wait(3)
+        actual = self.player()['position']
+        assert math.dist(actual, [x, y, z]) < .6, actual
+
+
 def chain(g):
     import wp22
     base.EVIDENCE = E / 'chain'
@@ -360,6 +369,8 @@ def chain(g):
         g.wait(3)
         point(g, pos, [x + .5 for x in pos])
         g.click()
+    area = wp22.area_of(g.bc('marker', 6, Y, 0))
+    check('三标记连接', area and area[:2] == ([0, Y, 0], [6, Y, 4]) and len(area[2]) == 3, area)
     g.command(f'fill 1 {Y-3} 1 5 {Y-1} 3 minecraft:bedrock')
     g.set(1, Y-1, 2, 'minecraft:diamond_ore')
     place(g, wp22.AT, Q, 'facing=north', -1)
@@ -601,7 +612,7 @@ def main():
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
         with (target / 'commands.log').open('w') as log:
-            g = base.Game(args.task, log)
+            g = (SurvivalGame if action == chain else base.Game)(args.task, log)
             try:
                 g.start()
                 if action == perf and args.scenes:
