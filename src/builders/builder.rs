@@ -2517,6 +2517,7 @@ fn finish_snapshot(
             .unwrap_or(0);
         award_path_builder(host, owner);
     }
+    let _ = host.set_block_property(runtime.pos, "snapshot_type", "none");
     put_text(nbt, SNAPSHOT_TYPE, "none");
     put_flag(nbt, DONE, true);
 }
@@ -2842,7 +2843,7 @@ fn tick_builder(
     };
     (changed, menu)
     };
-    if let Ok(mut map) = RUNTIMES.lock() {
+    if !rt_owned.done && let Ok(mut map) = RUNTIMES.lock() {
         map.insert(key, rt_owned);
         RUNTIMES_ANY.store(true, Ordering::Relaxed);
     }
