@@ -325,14 +325,23 @@ def persist(g,c):
     g.stand(11,64,7)
     for item in ('buildcraftcore:wrench','minecraft:water_bucket'):
         g.give(item)
-        c.aimed('存盘前瞄准闸门南面 '+item,gate)
-        g.raw('mouse','right','click')
-        g.wait(4)
+        # interact 在发送真实鼠标按下/释放前再次对指定面做射线检查。
+        hit=g.aim(gate)
+        c.that('存盘前瞄准闸门南面 '+item,hit.get('pos')==list(gate) and hit.get('face')=='south',hit)
+        g.raw('interact',*gate,'south')
+        v=miner(g,gate)
+        c.that(item+' 操作后南面已关闭',v['open']==53 and v['operations']==0,v)
+        if item=='minecraft:water_bucket':
+            tank=api.contents(g,gate)[0]['tank']
+            outside=g.block((11,65,5))
+            c.that('水桶仅向闸门注入一桶水',tank==(WATER,1000,2000) and outside==AIR,(tank,outside))
     def auxiliary(label):
         d=miner(g,w)
         c.that(label+'井保留目标和余功',d['received']==d['progress']==31_111_111 and d['target']==(8,64,4) and d['len']==5 and d['operations']==0 and g.block((8,65,4))==TUBE,d)
         v=miner(g,gate)
-        c.that(label+'闸门保留闭面和罐量',v['open']==53 and v['operations']==0 and api.contents(g,gate)[0]['tank']==(WATER,1000,2000),v)
+        tank=api.contents(g,gate)[0]['tank']
+        c.that(label+'闸门保留闭面',v['open']==53 and v['operations']==0,v)
+        c.that(label+'闸门保留罐量',tank==(WATER,1000,2000),tank)
     auxiliary('离开前')
     g.bc('mj','txn',*p,'up',17_000_000)
     c.that('回滚不留下能量和计数',miner(g,p)['received']==0 and miner(g,p)['energy']==0)
