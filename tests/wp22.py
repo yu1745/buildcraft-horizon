@@ -407,6 +407,7 @@ def window(g, name):
 def perf(g, c):
     world(g, "perf")
     g.raw("options-set", "inactivityFpsLimit", "minimized")
+    g.raw("options-set", "maxFps", "260")
     g.command("gamerule minecraft:advance_weather false")
     g.command("weather clear")
     g.command(f"fill 0 {Y-1} 0 63 {Y-1} 66 minecraft:stone")
