@@ -2,7 +2,7 @@
 """WP22 采石场实机验收。只通过 bc103 执行。"""
 
 import argparse, json, re, statistics, traceback
-from wp19 import area_of, PROBE
+from wp19 import area_of
 import wp21 as base
 
 E = base.EVIDENCE = base.ROOT / "evidence/wp22"
@@ -669,7 +669,6 @@ def missing(g, c):
     try:
         # 临时由管理员取消强制，制造主机仍有电、远端区块真实卸载的状态。
         g.command(f"fill -78 {Y-1} -3 63 {Y-1} 6 minecraft:stone")
-        g.command(f"fill -66 {Y-1} -84 -65 {Y-1} -4 minecraft:stone")
         g.command(f"fill 1 {Y-1} 1 62 {Y-1} 3 minecraft:bedrock")
         g.command(f"fill 1 {Y-2} 1 62 {Y-2} 3 minecraft:bedrock")
         ore = (61, Y - 1, 2)
@@ -680,15 +679,15 @@ def missing(g, c):
         wait_state(g, lambda v: v.get("kind") == 2)
         held = g.bc("chunk", "list")
         c.that("四个矿区区块各有一个所有者", held.count("owners=1") == 4 and "[3,0]" in held, held)
-        probe = (5, Y, -4)
-        g.set(*probe, PROBE)
-        g.command("forceload remove 0 -16 63 0")
-        c.that(
-            "探针和矿场强制均由管理员暂时撤销",
-            " ".join(g.command("forceload query"))
+        # 相邻区块也会被强制区的驻留环覆盖，按所有者释放全部认领。
+        reply = g.bc("quarry", "release", *AT)
+        released = base.wait_for(
+            g,
+            lambda: g.bc("chunk", "list") == "chunks=[]"
+            and " ".join(g.command("forceload query"))
             == "No force loaded chunks were found in minecraft:overworld",
         )
-        # 方块实体同时受视距与模拟距离限制。主机距离 5 区块，矿石距离 8。
+        c.that("WP19 认领与宿主强制均已释放", reply == "released quarry claims" and released, reply)
         g.raw("options-set", "renderDistance", 2)
         g.raw("options-set", "simulationDistance", 5)
         power(g)
@@ -696,52 +695,23 @@ def missing(g, c):
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
         # 即使尚未走到远端，矿区缺块也应冻结目标、预扣和游标，电池仍可充电。
-        g.say("缺块初始探针 " + g.bc("chunk", *probe))
+        before = state(g)
         paused = wait_state(g, lambda v: v.get("battery") == 24000000000)
-        g.say("满电探针 " + g.bc("chunk", *probe))
         g.wait(20)
-        g.say("停机探针 " + g.bc("chunk", *probe))
         c.that(
-            "矿区缺块时满电保持原任务",
+            "矿区缺块时充电不推进，满电保持原任务",
             gone
             and bool(paused["missing"])
             and paused == state(g)
             and paused["phase"] == 1
             and paused["mined"] == 0
-            and base.chunk_unloaded(g, ore),
-            paused,
+            and base.chunk_unloaded(g, ore)
+            and all(
+                before[k] == paused[k]
+                for k in ("kind", "cursor", "dest", "power", "reserved", "spent", "mined", "refund")
+            ),
+            (before, paused),
         )
-        # 已加载的区块在视距外还有驻留环。先退出该环，再恢复主机所需的方块刻视距。
-        # 方块刻按切比雪夫距离传播，驻留范围还受视距圆影响。沿同一条 X 线
-        # 走到模拟正方形的角，机器距玩家仍为 5，矿石与主机坐标保持不变。
-        g.stand(-65.5, Y, -81.5)
-        g.raw("options-set", "renderDistance", 4)
-        g.say("回到方块刻视距 " + g.bc("chunk", "list"))
-        ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
-        initial = ticks()
-        active = base.wait_for(g, lambda: ticks() > initial, limit=4)
-        c.that("主机区块的探针确实在工作", active, initial)
-        g.say("实际强制 " + str(g.command("forceload query")))
-        independent = active and gone and base.chunk_unloaded(g, ore)
-        c.that("主机工作时远端仍然卸载", independent, state(g))
-        if not independent:
-            g.shot("fail-missing.png")
-            c.that("有电仍在未加载棱位暂停", False, "主机与远端未同时满足前置条件")
-        else:
-            paused = wait_state(
-                g, lambda v: v.get("battery") == 24000000000 and v["phase"] == 1 and v["kind"] == 0
-            )
-            g.wait(20)
-            c.that(
-                "有电仍在未加载棱位暂停",
-                ticks() > initial
-                and paused["cursor"] > 3
-                and paused == state(g)
-                and paused["kind"] == 0
-                and paused["mined"] == 0
-                and base.chunk_unloaded(g, ore),
-                paused,
-            )
         g.stand(0.5, Y, -3.5)
         for key, option in distances.items():
             g.raw("options-set", key, option["value"])

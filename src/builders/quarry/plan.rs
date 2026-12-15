@@ -481,3 +481,57 @@ fn distant_chunk_blocks_near_work() {
     }
     assert_eq!(site.first_missing(|_| true), None);
 }
+
+#[test]
+fn resume_once_after_distant_unload() {
+    let site = Site {
+        lo: [0, 146, 0],
+        hi: [63, 150, 4],
+        floor: -64,
+    };
+    let at = [0, 146, -1];
+    let mut ore = Some([2, 145, 3]);
+    let cursor = site.index(at, ore.unwrap()).unwrap();
+    let mut w = Work {
+        phase: MINE,
+        cursor,
+        drill: ore.unwrap(),
+        ..Default::default()
+    };
+    w.start(BREAK, ore.unwrap(), 128 * MJ);
+    let mut b = 17 * MJ;
+    assert!(!w.charge(&mut b, &mut MAX.clone(), 0));
+    let frozen = w.encode();
+    b = CAP;
+    let mut drops = 0;
+    for tick in 0..22 {
+        if site.first_missing(|p| tick >= 20 || p[0] < 48).is_none() {
+            if let Some(p) = w.next_loaded(site, at, &[], |_| true)
+                && w.kind == BREAK
+                && w.charge(&mut b, &mut MAX.clone(), 0)
+            {
+                assert_eq!(ore.take(), Some(p));
+                drops += 1;
+                w.cursor += 1;
+                w.finish(true);
+            }
+        }
+        if tick < 20 {
+            assert_eq!(w.encode(), frozen);
+            assert_eq!(
+                (b, w.reserved, ore, drops),
+                (CAP, 17 * MJ, Some([2, 145, 3]), 0)
+            );
+            w = Work::decode(&w.encode()).unwrap();
+        }
+    }
+    assert_eq!(
+        (ore, drops, w.cursor, w.spent, w.reserved, w.refund),
+        (None, 1, cursor + 1, 128 * MJ, 0, 0)
+    );
+    assert_eq!(b + w.spent, CAP + 17 * MJ);
+    assert_eq!(
+        w.next_loaded(site, at, &[], |_| true),
+        site.cell(at, cursor + 1)
+    );
+}

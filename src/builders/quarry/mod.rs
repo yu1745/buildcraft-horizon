@@ -716,3 +716,18 @@ pub fn report(h: &dyn ServerHost, at: P) -> String {
         collision::previous(&n).count()
     )
 }
+
+/// 仅用于实机制造强制加载失败。只释放本机的 WP19 认领，不触碰工作状态和世界方块。
+pub fn debug_release(h: &mut dyn ServerHost, at: P) -> Result<String, String> {
+    let dim = h.dimension().to_owned();
+    let level = h.level(&dim).ok_or("no level")?;
+    if !level.is_loaded(h, at)
+        || !level
+            .block_state(h, at)
+            .is_some_and(|b| KEYS.get().is_some_and(|keys| keys[0] == b.block()))
+    {
+        return Err("not a loaded quarry".into());
+    }
+    crate::chunkload::release(h, &dim, at);
+    Ok("released quarry claims".into())
+}
