@@ -179,7 +179,33 @@ def series(g,c,large=False):
     base.close_menu(g)
 
 
-PARTS={'probe':probe,'patterns':series,'large':lambda g,c:series(g,c,True)}
+def planner(g,c):
+    size=(5,3,4)
+    g.new_world('wp23-planner')
+    box(g,c,size)
+    item='buildcraftbuilders:filler_planner'
+    g.give(item)
+    g.look_at([8,Y,8])
+    g.click()
+    c.that('角落安装规划器',item in g.bc('volume'),g.bc('volume'))
+    g.give(base.CONNECTOR)
+    g.look_at([8,Y,8])
+    g.click()
+    compare(g,c,'filler_planner')
+    for _ in range(4):
+        click(g,28,48,139)
+    g.shot('planned.png')
+    base.close_menu(g)
+    g.empty_hand()
+    place(g,c)
+    c.that('填充器接收规划器框架',number(g,'Pattern')==4,read(g,''))
+    base.supply(g,AT,'minecraft:oak_planks',64)
+    engine(g)
+    done(g,c)
+    grid(g,c,size,mask(size,4))
+
+
+PARTS={'probe':probe,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')

@@ -163,6 +163,10 @@ impl Hooks for BuildCraft {
     }
 
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
+    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+        builders::filler::planner::connector(host, event)
+    }
+
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         // Package 01's brush, then package 05's buckets.
         match host {
@@ -319,6 +323,7 @@ impl Hooks for BuildCraft {
         silicon::server_stopped();
         robotics::server_stopped();
         builders::reset();
+        builders::filler::planner::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -348,6 +353,7 @@ impl Hooks for BuildCraft {
     /// A menu a mod opened closed: the pipe menus forget which window was theirs.
     fn menu_closed(&self, host: &mut dyn ServerHost, event: &mut MenuClosedEvent) {
         transport::menu::closed(host, event);
+        builders::filler::planner::close(event);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
@@ -382,6 +388,7 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -434,6 +441,7 @@ impl Hooks for BuildCraft {
     /// type) draws its panel through the global screen hooks.
     fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
         transport::menu::render_background(host, event.draw, event.screen);
+        builders::filler::planner::draw(host, event.draw, event.screen);
     }
 
     /// Help outlines and ghost slots' highlight, over the host's slot items.
@@ -451,6 +459,7 @@ impl Hooks for BuildCraft {
         fluid::client_tick_post(host);
         robotics::client_tick(host);
         builders::client_tick(host);
+        builders::filler::planner::tick(host);
     }
 
     /// The shared blueprint preview under an item tooltip (BCCE's `BlueprintTooltipOverlay`).

@@ -1,6 +1,7 @@
 //! 填充器。材料始终留在宿主的 27 个真实槽里。
 mod editor;
 mod pattern;
+pub mod planner;
 use super::builder;
 use crate::inventory::{
     handler::{Access, Part},
@@ -150,6 +151,20 @@ fn attach(host: &mut dyn ServerHost, level: LevelRef, at: Pos, n: &mut Compound)
                 continue;
             }
             let area = v.area();
+            if let Some((slot, p)) = v
+                .addons
+                .iter()
+                .find(|(_, a)| a.kind() == planner::ID)
+                .and_then(|(slot, a)| Pattern::decode(&a.save()).map(|p| (*slot, p)))
+            {
+                save(n, p);
+                n.insert("Planned".into(), Tag::Int(1));
+                v.locks.push(Lock {
+                    cause: at,
+                    block: BLOCK.into(),
+                    targets: vec![LockTarget::Addon(slot)],
+                });
+            }
             v.locks.push(Lock {
                 cause: at,
                 block: BLOCK.into(),
@@ -284,6 +299,9 @@ impl Menu for Panel {
         click: Click,
     ) -> bool {
         let n = &mut e.entity.nbt;
+        if int(n, "Planned") != 0 && id.0 <= 4 {
+            return false;
+        }
         if let Some(p) = editor::edit(pattern(n), id, click) {
             save(n, p);
         } else {
@@ -413,6 +431,7 @@ impl BlockEntityPart for Entity {
     }
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    planner::register(r);
     let b = r.block_key(BLOCK);
     let k = r.block_entity_type("filler").blocks(&[BLOCK]).build();
     r.block_entity_part(&k, Entity)

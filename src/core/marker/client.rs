@@ -623,3 +623,8 @@ fn addon_quads(bounds: [f64; 6], out: &mut Vec<PipelineQuad>) {
         out.push(PipelineQuad::new(corners, uv, color));
     }
 }
+
+/// 规划器面板只读取最近一次同步的附件，不逐帧解码整张体积框表。
+pub fn volume_snapshot() -> Arc<VolumeData> {
+    boxes()
+}

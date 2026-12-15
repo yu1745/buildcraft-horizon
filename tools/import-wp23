@@ -47,3 +47,15 @@ for lang in ['en_us','zh_cn']:
     for key,v in names.items():
         obj.setdefault(key,v if lang=='zh_cn' else en.get(key,key.split('.')[-1].title()))
     write(path,obj)
+for part in ['models/item/filler_planner.json','textures/gui/filler_planner.png','textures/addons/filler_planner.png']:
+    copy(f'assets/{ns}/'+part)
+write(f'assets/{ns}/items/filler_planner.json',dict(model=dict(type='minecraft:model',model=f'{ns}:item/filler_planner')))
+write(f'data/{ns}/horizon/item/filler_planner.json',dict(template='minecraft:iron_ingot',components={'minecraft:item_name':{'translate':'item.buildcraftbuilders.filler_planner'}},max_stack_size=1))
+write(f'data/{ns}/horizon/menu/filler_planner.json',dict(slots=0,data_slots=0))
+for lang in ['en_us','zh_cn']:
+    path=Path(f'assets/buildcraft/lang/{lang}.json')
+    obj=json.loads((root/path).read_text())
+    for i,line in enumerate(['在体积框角落使用以安装','使用标记连接器编辑图案','潜行使用标记连接器取回']):
+        k=f'buildcraft.tooltip.filler_planner.{i}'
+        obj.setdefault(k,line if lang=='zh_cn' else en[k])
+    write(path,obj)
