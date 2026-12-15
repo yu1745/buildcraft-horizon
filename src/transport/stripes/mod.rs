@@ -31,7 +31,7 @@ pub fn charge(h: &mut dyn ServerHost, l: LevelRef, p: Pos, m: i64, execute: bool
     let got = m.clamp(0, 256 * MICRO - old);
     if execute && got > 0 {
         put(&mut data, "battery", Tag::Long(old + got));
-        if be.replace_data(h, data).is_err() {
+        if !be.replace_data(h, data).unwrap_or(false) {
             return 0;
         }
     }
@@ -353,6 +353,20 @@ fn move_pipe(
         return None;
     }
     let old = l.block_state(h, q)?;
+    let previous = h.block_entity(l, q).and_then(|e| e.data(h));
+    let restore = |h: &mut dyn ServerHost| {
+        set(h, l, q, old);
+        if let Some(data) = &previous
+            && let Some(be) = h.block_entity(l, q)
+        {
+            let _ = be.replace_data(h, data.clone());
+        }
+        if old.block() == block_key() {
+            loaded(h, l, q);
+            plug::loaded(h, l, q);
+            h.block_entity_sync(q)
+        }
+    };
     let head = h.block_state_id(&format!("{BLOCK}[kind=stripes_item]"))?;
     let body = if pull {
         h.block_state_id("minecraft:air")?
@@ -360,15 +374,24 @@ fn move_pipe(
         h.block_state_id(&format!("{BLOCK}[kind={kind}]"))?
     };
     plug::write_one(h, l, name, p);
-    let data = h.block_entity(l, p)?.data(h)?;
+    let mut data = h.block_entity(l, p)?.data(h)?;
+    // 方块外形的插件与管线标志也要随头移动，不能只搬方块实体。
+    let original = l.block_state(h, p)?;
+    let mut head = head;
+    for key in ["plug", "wire", "light"] {
+        let states = h.block_states();
+        let value = original.property(&states, key).ok()??;
+        head = head.with(&states, key, value).ok()?;
+    }
+    put(&mut data, "progress", Tag::Long(0));
     if !set(h, l, q, head) {
         return None;
     }
     if !h
         .block_entity(l, q)
-        .is_some_and(|e| e.replace_data(h, data.clone()).is_ok())
+        .is_some_and(|e| e.replace_data(h, data).unwrap_or(false))
     {
-        set(h, l, q, old);
+        restore(h);
         return None;
     }
     let moving = with_known(name, |_, v| {
@@ -380,7 +403,7 @@ fn move_pipe(
     .flatten()
     .unwrap_or_default();
     if !set(h, l, p, body) {
-        set(h, l, q, old);
+        restore(h);
         with_known(name, |_, v| {
             if let Some(a) = v.net.pipes.get_mut(&p) {
                 a.items.extend(moving)

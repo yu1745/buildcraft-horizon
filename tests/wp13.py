@@ -178,7 +178,7 @@ def stripes(g,c):
     c.that("两把剪刀均返回",count(g,chest,"minecraft:shears")==2)
     g.bc("plug", *P, "north", "buildcraftsilicon:timer")
     b=feed("buildcrafttransport:stone_item")
-    c.that("延伸一格，插件随头移动", "kind=stripes_item" in b and "kind=stone_item" in g.block(*P)
+    c.that("延伸一格，插件随头移动", "kind=stripes_item" in b and "plug=true" in b and "kind=stone_item" in g.block(*P) and "plug=false" in g.block(*P)
            and not g.parts(P)["plugs"] and g.parts(q)["plugs"]=={"north":"buildcraftsilicon:timer"},b)
     g.shot("extension.png")
     g.raw("setblock",*chest,pipes.STONE_PIPE)
