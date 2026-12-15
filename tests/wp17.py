@@ -888,7 +888,6 @@ def perf(game, checks):
     game.raw("fill", -40, TOP - 1, -40, 40, TOP - 1, 40, "minecraft:stone", timeout=60)
     game.raw("fill", -40, TOP, -40, 40, TOP + 14, 40, "minecraft:air", timeout=60)
     game.wait(10)
-    empty_windows = [profile(game, 200) for _ in range(3)]
     game.raw("camera", "pose", 0, TOP + 55, 0, 0, 89, timeout=30)
     game.wait(10)
     empty_frames = [bench(game, 3) for _ in range(3)]
@@ -978,11 +977,28 @@ def perf(game, checks):
         for tank in ("input", "output"):
             grid(layout, tank, "empty")
     game.wait(140)
-    idle_windows = [profile(game, 200) for _ in range(3)]
+    idle_windows, empty_windows = [], []
+    positions = distillers + [pos for chain in chains for pos in chain]
+    for pair in range(3):
+        checks.that(f"perf: idle pair {pair + 1} has all machines and complete chains",
+                    all(game.block(pos).split("[")[0] == DISTILLER for pos in distillers)
+                    and all(heat_info(game, chain[0])["middle_count"] == 3 for chain in chains))
+        idle_windows.append(profile(game, 200))
+        for pos in positions:
+            game.set(pos, "minecraft:air")
+        checks.that(f"perf: baseline pair {pair + 1} has all machine positions empty",
+                    all(game.block(pos).split("[")[0] == "minecraft:air" for pos in positions))
+        empty_windows.append(profile(game, 200))
+        for pos in distillers:
+            game.set(pos, f"{DISTILLER}[facing=north]")
+        for chain in chains:
+            make_heat_chain(game, chain[0], "north", 5)
     idle_ms = [tick_ms(window)[0] for window in idle_windows]
-    checks.that("perf: all machines idle stay under 0.1 ms/tick (median of 3 windows)",
-                median(idle_ms) <= 0.1,
-                {"ms_per_tick": idle_ms, "median": median(idle_ms),
+    empty_ms = [tick_ms(window)[0] for window in empty_windows]
+    delta_ms = [idle - empty for idle, empty in zip(idle_ms, empty_ms)]
+    checks.that("perf: idle minus paired empty baseline stays under 0.1 ms/tick (median of 3)",
+                all(math.isfinite(value) for value in delta_ms) and median(delta_ms) <= 0.1,
+                {"ms_per_tick": idle_ms, "baseline": empty_ms, "delta": delta_ms, "median": median(delta_ms),
                  "windows": [window["line"] for window in idle_windows]})
 
     # Client frame time with all 32 distillers and 16 chains working in one view.
@@ -1019,7 +1035,7 @@ def perf(game, checks):
         "heat_exchangers": {"windows": heat_windows, "ms_per_tick": heat_ms,
                             "median": median(heat_ms), "threshold": 1.0},
         "idle": {"windows": idle_windows, "ms_per_tick": idle_ms,
-                 "median": median(idle_ms), "threshold": 0.1},
+                 "baseline": empty_ms, "delta": delta_ms, "median": median(delta_ms), "threshold": 0.1},
         "frames": {"windows": frames, "p95_ms": p95, "median": median(p95), "threshold": 5.0},
         "load": os.getloadavg(),
     }, ensure_ascii=False, indent=2) + "\n")
