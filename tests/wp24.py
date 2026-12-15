@@ -777,6 +777,21 @@ def diff_pixels(first, second, box, threshold=40):
     return count
 
 
+def vertical_beam_rows(path, facing):
+    image = Image.open(path).convert("RGB")
+    top, bottom = (410, 560) if facing == "up" else (155, 345)
+    rows = 0
+    for row in range(top, bottom):
+        blue = []
+        for column in range(610, 671):
+            red, green, value = image.getpixel((column, row))
+            if red < 60 and value >= max(50, 4 * red, 1.6 * green):
+                blue.append(column)
+        if len(blue) >= 3 and blue[-1] - blue[0] <= 12:
+            rows += 1
+    return rows, bottom - top
+
+
 def face_point(pos, face="up"):
     ways = {"down": (1, -1), "up": (1, 1), "north": (2, -1), "south": (2, 1), "west": (0, -1), "east": (0, 1)}
     axis, sign = ways[face]
@@ -1208,10 +1223,13 @@ def render(game, checks):
         push(game, source, "east", 1_024_000_000)
         game.wait(4)
         state = parse_laser(game, source)
-        pixels = beam_pixels(game.shot(f"beam-{facing}.png"))
+        shot = game.shot(f"beam-{facing}.png")
+        rows, height = vertical_beam_rows(shot, facing)
+        opposite, _ = vertical_beam_rows(shot, "down" if facing == "up" else "up")
+        game.say(f"    {facing}: {rows}/{height} rows contain the narrow blue beam")
         checks.that(f"render: the {facing} laser draws a blue beam to the table",
-                    state["target"] == vertical_table and state["render"] > 0 and pixels["blue"] > 10,
-                    (state, pixels))
+                    state["target"] == vertical_table and state["render"] == 6_400_000
+                    and rows >= 0.95 * height and opposite == 0, (state, rows, height, opposite))
         game.set(source, "minecraft:air")
     return world
 
