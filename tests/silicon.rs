@@ -169,6 +169,28 @@ fn table_states_activate_and_rotate() {
 }
 
 #[test]
+fn reload_preserves_selected_outputs_and_refreshes_costs() {
+    let mut table = TableState::new();
+    let slots = [stack("glass", 3)];
+    let mut lens = recipe("lens", 500, &[("glass", 1)], "white", 1);
+    let facade = recipe("facade", 64, &[("glass", 1)], "cover", 6);
+    let removed = recipe("old", 20, &[("glass", 1)], "old_item", 1);
+    table.discover(&[lens.clone(), facade.clone(), removed], &slots);
+    assert!(table.toggle_saved("lens"));
+    table.refresh(&slots, true);
+    assert_eq!(table.target(), 500);
+    lens.energy = 750;
+    assert!(table.reload(&[lens.clone()], "facade"));
+    assert_eq!(table.target(), 750);
+    assert_eq!(table.entries.len(), 2);
+    assert!(table.position(&facade).is_some());
+    lens.result.item = "blue".into();
+    assert!(table.reload(&[lens], "facade"));
+    assert_eq!(table.target(), 0);
+    assert_eq!(table.entries.len(), 1);
+}
+
+#[test]
 fn laser_table_base_matches_the_port_and_ledger_rounding() {
     let mut base = table_base::LaserTableBase::new();
     base.set_target(10_000_000);

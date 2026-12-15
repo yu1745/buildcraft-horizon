@@ -56,6 +56,23 @@ impl TableState {
         Self::default()
     }
 
+    pub fn reload(&mut self, recipes: &[RecipeDef], dynamic_id: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain_mut(|entry| {
+            if entry.recipe.id == dynamic_id {
+                return true;
+            }
+            let Some(current) = recipes.iter().find(|recipe| {
+                recipe.id == entry.recipe.id && recipe.result == entry.recipe.result
+            }) else {
+                return false;
+            };
+            entry.recipe = current.clone();
+            true
+        });
+        self.entries.len() != before
+    }
+
     /// The first recipe state with the same recipe id and output as an instruction.
     pub fn position(&self, recipe: &RecipeDef) -> Option<usize> {
         self.entries.iter().position(|entry| {

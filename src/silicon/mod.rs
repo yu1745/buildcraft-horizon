@@ -153,8 +153,6 @@ fn battery_from_nbt(nbt: &Compound) -> i64 {
     }
 }
 
-/// One assembly table's live state. Its power and recipe states are written back into the block
-/// entity's compound from its own tick (no `merge_data`, which would trim the 12-slot item list).
 #[derive(Clone)]
 struct TableRuntime {
     base: LaserTableBase,
@@ -164,6 +162,7 @@ struct TableRuntime {
     check_timer: u8,
     gui_timer: u8,
     states_dirty: bool,
+    recipes_dirty: bool,
     advancement_owner: Option<String>,
     page: usize,
     menu_force: bool,
@@ -184,6 +183,7 @@ impl TableRuntime {
             check_timer: 20,
             gui_timer: 0,
             states_dirty: true,
+            recipes_dirty: false,
             advancement_owner: None,
             page: 0,
             menu_force: true,
@@ -238,7 +238,7 @@ impl TableRuntime {
                     None
                 };
                 if let Some(recipe) = found.cloned().or(fallback) {
-                    runtime.state.entries.push(table::Instruction { recipe: recipe.clone(), state });
+                    runtime.state.entries.push(table::Instruction { recipe, state });
                 }
             }
         }
@@ -435,7 +435,9 @@ fn load_recipes(host: &mut dyn ServerHost) -> Arc<Vec<RecipeDef>> {
     let mut parsed = Vec::new();
     for recipe in raw.iter() {
         let text = recipe.json.to_string();
-        if let Some(mut def) = parse_recipe(&recipe.id, &text) {
+        if let Some(mut def) = parse_recipe(&recipe.id, &text)
+            && build_result(host, &def.result).is_some()
+        {
             resolve_recipe(host, &mut def);
             parsed.push(def);
         }
@@ -1232,13 +1234,12 @@ fn tick_table(
         let slots = slots_view(&*host, &runtime.items);
         let recipes = load_recipes(host);
         let dynamic = dynamic_facade_recipes(host, &slots);
-        if dynamic.is_empty() {
-            states_changed |= runtime.state.discover(&recipes, &slots);
-        } else {
-            let mut all = (*recipes).clone();
-            all.extend(dynamic);
-            states_changed |= runtime.state.discover(&all, &slots);
+        if runtime.recipes_dirty {
+            states_changed |= runtime.state.reload(&recipes, FACADE_RECIPE);
+            runtime.recipes_dirty = false;
         }
+        states_changed |= runtime.state.discover(&recipes, &slots);
+        states_changed |= runtime.state.discover(&dynamic, &slots);
         states_changed |= runtime.state.refresh(&slots, true);
         runtime.check_timer = 0;
         runtime.states_dirty = false;
@@ -1259,15 +1260,15 @@ fn tick_table(
     if target > 0 && runtime.base.power >= target {
         if let Some(active) = runtime.state.active().cloned() {
             let mut working = runtime.items.clone();
-            if consume_items(&*host, &active.recipe, &mut working, false, false) {
+            if let Some(stack) = build_result(host, &active.recipe.result)
+                && consume_items(&*host, &active.recipe, &mut working, false, false)
+            {
                 let Some(entity) = host.block_entity(level, pos) else { return TableOutcome::Gone };
                 if write_table_items(host, entity, &runtime.items, &working) {
                     runtime.items = working;
                     items_changed = true;
                     runtime.menu_force = true;
-                    if let Some(stack) = build_result(host, &active.recipe.result) {
-                        deliver_output(host, level, pos, stack);
-                    }
+                    deliver_output(host, level, pos, stack);
                     let owner = host
                         .block_entity(level, pos)
                         .and_then(|entity| entity.data(&*host))
@@ -1923,11 +1924,13 @@ pub fn save_all(host: &mut dyn ServerHost) {
 /// again against the new recipe table.
 pub fn tags_updated() {
     *RECIPES.lock().unwrap() = None;
-    let old = std::mem::take(&mut *TABLES.lock().unwrap());
-    let mut pending = PENDING_TABLES.lock().unwrap();
-    for (name, level) in old {
-        let set = pending.entry(name).or_default();
-        set.extend(level.tables.keys().copied());
+    for level in TABLES.lock().unwrap().values_mut() {
+        for (pos, runtime) in &mut level.tables {
+            runtime.recipes_dirty = true;
+            runtime.states_dirty = true;
+            runtime.menu_force = true;
+            level.active.insert(*pos);
+        }
     }
 }
 
