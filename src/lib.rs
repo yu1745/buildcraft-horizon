@@ -38,6 +38,8 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| factory::pump::register(r));
+        let ready = ready.and_then(|()| factory::workbench::register(r));
+        let ready = ready.and_then(|()| factory::chute::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
         silicon::gate::register(r);
@@ -192,6 +194,8 @@ impl Hooks for BuildCraft {
                     return Flow::Cancel;
                 }
                 if matches!(factory::pump::click(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
+                if factory::workbench::claim(host, event) { return Flow::Cancel; }
+                if factory::chute::claim(host, event) { return Flow::Cancel; }
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -253,6 +257,8 @@ impl Hooks for BuildCraft {
         robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
         factory::pump::changed(name, pos, event.old, event.new);
+        factory::workbench::changed(name, pos, event.old, event.new);
+        factory::chute::changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         builders::builder::block_changed(name, pos);
         silicon::block_changed(&name, pos, event.old, event.new);
@@ -275,6 +281,8 @@ impl Hooks for BuildCraft {
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
         factory::pump::tick(host, level, &name);
+        factory::workbench::tick(host, level, &name);
+        factory::chute::tick(host, level, &name);
         builders::tick(host);
         builders::quarry::world::tick(host,level,&name);
         core::marker::tick(host, level, &name);
@@ -300,10 +308,15 @@ impl Hooks for BuildCraft {
 
     /// The server's data tables were built (first open or `/reload`): the engine fuel list is
     /// read again from the item registry and its data-pack components.
+    fn add_server_reload_listeners(&self, _: &dyn Host, e: &mut AddServerReloadListenersEvent<'_>) {
+        factory::machine_recipe::register(e);
+    }
+
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
         if matches!(&host, HostSide::Server(_)) {
             factory::recipes_reloaded();
+            factory::workbench::reload();
         }
         energy::tags_updated(host, event);
     }
@@ -326,6 +339,8 @@ impl Hooks for BuildCraft {
         factory::chunk_unloaded(event.dimension, event.chunk);
         factory::pump::forget(Some(event.dimension), Some(event.chunk));
         builders::quarry::world::unload(event.dimension,Some(event.chunk));
+        factory::workbench::forget(Some(event.dimension), Some(event.chunk));
+        factory::chute::forget(Some(event.dimension), Some(event.chunk));
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -336,6 +351,8 @@ impl Hooks for BuildCraft {
         factory::pump::forget(Some(&event.dimension), None);
         chunkload::unloaded(host, event.dimension);
         builders::quarry::world::unload(event.dimension,None);
+        factory::workbench::forget(Some(&event.dimension), None);
+        factory::chute::forget(Some(&event.dimension), None);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
         silicon::level_unloaded(event.dimension);
@@ -360,6 +377,8 @@ impl Hooks for BuildCraft {
         fluid::stopped();
         factory::unloaded(None);
         factory::pump::forget(None, None);
+        factory::workbench::forget(None, None);
+        factory::chute::forget(None, None);
         chunkload::reset();
         core::marker::reset();
         statement::stopped();

@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 资源导入两台机器。仅追加共享语言、标签和创造栏条目。"""
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from import_resources import json_bytes, recipe, loot
+
+src = Path(subprocess.check_output(['python3', '-B', 'tools/bcce_source.py'], text=True).strip())/'src/main/resources'
+a = Path('assets/buildcraftfactory')
+d = Path('data/buildcraftfactory')
+
+def save(p, obj):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(json_bytes(obj))
+
+def copy(p):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src/p, p)
+
+def append(p, field, key):
+    obj = json.loads(p.read_bytes())
+    if key not in obj[field]:
+        obj[field].append(key)
+    save(p, obj)
+
+for name, tex, gui, n in [('autoworkbench_item','auto_workbench_item','autobench_item',10), ('chute','chute','chute',4)]:
+    key = 'buildcraftfactory:'+name
+    block = dict(template='minecraft:iron_block',item=False,properties=dict(hardness=5.0,explosion_resistance=10.0,requires_tool=True))
+    if name == 'chute':
+        sides = ['down','up','north','south','west','east']
+        block['properties']['occludes'] = False
+        block['state_properties'] = {'facing':dict(type='enum',values=sides),**{'connected_'+v:dict(type='boolean') for v in sides}}
+        block['default_state'] = {'facing':'down',**{'connected_'+v:'false' for v in sides}}
+        copy(a/'blockstates/chute.json')
+        copy(a/'models/block/chute.json')
+        copy(a/'models/block/chute_connected.json')
+    else:
+        save(a/f'blockstates/{name}.json',{'variants':{'':{'model':'buildcraftfactory:block/'+name}}})
+        model = json.loads((src/a/f'models/block/{name}.json').read_text())
+        # 原版父模型不在包内，直接展开六面，保留顶面与侧面的不同纹理。
+        model.pop('parent')
+        model['elements'] = [{'from':[0,0,0],'to':[16,16,16],
+                              'faces':{face:dict(texture='#'+face,cullface=face)
+                                       for face in model['textures'] if face!='particle'}}]
+        save(a/f'models/block/{name}.json',model)
+    save(d/f'horizon/block/{name}.json',block)
+    save(d/f'horizon/item/{name}.json',dict(template='minecraft:iron_block',block=key,components={'minecraft:item_name':{'translate':'block.buildcraftfactory.'+name}}))
+    save(d/f'horizon/menu/{name}.json',dict(slots=n,data_slots=2 if n==4 else 40))
+    save(a/f'items/{name}.json',{'model':{'type':'minecraft:model','model':'buildcraftfactory:item/'+name}})
+    copy(a/f'models/item/{name}.json')
+    copy(a/f'textures/gui/{gui}.png')
+    for p in (src/a/'textures/blocks'/tex).glob('*.png'):
+        copy(p.relative_to(src))
+    p = d/f'loot_table/blocks/{name}.json'
+    save(p,loot(json.loads((src/p).read_bytes())))
+    append(Path('data/buildcraftcore/horizon/creative_tab/main.json'),'items',key)
+    append(Path('data/minecraft/tags/block/mineable/pickaxe.json'),'values',key)
+
+for name in ['autowork_bench_1','autowork_bench_2','chute']:
+    path = d/f'recipe/{name}.json'
+    save(path,recipe(json.loads((src/path).read_bytes())))
+for name in ['lazy_crafting','retired_hopper']:
+    copy(d/f'advancement/{name}.json')
+copy(Path('assets/buildcraftlib/textures/gui/misc_slots.png'))
+keys = [k for k in json.loads((src/'assets/buildcraft/lang/en_us.json').read_bytes()) if any(v in k for v in ['autoworkbench','chute','retired_hopper','lazy_crafting'])]
+with tempfile.TemporaryDirectory(dir='.',prefix='.build-wp16-') as tmp:
+    subprocess.run(['tools/import-bcce','--output',tmp]+[part for key in keys for part in ('--lang-key',key)],check=True)
+    for locale in ['zh_cn','en_us']:
+        path = Path(f'assets/buildcraft/lang/{locale}.json')
+        data = json.loads(path.read_bytes())
+        for k,v in json.loads((Path(tmp)/path).read_bytes()).items():
+            data.setdefault(k,v)
+        save(path,data)

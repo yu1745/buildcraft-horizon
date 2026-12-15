@@ -886,6 +886,10 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let amount = integer(argument("amount"))?;
             energy::set_tank(host, pos, index, &fluid, amount).then_some("tank set".to_owned()).ok_or_else(|| "no such tank".to_owned())
         })(),
+        "crafting" => (|| -> Answer {
+            let l=level(host)?;
+            crate::factory::workbench::inspect(host,l,block_pos(argument("pos"))?,word(argument("mode"))?)
+        })(),
         "refinery" => (|| -> Answer {
             let origin = block_pos(argument("pos"))?;
             let columns = integer(argument("columns"))?;
@@ -1229,6 +1233,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
         "bc miner <pos:block_pos>",
         "bc distiller <pos:block_pos>",
+        "bc crafting <pos:block_pos> <mode:word>",
         "bc refinery <pos:block_pos> <columns:integer> <rows:integer> <dx:integer> <dz:integer> <tank:word> <fluid:word> <amount:integer>",
         "bc distiller tank <pos:block_pos> <name:word> <fluid:word> <amount:integer>",
         "bc distiller energy <pos:block_pos> <micro:integer>",

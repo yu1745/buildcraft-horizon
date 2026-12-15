@@ -167,3 +167,7 @@ pub fn client_level() {
     heat_exchange::client_level();
 }
 pub mod pump;
+
+pub mod workbench;
+pub mod machine_recipe;
+pub mod chute;

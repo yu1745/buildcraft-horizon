@@ -213,6 +213,7 @@ pub(super) fn drops(host: &mut dyn LevelRandomHost, pos: Pos) -> Option<Stored> 
 
 pub(super) fn forget(name: Option<&str>, chunk: Option<[i32; 2]>) {
     POWER.forget(name, chunk);
+    CRAFT.forget(name, chunk);
     TANKS.forget(name, chunk);
     STILLS.forget(name, chunk);
     HEAT.forget(name, chunk);
@@ -224,11 +225,15 @@ pub(crate) fn settle(host: &mut dyn ServerHost, name: &str, flush: bool) {
     TANKS.settle(host, name, flush);
     STILLS.settle(host, name, flush);
     HEAT.settle(host, name, flush);
+    CRAFT.settle(host, name, flush);
 }
 
 pub(crate) fn unwatch(host: &mut dyn ServerHost, chunk: ChunkRef) {
     let name = host.dimension();
     let at = chunk.pos();
+    if CRAFT.owes(name, at) && chunk.level().dimension().id(host).as_deref() == Some(name) {
+        CRAFT.settle(host, name, true);
+    }
     if (STILLS.owes(name, at) || HEAT.owes(name, at) || TANKS.owes(name, at))
         && chunk.level().dimension().id(host).as_deref() == Some(name)
     {
@@ -244,6 +249,7 @@ pub(crate) fn flush(host: &mut dyn ServerHost) {
     STILLS.collect(name, &mut backups);
     HEAT.collect(name, &mut backups);
     POWER.collect(name, &mut backups);
+    CRAFT.collect(name, &mut backups);
     // native_block_entity_write_key 要求 level_in_place。让原版 data 在目标维度写入，
     // 用网络 NBT 字节数组完整保留组件类型，同时避免把流体名等内容拼进命令。
     for ((dimension, pos @ [x, y, z]), data) in backups {
@@ -272,6 +278,7 @@ pub(super) fn restore(host: &mut dyn ServerHost, entity: BlockEntityRef, pos: Po
         STILLS.restore(host, pos, &backup)?;
         HEAT.restore(host, pos, &backup)?;
         POWER.restore(host, pos, &backup)?;
+        CRAFT.restore(host, pos, &backup)?;
         let clear = Compound::from([(STOP.into(), Tag::Byte(0))]);
         if entity.merge_data(host, clear) != Ok(true) { return Err(()) }
         Ok(())
@@ -348,4 +355,11 @@ pub(crate) fn miner_unwatch(h: &mut dyn ServerHost, chunk: ChunkRef) {
     {
         miner_save(h, true);
     }
+}
+
+pub(super) static CRAFT: Table<super::workbench::logic::Charge> =
+    Table::new(&super::workbench::power::STATE);
+
+pub(super) fn remove_craft(name: &str, pos: Pos) {
+    CRAFT.remove(name, pos);
 }
