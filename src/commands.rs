@@ -772,6 +772,16 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let end = block_pos(argument("end"))?;
                 Ok(transport::power::region(&host.dimension(), start, end))
             })(),
+            Some("ledger") => (|| -> Answer {
+                let start = block_pos(argument("pos"))?;
+                let end = block_pos(argument("end"))?;
+                let level = level(host)?;
+                let name = host.dimension();
+                let engine = engine_line(host, level, &name, start)?;
+                let pipes = transport::power::region(&name, start, end);
+                let sink = mj_line(host, level, end)?;
+                Ok(format!("{engine} | {pipes} | {sink}"))
+            })(),
             None => block_pos(argument("pos")).and_then(|pos| {
                 let name = host.dimension();
                 transport::power::probe(&name, pos).ok_or_else(|| "no power pipe there".to_owned())
@@ -830,7 +840,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("quads") => block_pos(argument("pos")).map(|pos| {
                 transport::power::render::cached_quads(pos).map_or_else(|| "quads unknown".to_owned(), |count| format!("quads {count}"))
             }),
-            Some("stats") => Ok(transport::power::stats()),
+            Some("stats") => Ok(format!("{} {}", transport::power::stats(), transport::power::render::stats())),
             Some(other) => Err(format!("unknown ppipe command {other}")),
         },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
@@ -1074,6 +1084,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe stats",
         "bc ppipe <pos:block_pos>",
         "bc ppipe region <pos:block_pos> <end:block_pos>",
+        "bc ppipe ledger <pos:block_pos> <end:block_pos>",
         "bc ppipe displays <pos:block_pos> <end:block_pos>",
         "bc ppipe load <pos:block_pos> <end:block_pos> <side:word> <percent:integer> <ticks:integer>",
         "bc ppipe meter <pos:block_pos>",

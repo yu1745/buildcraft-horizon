@@ -4,6 +4,7 @@
 //! `power_flow` or `fe_flow`, full bright and cutout, walking along the flow direction.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
@@ -19,6 +20,12 @@ const FE_FLOW: &str = "buildcrafttransport:pipes/fe_flow";
 type Lines = BTreeMap<[i32; 3], (usize, usize)>;
 static STRAIGHT: LazyLock<Mutex<Arc<Lines>>> = LazyLock::new(|| Mutex::new(Arc::new(Lines::new())));
 static MODELS: Mutex<[Option<ModelRef>; 64]> = Mutex::new([None; 64]);
+static VISIBLE: AtomicU32 = AtomicU32::new(0);
+static REJECTED: AtomicU32 = AtomicU32::new(0);
+
+pub fn stats() -> String {
+    format!("visible={} rejected={}", VISIBLE.load(Ordering::Relaxed), REJECTED.load(Ordering::Relaxed))
+}
 
 pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
     for medium in ["mj", "fe"] {
@@ -49,6 +56,7 @@ pub fn forget(pos: [i32; 3]) {
 pub fn draw_straight(event: &mut SubmitCustomGeometryEvent<'_>) {
     let lines = STRAIGHT.lock().unwrap().clone();
     if lines.is_empty() {
+        VISIBLE.store(0, Ordering::Relaxed);
         return;
     }
     let mut batches: [Vec<ModelInstance>; 64] = std::array::from_fn(|_| Vec::new());
@@ -89,11 +97,15 @@ pub fn draw_straight(event: &mut SubmitCustomGeometryEvent<'_>) {
         }
     }
     let models = MODELS.lock().unwrap();
+    let before = event.draw.usage().instances_used;
     for (model, batch) in models.iter().zip(&batches) {
-        if let Some(model) = model && !batch.is_empty() {
-            let _ = event.draw.draw_model_instances(*model, batch);
+        if let Some(model) = model && !batch.is_empty()
+            && event.draw.draw_model_instances(*model, batch).is_err()
+        {
+            REJECTED.fetch_add(1, Ordering::Relaxed);
         }
     }
+    VISIBLE.store(event.draw.usage().instances_used.saturating_sub(before), Ordering::Relaxed);
 }
 
 /// One quad of a pipe's power geometry. The sprite and cache key are separate; a replay only
@@ -125,6 +137,8 @@ pub fn forget_chunk(chunk: (i32, i32)) {
 }
 
 pub fn clear() {
+    VISIBLE.store(0, Ordering::Relaxed);
+    REJECTED.store(0, Ordering::Relaxed);
     *STRAIGHT.lock().unwrap() = Arc::new(Lines::new());
     CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
 }

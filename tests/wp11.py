@@ -528,7 +528,10 @@ def wait_until(game, predicate, tries=40, wait=2):
 
 
 def engine_line(game, pos):
-    line = game.bc("engine", *pos)
+    return parse_engine(game.bc("engine", *pos))
+
+
+def parse_engine(line):
     def num(key):
         match = re.search(rf"(?:^|\s){key}=(-?\d+)", line)
         return int(match[1]) if match else -1
@@ -550,11 +553,13 @@ def part_account(game, checks):
     game.setblock(line_pipe, pipe("cobblestone_power"))
     setup_converter(game, sink)
     game.wait(120)
-    e = engine_line(game, engine)
-    pipes = held(probe(game, wood)) + held(probe(game, line_pipe))
-    fe = converter(game, sink)["fe"] * 100_000
+    source_line, region, sink_line = game.bc("ppipe", "ledger", *engine, *sink).split(" | ")
+    e = parse_engine(source_line)
+    pipes = int(re.search(r"micro=(\d+)", region)[1])
+    fe = int(re.search(r"fe=(\d+)/", sink_line)[1]) * 100_000
     checks.that("account.generated_equals_buffers_plus_consumer",
-                e["gen"] == e["power"] + pipes + fe and e["pushed"] == pipes + fe,
+                e["pushed"] > 0 and fe > 0 and "count=2 " in region
+                and e["gen"] == e["power"] + pipes + fe and e["pushed"] == pipes + fe,
                 {"engine": e["line"], "pipes": pipes, "consumer_micro": fe,
                  "wood": probe(game, wood)["line"], "cobblestone": probe(game, line_pipe)["line"]})
 
@@ -601,12 +606,11 @@ def part_account(game, checks):
     game.setblock(single, pipe("wood_power"))
     setup_converter(game, destination)
     game.setblock((0, y - 1, 5), "minecraft:redstone_block")
-    wait_until(game, lambda: engine_line(game, source)["pushed"] > 0, tries=60)
-    game.bc("freeze", *source)
-    game.wait(5)
-    paid = engine_line(game, source)["pushed"]
-    stored = held(probe(game, single))
-    received = converter(game, destination)["fe"] * 100_000
+    wait_until(game, lambda: converter(game, destination)["fe"] > 0, tries=60)
+    source_line, region, sink_line = game.bc("ppipe", "ledger", *source, *destination).split(" | ")
+    paid = parse_engine(source_line)["pushed"]
+    stored = int(re.search(r"micro=(\d+)", region)[1])
+    received = int(re.search(r"fe=(\d+)/", sink_line)[1]) * 100_000
     gross = (received * 1_000_000 + 994_999) // 995_000
     checks.that("account.engine_loss_matches_partial_acceptance", paid > 0 and received > 0
                 and gross > received and paid == stored + gross,
@@ -655,7 +659,17 @@ def part_connect(game, checks):
         game.setblock((0, y, 0), a)
         game.setblock((1, y, 0), b)
         game.wait(5)
-        east = "east=true" in game.block(0, y, 0)
+        first = game.block(0, y, 0)
+        second = game.block(1, y, 0)
+        for expected, actual in ((a, first), (b, second)):
+            block, _, props = expected.partition("[")
+            if block != actual.partition("[")[0] or props.removesuffix("]") not in actual:
+                raise SystemExit(f"unexpected block {actual} for {expected}")
+        east = "east=true" in first
+        if not east:
+            cross = game.aim((0, y, 0))
+            if "east=false" not in first or (cross.get("block") or {}).get("pos") != [0, y, 0]:
+                raise SystemExit(f"unconfirmed rejection {first} {second} {cross}")
         game.setblock((0, y, 0), "minecraft:air")
         game.setblock((1, y, 0), "minecraft:air")
         game.wait(2)
@@ -663,6 +677,7 @@ def part_connect(game, checks):
 
     checks.that("connect.wood_to_gold", pair(pipe("wood_power"), pipe("gold_power")), "")
     checks.that("connect.wood_to_wood", not pair(pipe("wood_power"), pipe("diamond_wood_power")), "")
+    checks.that("connect.fe_wood_to_wood", not pair(pipe("wood_fe"), pipe("diamond_wood_fe")))
     checks.that("connect.stone_to_stone", pair(pipe("stone_power"), pipe("stone_power")), "")
     checks.that("connect.stone_to_cobble", not pair(pipe("stone_power"), pipe("cobblestone_power")), "")
     checks.that("connect.quartz_to_quartz", pair(pipe("quartz_power"), pipe("quartz_power")), "")
@@ -688,6 +703,7 @@ def part_connect(game, checks):
     game.setblock((0, y, 0), f"{ENGINE}[type=creative,facing=east]")
     game.setblock((1, y, 0), pipe("cobblestone_power"))
     game.wait(5)
+    checks.aimed("connect.nonwood_target", (1, y, 0))
     checks.that("connect.engine_to_nonwood", "west=false" in game.block(1, y, 0), game.block(1, y, 0))
     game.setblock((0, y, 0), "minecraft:air")
     game.setblock((1, y, 0), "minecraft:air")
@@ -914,7 +930,7 @@ def part_wrench(game, checks):
         ok = info.get("shift") == shift and wanted in text
         all_ok &= ok
         details.append({"shift": info.get("shift"), "expect": shift, "msg": wanted, "reply": text[:400]})
-    checks.that("wrench.seven_clicks_cycle_and_action_bar", all_ok, details)
+    checks.that("wrench.seven_clicks_cycle_and_action_bar", all_ok, {"clicks": details})
 
     # The FE limiter's message and its seven stops.
     fe_pos = (4, y, 0)
@@ -1089,8 +1105,9 @@ def part_render(game, checks):
         observed = {tuple(map(int, coords.split(","))): int(value)
                     for coords, value in re.findall(r"([\d,-]+)=(\d+)", line)}
         values = {kind: observed.get(pos, -1) for kind, medium, base, pos in pipes}
+        expected = int(math.sqrt(label / 100) * 1_000_000)
         checks.that(f"render.load_{label}_display",
-                    all(value > 0 if label else value == 0 for value in values.values()), values)
+                    all(abs(value - expected) <= expected * 0.01 for value in values.values()), values)
         game.wait(24)
 
     # Both flow directions on one pipe: eastwards (feed west, sink east) and westwards (feed
@@ -1146,7 +1163,7 @@ def part_perf(game, checks):
 
     def hook_ms(profile):
         match = re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)", profile["report"])
-        if match is None:
+        if match is None or f"ticks={ticks} running=false" not in profile["report"]:
             raise RuntimeError(profile["report"])
         return float(match[2]) / ticks
 
@@ -1163,6 +1180,8 @@ def part_perf(game, checks):
                 game.wait(32)
                 if index == 0:
                     game.shot("perf-200-power-pipes.png")
+                rendered = game.bc("ppipe", "stats")
+                checks.that(f"perf.window_{index}_visible_columns", "visible=190 rejected=0" in rendered, rendered)
                 state = game.bc("ppipe", "region", 0, TOP, 4, 19, TOP, 22)
                 checks.that(f"perf.window_{index}_200_loaded", "count=200 micro=760000000 " in state, state)
             runs.append(game.profile(ticks, frames if with_clock else None))
@@ -1197,6 +1216,8 @@ def part_perf(game, checks):
         game.setblock((20, TOP, row), CONVERTER)
     game.wait(30)
     flowing = windows(with_clock=True)
+    (EVIDENCE / "profiles.json").write_text(json.dumps(
+        {"ticks": ticks, "baseline": baseline, "idle": idle, "flowing": flowing, "frames": frames}, indent=2))
     flowing_ms = flowing["median_ms"]
     rows_stats = game.bc("ppipe", "stats")
     checks.that("perf.flowing_200_under_1ms", flowing_ms <= 1.0,
