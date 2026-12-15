@@ -704,6 +704,12 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         let before: BTreeSet<Pos> =
             state.net.pipes.iter().filter(|(_, pipe)| !pipe.items.is_empty()).map(|(pos, _)| *pos).collect();
         let stats = (state.net.stats.extracted, state.net.stats.delivered, state.net.stats.dropped);
+        // 换成带数据、染色或特殊模型的货物时，客户端回到完整的物品绘制路径。
+        for start in &state.pulse_starts {
+            if client::batch::cube(&start.item.stack, start.item.colour).is_none() {
+                wake_these.push(start.pos);
+            }
+        }
         starts.append(&mut state.pulse_starts);
         profile::mark(host, "prepare");
         state.net.tick(now, &mut world::World { host, level }, &mut starts);
@@ -1357,6 +1363,7 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     power::register_payload(r);
     filtered::register(r)?;
     menu::register(r)?;
+    client::batch::register(r);
     plug::register(r);
     stripes::direction::register();
     r.block_capability(&crate::energy::MJ, &pipe, |host, at, state, _| {

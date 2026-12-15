@@ -73,7 +73,7 @@ impl Pluggable for Pulsar {
         &self,
         draw: &mut dyn BlockEntityDrawContext,
         h: &dyn ClientHost,
-        _: util::Pos,
+        pos: util::Pos,
         side: usize,
         d: &Compound,
     ) {
@@ -81,21 +81,19 @@ impl Pluggable for Pulsar {
         draw_model(draw, h, self.models()[0], side);
         let control = read(d);
         let on = control.active();
-        let now = draw.game_time();
-        let t = if on {
-            (stage(d, now) as f32 + draw.partial()) / 20.
-        } else {
-            0.
-        };
-        let distance = (2. * (1. - 2. * t.min(1. - t)) - 0.001) / 16.;
         let light = draw.light();
-        if on {
-            draw.set_light(light | 0xf000)
+        if !crate::transport::client::moving(pos) {
+            let distance = if on {
+                draw.set_light(light | 0xf000);
+                logic::stroke(stage(d, draw.game_time()), draw.partial())
+            } else {
+                logic::stroke(0, 0.)
+            };
+            draw.push();
+            draw.translate(util::NORMAL[side].map(|n| -(n as f32) * distance));
+            draw_model(draw, h, self.models()[1 + usize::from(on)], side);
+            draw.pop();
         }
-        draw.push();
-        draw.translate(util::NORMAL[side].map(|n| -(n as f32) * distance));
-        draw_model(draw, h, self.models()[1 + usize::from(on)], side);
-        draw.pop();
         for (index, lit, colour) in [
             (3, control.ticks > 0 || control.singles > 0, 0xff9999),
             (4, control.manual, 0x99ff99),

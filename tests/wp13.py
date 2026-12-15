@@ -427,6 +427,11 @@ def perf(g,c,diagnose=False):
         entities["start"]=census(g)
         full=sample()
         entities["end"]=census(g)
+        draw=g.bc("pipe_draw")
+        entities["render"]=draw
+        g.shot(f"active-{i}.png")
+        visible=re.search(r"moving=64 visible=(\d+) rejected=0",draw)
+        c.that("64 个活动活塞与在途货物均提交，无拒绝",bool(visible and int(visible[1])>64),draw)
         end=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
         c.that("64 个脉冲器各自抽取物品",all(a-b>=8 and b>0 for a,b in zip(start,end)),[start,end])
         sinks=[count(g,(x+1,y,z),"minecraft:stone") for x,y,z in active]

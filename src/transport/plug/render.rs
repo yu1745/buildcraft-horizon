@@ -40,6 +40,7 @@ pub fn turns(side: usize) -> [u8; 3] {
 /// The standalone models the parts are drawn with: for `Hooks::standalone_models`. Each
 /// pluggable's models, turned to every face at baking.
 pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
+    transport::client::batch::forms(forms);
     for side in 0..6 {
         let model="buildcrafttransport:plugs/stripes";
         forms.push(StandaloneModelForm::Rotated {id:form_id(model,side),model:model.to_owned(),turns:turns(side),uvlock:false});
@@ -60,6 +61,7 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
 /// Every model of [`standalone_models`] is baked: their handles are kept until the next load.
 /// `Hooks::model_baking_completed`.
 pub fn baked(host: &mut dyn ClientHost) {
+    transport::client::batch::baked(host);
     let mut models = HashMap::new();
     for side in 0..6 {
         let id=form_id("buildcrafttransport:plugs/stripes",side);
@@ -163,6 +165,7 @@ impl From<Fittings> for Around {
 /// Draws the parts of the pipe at `pos` into its block entity. A pipe that holds none draws
 /// nothing; what is drawn is kept by the caller.
 pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) -> bool {
+    transport::client::invalidate(pos);
     // Asked of every frame while items travel in the pipe: the saved tag is read once, and
     // `received` takes its place when the server sends another.
     let held = CLIENT.try_lock().ok().map(|mut client| {
@@ -171,6 +174,14 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     });
     let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return false };
     let animated = fittings.plugs.iter().flatten().any(|p| p.def.id()=="buildcraftsilicon:pulsar" && p.def.needs_tick(&p.data));
+    if animated && !fittings.any_wire() && fittings.plugs.iter().flatten().count() == 1
+        && let Some((side, plug)) = fittings.plugs.iter().enumerate().find_map(|(i, p)| Some((i, p.as_ref()?)))
+        && let Some(slot) = crate::silicon::plug::devices::slot(&plug.data)
+        && transport::behaviour::client_state(pos).is_some_and(|s| s.kind == transport::sim::WOOD_ITEM)
+        && let Some(model) = MODELS.lock().ok().and_then(|m| m.as_ref()?.get(&form_id(plug.def.models()[2],side)).copied().flatten())
+    {
+        transport::client::batch::begin(pos, side, slot, model, draw.light());
+    }
     for (side, plug) in fittings.plugs.iter().enumerate() {
         if let Some(plug) = plug {
             plug.def.draw_at(draw, host, pos, side, &plug.data);

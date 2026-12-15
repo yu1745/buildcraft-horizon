@@ -3,6 +3,7 @@
 //! packets leave), so a crossing that begins is counted from when its news came, `lag` ticks on:
 //! by then the next half's news is there too, and an item does not wait at a pipe's centre.
 
+pub mod batch;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -65,6 +66,7 @@ pub struct Client {
     pub now: i64,
     pub lag: i64,
     awake: HashMap<Pos, i64>,
+    moving: HashMap<Pos, batch::Motion>,
     pipes: HashMap<Pos, Vec<Segment>>,
     /// Crossings the server has told of.
     pub received: u64,
@@ -76,6 +78,7 @@ static CLIENT: LazyLock<Mutex<Client>> = LazyLock::new(|| Mutex::new(Client { la
 
 /// A new level came up: nothing of the old one is drawn.
 pub fn reset() {
+    batch::reset();
     let mut client = CLIENT.lock().unwrap();
     *client = Client { lag: client.lag, ..Default::default() };
 }
@@ -103,6 +106,7 @@ pub fn wake(pos: Pos) {
 /// Pipes of a chunk the client no longer has: forgotten.
 pub fn forget_chunk(chunk: (i32, i32)) {
     let mut client = CLIENT.lock().unwrap();
+    client.moving.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
     client.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
     client.awake.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != chunk);
 }
@@ -140,6 +144,10 @@ pub fn received(host: &dyn ClientHost, starts: &[Start], snapshot: bool) {
 pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos, animated: bool) {
     let mut client = CLIENT.lock().unwrap();
     client.submits += 1;
+    if client.moving.contains_key(&pos) {
+        draw.keep();
+        return;
+    }
     let now = client.now;
     let awake = client.awake.get(&pos).is_some_and(|until| *until > now);
     if let Some(segments) = client.pipes.get_mut(&pos) {
@@ -197,4 +205,12 @@ const LIGHT_HEX: [u32; 16] = [
 pub fn counts() -> (u64, u64, usize) {
     let client = CLIENT.lock().unwrap();
     (client.received, client.submits, client.pipes.values().map(Vec::len).sum())
+}
+
+pub fn moving(pos: Pos) -> bool {
+    CLIENT.lock().unwrap().moving.contains_key(&pos)
+}
+
+pub fn invalidate(pos: Pos) {
+    CLIENT.lock().unwrap().moving.remove(&pos);
 }

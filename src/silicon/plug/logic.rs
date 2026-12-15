@@ -248,3 +248,8 @@ fn manual_schedule_matches_phase() {
         }
     }
 }
+
+pub fn stroke(phase: i32, partial: f32) -> f32 {
+    let t = (phase as f32 + partial) / 20.;
+    (2. * (1. - 2. * t.min(1. - t)) - 0.001) / 16.
+}
