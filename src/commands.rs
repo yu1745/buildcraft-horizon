@@ -875,6 +875,104 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             let amount = integer(argument("amount"))?;
             energy::set_tank(host, pos, index, &fluid, amount).then_some("tank set".to_owned()).ok_or_else(|| "no such tank".to_owned())
         })(),
+        "refinery" => (|| -> Answer {
+            let origin = block_pos(argument("pos"))?;
+            let columns = integer(argument("columns"))?;
+            let rows = integer(argument("rows"))?;
+            let dx = integer(argument("dx"))?;
+            let dz = integer(argument("dz"))?;
+            let tank = word(argument("tank"))?;
+            let fluid = word(argument("fluid"))?;
+            let amount = integer(argument("amount"))?.max(0);
+            if !(1..=64).contains(&columns) || !(1..=64).contains(&rows) || columns * rows > 64
+                || dx.unsigned_abs() > 64 || dz.unsigned_abs() > 64
+            {
+                return Err("invalid refinery grid".to_owned());
+            }
+            let mut minimum = u64::MAX;
+            for row in 0..rows {
+                for column in 0..columns {
+                    let pos = [origin[0] + column * dx, origin[1], origin[2] + row * dz];
+                    let result = match (tank, fluid) {
+                        (_, "read") => {
+                            let stored = crate::fluid::store::held_at(host, pos).ok_or("missing tanks")?;
+                            let stack = stored.tanks.iter().find(|(name, _)| name == tank).ok_or("missing tank")?;
+                            minimum = minimum.min(stack.1.as_ref().map_or(0, |held| held.amount));
+                            Some(())
+                        }
+                        ("battery", _) => crate::factory::distiller::debug_set_energy(host, pos, i64::from(amount)),
+                        ("input" | "output", _) => crate::factory::heat_exchange::debug_set_tank(host, pos, tank, fluid, amount as u64),
+                        _ => crate::factory::distiller::debug_set_tank(host, pos, tank, fluid, amount as u64),
+                    };
+                    result.ok_or_else(|| format!("invalid machine at {pos:?}"))?;
+                }
+            }
+            Ok(format!("count={} minimum={}", columns * rows, minimum))
+        })(),
+        "distiller" => match event.command.literals.get(2).map(String::as_str) {
+            Some("tank") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let tank = word(argument("name"))?;
+                let fluid = word(argument("fluid"))?;
+                let amount = integer(argument("amount"))?.max(0) as u64;
+                crate::factory::distiller::debug_set_tank(host, pos, tank, fluid, amount)
+                    .map(|()| "tank set".to_owned())
+                    .ok_or_else(|| "no distiller or tank there".to_owned())
+            })(),
+            Some("energy") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let micro = i64::from(integer(argument("micro"))?);
+                crate::factory::distiller::debug_set_energy(host, pos, micro)
+                    .map(|()| "energy set".to_owned())
+                    .ok_or_else(|| "no distiller there".to_owned())
+            })(),
+            Some("unloads") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                Ok(format!("unloads={}", crate::factory::distiller::debug_unloads(host, pos)))
+            })(),
+            Some("click") => Ok(crate::factory::distiller::debug_last_click()),
+            _ => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                crate::factory::distiller::debug_line(host, pos).ok_or_else(|| "no distiller there".to_owned())
+            })(),
+        },
+        "heat" => match event.command.literals.get(2).map(String::as_str) {
+            Some("tank") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let which = word(argument("which"))?;
+                let fluid = fluid_word(word(argument("fluid"))?)?;
+                let amount = integer(argument("amount"))?.max(0) as u64;
+                if crate::factory::heat_exchange::debug_set_tank(host, pos, which, &fluid, amount).is_none() {
+                    return Err("no heat exchanger section or tank there".to_owned());
+                }
+                let name = host.dimension();
+                let time = host.level(&name).and_then(|level| level.game_time(host)).unwrap_or(0);
+                Ok(format!("tank set time={time}"))
+            })(),
+            Some("progress") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let progress = integer(argument("progress"))?;
+                let state = integer(argument("state"))?;
+                crate::factory::heat_exchange::debug_set_progress(host, pos, progress, state)
+                    .map(|()| "progress set".to_owned())
+                    .ok_or_else(|| "no heat exchanger start there".to_owned())
+            })(),
+            Some("unloads") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                Ok(format!("unloads={}", crate::factory::heat_exchange::debug_unloads(&*host, pos)))
+            })(),
+            Some("slots") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                crate::factory::heat_exchange::debug_slots(host, pos)
+                    .ok_or_else(|| "no heat exchanger there".to_owned())
+            })(),
+            Some("click") => Ok(crate::factory::heat_exchange::debug_last_click()),
+            _ => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                crate::factory::heat_exchange::debug_line(host, pos)
+                    .ok_or_else(|| "no heat exchanger there".to_owned())
+            })(),
+        },
         "boom" => (|| -> Answer {
             let pos = block_pos(argument("pos"))?;
             let radius = integer(argument("radius"))? as f32;
@@ -1110,6 +1208,18 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",
+        "bc distiller <pos:block_pos>",
+        "bc refinery <pos:block_pos> <columns:integer> <rows:integer> <dx:integer> <dz:integer> <tank:word> <fluid:word> <amount:integer>",
+        "bc distiller tank <pos:block_pos> <name:word> <fluid:word> <amount:integer>",
+        "bc distiller energy <pos:block_pos> <micro:integer>",
+        "bc distiller unloads <pos:block_pos>",
+        "bc distiller click",
+        "bc heat <pos:block_pos>",
+        "bc heat tank <pos:block_pos> <which:word> <fluid:word> <amount:integer>",
+        "bc heat progress <pos:block_pos> <progress:integer> <state:integer>",
+        "bc heat unloads <pos:block_pos>",
+        "bc heat slots <pos:block_pos>",
+        "bc heat click",
         "bc boom <pos:block_pos> <radius:integer>",
         "bc mj <pos:block_pos>",
         "bc mj set <pos:block_pos> <amount:integer>",

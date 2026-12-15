@@ -269,6 +269,9 @@ impl Hooks for BuildCraft {
     /// read again from the item registry and its data-pack components.
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
+        if matches!(&host, HostSide::Server(_)) {
+            factory::recipes_reloaded();
+        }
         energy::tags_updated(host, event);
     }
 
@@ -277,11 +280,16 @@ impl Hooks for BuildCraft {
         transport::chunk_sent(host, event.chunk.level(), event.chunk.pos(), event.player);
     }
 
+    fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
+        factory::hot::unwatch(host, event.chunk);
+    }
+
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
         builders::builder::chunk_unloaded(event.dimension, event.chunk);
         silicon::chunk_unloaded(event.dimension, event.chunk);
+        factory::chunk_unloaded(event.dimension, event.chunk);
     }
 
     fn level_unload(&self, host: &mut dyn ServerHost, event: &mut LevelUnloadEvent<'_>) {
@@ -298,6 +306,7 @@ impl Hooks for BuildCraft {
 
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
+        factory::hot::flush(host);
         transport::stopping(host);
         robotics::server_stopping(host);
         energy::save_all(host);
@@ -333,6 +342,7 @@ impl Hooks for BuildCraft {
         fluid::client_level();
         robotics::client_reset();
         energy::client_reset();
+        factory::client_level();
         builders::library::client_reset();
         builders::ghost::client_reset();
         builders::builder_gui::client_reset();
@@ -359,6 +369,7 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
+        factory::client_level();
         robotics::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
@@ -447,6 +458,7 @@ impl Hooks for BuildCraft {
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+        factory::client_tick(host);
         robotics::client_tick(host);
         builders::client_tick(host);
     }
@@ -471,6 +483,7 @@ impl Hooks for BuildCraft {
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         builders::ghost::forget_chunk(event.chunk);
+        factory::client_chunk_unloaded(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
@@ -484,12 +497,14 @@ impl Hooks for BuildCraft {
         transport::body::standalone_models(&mut event.forms);
         transport::power::render::standalone_models(&mut event.forms);
         builders::ghost::standalone_models(event);
+        factory::distiller::render::standalone_models(&mut event.forms);
     }
 
     fn model_baking_completed(&self, host: &mut dyn ClientHost, _: &mut ModelBakingCompletedEvent) {
         transport::plug::render::baked(host);
         transport::body::baked(host);
         transport::power::render::baked(host);
+        factory::distiller::render::baked(host);
     }
 
     /// The part of a pipe the crosshair is on is outlined by itself, in place of the block's outline.
@@ -517,6 +532,9 @@ impl Hooks for BuildCraft {
 
     /// Volume boxes after translucent terrain: their outline and mounted add-on handles.
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        if event.stage == RenderLevelStage::AfterOpaqueBlocks {
+            factory::distiller::render::draw_bars(event.draw);
+        }
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {
             core::marker::client::render_boxes(host, event.draw);
             builders::scan_visual::render_boxes(host, event.draw);

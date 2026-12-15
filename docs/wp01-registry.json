@@ -526,13 +526,13 @@
    "id": "buildcraftfactory:distiller",
    "owner": "17",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:heat_exchange",
    "owner": "17",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftfactory:autoworkbench_item",
@@ -1428,13 +1428,13 @@
    "id": "buildcraftfactory:distiller",
    "owner": "17",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:heat_exchange",
    "owner": "17",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:water_gel",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 56）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 58）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2376,6 +2376,8 @@
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
     "buildcraftfactory:tank",
+    "buildcraftfactory:distiller",
+    "buildcraftfactory:heat_exchange",
     "buildcrafttransport:filtered_buffer",
     "buildcraftsilicon:laser",
     "buildcraftsilicon:assembly_table",
@@ -3596,7 +3598,7 @@
     "minecraft:redstone_torch"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -3627,7 +3629,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7307,7 +7309,7 @@
   {
    "id": "buildcraftfactory:blocks/distiller",
    "owner": "17",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/flood_gate",
@@ -7317,7 +7319,7 @@
   {
    "id": "buildcraftfactory:blocks/heat_exchange",
    "owner": "17",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/mining_well",
@@ -7714,6 +7716,8 @@
    "buildcraftenergy:engine_iron",
    "buildcraftenergy:engine_stone",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:distiller",
+   "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
    "buildcraftlib:fluid_canister",
    "buildcraftlib:fluid_partial",
@@ -7823,6 +7827,8 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:distiller",
+   "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",
@@ -7883,6 +7889,8 @@
      "buildcraftfactory:tank",
      "buildcraftenergy:mj_dynamo",
      "buildcraftcompat:mj_converter",
+     "buildcraftfactory:distiller",
+     "buildcraftfactory:heat_exchange",
      "buildcraftbuilders:architect",
      "buildcraftbuilders:library",
      "buildcraftbuilders:blueprint",
@@ -8033,6 +8041,8 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftenergy:",
+   "buildcraftfactory:",
+   "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftrobotics:",
    "buildcraftrobotics:",
@@ -8199,6 +8209,8 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:distiller",
+   "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
    "buildcraftlib:fluid_partial",
    "buildcraftlib:fluid_port",

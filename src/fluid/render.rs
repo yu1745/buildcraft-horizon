@@ -224,6 +224,13 @@ pub fn shown(pos: Pos, index: usize, partial: f64) -> Option<(String, f64, u32)>
     Some((fluid.0.clone(), amount, smoother.target()))
 }
 
+pub(crate) fn ready_to_keep(pos: Pos, key: u32) -> bool {
+    let client = lock();
+    let Some(known) = client.machines.get(&pos) else { return false };
+    known.seen.as_ref().map_or(0, Stored::visual_key) == key
+        && known.tanks.iter().all(|tank| tank.settled() && tank.amount_last == tank.target())
+}
+
 /// What the client has drawn, for the server's log (the client's WASM has no log of its own).
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
 pub struct Report {

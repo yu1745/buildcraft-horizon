@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Imports the distiller and heat exchanger resources from BCCE and generates their Horizon
+# declarations and converted recipe data. Running it twice produces no changes.
+#   tools/import-wp17 [--output DIR] [--force]
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+output=$root
+args=()
+while (($#)); do
+    case $1 in
+        --output) output=$2; shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+source=$(python3 -B "$root/tools/bcce_source.py")
+selection=(
+    --model buildcraftfactory:block/distiller
+    --model buildcraftfactory:item/distiller
+    --model buildcraftfactory:item/heat_exchange
+    --block buildcraftfactory:heat_exchange
+    --texture buildcraftfactory:blocks/distiller/power_sprite_a
+    --texture buildcraftfactory:blocks/distiller/power_sprite_b
+    --texture buildcraftfactory:blocks/distiller/power_sprite_c
+    --texture buildcraftfactory:blocks/distiller/power_sprite_d
+    --texture buildcraftfactory:blocks/heat_exchange/sprite_a
+    --texture buildcraftfactory:blocks/heat_exchange/sprite_b
+    --texture buildcraftfactory:blocks/heat_exchange/sprite_c
+    --texture buildcraftfactory:blocks/heat_exchange/sprite_d
+    --texture buildcraftfactory:blocks/heat_exchange/sprite_e
+    --texture buildcraftfactory:gui/heat_exchanger
+    --include data/buildcraftfactory/loot_table/blocks/distiller.json
+    --include data/buildcraftfactory/loot_table/blocks/heat_exchange.json
+    --include data/buildcraftfactory/recipe/distiller.json
+    --include data/buildcraftfactory/recipe/heat_exchange.json
+    --lang-key block.buildcraftfactory.distiller
+    --lang-key block.buildcraftfactory.heat_exchange
+    --lang-key buildcraft.tank.empty
+    --lang-key buildcraft.fluid.empty.milli.long
+    --lang-key buildcraft.fluid.full.milli.long
+    --lang-key buildcraft.fluid.static.milli.long
+    --lang-key buildcraft.fluid.static.cap.milli.long
+    --lang-key buildcraft.help.heat_exchange.hot_in.title
+    --lang-key buildcraft.help.heat_exchange.hot_in.desc
+    --lang-key buildcraft.help.heat_exchange.cold_in.title
+    --lang-key buildcraft.help.heat_exchange.cold_in.desc
+    --lang-key buildcraft.help.heat_exchange.heated_out.title
+    --lang-key buildcraft.help.heat_exchange.heated_out.desc
+    --lang-key buildcraft.help.heat_exchange.cooled_out.title
+    --lang-key buildcraft.help.heat_exchange.cooled_out.desc
+    --lang-key buildcraft.help.heat_exchange.progress.title
+    --lang-key buildcraft.help.heat_exchange.progress.desc1
+    --lang-key buildcraft.help.heat_exchange.progress.desc2
+    --lang-key advancements.buildcraftfactory.heating_and_distilling.title
+    --lang-key advancements.buildcraftfactory.heating_and_distilling.description
+    --lang-key advancements.buildcraftenergy.refine_and_redefine.title
+    --lang-key advancements.buildcraftenergy.refine_and_redefine.description
+)
+tmp=$(mktemp -d "$root/.build-wp17-import-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+"$root/tools/import-bcce" --output "$tmp" --report "$tmp/import-report.json" "${selection[@]}" "${args[@]}"
+python3 -B "$root/tools/wp14_merge.py" --source "$tmp" --output "$output"
+python3 -B "$root/tools/wp17_assets.py" --source "$source/src/main/resources" --output "$output"

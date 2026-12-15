@@ -335,6 +335,16 @@ pub struct Stored {
 }
 
 impl Stored {
+    pub(crate) fn visual_key(&self) -> u32 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        self.tanks.iter().fold(0, |key, (name, stack)| {
+            let Some(stack) = stack else { return key };
+            let mut hash = DefaultHasher::new();
+            (name, &stack.fluid.0, stack.amount).hash(&mut hash);
+            key ^ hash.finish() as u32
+        })
+    }
+
     fn of(tanks: Vec<(String, Option<GameStack>)>) -> Self {
         Self { tanks: tanks.into_iter().filter(|(_, fluid)| fluid.is_some()).collect() }
     }
@@ -413,6 +423,9 @@ fn holder(pos: Pos) -> Holder {
 
 /// What the machine at `pos` holds, as the attachment has it; none when it holds nothing.
 pub fn held_at(host: &mut dyn ServerHost, pos: Pos) -> Option<Stored> {
+    if let Some(snapshot) = crate::factory::hot::TANKS.cached(host, pos) {
+        return Some((*snapshot).clone());
+    }
     TANKS.get_existing(host, holder(pos)).ok().flatten()
 }
 
@@ -431,17 +444,27 @@ fn with<T>(
     write: bool,
     read: impl FnOnce(&mut dyn ServerHost, &mut TankManager<'static, FluidId, Data>) -> T,
 ) -> Option<T> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     let mut tanks = spec.manager(&stored);
     let answer = read(host, &mut tanks);
     if write {
         let now = Stored::of(tanks.save());
         if now != stored {
-            TANKS.set(host, holder(pos), now).ok()?;
-            dirty(host, pos);
+            replace(host, pos, now)?;
         }
     }
     Some(answer)
+}
+
+pub(crate) fn produced(host: &dyn ServerHost, pos: Pos, now: Stored) {
+    crate::factory::hot::TANKS.put(host.dimension(), pos, now);
+    lock(&DUE).dirty.insert((level_of(host), pos));
+}
+
+fn replace(host: &mut dyn ServerHost, pos: Pos, now: Stored) -> Option<()> {
+    crate::factory::hot::TANKS.external(host, pos, now)?;
+    dirty(host, pos);
+    Some(())
 }
 
 /// The machines whose clients have to be told, by the level they stand in and their position.
@@ -462,17 +485,41 @@ fn level_of(host: &dyn ServerHost) -> String {
 
 /// The tanks of the machine at `pos` changed: its clients have to be told.
 fn dirty(host: &dyn ServerHost, pos: Pos) {
+    crate::factory::distiller::wake(host.dimension(), pos);
+    crate::factory::heat_exchange::wake(host.dimension(), pos);
     lock(&DUE).dirty.insert((level_of(host), pos));
 }
 
 /// Bring what the clients are told of the machine at `pos` up to date with what it holds.
 fn tell(host: &mut dyn ServerHost, pos: Pos) {
     let told = TOLD.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let mut stored = held_at(host, pos).unwrap_or_default();
+    let level = host.level(host.dimension());
+    let block = level.and_then(|level| level.block(host, pos));
+    let capacity = if block == Some(crate::factory::distiller::block()) {
+        crate::factory::distiller::logic::TANK_CAPACITY
+    } else if block == Some(crate::factory::heat_exchange::block()) {
+        crate::factory::heat_exchange::logic::TANK_CAPACITY
+    } else { 0 };
+    // 仅量化客户端显示副本，空罐与满罐各保留一个端点。
+    if capacity != 0 {
+        let cap = u64::from(capacity);
+        for (_, stack) in &mut stored.tanks {
+            if let Some(stack) = stack && stack.amount > 0 && stack.amount < cap {
+                let step = ((stack.amount * 64 + cap / 2) / cap).clamp(1, 63);
+                stack.amount = (step * cap + 32) / 64;
+            }
+        }
+    }
     if told == stored {
         return;
     }
-    let _ = TOLD.set(host, holder(pos), stored);
+    if TOLD.set(host, holder(pos), stored).is_ok()
+        && capacity != 0
+        && let Some(level) = level
+    {
+        crate::factory::bump_visual(host, level, pos);
+    }
 }
 
 /// Read the attachment of the machine at `pos` into what the clients are told. A machine calls it
@@ -543,7 +590,7 @@ pub fn reset(level: Option<&str>) {
 /// What each tank of the machine at `pos` holds, read from the attachment: `(fluid, amount)`
 /// by tank, in the machine's order.
 pub fn contents(host: &mut dyn ServerHost, pos: Pos, spec: &MachineSpec) -> Vec<(Option<FluidId>, u64)> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     spec.tanks
         .iter()
         .map(|tank| {
@@ -563,7 +610,7 @@ pub fn edit<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, 
 
 /// Read a machine's tanks from its own code without changing them.
 pub fn read<T>(host: &mut dyn ServerHost, pos: Pos, spec: &'static MachineSpec, read: impl FnOnce(&TankManager<'static, FluidId, Data>) -> T) -> Option<T> {
-    let stored = TANKS.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
+    let stored = held_at(host, pos).unwrap_or_default();
     Some(read(&spec.manager(&stored)))
 }
 

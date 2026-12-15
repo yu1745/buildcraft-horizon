@@ -3,7 +3,7 @@
 # items and the diamond pipe's routing, the expression interpreter, the variable model evaluator, the
 # bake, and the GUI framework's arithmetic. They time nothing, so they run on any machine.
 #   tests/host.sh            all of them
-#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|robotics|bake
+#   tests/host.sh engine|transport|plug|models|gui|inventory|fluid|marker|chunk|statement|robotics|bake|wp17
 # Binaries and the bake's output go to .build-test/ (BC_TEST_DIR changes that).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -82,6 +82,12 @@ silicon() {
     rustc "$rustc" --edition 2024 --test "$root/tests/silicon.rs" -o "$out/silicon-tests"
     "$out/silicon-tests"
 }
+
+# The distiller and heat exchanger rules (wp17).
+wp17() {
+    rustc "$rustc" --edition 2024 --test "$root/tests/wp17.rs" -o "$out/wp17-tests"
+    "$out/wp17-tests"
+}
 # The robot's battery/charging, board table, item data, station/identity book, movement and
 # render brightness (wp26). No Horizon type is involved.
 robotics() {
@@ -107,7 +113,7 @@ bake() {
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|silicon|robotics|builders|bake) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|silicon|robotics|builders|bake|wp17) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -131,4 +137,5 @@ else
     robotics
     builders
     bake
+    wp17
 fi
