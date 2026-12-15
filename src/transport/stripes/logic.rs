@@ -19,6 +19,7 @@ pub enum Action {
     Retract,
     Hoe,
     Bucket,
+    BoneMeal,
     Place,
     Drop,
 }
@@ -45,6 +46,7 @@ pub fn action(id: &str, pipe: Option<&str>, block: bool) -> Action {
         "minecraft:water_bucket" | "minecraft:lava_bucket" | "minecraft:bucket"
     ) {
         Action::Bucket
+    } else if id=="minecraft:bone_meal"{Action::BoneMeal
     } else if block {
         Action::Place
     } else {

@@ -95,9 +95,39 @@ fn handle(
                 return None;
             }
         }
-        Action::Place => {
-            if block != "minecraft:air" || !use_at(h, l, p, s, stack) {
+        Action::BoneMeal => {
+            if !l.bone_meal(h, q) {
                 return None;
+            }
+        }
+        Action::Place => {
+            if block != "minecraft:air" {
+                return None;
+            }
+            // 使用支持面可以避开管道本身先消费交互。只对可放置的实心邻格点击。
+            let placed = [1, 0, 2, 3, 4, 5].into_iter().any(|face| {
+                let support = offset(q, opposite(face));
+                if !l.is_loaded(h, support)
+                    || l.block_state(h, support).is_none_or(|b| {
+                        b.block() == block_key()
+                            || b.block().id(h) == "minecraft:air"
+                            || h.block_states().replaceable(b) != Some(false)
+                            || h.block_states().has_block_entity(b) != Some(false)
+                    })
+                {
+                    return false;
+                }
+                use_at(h, l, support, face, stack) && l.block_state(h, q) != Some(target)
+            });
+            if !placed {
+                let key = h.item_block(stack.item())?;
+                let state = h.block_state_default(key)?;
+                if h.block_states().is_solid_render(state) != Some(true)
+                    || h.block_states().has_block_entity(state) != Some(false)
+                    || !set(h, l, q, state)
+                {
+                    return None;
+                }
             }
         }
         Action::Hoe => {
@@ -192,12 +222,49 @@ fn mine(h: &mut dyn ServerHost, l: LevelRef, p: Pos, s: u8) -> Option<()> {
     let battery = long(&d, "battery");
     let progress = long(&d, "progress");
     for e in entities(h, l, q) {
-        if h.minecart(e).is_some() && e.kind(h)?.id(h) == "minecraft:minecart" {
-            let cart = item(h, "minecraft:minecart")?;
-            if e.discard(h) {
-                send(h, l, p, s, cart);
-                return Some(());
+        if h.minecart(e).is_none() {
+            continue;
+        }
+        let id = e.kind(h)?.id(h);
+        let cart = item(h, &id)?;
+        let inventory = e.capability(h, &ENTITY_AUTOMATION, None);
+        if matches!(
+            id.as_str(),
+            "minecraft:chest_minecart" | "minecraft:hopper_minecart"
+        ) && inventory.is_none()
+        {
+            return None;
+        }
+        if let Some(inv) = inventory {
+            // 一个容器整体提交，任何一格未取空则回滚，保留矿车。
+            let cargo = h
+                .transaction(|h, tx| -> Result<Vec<ItemStack>, ()> {
+                    let mut out = Vec::new();
+                    for i in 0..inv.size(h) {
+                        let count = inv.amount(h, i);
+                        if count == 0 {
+                            continue;
+                        }
+                        let res = inv.resource(h, i).ok_or(())?;
+                        if inv.extract(h, tx, i, &res, count) != count || inv.amount(h, i) != 0 {
+                            return Err(());
+                        }
+                        out.push(res.to_stack(count).ok_or(())?);
+                    }
+                    Ok(out)
+                })
+                .ok()?;
+            for stack in cargo {
+                send(h, l, p, s, stack)
             }
+        }
+        if e.discard(h) {
+            send(h, l, p, s, cart);
+            if progress > 0 {
+                put(&mut d, "progress", Tag::Long(0));
+                be.replace_data(h, d).ok()?;
+            }
+            return Some(());
         }
     }
     if battery <= 0 && progress <= 0 {
