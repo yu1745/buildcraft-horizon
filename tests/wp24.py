@@ -720,11 +720,14 @@ def laser(game, checks):
 
     # Two tables: the first completion rotates to the second (or a new target when it is full).
     first = (2, TOP, 1)
-    second = (2, TOP, -1)
+    second = (1, TOP + 1, -2)
     prepare_table(game, first)
     prepare_table(game, second)
     game.set(laser_pos, "buildcraftsilicon:laser[facing=east]")
     game.wait(4)
+    selected = parse_laser(game, laser_pos)
+    checks.that("laser: the search finds both tables and selects one of them",
+                "candidates=2" in selected["line"] and selected["target"] in (first, second), selected)
     push(game, laser_pos, "up", 1_024_000_000)
     # Below half a battery the BCCE ramp slows down: two 500 MJ recipes from one 1024 MJ
     # charge take about 307 ticks, not 157.
@@ -1185,8 +1188,25 @@ def render(game, checks):
     off_counts = beam_pixels(off_path)
     game.say(f"    off beam pixel counts: {off_counts}")
     checks.that("render: removing the target leaves no beam behind",
-                off["target"] is None and off["render"] == 0 and sum(off_counts.values()) == 0,
+                off["target"] is None and off["render"] == 0 and sum(off_counts.values()) == 0
+                and parse_laser(game, laser_pos)["battery"] == off["battery"] > 0,
                 (off["line"], off_counts))
+    game.set(laser_pos, "minecraft:air")
+    vertical_table = (0, TOP + 3, 0)
+    prepare_table(game, vertical_table)
+    game.raw("tp", 4.5, TOP + 2, 4.5, timeout=30)
+    game.look_at([0.5, TOP + 3.5, 0.5])
+    for facing, height in (("up", TOP), ("down", TOP + 6)):
+        source = (0, height, 0)
+        game.set(source, f"buildcraftsilicon:laser[facing={facing}]")
+        push(game, source, "east", 1_024_000_000)
+        game.wait(4)
+        state = parse_laser(game, source)
+        pixels = beam_pixels(game.shot(f"beam-{facing}.png"))
+        checks.that(f"render: the {facing} laser draws a blue beam to the table",
+                    state["target"] == vertical_table and state["render"] > 0 and pixels["blue"] > 10,
+                    (state, pixels))
+        game.set(source, "minecraft:air")
     return world
 
 
@@ -1715,10 +1735,7 @@ def median(values):
 
 def perf(game, checks):
     world = game.new_world("perf")
-    for rule in ("gamerule minecraft:randomTickSpeed 0", "gamerule minecraft:doWeatherCycle false",
-                 "gamerule minecraft:doFireTick false", "gamerule minecraft:doMobSpawning false",
-                 "weather clear 1000000"):
-        game.raw("command", rule, timeout=30)
+    game.command("weather clear 1000000")
     game.raw("options-set", "renderDistance", 8, timeout=20)
     game.raw("fill", -16, TOP - 1, -16, 40, TOP - 1, 40, "minecraft:stone", timeout=120)
     game.raw("fill", -16, TOP, -16, 40, TOP + 10, 40, "minecraft:air", timeout=120)
