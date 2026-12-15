@@ -44,6 +44,7 @@ pub fn closed(e: &MenuClosedEvent) {
         .retain(|o| o.player != e.uuid || o.window != e.window)
 }
 pub fn reset() {
+    DECODED.with(|cache| cache.borrow_mut().clear());
     OPEN.lock().unwrap().1.clear()
 }
 pub fn open(p: &mut Pipe<'_>, player: PlayerRef, v: Variant) -> bool {

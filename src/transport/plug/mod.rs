@@ -888,8 +888,9 @@ thread_local! {
 pub fn gate_input(host: &dyn ServerHost, level: LevelRef, pos: Pos, side: usize) -> i32 {
     let at = offset(pos, side);
     // 管道模板是铁块，但管芯不能把另一面的强信号直接传过来。
-    if let Some(value) = level.dimension().id(host).and_then(|name| {
-        with_known(&name, |table| table.pipes.get(&at).map(|p| p.redstone[side ^ 1])).flatten()
+    if let Some(value) = SERVER.try_lock().ok().and_then(|server| {
+        let table = server.levels.iter().find(|table| table.key == Some(level.dimension()))?;
+        table.pipes.get(&at).map(|p| p.redstone[side ^ 1])
     }) {
         return value.into();
     }

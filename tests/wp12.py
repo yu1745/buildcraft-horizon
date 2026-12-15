@@ -234,9 +234,15 @@ def targets(g,c):
         def drag_icon(icon,left):
             ns="buildcrafttransport" if "pipecontents" in icon or "limiter" in icon else "buildcraftcore"
             image=Image.open(pipes.ROOT/f"assets/{ns}/textures/gui/triggers/{icon}.png").convert("RGBA")
-            mask=[(i%16,i//16,(r,g,b)) for i,(r,g,b,a) in enumerate(image.getdata()) if a==255]
+            sheet=Image.open(pipes.ROOT/"assets/buildcraftlib/textures/gui/misc_slots.png").convert("RGBA")
+            # 空罐与分档图标的外框相同，透明区域也要和对应面的槽底一起比较。
+            row=108 if left and "@east" in trigger else 0
+            slot=sheet.crop((0,row,18,row+18))
+            slot.alpha_composite(image,(1,1))
+            expected=slot.convert("RGB").resize((36,36),Image.Resampling.NEAREST)
             def score(x,y):
-                return sum(screen.getpixel((2*(x+i-8),2*(y+j-8)))==v for i,j,v in mask)/len(mask)
+                crop=screen.crop((2*x-18,2*y-18,2*x+18,2*y+18))
+                return sum(max(px)<=8 for px in ImageChops.difference(expected,crop).getdata())/1296
             xs=[223,205,187,169] if left else [417,435,453,471]
             ratio,x,y=max((score(x,y),x,y) for x in xs for y in range(155,340,18))
             c.that("可选图标 "+icon,ratio>=0.97,{"匹配":ratio,"位置":[x,y]})

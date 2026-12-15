@@ -146,6 +146,28 @@ fn read(v: Variant, data: &Compound) -> Program {
     transport::register();
     Program::read(v, &host::from_compound(data))
 }
+// WP08 的 Arc 在插件编辑、卸载或事务回滚时替换。弱引用让旧地址在
+// 淘汰前不能被复用，快照相同才可复用解码结果。调用宿主时不持有缓存借用。
+type Programs = std::collections::HashMap<usize, (std::sync::Weak<Compound>, Program)>;
+thread_local! {
+    static DECODED: std::cell::RefCell<Programs> = std::cell::RefCell::new(Programs::new());
+}
+fn take_program(v: Variant, data: &Arc<Compound>) -> Program {
+    let key = Arc::as_ptr(data) as usize;
+    DECODED
+        .with(|cache| cache.borrow_mut().remove(&key))
+        .map(|(_, program)| program)
+        .unwrap_or_else(|| read(v, data))
+}
+fn remember(data: &Arc<Compound>, program: Program) {
+    DECODED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= 256 && cache.len() % 256 == 0 {
+            cache.retain(|_, (weak, _)| weak.strong_count() != 0);
+        }
+        cache.insert(Arc::as_ptr(data) as usize, (Arc::downgrade(data), program));
+    });
+}
 impl Pluggable for Gate {
     fn id(&self) -> &'static str {
         &GATES[self.variant.0 as usize].id
@@ -214,7 +236,7 @@ impl Pluggable for Gate {
             return;
         }
         let mut ctx = Context::new(p);
-        let mut program = read(self.variant, data);
+        let mut program = take_program(self.variant, data);
         let result = st::resolve(
             &mut host::ServerWorld {
                 level: p.level(),
@@ -240,6 +262,7 @@ impl Pluggable for Gate {
                 util::put(Arc::make_mut(data), key, Tag::Byte(b as i8));
             }
         }
+        remember(data, program);
     }
 }
 pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
