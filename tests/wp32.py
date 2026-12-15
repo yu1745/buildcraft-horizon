@@ -450,7 +450,7 @@ def use_face(g, pos, item, side):
     select(g, item)
     if side == 'south' and g.block(*pos) in (PROGRAM, INTEGRATE):
         # 编程台、集成台不到一格高。直接瞄准南侧面，仍核对实际面和方块。
-        g.look_at((pos[0] + .5, pos[1] + .375, pos[2] + 1))
+        g.look_at((pos[0] + .5, pos[1] + .25, pos[2] + 1))
         g.wait(2)
         hit = (g.status().get('looking_at') or {}).get('block') or {}
     else:
@@ -1047,6 +1047,24 @@ def perf(g, only=None):
         raise AssertionError(errors)
 
 
+def quarry_profile(g):
+    import wp22
+    target = E / 'quarry_profile'
+    wp22.E = base.EVIDENCE = target
+    try:
+        wp22.perf(g, Strict(), diagnose=True)
+    finally:
+        rows = {}
+        for path in sorted(target.glob('*.txt')):
+            report = path.read_text().strip()
+            cost = base.server_tick_cost(report)
+            hooks = cost['all_hooks']
+            hud = hooks.get('gui_render_post', {}).get('total_ms', 0) / cost['ticks']
+            rows[path.stem] = dict(raw=report, server=cost['ms_per_tick'], hud=hud,
+                                   old=cost['ms_per_tick'] + hud, hooks=hooks)
+        (target / 'windows.json').write_text(json.dumps(rows, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', default='wp32')
@@ -1057,13 +1075,17 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board', 'chips') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
         with (target / 'commands.log').open('w') as log:
-            if action == dock:
+            if action == quarry_profile:
+                import wp22
+                base.EVIDENCE = wp22.E = target
+                g = wp22.Game(args.task, log)
+            elif action == dock:
                 import wp26
                 wp26.EVIDENCE = target
                 g = wp26.Game(args.task, log)

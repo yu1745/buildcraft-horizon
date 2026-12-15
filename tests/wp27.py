@@ -688,7 +688,7 @@ def compete(g,c):
            count(g,(one,two)[owner],'minecraft:oak_log')==0 and g.block(p)=='minecraft:air',base.robot_list(g))
 
 
-def sections(g,tag):
+def sections(g,tag,robots=None):
     """单独测 12 tick，使用 103 日志到达时间。与正式计时完全分开。"""
     import time
     from collections import Counter
@@ -721,7 +721,7 @@ def sections(g,tag):
     (OUT/f'sections-{tag}.json').write_text(json.dumps(data,indent=2))
     g.say(str((tag,labels,data['ms_per_tick'])))
     assert labels['level_end']==12 and labels['begin']==labels['end'],labels
-    if tag=='idle':
+    if robots is False or tag=='idle':
         assert labels['begin']==0 and renders[0]=='robot_submits Some(0)',data
     else:
         assert labels['begin']>0 and renders[0].startswith('robot_submits Some(') and renders[0]!='robot_submits Some(0)',data

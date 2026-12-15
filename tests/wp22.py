@@ -450,8 +450,11 @@ def window(g, name):
     return cost["ms_per_tick"]
 
 
-def perf(g, c):
+def perf(g, c, diagnose=False):
     world(g, "perf")
+    if diagnose:
+        import wp27
+        wp27.OUT = E
     g.raw("options-set", "inactivityFpsLimit", "minimized")
     g.raw("options-set", "maxFps", "60")
     g.command("gamerule minecraft:random_tick_speed 0")
@@ -476,6 +479,8 @@ def perf(g, c):
     for i in range(3):
         c.that(f"第 {i+1} 组空场", g.block(*AT) == "minecraft:air" and "chunks=[]" in g.bc("chunk", "list"))
         empty.append(window(g, f"empty-{i+1}"))
+        if diagnose:
+            wp27.sections(g, f"empty-{i+1}", robots=False)
         g.raw("camera", "off")
         mark(g, c, 64, 64)
         machine(g, c)
@@ -485,6 +490,8 @@ def perf(g, c):
         start = wait_state(g, lambda v: v.get("kind") == 2)
         base.camera_pose(g, eye, target)
         idle.append(window(g, f"idle-{i+1}"))
+        if diagnose:
+            wp27.sections(g, f"idle-{i+1}", robots=False)
         c.that(
             f"第 {i+1} 组断电未施工",
             start["battery"] == 0 and start["spent"] == 0 and start == state(g),
