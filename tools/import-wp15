@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# 从物化树导入泵、井、管和闸门，只合并这一包的资源。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d "$PWD/.build-wp15-import-XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+selection=(--model buildcraftfactory:block/tube)
+for id in pump mining_well flood_gate; do
+    selection+=(--model "buildcraftfactory:item/$id"
+        --include "data/buildcraftfactory/recipe/$id.json"
+        --include "data/buildcraftfactory/loot_table/blocks/$id.json"
+        --lang-key "block.buildcraftfactory.$id")
+    if [[ $id != flood_gate ]]; then
+        selection+=(--model "buildcraftfactory:block/${id}_redstone" --texture "buildcraftfactory:blocks/$id/tube")
+    fi
+done
+for id in draining_the_world oil_platform flooding_the_world; do
+    selection+=(--lang-key "advancements.buildcraftfactory.$id.title" --lang-key "advancements.buildcraftfactory.$id.description"
+        --include "data/buildcraftfactory/advancement/$id.json")
+done
+tools/import-bcce --output "$tmp" --report "$tmp/report.json" "${selection[@]}" "$@"
+python3 -B tools/wp14_merge.py --source "$tmp" --output "$PWD"
+python3 -B tools/wp15_assets.py
+python3 -B tools/registry_audit.py
