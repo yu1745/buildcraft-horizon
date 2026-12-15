@@ -224,9 +224,9 @@ def charging(g,c):
     station=base.station_info(g,other)
     c.that('临时停靠不换主站',r['dock']=='8:200:7:1' and station['main']=='0'
            and station['robot']==str(rid) and base.station_info(g,home)['main']=='1',(r,station))
-    g.bc('mj','push',*other,'up',20_000_000)
+    pushed=g.bc('mj','push',*other,'up',20_000_000)
     first=base.robot_by_id(g,rid)
-    c.that('异地站真实充入 20 MJ',first['energy']==r['energy']+2000,first)
+    c.that('异地站真实充入 20 MJ','accepted=20000000' in pushed and first['energy']==r['energy']+2000,(pushed,first))
     for _ in range(41):
         g.bc('mj','push',*other,'up',20_000_000)
     for _ in range(60):

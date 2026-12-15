@@ -201,6 +201,12 @@ struct RobotStationMj {
 }
 
 impl MjHandler for RobotStationMj {
+    fn requested(&self, host: &mut dyn ServerHost) -> i64 {
+        let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
+        entity::station_requested_micro(host, &name, at_key(self.at))
+    }
+
+
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
         entity::station_battery_micro(host, &name, at_key(self.at)).0
