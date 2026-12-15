@@ -334,7 +334,7 @@ impl Hooks for BuildCraft {
         fluid::level_unload(&event.dimension);
         factory::unloaded(Some(&event.dimension));
         factory::pump::forget(Some(&event.dimension), None);
-        chunkload::unloaded(event.dimension);
+        chunkload::unloaded(host, event.dimension);
         builders::quarry::world::unload(event.dimension,None);
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
