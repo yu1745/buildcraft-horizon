@@ -1,6 +1,6 @@
 # WP32 注册覆盖审计
 
-运行 `python3 -B tools/coverage_audit.py --check` 复核。上游为 00392f77 的物化 1.21.1-neoforge，复用 WP01 的 Java 注册与循环展开。逐项对照 data 声明和 Rust 注册点。方块实体按本地注册名归并，引擎同类型共用菜单。语句以 WP04 的常驻顺序表和 BCCE 门、填充器循环展开，核对 Rust 字面量与构造模板。这是静态清单，不能证明触发条件、资源、客户端同步或存档行为。
+运行 `python3 -B tools/coverage_audit.py --check` 复核。上游为 00392f77 的物化 1.21.1-neoforge，复用 WP01 的 Java 注册与循环展开。逐项对照 data 声明和 Rust 注册点。方块实体按本地注册名归并，引擎同类型共用菜单。语句从 BCCE 各模块构造字段、门和填充器循环展开，核对 Rust 字面量与构造模板。这是静态清单，不能证明触发条件、资源、客户端同步或存档行为。
 
 |类别|上游|已移植|有意不移植|缺失|
 |---|---:|---:|---:|---:|
@@ -944,36 +944,36 @@
 |`BCBuildersStatements.PATTERN_SQUARE`|缺失|未找到对应注册|
 |`BCBuildersStatements.PATTERN_STAIRS`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_TRIANGLE`|缺失|未找到对应注册|
-|`buildcraft:energyStoredhigh`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:energyStoredlow`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:engine.stage.blue`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:engine.stage.green`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:engine.stage.overheat`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:engine.stage.red`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:engine.stage.yellow`|已移植|常驻语句，见 WP04 registry|
+|`buildcraft:energyStoredhigh`|已移植|BCCoreStatements.TRIGGER_POWER_HIGH，见 WP04 registry|
+|`buildcraft:energyStoredlow`|已移植|BCCoreStatements.TRIGGER_POWER_LOW，见 WP04 registry|
+|`buildcraft:engine.stage.blue`|已移植|BCCoreStatements.TRIGGER_POWER_BLUE，见 WP04 registry|
+|`buildcraft:engine.stage.green`|已移植|BCCoreStatements.TRIGGER_POWER_GREEN，见 WP04 registry|
+|`buildcraft:engine.stage.overheat`|已移植|BCCoreStatements.TRIGGER_POWER_OVERHEAT，见 WP04 registry|
+|`buildcraft:engine.stage.red`|已移植|BCCoreStatements.TRIGGER_POWER_RED，见 WP04 registry|
+|`buildcraft:engine.stage.yellow`|已移植|BCCoreStatements.TRIGGER_POWER_YELLOW，见 WP04 registry|
 |`buildcraft:extraction.preset.blue`|缺失|未找到对应注册|
 |`buildcraft:extraction.preset.green`|缺失|未找到对应注册|
 |`buildcraft:extraction.preset.red`|缺失|未找到对应注册|
 |`buildcraft:extraction.preset.yellow`|缺失|未找到对应注册|
-|`buildcraft:fluid.below25`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.below50`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.below75`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.contains`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.empty`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.full`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:fluid.space`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventory.contains`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventory.empty`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventory.full`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventory.space`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventorylevel.below25`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventorylevel.below50`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:inventorylevel.below75`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:light_bright`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:light_dark`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:machine.loop`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:machine.off`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:machine.on`|已移植|常驻语句，见 WP04 registry|
+|`buildcraft:fluid.below25`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_25，见 WP04 registry|
+|`buildcraft:fluid.below50`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_50，见 WP04 registry|
+|`buildcraft:fluid.below75`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_75，见 WP04 registry|
+|`buildcraft:fluid.contains`|已移植|BCCoreStatements.TRIGGER_FLUID_CONTAINS，见 WP04 registry|
+|`buildcraft:fluid.empty`|已移植|BCCoreStatements.TRIGGER_FLUID_EMPTY，见 WP04 registry|
+|`buildcraft:fluid.full`|已移植|BCCoreStatements.TRIGGER_FLUID_FULL，见 WP04 registry|
+|`buildcraft:fluid.space`|已移植|BCCoreStatements.TRIGGER_FLUID_SPACE，见 WP04 registry|
+|`buildcraft:inventory.contains`|已移植|BCCoreStatements.TRIGGER_INVENTORY_CONTAINS，见 WP04 registry|
+|`buildcraft:inventory.empty`|已移植|BCCoreStatements.TRIGGER_INVENTORY_EMPTY，见 WP04 registry|
+|`buildcraft:inventory.full`|已移植|BCCoreStatements.TRIGGER_INVENTORY_FULL，见 WP04 registry|
+|`buildcraft:inventory.space`|已移植|BCCoreStatements.TRIGGER_INVENTORY_SPACE，见 WP04 registry|
+|`buildcraft:inventorylevel.below25`|已移植|BCCoreStatements.TRIGGER_INVENTORY_BELOW_25，见 WP04 registry|
+|`buildcraft:inventorylevel.below50`|已移植|BCCoreStatements.TRIGGER_INVENTORY_BELOW_50，见 WP04 registry|
+|`buildcraft:inventorylevel.below75`|已移植|BCCoreStatements.TRIGGER_INVENTORY_BELOW_75，见 WP04 registry|
+|`buildcraft:light_bright`|已移植|BCSiliconStatements.TRIGGER_LIGHT_HIGH，见 WP04 registry|
+|`buildcraft:light_dark`|已移植|BCSiliconStatements.TRIGGER_LIGHT_LOW，见 WP04 registry|
+|`buildcraft:machine.loop`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_LOOP，见 WP04 registry|
+|`buildcraft:machine.off`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_OFF，见 WP04 registry|
+|`buildcraft:machine.on`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_ON，见 WP04 registry|
 |`buildcraft:pipe.color.black`|缺失|未找到对应注册|
 |`buildcraft:pipe.color.blue`|缺失|未找到对应注册|
 |`buildcraft:pipe.color.brown`|缺失|未找到对应注册|
@@ -990,12 +990,12 @@
 |`buildcraft:pipe.color.red`|缺失|未找到对应注册|
 |`buildcraft:pipe.color.white`|缺失|未找到对应注册|
 |`buildcraft:pipe.color.yellow`|缺失|未找到对应注册|
-|`buildcraft:pipe.dir.down`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pipe.dir.east`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pipe.dir.north`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pipe.dir.south`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pipe.dir.up`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pipe.dir.west`|已移植|常驻语句，见 WP04 registry|
+|`buildcraft:pipe.dir.down`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
+|`buildcraft:pipe.dir.east`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
+|`buildcraft:pipe.dir.north`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
+|`buildcraft:pipe.dir.south`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
+|`buildcraft:pipe.dir.up`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
+|`buildcraft:pipe.dir.west`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
 |`buildcraft:pipe.power_limit.diamond_fe_s0`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:pipe.power_limit.diamond_fe_s1`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:pipe.power_limit.diamond_fe_s2`|已移植|门首次使用时注册，见 silicon/gate|
@@ -1075,35 +1075,35 @@
 |`buildcraft:pipe_contains_fluids`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:pipe_contains_items`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:powerRequested`|已移植|门首次使用时注册，见 silicon/gate|
-|`buildcraft:pulsar.constant`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:pulsar.single`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:redstone.input.active`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:redstone.input.inactive`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:redstone.output`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.goto_station`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.in.station`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.linked`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.load_unload_area`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.reserved`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.sleep`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.wakeup`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.work_filter`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.work_filter_tool`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:robot.work_in_area`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.accept_fluids`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.accept_items`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.forbid_robot`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.force_robot`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.provide_fluids`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.provide_items`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.provide_machine_request`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:station.request_items`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:timer_long`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:timer_medium`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:timer_short`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:work.done`|已移植|常驻语句，见 WP04 registry|
-|`buildcraft:work.scheduled`|已移植|常驻语句，见 WP04 registry|
-|`buildcraftcore:trigger.true`|已移植|常驻语句，见 WP04 registry|
+|`buildcraft:pulsar.constant`|已移植|BCSiliconStatements.ACTION_PULSAR_CONSTANT，见 WP04 registry|
+|`buildcraft:pulsar.single`|已移植|BCSiliconStatements.ACTION_PULSAR_SINGLE，见 WP04 registry|
+|`buildcraft:redstone.input.active`|已移植|BCCoreStatements.TRIGGER_REDSTONE_ACTIVE，见 WP04 registry|
+|`buildcraft:redstone.input.inactive`|已移植|BCCoreStatements.TRIGGER_REDSTONE_INACTIVE，见 WP04 registry|
+|`buildcraft:redstone.output`|已移植|BCCoreStatements.ACTION_REDSTONE，见 WP04 registry|
+|`buildcraft:robot.goto_station`|已移植|BCRoboticsStatements.ACTION_ROBOT_GOTO_STATION，见 WP04 registry|
+|`buildcraft:robot.in.station`|已移植|BCRoboticsStatements.TRIGGER_ROBOT_IN_STATION，见 WP04 registry|
+|`buildcraft:robot.linked`|已移植|BCRoboticsStatements.TRIGGER_ROBOT_LINKED，见 WP04 registry|
+|`buildcraft:robot.load_unload_area`|已移植|BCRoboticsStatements.ACTION_ROBOT_LOAD_UNLOAD_AREA，见 WP04 registry|
+|`buildcraft:robot.reserved`|已移植|BCRoboticsStatements.TRIGGER_ROBOT_RESERVED，见 WP04 registry|
+|`buildcraft:robot.sleep`|已移植|BCRoboticsStatements.TRIGGER_ROBOT_SLEEP，见 WP04 registry|
+|`buildcraft:robot.wakeup`|已移植|BCRoboticsStatements.ACTION_ROBOT_WAKEUP，见 WP04 registry|
+|`buildcraft:robot.work_filter`|已移植|BCRoboticsStatements.ACTION_ROBOT_FILTER，见 WP04 registry|
+|`buildcraft:robot.work_filter_tool`|已移植|BCRoboticsStatements.ACTION_ROBOT_FILTER_TOOL，见 WP04 registry|
+|`buildcraft:robot.work_in_area`|已移植|BCRoboticsStatements.ACTION_ROBOT_WORK_IN_AREA，见 WP04 registry|
+|`buildcraft:station.accept_fluids`|已移植|BCRoboticsStatements.ACTION_STATION_ACCEPT_FLUIDS，见 WP04 registry|
+|`buildcraft:station.accept_items`|已移植|BCRoboticsStatements.ACTION_STATION_ACCEPT_ITEMS，见 WP04 registry|
+|`buildcraft:station.forbid_robot`|已移植|BCRoboticsStatements.ACTION_STATION_FORBID_ROBOT，见 WP04 registry|
+|`buildcraft:station.force_robot`|已移植|BCRoboticsStatements.ACTION_STATION_FORCE_ROBOT，见 WP04 registry|
+|`buildcraft:station.provide_fluids`|已移植|BCRoboticsStatements.ACTION_STATION_PROVIDE_FLUIDS，见 WP04 registry|
+|`buildcraft:station.provide_items`|已移植|BCRoboticsStatements.ACTION_STATION_PROVIDE_ITEMS，见 WP04 registry|
+|`buildcraft:station.provide_machine_request`|已移植|BCRoboticsStatements.ACTION_STATION_MACHINE_REQUEST，见 WP04 registry|
+|`buildcraft:station.request_items`|已移植|BCRoboticsStatements.ACTION_STATION_REQUEST_ITEMS，见 WP04 registry|
+|`buildcraft:timer_long`|已移植|BCSiliconStatements.TRIGGER_TIMER_LONG，见 WP04 registry|
+|`buildcraft:timer_medium`|已移植|BCSiliconStatements.TRIGGER_TIMER_MEDIUM，见 WP04 registry|
+|`buildcraft:timer_short`|已移植|BCSiliconStatements.TRIGGER_TIMER_SHORT，见 WP04 registry|
+|`buildcraft:work.done`|已移植|BCCoreStatements.TRIGGER_MACHINE_INACTIVE，见 WP04 registry|
+|`buildcraft:work.scheduled`|已移植|BCCoreStatements.TRIGGER_MACHINE_ACTIVE，见 WP04 registry|
+|`buildcraftcore:trigger.true`|已移植|BCCoreStatements.TRIGGER_TRUE，见 WP04 registry|
 
 ## 实体
 

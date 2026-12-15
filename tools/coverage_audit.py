@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """WP32 静态对账。在工作树运行 python3 -B tools/coverage_audit.py [--check]。"""
 import argparse
-import ast
 import json
 import re
 
@@ -21,14 +20,51 @@ def rust(name):
 
 
 def statements(source):
-    # WP04 保留的 BCCE 顺序表，不从 Rust 反推出上游应有的集合。
-    ids = set()
-    for stmt in ast.parse((ROOT / 'tests/wp04.py').read_text()).body:
-        if isinstance(stmt, ast.Assign) and getattr(stmt.targets[0], 'id', '') in ('EXPECTED', 'LATER_STATEMENTS'):
-            ids.update(ast.literal_eval(stmt.value))
+    # Java 字段与上游构造器的注册名。新字段必须显式处理，不能从移植版的测试反推。
+    aliases = {
+        'TRIGGER_TRUE': 'buildcraftcore:trigger.true',
+        'TRIGGER_MACHINE_ACTIVE': 'work.scheduled', 'TRIGGER_MACHINE_INACTIVE': 'work.done',
+        'TRIGGER_REDSTONE_ACTIVE': 'redstone.input.active', 'TRIGGER_REDSTONE_INACTIVE': 'redstone.input.inactive',
+        'ACTION_REDSTONE': 'redstone.output',
+        'TRIGGER_POWER_HIGH': 'energyStoredhigh', 'TRIGGER_POWER_LOW': 'energyStoredlow',
+        'TRIGGER_LIGHT_LOW': 'light_dark', 'TRIGGER_LIGHT_HIGH': 'light_bright',
+        'TRIGGER_ROBOT_IN_STATION': 'robot.in.station', 'TRIGGER_ROBOT_SLEEP': 'robot.sleep',
+        'TRIGGER_ROBOT_LINKED': 'robot.linked', 'TRIGGER_ROBOT_RESERVED': 'robot.reserved',
+        'ACTION_ROBOT_FILTER': 'robot.work_filter', 'ACTION_ROBOT_FILTER_TOOL': 'robot.work_filter_tool',
+        'ACTION_ROBOT_GOTO_STATION': 'robot.goto_station', 'ACTION_ROBOT_WAKEUP': 'robot.wakeup',
+        'ACTION_ROBOT_WORK_IN_AREA': 'robot.work_in_area', 'ACTION_ROBOT_LOAD_UNLOAD_AREA': 'robot.load_unload_area',
+        'ACTION_STATION_MACHINE_REQUEST': 'station.provide_machine_request',
+    }
+    for prefix, root, values in [
+        ('ACTION_MACHINE_CONTROL_', 'machine.', 'off on loop'),
+        ('TRIGGER_POWER_', 'engine.stage.', 'blue green yellow red overheat'),
+        ('TRIGGER_TIMER_', 'timer_', 'short medium long'),
+        ('ACTION_PULSAR_', 'pulsar.', 'constant single'),
+        ('ACTION_STATION_', 'station.', 'accept_fluids accept_items forbid_robot force_robot provide_fluids provide_items request_items'),
+    ]:
+        for value in values.split():
+            aliases[prefix + value.upper()] = root + value
+    for group in ('inventory', 'fluid'):
+        for value in ('empty', 'contains', 'space', 'full'):
+            aliases[f'TRIGGER_{group.upper()}_{value.upper()}'] = f'{group}.{value}'
+        for level in (25, 50, 75):
+            root = 'inventorylevel' if group == 'inventory' else 'fluid'
+            aliases[f'TRIGGER_{group.upper()}_BELOW_{level}'] = f'{root}.below{level}'
+    ids = {}
+    for module in ('core', 'silicon', 'robotics'):
+        table = 'BC' + module.title() + 'Statements'
+        java = source.text[module + '/' + table]
+        for field in re.findall(r'\b([A-Z_\d]+)\s*=\s*new (?:Action|Trigger)\w+\(', java):
+            key = aliases.pop(field)
+            ids[key if ':' in key else 'buildcraft:' + key] = table + '.' + field
+    assert not aliases, aliases
+    java = source.text['transport/BCTransportStatements']
+    assert 'new ActionPipeDirection(face)' in java
+    for direction in ('down', 'up', 'north', 'south', 'west', 'east'):
+        ids['buildcraft:pipe.dir.' + direction] = 'BCTransportStatements.ACTION_PIPE_DIRECTION'
     files = ['statement/core', 'silicon/plug/devices', 'transport/stripes/direction', 'robotics/statements', 'robotics/logistics']
     literals = '\n'.join(rust(f) for f in files)
-    rows = {key: '常驻语句，见 WP04 registry' if f'"{key}"' in literals else '' for key in ids}
+    rows = {key: ids[key] + '，见 WP04 registry' if f'"{key}"' in literals else '' for key in ids}
     java = source.text['transport/BCTransportStatements']
     signals = rust('silicon/gate/signals')
     pipes = rust('silicon/gate/transport')
@@ -44,7 +80,10 @@ def statements(source):
     emzuli = source.text['transport/pipe/behaviour/PipeBehaviourEmzuli'].split('enum SlotIndex')[1].split(';')[0]
     for dye in re.findall(r'DyeColor\.(\w+)', emzuli):
         gate(f'extraction.preset.{dye.lower()}', 'extraction.preset.' in pipes)
-    for name in ('pipe_contains_items', 'pipe_contains_fluids', 'powerRequested'):
+    for field, name in [('TRIGGER_ITEMS_TRAVERSING', 'pipe_contains_items'),
+                        ('TRIGGER_FLUIDS_TRAVERSING', 'pipe_contains_fluids'),
+                        ('TRIGGER_POWER_REQUESTED', 'powerRequested')]:
+        assert field in java
         gate(name, f'"{name}"' in pipes)
     limiter = source.text['transport/pipe/behaviour/PipeBehaviourLimiter']
     maximum = int(re.search(r'MAX_SHIFT = (\d+)', limiter)[1])
@@ -142,7 +181,7 @@ def render(tables):
     lines = ['# WP32 注册覆盖审计', '', '运行 `python3 -B tools/coverage_audit.py --check` 复核。'
              '上游为 00392f77 的物化 1.21.1-neoforge，复用 WP01 的 Java 注册与循环展开。'
              '逐项对照 data 声明和 Rust 注册点。方块实体按本地注册名归并，引擎同类型共用菜单。'
-             '语句以 WP04 的常驻顺序表和 BCCE 门、填充器循环展开，核对 Rust 字面量与构造模板。'
+             '语句从 BCCE 各模块构造字段、门和填充器循环展开，核对 Rust 字面量与构造模板。'
              '这是静态清单，不能证明触发条件、资源、客户端同步或存档行为。', '',
              '|类别|上游|已移植|有意不移植|缺失|', '|---|---:|---:|---:|---:|']
     missing = []
