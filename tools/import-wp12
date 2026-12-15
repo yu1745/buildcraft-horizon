@@ -46,7 +46,10 @@ for material in materials[1:]:
             items.append(ns+key)
             other=key.replace(f'_{logic}_','_or_' if logic=='and' else '_and_')
             model=f'block/gate/{suffix}_west'
-            copy(Path('.build-gate')/a/'models'/(model+'.json'),a/'models'/(model+'.json'))
+            # ModelGateItem uses WEST with TRANSFORM_PLUG_AS_ITEM_BIGGER.
+            baked=json.loads((Path('.build-gate')/a/'models'/(model+'.json')).read_text())
+            baked['display']={'gui':{'rotation':[0,90,0],'scale':[1.8,1.8,1.8]}}
+            write(a/'models'/(model+'.json'),baked)
             write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+model}})
             label='item.buildcraftsilicon.gate.'+suffix
             for code,table in tables.items():
