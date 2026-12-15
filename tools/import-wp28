@@ -94,6 +94,13 @@ for form,metals,suffix in [('ingots',['iron','gold','copper','netherite'],'ingot
         if item not in doc['values']:
             doc['values'].append(item)
         put(p,doc)
+tags={'minecraft:'+k for k in 'axes pickaxes shovels hoes swords head_armor chest_armor leg_armor foot_armor'.split()}
+for namespace in ['c','forge']:
+    folder=Path(f'data/{namespace}/tags/item')
+    for path in [*(p.relative_to(root) for p in (root/folder).rglob('*.json')),*files]:
+        if path.is_relative_to(folder) and len(path.relative_to(folder).parts)==2:
+            tags.add(namespace+':'+str(path.relative_to(folder).with_suffix('')))
+files[Path('src/core/list/tags.txt')]=('\n'.join(sorted(tags))+'\n').encode()
 for path,data in sorted(files.items()):
     write(root/path,data)
 write(root/'.bc-generated-wp28.json',json_bytes(sorted(map(str,files))))

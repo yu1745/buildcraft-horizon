@@ -100,6 +100,7 @@ pub struct Zones {
     pub at: Vec<i32>,
     pub list: Vec<ZoneData>,
     pub layer: u8,
+    pub name: String,
 }
 
 /// The client's whole set of zones for the planner at `at`: what a stroke, an undo or a clear left.
@@ -109,6 +110,7 @@ pub struct ZoneEdit {
     pub at: Vec<i32>,
     pub zones: Vec<ZoneData>,
     pub layer: u8,
+    pub name: String,
 }
 
 pub static COLORS: OnceLock<ToClient<ChunkColors>> = OnceLock::new();
@@ -141,9 +143,53 @@ fn colour(host: &dyn Host, level: LevelRef, [cx, cz]: [i32; 2]) -> Option<(Vec<u
     Some((colors, heights))
 }
 
-static QUEUE: Mutex<VecDeque<(String, PlayerRef, i32, [i32; 2])>> = Mutex::new(VecDeque::new());
+type Point = [i32; 2];
+type Pixels = (Vec<u8>, Vec<i16>);
+struct View {
+    viewer: PlayerRef,
+    dimension: String,
+    token: i32,
+    sent: HashMap<Point, Pixels>,
+}
+#[derive(Default)]
+struct Maps {
+    views: Vec<View>,
+    queue: VecDeque<(String, PlayerRef, i32, Point)>,
+    requests: u64,
+    coloured: u64,
+    packets: u64,
+}
+static MAPS: LazyLock<Mutex<Maps>> = LazyLock::new(Default::default);
 pub fn reset_server() {
-    QUEUE.lock().unwrap().clear()
+    *MAPS.lock().unwrap() = Maps::default()
+}
+pub fn stats() -> String {
+    let m = MAPS.lock().unwrap();
+    format!(
+        "requests={} coloured={} packets={} pending={} views={}",
+        m.requests,
+        m.coloured,
+        m.packets,
+        m.queue.len(),
+        m.views.len()
+    )
+}
+pub fn close(uuid: u128) {
+    let mut m = MAPS.lock().unwrap();
+    m.views.retain(|v| v.viewer.uuid() != uuid);
+    m.queue.retain(|v| v.1.uuid() != uuid);
+}
+pub fn changed(dim: &str, key: Point) {
+    let mut m = MAPS.lock().unwrap();
+    let Maps { views, queue, .. } = &mut *m;
+    for v in views.iter() {
+        if v.dimension == dim
+            && v.sent.contains_key(&key)
+            && !queue.iter().any(|q| q.2 == v.token && q.3 == key)
+        {
+            queue.push_back((dim.to_owned(), v.viewer, v.token, key));
+        }
+    }
 }
 fn valid(h: &dyn ServerHost, p: PlayerRef, t: i32) -> Option<(LevelRef, Cell)> {
     let (l, pos) = menu::open_for(h, p, t)?;
@@ -158,7 +204,7 @@ fn on_request(r: ChunkRequest, c: &mut dyn IPayloadContext) -> Result<(), String
         return Ok(());
     };
     if r.chunks.is_empty() {
-        let (layer, list) = machine::load(h, pos);
+        let (layer, list, name, _) = machine::load(h, pos);
         if let Some(tx) = ZONE_SET.get() {
             let _ = tx.send(
                 h,
@@ -167,6 +213,7 @@ fn on_request(r: ChunkRequest, c: &mut dyn IPayloadContext) -> Result<(), String
                     token: r.token,
                     at: pos.to_vec(),
                     list,
+                    name,
                     layer,
                 },
             );
@@ -176,7 +223,18 @@ fn on_request(r: ChunkRequest, c: &mut dyn IPayloadContext) -> Result<(), String
     let Some(dim) = l.dimension().id(&*h) else {
         return Ok(());
     };
-    let mut q = QUEUE.lock().unwrap();
+    let mut m = MAPS.lock().unwrap();
+    m.requests += 1;
+    if !m.views.iter().any(|v| v.token == r.token) {
+        m.views.retain(|v| v.viewer != p);
+        m.views.push(View {
+            viewer: p,
+            dimension: dim.clone(),
+            token: r.token,
+            sent: HashMap::new(),
+        });
+    }
+    let q = &mut m.queue;
     for pair in r.chunks.chunks_exact(2).take(ASK_MOST) {
         if q.len() >= 512 {
             break;
@@ -190,16 +248,36 @@ fn on_request(r: ChunkRequest, c: &mut dyn IPayloadContext) -> Result<(), String
 pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
     for _ in 0..PER_TICK {
         let Some((_, p, token, [x, z])) = ({
-            let mut q = QUEUE.lock().unwrap();
+            let q = &mut MAPS.lock().unwrap().queue;
             q.iter().position(|v| v.0 == dim).and_then(|i| q.remove(i))
         }) else {
             break;
         };
         if valid(h, p, token).is_none() {
-            QUEUE.lock().unwrap().retain(|v| v.2 != token);
+            close(p.uuid());
             continue;
         }
-        let (colors, heights) = colour(h, l, [x, z]).unwrap_or_default();
+        let pixels = colour(h, l, [x, z]);
+        {
+            let mut m = MAPS.lock().unwrap();
+            m.coloured += u64::from(pixels.is_some());
+            let Some(v) = m.views.iter_mut().find(|v| v.token == token) else {
+                continue;
+            };
+            let key = [x, z];
+            if v.sent.get(&key) == pixels.as_ref() && pixels.is_some() {
+                continue;
+            }
+            if pixels.is_none() && v.sent.get(&key).is_some_and(|p| p.0.is_empty()) {
+                continue;
+            }
+            if v.sent.len() >= SPAN_MOST && !v.sent.contains_key(&key) {
+                continue;
+            }
+            v.sent.insert(key, pixels.clone().unwrap_or_default());
+            m.packets += 1;
+        }
+        let (colors, heights) = pixels.unwrap_or_default();
         if let Some(tx) = COLORS.get() {
             let _ = tx.send(
                 h,
@@ -226,6 +304,7 @@ fn on_edit(e: ZoneEdit, c: &mut dyn IPayloadContext) -> Result<(), String> {
     if e.layer >= 16 || e.at != pos || e.zones.len() > 16 {
         return Ok(());
     }
+    let (_, mut list, _, rev) = machine::load(h, pos);
     let mut seen = 0u16;
     for zone in &e.zones {
         if zone.color >= 16
@@ -236,16 +315,36 @@ fn on_edit(e: ZoneEdit, c: &mut dyn IPayloadContext) -> Result<(), String> {
             return Ok(());
         }
         seen |= 1 << zone.color;
+        let old = list
+            .iter()
+            .find(|z| z.color == zone.color)
+            .map(|z| map::unpack(&z.chunks))
+            .unwrap_or_default();
         for row in zone.chunks.chunks_exact(10) {
             if row[0].abs_diff(pos[0] >> 4) > 128
                 || row[1].abs_diff(pos[2] >> 4) > 128
-                || h.chunk(l, [row[0], row[1]]).is_none()
+                || (h.chunk(l, [row[0], row[1]]).is_none()
+                    && !old.get(&[row[0], row[1]]).is_some_and(|bits| {
+                        bits.words().iter().enumerate().all(|(i, b)| {
+                            ((row[2 + i * 2] as u32 as u64) | ((row[3 + i * 2] as u64) << 32)) & !b
+                                == 0
+                        })
+                    }))
             {
                 return Ok(());
             }
         }
     }
-    machine::store(h, pos, e.layer, &e.zones);
+    list.retain(|z| seen & (1 << z.color) == 0);
+    list.extend(e.zones.into_iter().filter(|z| !z.chunks.is_empty()));
+    machine::store(
+        h,
+        pos,
+        e.layer,
+        &list,
+        &e.name.chars().take(32).collect::<String>(),
+        rev.wrapping_add(1),
+    );
     Ok(())
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -279,11 +378,13 @@ pub struct Client {
     pub center: [f64; 2],
     pub bpp: f64,
     tiles: HashMap<[i32; 2], Tile>,
-    /// When each chunk's colours arrived.
     /// When each chunk was last asked for.
     asked: HashMap<[i32; 2], u32>,
     /// The server named the planner (`Zones` came): its menu data is not looked at any more.
     named: bool,
+    name: String,
+    focus: bool,
+    modified: u16,
     layers: [Area; 16],
     tool: Tool,
     erase: bool,
@@ -314,6 +415,9 @@ impl Client {
             tiles: HashMap::new(),
             asked: HashMap::new(),
             named: false,
+            name: String::new(),
+            focus: false,
+            modified: 0,
             layers: Default::default(),
             history: Default::default(),
             tool: Tool::Rect,
@@ -338,6 +442,10 @@ impl Client {
             return;
         }
         self.planner = Some(planner);
+        self.name.clear();
+        self.focus = false;
+        self.modified = 0;
+        self.saving = false;
         self.center = [f64::from(planner[0]), f64::from(planner[2])];
         self.bpp = 1.0;
         self.asked.clear();
@@ -393,6 +501,7 @@ impl Client {
     fn changed(&mut self) {
         self.dirty = true;
         self.saving = true;
+        self.modified |= 1 << self.color;
     }
     fn paint(&mut self, cells: Area, add: bool) {
         let i = self.color as usize;
@@ -410,7 +519,7 @@ impl Client {
         self.layers
             .iter()
             .enumerate()
-            .filter(|(_, a)| !a.is_empty())
+            .filter(|(i, _)| self.modified & (1 << i) != 0)
             .map(|(i, a)| ZoneData {
                 color: i as u8,
                 chunks: map::pack(a),
@@ -626,6 +735,7 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
     let (nx, nw) = if legacy { (28., 156.) } else { (108., 136.) };
     draw.fill(rect([nx, 129., nw, 12.]), 0xffa0a0a0);
     draw.fill(rect([nx + 1., 130., nw - 2., 10.]), 0xff000000);
+    draw.text(&client.name, [ox + nx + 3., oy + 131.], 0xffffffff, false);
     if legacy {
         button(
             draw,
@@ -718,6 +828,15 @@ pub fn pressed(event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     }
     let at = local(event.screen);
     let mut client = lock();
+    client.focus = (129.0..141.).contains(&at[1])
+        && if client.legacy {
+            (28.0..184.).contains(&at[0])
+        } else {
+            (108.0..244.).contains(&at[0])
+        };
+    if client.focus {
+        return true;
+    }
     if (-16.0..0.).contains(&at[1])
         && ((218.0..235.).contains(&at[0]) || (237.0..254.).contains(&at[0]))
     {
@@ -930,7 +1049,9 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                 .map(|planner| planner.to_vec())
                 .unwrap_or_default(),
             zones: client.serialize(),
+            name: client.name.clone(),
         });
+        client.modified = 0;
         (pixels, request, edit)
     };
     if let Some(pixels) = pixels {
@@ -944,6 +1065,10 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         let mut client = lock();
         match result {
             Ok(()) => client.made = true,
+            Err(DynamicTextureError::NameTaken) => {
+                client.made = true;
+                client.dirty = true;
+            }
             Err(_) => {
                 // Nothing comes of trying again at once.
                 client.cooldown = REFRESH_EVERY;
@@ -983,6 +1108,7 @@ pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String>
             return Ok(());
         }
         client.color = zones.layer;
+        client.name = zones.name;
         client.opened(std::array::from_fn(|axis| at[axis]));
     }
     if !client.saving {
@@ -995,4 +1121,27 @@ pub fn on_zones(zones: Zones, _: &mut dyn IPayloadContext) -> Result<(), String>
     }
     client.dirty = true;
     Ok(())
+}
+
+pub fn input(screen: &ScreenView<'_>, key: &str, c: Option<char>) -> bool {
+    if !is_planner(screen) {
+        return false;
+    }
+    let mut cl = lock();
+    if !cl.focus {
+        return false;
+    }
+    if let Some(ch) = c {
+        if !ch.is_control() && cl.name.chars().count() < 32 {
+            cl.name.push(ch);
+            cl.saving = true;
+        }
+    } else if key == "key.keyboard.backspace" {
+        if cl.name.pop().is_some() {
+            cl.saving = true;
+        }
+    } else if matches!(key, "key.keyboard.enter" | "key.keyboard.escape") {
+        cl.focus = false;
+    }
+    true
 }

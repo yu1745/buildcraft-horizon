@@ -17,7 +17,7 @@ static PLAN: AttachmentType<Compound> = AttachmentType {
     sync: false,
 };
 
-pub(super) fn load(h: &mut dyn ServerHost, pos: Cell) -> (u8, Vec<ZoneData>) {
+pub(super) fn load(h: &mut dyn ServerHost, pos: Cell) -> (u8, Vec<ZoneData>, String, i32) {
     let n = PLAN
         .get_existing(h.attachments(), Holder::BlockEntity(pos))
         .ok()
@@ -37,10 +37,23 @@ pub(super) fn load(h: &mut dyn ServerHost, pos: Cell) -> (u8, Vec<ZoneData>) {
             Some(ZoneData { color, chunks })
         })
         .collect();
-    (layer, list)
+    let name = match n.get(&"name".into()) {
+        Some(Tag::String(v)) => v.to_string_lossy(),
+        _ => String::new(),
+    };
+    (layer, list, name, crate::util::int(&n, "revision"))
 }
-pub(super) fn store(h: &mut dyn ServerHost, pos: Cell, layer: u8, zones: &[ZoneData]) {
+pub(super) fn store(
+    h: &mut dyn ServerHost,
+    pos: Cell,
+    layer: u8,
+    zones: &[ZoneData],
+    name: &str,
+    revision: i32,
+) {
     let mut n = Compound::new();
+    n.insert("name".into(), Tag::String(name.into()));
+    n.insert("revision".into(), Tag::Int(revision));
     n.insert("currentSelectedArea".into(), Tag::Int(layer.into()));
     for zone in zones {
         n.insert(
@@ -51,9 +64,9 @@ pub(super) fn store(h: &mut dyn ServerHost, pos: Cell, layer: u8, zones: &[ZoneD
     let _ = PLAN.set(h.attachments(), Holder::BlockEntity(pos), n);
 }
 pub fn inspect(h: &mut dyn ServerHost, pos: Cell) -> String {
-    let (layer, zones) = load(h, pos);
+    let (layer, zones, name, revision) = load(h, pos);
     format!(
-        "layer={layer} zones={:?}",
+        "layer={layer} revision={revision} name={name:?} zones={:?}",
         zones
             .into_iter()
             .map(|z| (z.color, z.chunks))
@@ -61,13 +74,14 @@ pub fn inspect(h: &mut dyn ServerHost, pos: Cell) -> String {
     )
 }
 fn make(h: &mut dyn ServerHost, pos: Cell, source: &ItemStack) -> Option<ItemStack> {
-    let (layer, zones) = load(h, pos);
+    let (layer, zones, name, _) = load(h, pos);
     let chunks = zones
         .into_iter()
         .find(|z| z.color == layer)
         .map(|z| z.chunks)
         .unwrap_or_default();
     let mut tag = Compound::new();
+    tag.insert("name".into(), Tag::String(name.as_str().into()));
     tag.insert("kind".into(), Tag::Byte(3));
     tag.insert(
         "chunkMapping".into(),
@@ -150,6 +164,22 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
     *event.cancellation_result = InteractionResult::Success;
     true
 }
+struct Facing;
+#[mod_api::horizon_part]
+impl BlockPart for Facing {
+    fn state_for_placement(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockState>> {
+        let side = ((event.context.yaw / 90. + 0.5).floor() as i32).rem_euclid(4) as usize;
+        Some(level.state_with_property(
+            event.state,
+            "facing",
+            ["north", "east", "south", "west"][side],
+        ))
+    }
+}
 struct Planner;
 #[mod_api::horizon_part]
 impl BlockPart for Planner {}
@@ -220,6 +250,9 @@ impl BlockEntityPart for Planner {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let _ = ITEM.set(r.item_key(MAP_ITEM));
     let block = r.block_key(MENU);
+    r.block_part(block, Facing);
+    let req = r.block_key(super::super::requester::ID);
+    r.block_part(req, Facing);
     let kind = r.block_entity_type("zone_planner").blocks(&[MENU]).build();
     r.block_entity_part(&kind, Planner)
         .map_err(|e| format!("{e:?}"))?;

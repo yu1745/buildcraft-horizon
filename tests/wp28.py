@@ -38,8 +38,15 @@ def open_block(g,c,p=P):
     return widgets(g)
 
 
-def zones(g):
-    row=g.bc('zone',*P)
+def zones(g,revision=None,pos=P):
+    row=g.bc('zone',*pos)
+    if revision is not None:
+        for _ in range(20):
+            current=int(row.split('revision=')[1].split()[0])
+            if current>=revision:
+                break
+            row=g.bc('zone',*pos)
+        assert current==revision,(current,revision,row)
     result={}
     for layer,words in ast.literal_eval(row.split('zones=')[1]):
         assert len(words)%10==0
@@ -68,7 +75,7 @@ def chain(g,c):
     drag(g,(5,4),(9,6))
     g.shot('chain-rect.png')
     wanted={(x,z) for x in range(5,10) for z in range(4,7)}
-    actual=zones(g)
+    actual=zones(g,1)
     c.that('矩形逐格',actual=={0:wanted},str(actual))
     click(g,find(g,MAP))
     click(g,ui['slot-300'])
@@ -210,8 +217,11 @@ def editor(g,c):
     g.command('clear')
     g.set(P,PLAN)
     open_block(g,c)
-    def check(title,expected):
-        actual=zones(g)
+    revision=0
+    def check(title,expected,advance=1):
+        nonlocal revision
+        revision+=advance
+        actual=zones(g,revision)
         c.that(title,actual==expected,str(actual))
     def tool(x):
         tap(g,192+x+7,201)
@@ -242,7 +252,7 @@ def editor(g,c):
     drag(g,(4,4),(6,10))
     f={(x,z) for x in range(4,7) for z in range(4,11)}
     expected={0:e,9:f}
-    check('层九重叠独立',expected)
+    check('层九重叠独立',expected,2)
     tap(g,262,184)
     check('单层清空',{0:e})
     tap(g,208,184)
@@ -250,7 +260,7 @@ def editor(g,c):
     g.shot('editor.png')
     g.raw('close')
     open_block(g,c)
-    check('关窗重开',expected)
+    check('关窗重开',expected,0)
     g.raw('close')
     g.raw('tp',580,220,678)
     for _ in range(65):
@@ -259,13 +269,13 @@ def editor(g,c):
             break
     c.that('走远确实卸载','loaded=false' in g.bc('robot','loaded',*P))
     open_block(g,c)
-    check('卸载恢复',expected)
+    check('卸载恢复',expected,0)
     g.raw('close')
     g.quit()
     g.start()
     g.open_world(world)
     open_block(g,c)
-    check('新进程还原全部字',expected)
+    check('新进程还原全部字',expected,0)
     g.raw('close')
 
 
@@ -306,9 +316,9 @@ def lists(g,c):
         g.command('data get block 4 200 3')
         c.that(mode+' 拒绝前准星在请求器',g.aimed_block().get('pos')==list(P),g.aimed_block())
         rejected=g.bc('inv','fill',*P,'up',bad,4)
-        c.that(mode+' 拒绝不符物品',not any(g.raw('container',*P)['slots']),rejected)
+        c.that(mode+' 拒绝不符物品','went=0 left=4' in rejected and not any(g.raw('container',*P)['slots']),rejected)
         accepted=g.bc('inv','fill',*P,'up',good,4)
-        c.that(mode+' 接受匹配物且只收缺额',count(g,P,good)==1,accepted)
+        c.that(mode+' 接受匹配物且只收缺额','went=1 left=3' in accepted and count(g,P,good)==1,accepted)
         g.bc('inv','empty',*P)
         c.that(mode+' 清点完库存为空',not any(g.raw('container',*P)['slots']))
 
@@ -317,13 +327,16 @@ def placement(g,c):
     g.new_world('wp28-place')
     for item in (PLAN,REQ):
         g.command('clear')
-        g.give(item,select=True)
+        g.command('gamemode survival')
+        g.command('give @p '+item)
+        g.select(item)
         g.stand(4.5,200,5.5)
         g.look_at((4.5,200,3.5))
         g.wait(2)
         c.that('准星指向地面',g.aimed_block().get('pos')==[4,199,3],g.aimed_block())
-        g.command('gamemode survival')
+        c.that('生存手持机器',g.raw('state')['held']['item']==item)
         g.click()
+        g.command('data get block 4 200 3')
         g.raw('state')
         c.that('真实放置 '+item,g.block(P).startswith(item),g.block(P))
         g.shot('place-'+item.split(':')[1]+'.png')
@@ -336,7 +349,123 @@ def placement(g,c):
         gone=g.mine(lambda:g.block(P)=='minecraft:air')
         c.that('拆除掉落一件 '+item,gone and g.holdings().get(item)==1,g.holdings())
         g.command('gamemode creative')
-PARTS={'chain':chain,'editor':editor,'request':request,'ui':interface,'lists':lists,'place':placement}
+def perf(g,c):
+    import re
+    import statistics
+    import wp21
+    from concurrent.futures import ThreadPoolExecutor
+    wp21.EVIDENCE=OUT
+    g.new_world('wp28-perf')
+    g.raw('options-set','inactivityFpsLimit','minimized')
+    g.stand(4.5,200,5.5)
+    g.look_at((4.5,200.5,4))
+    g.wait(45)
+    samples=[]
+    def profile():
+        ticks=60
+        g.bc('perf',ticks)
+        g.wait(ticks+5)
+        line=g.bc('perf')
+        assert f'ticks={ticks} running=false' in line,line
+        client={'render_level_stage','submit_custom_geometry','client_tick_post','block_entity_submit'}
+        costs={name:float(ms)/ticks for name,ms in re.findall(r'([\w:]+) calls=\d+ total_ms=([\d.]+)',line) if name not in client}
+        assert 'level_tick_post' in costs,line
+        return dict(total=sum(costs.values()),hooks=costs,line=line)
+    for i in range(3):
+        empty=profile()
+        g.set(P,PLAN)
+        g.set((6,200,2),REQ)
+        idle=profile()
+        open_block(g,c)
+        tap(g,261,201)
+        start=wp21.profile_start(g)
+        g.raw('drag-at',289,107,320,125,325,128)
+        peak=wp21.profile_stop(g,f'peak-{i}.json',start)
+        hook,row=wp21.slowest_hook(peak)
+        c.that(f'窗口{i} 无丢样且回调小于 50 ms',peak['dropped']==0 and row['peak_ms']<50,[hook,row,peak['dropped']])
+        n=0
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            other=base.Hdb(base.control_socket(g.task))
+            future=pool.submit(other.request,'bench 3 raw',60)
+            while not future.done():
+                z=96+n%52
+                g.raw('drag-at',282,z,299,z+1,331,z+9)
+                n+=1
+                g.wait(1)
+            bench=future.result()
+        (OUT/f'bench-{i}.json').write_text(json.dumps(bench))
+        c.that(f'窗口{i} 连续拖动画笔',n>=20 and len(zones(g).get(0,set()))>100,n)
+        g.shot(f'perf-{i}.png')
+        g.raw('close')
+        g.set(P,'minecraft:air')
+        g.set((6,200,2),'minecraft:air')
+        samples.append(dict(empty=empty,idle=idle,delta=idle['total']-empty['total'],p95=bench['p95_ms'],peak=peak,drags=n))
+        (OUT/'perf-data.json').write_text(json.dumps(samples,indent=2))
+    for key,limit in [('delta',.05),('p95',5)]:
+        values=[sample[key] for sample in samples]
+        c.that(key+' 三窗中位数达标',statistics.median(values)<=limit,values)
+
+def dimension(g,c):
+    g.new_world('wp28-dim')
+    pos=(4,70,3)
+    def travel(name):
+        g.command(f'execute in minecraft:{name} run tp @p 4.5 70 5.5')
+        for _ in range(25):
+            g.wait(4)
+            if g.status().get('dimension')=='minecraft:'+name:
+                g.hdb.loaded(300)
+                return
+        raise AssertionError(g.status())
+    for i,name in enumerate(['overworld','the_nether','overworld','the_nether']):
+        travel(name)
+        if i<2:
+            cmd=f'execute in minecraft:{name} run '
+            g.command(cmd+'fill 1 69 1 10 69 9 minecraft:stone')
+            g.command(cmd+'fill 1 70 1 10 75 9 minecraft:air')
+            g.command(cmd+'setblock 4 70 3 '+PLAN)
+        open_block(g,c,pos)
+        x=2 if name=='overworld' else 6
+        if i<2:
+            drag(g,(x,3),(x+2,7))
+        expected={(a,b) for a in range(x,x+3) for b in range(3,8)}
+        actual=zones(g,1,pos)
+        c.that(name+' 同坐标独立区域',actual=={0:expected},str(actual))
+        g.raw('close')
+    travel('overworld')
+
+
+def terrain(g,c):
+    g.new_world('wp28-terrain')
+    g.set(P,PLAN)
+    open_block(g,c)
+    def stats():
+        return {k:int(v) for k,v in (f.split('=') for f in g.bc('zonestats').split())}
+    for _ in range(60):
+        g.wait(4)
+        a=stats()
+        if a['requests']>=5 and a['pending']==0:
+            break
+    c.that('已加载块着色，未加载块不采样',a['views']==1 and a['pending']==0 and 0<a['coloured']<a['packets'],a)
+    g.shot('terrain.png')
+    g.wait(220)
+    b=stats()
+    c.that('静止超过原缓存寿命，零补发',a==b,[a,b])
+    g.set((7,202,5),'minecraft:gold_block')
+    d=stats()
+    c.that('地表发生变化只更新所在块',d['packets']==b['packets']+1 and d['coloured']==b['coloured']+1,[b,d])
+    g.raw('close')
+    g.raw('tp',580,220,678)
+    for _ in range(65):
+        g.wait(5)
+        if 'loaded=false' in g.bc('robot','loaded',*P):
+            break
+    c.that('走远后原区块已卸载','loaded=false' in g.bc('robot','loaded',*P))
+    a=stats()
+    g.wait(45)
+    b=stats()
+    c.that('卸载后停止采样并清理订阅',a==b and a['views']==a['pending']==0,[a,b])
+
+PARTS={'terrain':terrain,'dimension':dimension,'perf':perf,'chain':chain,'editor':editor,'request':request,'ui':interface,'lists':lists,'place':placement}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp28')

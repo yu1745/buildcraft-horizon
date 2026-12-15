@@ -78,14 +78,30 @@ impl List {
         stack_with_data(h, s, n, None)
     }
 }
+type Index = std::collections::HashMap<ItemKey, Vec<String>>;
+static TAGS: std::sync::LazyLock<Mutex<Index>> = std::sync::LazyLock::new(Default::default);
+// 库存能力的嵌套回调不提供 Tags 服务，重载时从合并标签反建成员索引。
+pub fn reload(h: &dyn Host) {
+    let mut index = Index::new();
+    for tag in include_str!("tags.txt").lines() {
+        if let Ok(id) = Identifier::parse(tag)
+            && let Some(key) = h.tags().key(&id)
+            && let Some(items) = h.tags().items(key)
+        {
+            for item in items {
+                index.entry(item).or_default().push(tag.to_owned());
+            }
+        }
+    }
+    *TAGS.lock().unwrap() = index;
+}
 fn tags(h: &dyn Host, s: &ItemStack) -> Vec<String> {
-    let mut tags: Vec<_> = h
-        .tags()
-        .item_tags(s.item())
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|k| h.tags().name(k).map(|v| v.to_string()))
-        .collect();
+    let mut tags = TAGS
+        .lock()
+        .unwrap()
+        .get(&s.item())
+        .cloned()
+        .unwrap_or_default();
     let id = s.item().id(h);
     if id == "minecraft:shears" {
         tags.push("bc:shears".into())

@@ -242,6 +242,7 @@ impl Hooks for BuildCraft {
     fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let name = event.dimension.key().id();
+        robotics::zone::changed(&name,[pos[0]>>4,pos[2]>>4]);
         core::marker::block_changed(&name, pos, event.old, event.new);
         chunkload::block_changed(&name, pos, event.old, event.new);
         let pipe = (event.new.block() == transport::block_key()).then(|| {
@@ -310,6 +311,7 @@ impl Hooks for BuildCraft {
     /// read again from the item registry and its data-pack components.
     fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
         silicon::tags_updated();
+        if let HostSide::Server(h)=&host {core::list::reload(&**h);}
         if matches!(&host, HostSide::Server(_)) {
             factory::recipes_reloaded();
         }
@@ -326,7 +328,12 @@ impl Hooks for BuildCraft {
         factory::hot::miner_unwatch(host, event.chunk);
     }
 
+    fn chunk_load(&self, _: &mut dyn ServerHost, event: &mut ChunkLoadEvent<'_>) {
+        robotics::zone::changed(event.dimension,event.chunk);
+    }
+
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        robotics::zone::changed(event.dimension,event.chunk);
         robotics::driver::forget_sides(event.dimension);
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
@@ -417,6 +424,7 @@ impl Hooks for BuildCraft {
         silicon::gate::closed(event);
         builders::filler::planner::close(event);
         core::list::close(event);
+        robotics::zone::close(event.uuid);
     }
 
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
@@ -448,6 +456,7 @@ impl Hooks for BuildCraft {
     }
 
     fn player_container_close(&self, _: &mut dyn ServerHost, event: &mut PlayerContainerCloseEvent<'_>) {
+        if event.menu == robotics::zone::MENU { robotics::zone::close(event.player); }
         if let Some(pos) = event.pos {
             builders::builder::container_closed(event.dimension, pos, event.player, event.menu);
             builders::replacer::session(event.dimension, pos, event.player, event.menu, false);
@@ -494,10 +503,12 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if robotics::zone::input(event.screen,event.key,None){return Flow::Cancel;}
         if gui::key(host, event.screen, event.key, event.repeat, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if robotics::zone::input(event.screen,"",Some(event.c)){return Flow::Cancel;}
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
