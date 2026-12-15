@@ -264,7 +264,7 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 }
 
 /// Every pluggable, in the order they are registered.
-static ALL: [&'static dyn Pluggable; 1] = [&blocker::BLOCKER];
+static ALL: [&'static dyn Pluggable; 2] = [&blocker::BLOCKER, &crate::robotics::station::ROBOT_STATION];
 
 /// The pluggable registered under `id`.
 pub fn lookup(id: &str) -> Option<&'static dyn Pluggable> {
