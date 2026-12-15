@@ -7,6 +7,7 @@ pub mod render;
 pub mod world;
 use std::sync::OnceLock;
 static KEYS: OnceLock<[BlockKey; 2]> = OnceLock::new();
+static PASS_KEYS: OnceLock<[BlockKey; 5]> = OnceLock::new();
 static ITEM: OnceLock<ItemKey> = OnceLock::new();
 use super::place;
 use crate::{
@@ -87,6 +88,16 @@ impl MjHandler for Port {
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     construction::register(r)?;
     let _ = items::CONTROL.set(r.item_key(crate::core::items::REDSTONE_CONTROL_MODULE));
+    let _ = PASS_KEYS.set(
+        [
+            "minecraft:air",
+            "minecraft:water",
+            COLLISION,
+            "minecraft:lava",
+            "minecraft:bedrock",
+        ]
+        .map(|id| r.block_key(id)),
+    );
     let b = r.block_key(BLOCK);
     let k = r.block_entity_type("quarry").blocks(&[BLOCK]).build();
     let _ = KEYS.set([b, r.block_key(RAIL)]);
@@ -269,6 +280,7 @@ struct Runtime {
     frames: Arc<Vec<P>>,
     site: Site,
     repair: bool,
+    rewind: Option<i32>,
     collision: Vec<P>,
 }
 type Key = (String, P);
@@ -487,13 +499,14 @@ impl BlockEntityPart for QuarryEntity {
         let dim = h.dimension().to_owned();
         let Some(l) = h.level(&dim) else { return };
         let s = site(n).unwrap_or_else(|| init(h, l, at));
-        let (frames, repair, first) = {
+        let (frames, repair, first, rewind) = {
             let Ok(mut sites) = SITES.lock() else { return };
             let first = !sites.contains_key(&(dim.clone(), at));
             let r = sites.entry((dim.clone(), at)).or_insert_with(|| Runtime {
                 site: s,
                 survey: Survey::default(),
                 repair: false,
+                rewind: None,
                 collision: collision::previous(n).collect(),
                 frames: Arc::new(s.frames(at)),
             });
@@ -501,8 +514,16 @@ impl BlockEntityPart for QuarryEntity {
                 r.site = s;
                 r.frames = Arc::new(s.frames(at));
             }
-            (r.frames.clone(), std::mem::take(&mut r.repair), first)
+            (
+                r.frames.clone(),
+                std::mem::take(&mut r.repair),
+                first,
+                r.rewind.take(),
+            )
         };
+        if first {
+            world::watch(&dim, at, s);
+        }
         let mut w = match n.get(&"Work".into()) {
             Some(Tag::LongArray(v)) => {
                 let Some(w) = Work::decode(v) else { return };
@@ -512,12 +533,24 @@ impl BlockEntityPart for QuarryEntity {
         };
         let mut b = long(n, "Battery").clamp(0, CAP);
         let before = w.clone();
+        let rescan = w.phase >= MINE && rewind.is_some_and(|i| i < w.cursor);
+        if rescan {
+            w.finish(false);
+            w.phase = MINE;
+            let i = rewind.unwrap_or_default();
+            // 遮挡位不含高度。已完工的列可能在新方块下方才遇到基岩。
+            w.cursor = if n.contains_key(&"Barriers".into()) {
+                0
+            } else {
+                i
+            };
+        }
         if repair && w.phase >= FRAME {
             w.finish(false);
             w.phase = FRAME;
             w.cursor = 0;
         }
-        if (first || repair) && w.phase != DONE {
+        if (first || repair || rescan && before.phase == DONE) && w.phase != DONE {
             crate::chunkload::request(h, l, &dim, at, s.chunks());
         }
         let reconcile = first || l.game_time(h).unwrap_or(0) % 5 == 0;
@@ -531,7 +564,9 @@ impl BlockEntityPart for QuarryEntity {
             || l.has_neighbor_signal(h, at);
         let start = b;
         let mut barriers = match n.remove(&"Barriers".into()) {
-            Some(Tag::LongArray(v)) if !repair && v.len() <= 64 => Barriers(v),
+            Some(Tag::LongArray(v)) if !repair && !(rescan && w.cursor == 0) && v.len() <= 64 => {
+                Barriers(v)
+            }
             _ => Barriers::default(),
         };
         let key = (dim.clone(), at);
@@ -573,7 +608,7 @@ impl BlockEntityPart for QuarryEntity {
             w.phase == DONE && before.phase != DONE,
             budget(start) == MAX && b < start,
         );
-        if w.phase == DONE && before.phase != DONE {
+        if w.phase == DONE && (before.phase != DONE || rescan || repair) {
             crate::chunkload::release(h, &dim, at);
         }
         if !barriers.0.is_empty() {

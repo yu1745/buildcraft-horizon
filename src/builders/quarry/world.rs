@@ -9,6 +9,29 @@ struct Pending {
     collision: VecDeque<P>,
 }
 static QUEUE: LazyLock<Mutex<BTreeMap<String, Pending>>> = LazyLock::new(Default::default);
+type Watchers = BTreeMap<String, BTreeMap<[i32; 2], BTreeSet<P>>>;
+static WATCH: LazyLock<Mutex<Watchers>> = LazyLock::new(Default::default);
+pub(super) fn watch(dim: &str, at: P, site: Site) {
+    if let Ok(mut map) = WATCH.lock() {
+        let index = map.entry(dim.to_owned()).or_default();
+        for c in site.chunks() {
+            index.entry(c).or_default().insert(at);
+        }
+    }
+}
+fn forget(dim: &str, remove: impl Fn(P) -> bool) {
+    if let Ok(mut map) = WATCH.lock()
+        && let Some(index) = map.get_mut(dim)
+    {
+        index.retain(|_, owners| {
+            owners.retain(|&at| !remove(at));
+            !owners.is_empty()
+        });
+        if index.is_empty() {
+            map.remove(dim);
+        }
+    }
+}
 pub fn changed(dim: &str, p: P, old: BlockState, new: BlockState) {
     let Some(&[machine, rail]) = KEYS.get() else {
         return;
@@ -18,23 +41,38 @@ pub fn changed(dim: &str, p: P, old: BlockState, new: BlockState) {
     }
     let removed = old.block() == machine;
     let broken = old.block() == rail;
+    if let Ok(watch) = WATCH.lock()
+        && let Some(owners) = watch.get(dim).and_then(|m| m.get(&[p[0] >> 4, p[2] >> 4]))
+        && let Ok(mut sites) = SITES.lock()
+    {
+        let Some(&[air, water, collision, lava, bedrock]) = PASS_KEYS.get() else {
+            return;
+        };
+        let reopen = old.block() == lava || old.block() == bedrock;
+        for &at in owners {
+            let Some(r) = sites.get_mut(&(dim.to_owned(), at)) else {
+                continue;
+            };
+            if broken && r.site.edge(p) {
+                r.repair = true;
+            }
+            if (reopen || ![air, water, collision].contains(&new.block()))
+                && let Some(i) = r.site.index(at, p)
+            {
+                let start = if reopen { 0 } else { i };
+                r.rewind = Some(r.rewind.unwrap_or(start).min(start));
+            }
+        }
+    }
     if !(removed || broken || new.block() == rail || new.block() == machine) {
         return;
     }
     let mut cleanup = None;
-    if let Ok(mut map) = SITES.lock() {
-        if removed {
+    if removed {
+        if let Ok(mut map) = SITES.lock() {
             cleanup = map.remove(&(dim.to_owned(), p));
         }
-        if broken {
-            for ((d, _), r) in map.iter_mut() {
-                if d == dim && r.site.edge(p) {
-                    r.repair = true;
-                }
-            }
-        }
-    }
-    if removed {
+        forget(dim, |at| at == p);
         crate::chunkload::queue_release(dim, p)
     }
     if let Ok(mut all) = QUEUE.lock() {
@@ -114,6 +152,9 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
     }
 }
 pub fn unload(dim: &str, chunk: Option<[i32; 2]>) {
+    forget(dim, |at| {
+        chunk.is_none_or(|c| c == [at[0] >> 4, at[2] >> 4])
+    });
     if let Ok(mut sites) = SITES.lock() {
         sites.retain(|(d, p), _| d != dim || chunk.is_some_and(|c| c != [p[0] >> 4, p[2] >> 4]));
     }
@@ -125,6 +166,9 @@ pub fn unload(dim: &str, chunk: Option<[i32; 2]>) {
 }
 pub fn reset() {
     items::reset();
+    if let Ok(mut map) = WATCH.lock() {
+        map.clear();
+    }
     if let Ok(mut sites) = SITES.lock() {
         sites.clear()
     }

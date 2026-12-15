@@ -336,3 +336,46 @@ fn crosshead() {
     assert_eq!(mask(s, head, [0, 42, 7]), 4);
     assert_eq!(mask(s, head, [0, 4, 7]), 0);
 }
+
+impl Site {
+    /// 与 cell 互逆，供已挖区域的方块变化直接定位，不必从顶层轮询。
+    pub fn index(self, at: P, p: P) -> Option<i32> {
+        if p[1] < self.floor
+            || p[1] >= self.hi[1]
+            || [0, 2]
+                .into_iter()
+                .any(|i| p[i] <= self.lo[i] || p[i] >= self.hi[i])
+        {
+            return None;
+        }
+        let mut rng = seed(at);
+        let a = if next(&mut rng) >> 47 != 0 { 0 } else { 2 };
+        let b = 2 - a;
+        let forward = next(&mut rng) >> 47 != 0;
+        let across = next(&mut rng) >> 47 != 0;
+        let layer = self.hi[1] - 1 - p[1];
+        let offset = |i: usize, positive: bool| {
+            if positive {
+                p[i] - self.lo[i] - 1
+            } else {
+                self.hi[i] - 1 - p[i]
+            }
+        };
+        let row = layer * (self.hi[b] - self.lo[b] - 1) + offset(b, across ^ (layer % 2 != 0));
+        Some(row * (self.hi[a] - self.lo[a] - 1) + offset(a, forward ^ (row % 2 != 0)))
+    }
+}
+#[test]
+fn reverse_scan() {
+    let site = Site {
+        lo: [-4, 9, -12],
+        hi: [6, 13, -5],
+        floor: -4,
+    };
+    for at in [[-5, 9, -6], [2, 9, -13], [7, 9, -9], [-1, 9, -4]] {
+        for i in 0..(9 * 6 * 17) {
+            assert_eq!(site.index(at, site.cell(at, i).unwrap()), Some(i));
+        }
+        assert_eq!(site.index(at, site.lo), None);
+    }
+}
