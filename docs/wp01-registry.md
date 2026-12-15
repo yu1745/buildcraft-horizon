@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 131 |
+| 物品 | 186 | 132 |
 | 方块 | 66 | 18 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 205 |
+| 配方 | 325 | 206 |
 | 战利品表 | 32 | 17 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -30,14 +30,14 @@
 
 ## 管型（`pipe_holder` 的 `kind`）
 
-BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植的 `kind` 值表有 46 种。
+BCCE 登记 47 种管型（`BCTransportPipes.preInit` 的顺序），本移植的 `kind` 值表有 47 种。
 值表已在 R0 定死；缺的只能追加在末尾（已有的值不改名、不重排）。
 
 - 缺：无。
 - 多出（BCCE 没有）：无。
 - 共有的部分顺序**与 BCCE 不同**（BCCE 每种材质依次是物品、流体、动力、FE 管）。
 
-本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）：`buildcraftcompat:mj_converter`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`、`buildcraftsilicon:plug/gate/gold_and_diamond`、`buildcraftsilicon:plug/gate/gold_and_lapis`、`buildcraftsilicon:plug/gate/gold_and_no_modifier`、`buildcraftsilicon:plug/gate/gold_and_quartz`、`buildcraftsilicon:plug/gate/gold_or_diamond`、`buildcraftsilicon:plug/gate/gold_or_lapis`、`buildcraftsilicon:plug/gate/gold_or_no_modifier`、`buildcraftsilicon:plug/gate/gold_or_quartz`、`buildcraftsilicon:plug/gate/iron_and_diamond`、`buildcraftsilicon:plug/gate/iron_and_lapis`、`buildcraftsilicon:plug/gate/iron_and_no_modifier`、`buildcraftsilicon:plug/gate/iron_and_quartz`、`buildcraftsilicon:plug/gate/iron_or_diamond`、`buildcraftsilicon:plug/gate/iron_or_lapis`、`buildcraftsilicon:plug/gate/iron_or_no_modifier`、`buildcraftsilicon:plug/gate/iron_or_quartz`、`buildcraftsilicon:plug/gate/nether_brick_and_diamond`、`buildcraftsilicon:plug/gate/nether_brick_and_lapis`、`buildcraftsilicon:plug/gate/nether_brick_and_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_and_quartz`、`buildcraftsilicon:plug/gate/nether_brick_or_diamond`、`buildcraftsilicon:plug/gate/nether_brick_or_lapis`、`buildcraftsilicon:plug/gate/nether_brick_or_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_or_quartz`。
+本移植自己的、BCCE 没有的 id（含调试物品和替代原料，创造栏见上表）：`buildcraftcompat:mj_converter`、`buildcraftcompat:propolis`、`buildcraftcore:chunk_probe`、`buildcraftcore:laser_test`、`buildcraftlib:fluid_canister`、`buildcraftlib:fluid_partial`、`buildcraftlib:fluid_port`、`buildcraftlib:fluid_small`、`buildcraftlib:fluid_tank`、`buildcraftlib:fluid_totalcap`、`buildcraftlib:gui_demo`、`buildcraftlib:inv_test`、`buildcraftlib:statement_demo`、`buildcraftsilicon:plug/gate/gold_and_diamond`、`buildcraftsilicon:plug/gate/gold_and_lapis`、`buildcraftsilicon:plug/gate/gold_and_no_modifier`、`buildcraftsilicon:plug/gate/gold_and_quartz`、`buildcraftsilicon:plug/gate/gold_or_diamond`、`buildcraftsilicon:plug/gate/gold_or_lapis`、`buildcraftsilicon:plug/gate/gold_or_no_modifier`、`buildcraftsilicon:plug/gate/gold_or_quartz`、`buildcraftsilicon:plug/gate/iron_and_diamond`、`buildcraftsilicon:plug/gate/iron_and_lapis`、`buildcraftsilicon:plug/gate/iron_and_no_modifier`、`buildcraftsilicon:plug/gate/iron_and_quartz`、`buildcraftsilicon:plug/gate/iron_or_diamond`、`buildcraftsilicon:plug/gate/iron_or_lapis`、`buildcraftsilicon:plug/gate/iron_or_no_modifier`、`buildcraftsilicon:plug/gate/iron_or_quartz`、`buildcraftsilicon:plug/gate/nether_brick_and_diamond`、`buildcraftsilicon:plug/gate/nether_brick_and_lapis`、`buildcraftsilicon:plug/gate/nether_brick_and_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_and_quartz`、`buildcraftsilicon:plug/gate/nether_brick_or_diamond`、`buildcraftsilicon:plug/gate/nether_brick_or_lapis`、`buildcraftsilicon:plug/gate/nether_brick_or_no_modifier`、`buildcraftsilicon:plug/gate/nether_brick_or_quartz`。
 
 ## 按工作包
 
@@ -69,7 +69,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 27 | 4/1 | — |
 | 28 | — | — |
 | 29 | 1/1 | — |
-| 31 | — | — |
+| 31 | 1/1 | — |
 
 ## 物品清单
 
@@ -87,7 +87,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:marker_construction` | 22 | 无 |  |
 | `buildcraftbuilders:frame` | 22 | 无 |  |
 | `buildcraftbuilders:quarry` | 22 | 无 |  |
-| `buildcraftcompat:pipe_item_propolis` | 31 | 无 |  |
+| `buildcraftcompat:pipe_item_propolis` | 31 | 已有（模型断链） |  |
 | `buildcraftcore:wrench` | 01 | 已有（模型断链） | 扳手 |
 | `buildcraftcore:redstone_control_module` | 01/04 | 已有（模型断链） | 物品归 01，装卸行为归 04 |
 | `buildcraftcore:gears/gear_wood` | 01 | 已有（模型断链） | 齿轮 |
@@ -358,7 +358,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:pipes`（itemGroup.buildcraft.pipes）
 
-- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 48）（本移植的栏是 `buildcraftcore:pipes`）
+- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 50）（本移植的栏是 `buildcraftcore:pipes`）
 
 - 1. `buildcrafttransport:waterproof`，2. `buildcrafttransport:structure`，3. `buildcrafttransport:wood_item`，4. `buildcrafttransport:cobblestone_item`，5. `buildcrafttransport:stone_item`，6. `buildcrafttransport:quartz_item`
 - 7. `buildcrafttransport:iron_item`，8. `buildcrafttransport:gold_item`，9. `buildcrafttransport:clay_item`，10. `buildcrafttransport:sandstone_item`，11. `buildcrafttransport:void_item`，12. `buildcrafttransport:obsidian_item`
@@ -732,7 +732,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |
 | `buildcraftrobotics:zone_planner` | `minecraft:crafting_shaped` | `buildcraftrobotics:zone_planner` | 28 | 等 28 | — |
 | `buildcraftlib:guide_book` | `minecraft:crafting_shapeless` | `buildcraftlib:guide` | 29 | 已有 | — |
-| `buildcraftcompat:pipe_item_propolis` | `buildcrafttransport:pipe` | `buildcraftcompat:pipe_item_propolis` | 31 | 等 31 | `forestry:propolis` |
+| `buildcraftcompat:pipe_item_propolis` | `buildcrafttransport:pipe` | `buildcraftcompat:pipe_item_propolis` | 31 | 已有 | — |
 | `buildcraftcore:engine_redstone` | `minecraft:crafting_shaped` | `buildcraftcore:engine_redstone` | R0/07 | 已有 | — |
 | `buildcraftenergy:combustion_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_iron` | R0/07 | 已有 | — |
 | `buildcraftenergy:fe_engine` | `minecraft:crafting_shaped` | `buildcraftenergy:engine_fe` | R0/07 | 已有 | — |

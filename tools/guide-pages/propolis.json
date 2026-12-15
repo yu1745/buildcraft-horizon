@@ -1,0 +1,14 @@
+{
+  "id": "buildcraftcompat:pipe/forestry_propolis",
+  "type": "pipe",
+  "subtype": "pipe_item",
+  "stack": "buildcraftcompat:pipe_item_propolis",
+  "en_us": {
+    "title": "Apiarist's Pipe",
+    "body": "Choose a rule for each outlet. Items and matching samples take priority over Anything. Right click a rule to close that outlet. Craft propolis from honeycomb.\n<recipe_id id=\"buildcraftcompat:pipe_item_propolis\"/>\n<recipe_id id=\"buildcraftcompat:propolis\"/>"
+  },
+  "zh_cn": {
+    "title": "蜂胶管",
+    "body": "每个出口单独选择规则。物品和匹配样本优先于任意物品。右键规则关闭出口。蜂巢蜜可合成蜂胶。\n<recipe_id id=\"buildcraftcompat:pipe_item_propolis\"/>\n<recipe_id id=\"buildcraftcompat:propolis\"/>"
+  }
+}

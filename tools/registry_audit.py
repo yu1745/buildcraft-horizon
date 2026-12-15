@@ -545,6 +545,8 @@ def data_audit(source, port, vanilla_items, vanilla_tags):
                    or (owner_of("item", result_id)[0] if result_id else "?"))
         needed = ingredients({key: value for key, value in doc.items() if key != "result"})
         missing = resolvable(needed - {result_id})
+        if ident == "buildcraftcompat:pipe_item_propolis" and "buildcraftcompat:propolis" in known_items:
+            missing = [key for key in missing if key != "forestry:propolis"]
         port_file = ROOT / "data" / namespace / "recipe" / f"{name}.json"
         simple = kind in SIMPLE_SERIALIZERS
         if kind == "buildcrafttransport:pipe" and doc.get("mode") != "base":
@@ -618,7 +620,12 @@ def pipe_kind_audit(source):
     """BCCE 的管型定义（`preInit` 的顺序）对照本移植 `pipe_holder` 的 `kind` 值表。"""
     holder = json.loads((ROOT / "data/buildcrafttransport/horizon/block/pipe_holder.json").read_text())
     bcce = [f"buildcrafttransport:{path}" for _, path in pipe_fields(source)]
-    port = [f"buildcrafttransport:{kind}" for kind in holder["state_properties"]["kind"]["values"]]
+    # ForestryPipes 在运输模块之后登记，运行时共享同一个方块。
+    forestry = source.text["compat/forestry/pipe/ForestryPipes"]
+    bcce += ["buildcraftcompat:" + key for key in re.findall(
+        r'identifier = ResourceLocation.fromNamespaceAndPath\(BuildCraftCompat.MODID, "(\w+)"\)', forestry)]
+    port = [("buildcraftcompat:" if kind == "forestry_propolis" else "buildcrafttransport:") + kind
+            for kind in holder["state_properties"]["kind"]["values"]]
     return {"bcce": bcce, "port": port, "missing": [kind for kind in bcce if kind not in port],
             "extra": [kind for kind in port if kind not in bcce], "same_order": [k for k in port if k in bcce] == [k for k in bcce if k in port]}
 
@@ -740,7 +747,7 @@ def render(result):
             "- 共有的部分顺序" + ("与 BCCE 相同。" if kinds["same_order"] else
                                  "**与 BCCE 不同**（BCCE 每种材质依次是物品、流体、动力、FE 管）。")]
     extras = sorted(set(result["extras"]["items"] + result["extras"]["blocks"]))
-    out += ["", "本移植自己的、BCCE 没有的 id（调试用，不在任何创造栏里）："
+    out += ["", "本移植自己的、BCCE 没有的 id（含调试物品和替代原料，创造栏见上表）："
             + ("、".join(f"`{ident}`" for ident in extras) or "无") + "。"]
     out += ["", "## 按工作包", "", "| 工作包 | 物品（已有/总数） | 方块（已有/总数） |", "|---|---|---|"]
     packages = sorted({package for group in counts.values() for package in group} | set(counts["blocks"]),

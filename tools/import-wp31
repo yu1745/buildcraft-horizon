@@ -1,5 +1,6 @@
 #!/usr/bin/env -S python3 -B
 """从物化 BCCE 和基线锁定的 Forestry alpha9 导入蜂胶管。"""
+
 import hashlib
 import json
 from pathlib import Path
@@ -10,12 +11,33 @@ import slice1_assets as s
 from import_resources import json_bytes, recipe
 
 root = Path(__file__).resolve().parents[1]
-src = Path(subprocess.check_output([sys.executable, "-B", root / "tools/bcce_source.py"], text=True).strip()) / "src/main/resources"
+src = (
+    Path(
+        subprocess.check_output(
+            [sys.executable, "-B", root / "tools/bcce_source.py"], text=True
+        ).strip()
+    )
+    / "src/main/resources"
+)
 jar = root / ".build-test/f.jar"
 jar.parent.mkdir(exist_ok=True)
 if not jar.exists():
-    subprocess.run(["curl", "-fsSL", "--retry", "2", "https://cdn.modrinth.com/data/2oORTOi2/versions/RqiWPEU4/forestry-1.21.1-3.0.0-alpha9.jar", "-o", jar], check=True)
-if hashlib.sha256(jar.read_bytes()).hexdigest() != "ca8ff93615afc4b2c087c72f07e4996ac7fc59768c6a44f80a366f79dba0d11f":
+    subprocess.run(
+        [
+            "curl",
+            "-fsSL",
+            "--retry",
+            "2",
+            "https://cdn.modrinth.com/data/2oORTOi2/versions/RqiWPEU4/forestry-1.21.1-3.0.0-alpha9.jar",
+            "-o",
+            jar,
+        ],
+        check=True,
+    )
+if (
+    hashlib.sha256(jar.read_bytes()).hexdigest()
+    != "ca8ff93615afc4b2c087c72f07e4996ac7fc59768c6a44f80a366f79dba0d11f"
+):
     sys.exit("Forestry 资源校验失败")
 ns = "buildcraftcompat"
 kind = "forestry_propolis"
@@ -23,54 +45,123 @@ item = "pipe_item_propolis"
 title = "pipe.buildcraftcompat.forestry_propolis"
 a = Path("assets", ns)
 d = Path("data", ns)
+
+
 def load(path):
     return json.loads((root / path).read_bytes())
+
+
 def put(path, obj):
     path = root / path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(obj if isinstance(obj, bytes) else json_bytes(obj))
 
+
+icons = [
+    "closed",
+    "anything",
+    "item",
+    "sample",
+    "bee",
+    "tree",
+    "drone",
+    "princess",
+    "queen",
+    "tree_sapling",
+    "pollen",
+    "pure_breed",
+    "nocturnal",
+    "pure_nocturnal",
+    "flyer",
+    "pure_flyer",
+    "cave",
+    "pure_cave",
+]
 with zipfile.ZipFile(jar) as f:
     for name in ("filter", "filter_selection"):
-        put(a / f"textures/gui/{name}.png", f.read(f"assets/forestry/textures/gui/{name}.png"))
-    for name in ("closed","anything","item","pure_breed"):
-        target = "sample" if name == "pure_breed" else name
-        put(a / f"textures/gui/{target}.png", f.read(f"assets/forestry/textures/forestry/atlas/gui/analyzer/{name}.png"))
-    put(a / "textures/item/propolis.png", f.read("assets/forestry/textures/item/propolis.0.png"))
-put(d / "horizon/menu/propolis_pipe.json", {"slots":1,"data_slots":8})
-put(d / "horizon/item/propolis.json", {"template":s.ITEM_TEMPLATE, "components":s.named("item.buildcraftcompat.propolis")})
-put(d / f"horizon/item/{item}.json", {"template":s.ITEM_TEMPLATE, "components":s.named(title)})
-put(a / "models/item/propolis.json", {"parent":"minecraft:item/generated","textures":{"layer0":ns+":item/propolis"}})
+        put(
+            a / f"textures/gui/{name}.png",
+            f.read(f"assets/forestry/textures/gui/{name}.png"),
+        )
+    for name in icons:
+        target = name
+        if name == "sample":
+            name = "serum"
+        put(
+            a / f"textures/gui/{target}.png",
+            f.read(f"assets/forestry/textures/forestry/atlas/gui/analyzer/{name}.png"),
+        )
+    put(
+        a / "textures/item/propolis.png",
+        f.read("assets/forestry/textures/item/propolis.0.png"),
+    )
+put(d / "horizon/menu/propolis_pipe.json", {"slots": 1, "data_slots": 8})
+put(
+    d / "horizon/item/propolis.json",
+    {
+        "template": s.ITEM_TEMPLATE,
+        "components": s.named("item.buildcraftcompat.propolis"),
+    },
+)
+put(
+    d / f"horizon/item/{item}.json",
+    {"template": s.ITEM_TEMPLATE, "components": s.named(title)},
+)
+put(
+    a / "models/item/propolis.json",
+    {
+        "parent": "minecraft:item/generated",
+        "textures": {"layer0": ns + ":item/propolis"},
+    },
+)
 for name in ("propolis", item):
-    put(a / f"items/{name}.json", {"model":{"type":"minecraft:model","model":ns+":item/"+name}})
+    put(
+        a / f"items/{name}.json",
+        {"model": {"type": "minecraft:model", "model": ns + ":item/" + name}},
+    )
 path = d / f"recipe/{item}.json"
 doc = load(src / path)
 del doc["neoforge:conditions"]
-doc["left"] = {"item": ns+":propolis"}
+doc["left"] = {"item": ns + ":propolis"}
 put(path, recipe(doc))
-put(d / "recipe/propolis.json", recipe({"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:honeycomb"}],"result":{"item":ns+":propolis"}}))
+put(
+    d / "recipe/propolis.json",
+    recipe(
+        {
+            "type": "minecraft:crafting_shapeless",
+            "ingredients": [{"item": "minecraft:honeycomb"}],
+            "result": {"item": ns + ":propolis"},
+        }
+    ),
+)
 sprites = s.Sprites(src)
 path = "assets/buildcrafttransport/blockstates/pipe_holder.json"
 states = load(path)
 walls = s.core_quads()
-for side, name in enumerate((*s.DIRS,"core")):
-    when = {"kind":kind}
-    base = ns+":pipes/propolis"
+for side, name in enumerate((*s.DIRS, "core")):
+    when = {"kind": kind}
+    base = ns + ":pipes/propolis"
     quads = s.core_quads()
     if side < 6:
-        base += "_"+name
-        when = {"AND":[when,{name:"true"}]}
+        base += "_" + name
+        when = {"AND": [when, {name: "true"}]}
         quads = s.arm_quads(side)
         walls.extend(quads)
-    model = "block/pipe/propolis_"+name
+    model = "block/pipe/propolis_" + name
     put(a / f"models/{model}.json", s.pipe_model(sprites, base, quads))
-    part = {"when":when, "apply":{"model":ns+":"+model}}
+    part = {"when": when, "apply": {"model": ns + ":" + model}}
     if part not in states["multipart"]:
         states["multipart"].append(part)
 put(path, states)
-put(a / f"models/item/{item}.json", {"parent":"minecraft:block/block", **s.pipe_model(sprites,ns+":pipes/propolis_itemstack",walls)})
+put(
+    a / f"models/item/{item}.json",
+    {
+        "parent": "minecraft:block/block",
+        **s.pipe_model(sprites, ns + ":pipes/propolis_itemstack", walls),
+    },
+)
 for path, data in sprites.files.items():
-    put(path,data)
+    put(path, data)
 path = "data/buildcrafttransport/horizon/block/pipe_holder.json"
 block = load(path)
 values = block["state_properties"]["kind"]["values"]
@@ -80,22 +171,68 @@ put(path, block)
 path = "data/buildcrafttransport/loot_table/blocks/pipe_holder.json"
 loot = load(path)
 entry = s.pipe_loot([kind])["pools"][0]["entries"][0]
-entry["name"] = ns+":"+item
+entry["name"] = ns + ":" + item
 if entry not in loot["pools"][0]["entries"]:
     loot["pools"][0]["entries"].append(entry)
-put(path,loot)
+put(path, loot)
 path = "data/buildcraftcore/horizon/creative_tab/pipes.json"
 tab = load(path)
-for name in (ns+":propolis", ns+":"+item):
+for name in (ns + ":propolis", ns + ":" + item):
     if name not in tab["items"]:
         tab["items"].append(name)
-put(path,tab)
-for lang, names in [("en_us",["Propolis","Closed","Anything","Items","Match samples"]),("zh_cn",["蜂胶","关闭","任意物品","物品","匹配样本"])]:
+put(path, tab)
+for lang, name in [("en_us", "Propolis"), ("zh_cn", "蜂胶")]:
     path = f"assets/buildcraft/lang/{lang}.json"
     tr = load(path)
-    tr[title] = load(src / path)[title] if lang=="en_us" else "蜂胶管"
-    tr.update(zip(["item.buildcraftcompat.propolis","bc.filter.closed","bc.filter.anything","bc.filter.item","bc.filter.sample"],names))
-    put(path,tr)
+    tr[title] = load(src / path)[title] if lang == "en_us" else "养蜂员管道"
+    tr["item.buildcraftcompat.propolis"] = name
+    labels = (
+        [
+            "关闭",
+            "任意物品",
+            "物品",
+            "匹配样本",
+            "任意蜜蜂",
+            "任意树木",
+            "雄蜂",
+            "公主蜂",
+            "蜂后",
+            "树苗",
+            "花粉",
+            "纯种",
+            "夜行",
+            "纯夜行",
+            "耐雨",
+            "纯耐雨",
+            "穴居",
+            "纯穴居",
+        ]
+        if lang == "zh_cn"
+        else [
+            "Closed",
+            "Anything",
+            "item",
+            "Target samples",
+            "Any Bees",
+            "Any Tree",
+            "Drones",
+            "Princesses",
+            "Queen",
+            "Sapling",
+            "Pollen",
+            "Pure-Bred",
+            "Nocturnal",
+            "Pure Nocturnal",
+            "Strong Flyers",
+            "Pure Flyers",
+            "Cave-Dwellers",
+            "Pure Cave-Dwellers",
+        ]
+    )
+    tr.update(
+        {"bc.filter." + icon: label for icon, label in zip(icons, labels, strict=True)}
+    )
+    put(path, tr)
 # 运行时按 selector 建索引。保留完整文档，不把物理值抄进 Rust。
 physics = src / d / "physics_block_properties"
 put(Path("src/compat/physics.json"), [load(p) for p in sorted(physics.rglob("*.json"))])
