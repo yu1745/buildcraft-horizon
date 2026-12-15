@@ -51,7 +51,7 @@ for part in ['models/item/filler_planner.json','textures/gui/filler_planner.png'
     copy(f'assets/{ns}/'+part)
 write(f'assets/{ns}/items/filler_planner.json',dict(model=dict(type='minecraft:model',model=f'{ns}:item/filler_planner')))
 write(f'data/{ns}/horizon/item/filler_planner.json',dict(template='minecraft:iron_ingot',components={'minecraft:item_name':{'translate':'item.buildcraftbuilders.filler_planner'}},max_stack_size=1))
-write(f'data/{ns}/horizon/menu/filler_planner.json',dict(slots=0,data_slots=0))
+write(f'data/{ns}/horizon/menu/filler_planner.json',dict(slots=1,data_slots=0))
 for lang in ['en_us','zh_cn']:
     path=Path(f'assets/buildcraft/lang/{lang}.json')
     obj=json.loads((root/path).read_text())
