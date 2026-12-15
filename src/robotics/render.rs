@@ -54,8 +54,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     let Ok(query) = host.query(&VIEW) else {
         return;
     };
-    let mut seen = Vec::new();
-    let mut rows = Vec::new();
+    let mut rows = HashMap::new();
     for row in query.iter().flatten() {
         let AttachmentHolder::Entity(entity) = row.holder else {
             continue;
@@ -63,14 +62,10 @@ pub fn client_tick(host: &mut dyn ClientHost) {
         let Some(view) = RobotView::decode(&row.value) else {
             continue;
         };
-        seen.push(entity.id());
-        rows.push((entity.id(), view));
+        rows.insert(entity.id(), view);
     }
     if let Ok(mut shown) = SHOWN.lock() {
-        shown.retain(|id, _| seen.contains(id));
-        for (id, view) in rows {
-            shown.insert(id, view);
-        }
+        *shown = rows;
     }
 }
 
@@ -82,11 +77,13 @@ impl EntityRenderer for RobotRenderer {
         entity: &EntityRenderState,
         draw: &mut dyn BlockEntityDrawContext,
     ) -> Result<(), String> {
-        let view = SHOWN
+        let Some(view) = SHOWN
             .lock()
             .ok()
             .and_then(|shown| shown.get(&entity.id).copied())
-            .unwrap_or_default();
+        else {
+            return Ok(());
+        };
         if view.docked {
             return Ok(());
         }

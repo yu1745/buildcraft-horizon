@@ -885,14 +885,22 @@ fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
         let _ = hot.entity.set_invisible(host, view.docked);
     }
     hot.view = Some(view);
-    let _ = VIEW.set(host.attachments(), Holder::Entity(hot.entity.id()), view.encode());
+    // 停站外观只由管道同步。移除实体绘制附件，客户端无需逐刻跨 WASM
+    // 边界枚举和解码整批静止机器人。首次加载也清理旧存档的显示附件。
+    if view.docked {
+        let _ = VIEW.remove(host.attachments(), Holder::Entity(hot.entity.id()));
+    } else {
+        let _ = VIEW.set(host.attachments(), Holder::Entity(hot.entity.id()), view.encode());
+    }
     true
 }
 
 /// Writes the synced view straight from an attachment-level state change (a capability handler
 /// inside a transaction). The hot table is reloaded from the attachment on the next tick.
 fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
-    let _ = VIEW.set(host.attachments(), Holder::Entity(entity.id()), view_of(state).encode());
+    if state.current_station.is_none() {
+        let _ = VIEW.set(host.attachments(), Holder::Entity(entity.id()), view_of(state).encode());
+    }
 }
 
 fn put_hot(hot: LiveRobot) {
