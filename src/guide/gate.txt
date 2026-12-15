@@ -1,0 +1,66 @@
+Why build a redstone contraption the size of a house when a Gate can fit the logic on a pipe?
+A Gate is an upgradable pipe pluggable that connects triggers to actions, letting you automate pipes and nearby machines.
+<bold>Hint:</bold> A robot station needs action parameters. Choose Quartz or Diamond, not Lapis alone. A Gold Quartz Gate has four rows with one parameter on each side; this is a useful starting point for a robot home station.
+Gate Placement
+Attach the Gate to a free face of a pipe, then right-click the Gate itself. The Gate blocks normal pipe connections through its own face. A Docking Station, Pulsar or Sensor goes on a different free face of the <bold>same pipe block</bold>.
+
+A Gate can inspect that pipe, its attached pluggables and supported blocks directly beside it. It does not discover a remote chest just because a pipe network reaches it. Place a second Gate at the remote location and carry a signal with Pipe Wire when needed.
+Gate Tiers
+Material determines the number of rows before modifiers:
+
+Basic (Clay Brick): 1 row, no modifier.
+Iron: 2 rows.
+Nether Brick: 4 rows.
+Gold: 8 rows.
+
+One row contains a trigger and an action. More rows let you keep separate rules or combine several conditions. Material alone does not supply parameter slots.
+Gate Modifiers
+Lapis: 1 trigger parameter, no action parameters; keeps all rows.
+Quartz: 1 trigger and 1 action parameter; halves the rows.
+Diamond: 3 trigger and 3 action parameters; halves the rows.
+
+For example, Iron Quartz has 1 row, Nether Brick Quartz has 2 and Gold Quartz has 4. Diamond provides more filters per row, not more rows. Basic Gates cannot be modified.
+
+An action with a required parameter will be absent from the choices if the Gate has no action-parameter slots. This is why an unmodified Gold Gate can offer fewer robot controls than a smaller Quartz Gate.
+Gate Variants
+AND and OR operate on <bold>connected groups of rows</bold>. In an AND group every trigger must be true; in an OR group any true trigger enables the group. Every action in that group receives the same result.
+
+Disconnected rows remain independent even in an AND Gate. Do not join unrelated rules such as a robot work filter and a wake-up condition merely because they belong to the same robot. An empty trigger in a connected AND group is false and prevents the entire group from running.
+Triggers
+Drag a trigger from the available choices into a left-hand row slot. Press and hold the left mouse button on an installed statement, move to the desired variant and release. Shift-left-click its slot to clear it.
+
+Choices are grouped by the pipe center and by direction. If two chests touch the pipe, select the Inventory trigger for the intended chest face. For a Docking Station or Pulsar, select the face occupied by that pluggable. The face shown by the statement matters; the physical face carrying the Gate does not automatically select the target.
+Actions
+Drag the desired action into the right-hand slot of the row. The action runs when that row or its connected group is enabled. Active indicators let you check the condition before relying on the machine.
+
+Different actions have different lifetimes. Redstone and wire outputs require an active rule. A setting such as a pipe direction or machine mode can remain at its last value after the trigger stops. Add an explicit opposite or reset rule when the machine must return to another state.
+Parameters
+To set an item parameter, pick up the reference item in your inventory and click the small parameter slot beside the statement. It stores a <bold>copy</bold>; the real item stays on your cursor. Click an item parameter with an empty cursor to clear it. For an option parameter, press and hold, move to the desired option in the selector and release.
+
+The parameter is an instruction, not a supply slot. A pickaxe copied into a robot Tool Filter does not give that robot a pickaxe. Supply the actual tool through an item-provider station. Changing a List or Map Location later does not update copies already stored in Gates.
+
+Read the individual action page: a block sample, filled fluid container, List, robot item and Map Location have different meanings. Lists are accepted only by statements that explicitly support them.
+Connections
+Click the connector between neighboring rows to join or separate their condition groups. To test a simple rule, leave all connectors off and use Always On in its trigger slot.
+
+Example: to run an action only when a lever is on <bold>and</bold> a chest has space, put Redstone Signal On in one row and Space in Inventory for that chest in the next, join those two rows in an AND Gate, and put the desired action in either row. All actions in the joined pair will run together.
+
+If several active rows write the same setting for the same target, the last matching row wins. Avoid conflicting rules; do not expect repeated copies of one filter action to combine automatically.
+
+Robot area actions share one setting family in the current Gate logic: Work in Area and Load/Unload in Area in the same Gate override one another. To keep different work and logistics boundaries, put those actions in two Gates on the home pipe. A simpler setup can use only Work in Area with one map that includes both the work patch and its service stations.
+First Working Extraction Rule
+1. Put a Wooden Transport Pipe against a chest and use a Wrench until its extraction face points at the chest. Connect a normal item pipe to an output face and lead it to another chest.
+
+2. Fit a Pipe Pulsar and a Gate on two remaining faces of the Wooden Pipe. Leave the Pulsar manual switch off.
+
+3. Set one independent row to Always On -> Power Pulsar On, choosing the Pulsar face. Items should now leave the source chest. Replace Always On with Redstone Signal On to control extraction with a lever.
+
+4. A source-side Gate cannot see the destination chest through the pipe run. To stop on destination fill, put another Gate beside that chest, broadcast its Space in Inventory result on a chosen Pipe Wire color, and use that wire signal at the extractor.
+When a Rule Does Nothing
+Missing action: check Gate modifier, pipe type, attached pluggable and selected side; reopen the Gate after changing the surrounding blocks.
+
+Dark trigger: check the exact condition, side and parameter. A filled container selects a fluid; an empty bucket does not.
+
+Lit action, idle machine: check real power, materials, output space and machine enable controls. For robots, also check the home station, station access, work area, logistics area and sleep state.
+
+Unexpected behavior: disconnect unrelated rows, remove competing actions, turn off manual Pulsar mode and test one rule at a time.

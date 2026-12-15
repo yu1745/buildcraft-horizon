@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 与锁定的翻译包生成指南书。"""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from import_resources import recipe
+
+root = Path(__file__).resolve().parents[1]
+src = Path(subprocess.check_output(['python3', '-B', root/'tools/bcce_source.py'], text=True).strip())/'src/main/resources'
+guide = src/'assets/buildcraft/guide'
+local = root/'.build-localizations/buildcraft'
+if not (local/'guide/text/zh_cn.json').exists():
+    subprocess.run([root/'tools/import-bcce','--output',root/'.build-test/wp29','--lang-key','item.buildcraft.guide'],check=True)
+
+def read(path):
+    return json.loads(path.read_text())
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2)+'\n')
+
+def copy(source, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, dest)
+
+lib = root/'assets/buildcraftlib'
+for name in ['textures/items/guide_book.png','models/item/guide.json']:
+    copy(src/'assets/buildcraftlib'/name,lib/name)
+for name in ['icons','left_page','left_page_first','right_page','right_page_last','right_page_back']:
+    copy(guide/f'gui/{name}.png',lib/f'textures/gui/guide/{name}.png')
+write(lib/'items/guide.json', {'model':{'type':'minecraft:model','model':'buildcraftlib:item/guide'}})
+write(root/'data/buildcraftlib/horizon/item/guide.json', {'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':'item.buildcraft.guide'}},'max_stack_size':1})
+for lang in ['en_us','zh_cn']:
+    path = root/f'assets/buildcraft/lang/{lang}.json'
+    texts = read(path)
+    pack = read((local if lang=='zh_cn' else src/'assets/buildcraft')/f'lang/{lang}.json')
+    texts.setdefault('item.buildcraft.guide', pack['item.buildcraft.guide'])
+    write(path,texts)
+text=read(guide/'text/en_us.json')['pages']['buildcraftsilicon/item/plug_gate']
+(root/'src/guide/gate.txt').write_text('\n'.join(text))

@@ -13,6 +13,7 @@ pub mod energy;
 pub mod factory;
 pub mod fluid;
 pub mod gui;
+pub mod guide;
 pub mod inventory;
 pub mod mj;
 pub mod robotics;
@@ -33,6 +34,7 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| core::register(r));
         let ready = ready.and_then(|()| silicon::register(r));
         let ready = ready.and_then(|()| gui::register(r));
+        guide::register(r);
         let ready = ready.and_then(|()| inventory::debug::register(r));
         let ready = ready.and_then(|()| fluid::register(r));
         let ready = ready.and_then(|()| factory::register(r));
@@ -395,6 +397,7 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if guide::click(host, event.screen, event.button) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
         }
@@ -452,6 +455,10 @@ impl Hooks for BuildCraft {
     /// Help outlines and ghost slots' highlight, over the host's slot items.
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);
+    }
+
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        guide::draw(host, event);
     }
 
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
