@@ -452,6 +452,7 @@ impl BlockEntityPart for Quarry {
             }
             return;
         }
+        let start = b;
         let mut barriers = match n.remove(&"Barriers".into()) {
             Some(Tag::LongArray(v)) if !repair && v.len() <= 64 => Barriers(v),
             _ => Barriers::default(),
@@ -466,6 +467,15 @@ impl BlockEntityPart for Quarry {
             &mut b,
             items::enchant(n),
             &mut barriers,
+        );
+        items::achievements(
+            h,
+            l,
+            n,
+            s,
+            at,
+            w.phase == DONE && before.phase != DONE,
+            budget(start) == MAX && b < start,
         );
         if w.phase == DONE && before.phase != DONE {
             crate::chunkload::release(h, &dim, at);
@@ -533,4 +543,47 @@ impl BlockEntityPart for Quarry {
         }
         Some(tag)
     }
+}
+
+/// 只读验收接口，所有数值来自已落盘格式，不从运行缓存推断。
+pub fn report(h: &dyn ServerHost, at: P) -> String {
+    let Some(l) = h.level(h.dimension()) else {
+        return "no-level".into();
+    };
+    if !l.is_loaded(h, at) {
+        return "unloaded".into();
+    }
+    let Some(n) = h.block_entity(l, at).and_then(|b| b.data(h)) else {
+        return "absent".into();
+    };
+    let Some(s) = site(&n) else {
+        return "no-site".into();
+    };
+    let Some(Tag::LongArray(a)) = n.get(&"Work".into()) else {
+        return "no-task".into();
+    };
+    let Some(w) = Work::decode(a) else {
+        return "invalid".into();
+    };
+    format!(
+        "lo={:?} hi={:?} floor={} phase={} cursor={} kind={} drill={:?} dest={:?} power={} target={} reserved={} spent={} refund={} battery={} received={} mined={} efficiency={} collision={}",
+        s.lo,
+        s.hi,
+        s.floor,
+        w.phase,
+        w.cursor,
+        w.kind,
+        w.drill,
+        w.dest,
+        w.power,
+        w.target,
+        w.reserved,
+        w.spent,
+        w.refund,
+        long(&n, "Battery"),
+        long(&n, "Received"),
+        w.mined,
+        items::efficiency(items::enchant(&n)),
+        collision::previous(&n).count()
+    )
 }

@@ -672,6 +672,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             })(),
             _ => snapshots(host),
         },
+        "quarry" => block_pos(argument("pos")).map(|pos| crate::builders::quarry::report(host, pos)),
         "builder" => match event.command.literals.get(2).map(String::as_str) {
             Some("display") => block_pos(argument("pos")).map(|pos| crate::builders::builder::debug_display(host, pos)),
             Some("charge") => (|| -> Answer {
@@ -1153,6 +1154,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot timing reset",
         "bc snapshot access <hash:word>",
         "bc builder <pos:block_pos>",
+        "bc quarry <pos:block_pos>",
         "bc builder display <pos:block_pos>",
         "bc builder charge <pos:block_pos> <mj:integer>",
         "bc advancement",

@@ -6,17 +6,23 @@ pub(super) struct MachineItem;
 #[mod_api::horizon_part]
 impl ItemPart for MachineItem {
     fn on_block_placed_by(&self, h: &mut dyn ServerHost, e: &mut OnBlockPlacedByEvent<'_>) {
-        let Some(patch) = e.stack.components() else {
-            return;
-        };
         let Some(l) = h.level(h.dimension()) else {
             return;
         };
-        if let Some(be) = h.block_entity(l, e.pos) {
-            let _ = be.merge_data(
-                h,
-                Compound::from([("Placed".into(), Tag::Compound(patch.as_nbt().clone()))]),
+        let mut n = Compound::new();
+        if let Some(player) = e.placer {
+            let id = player.uuid();
+            n.insert(
+                "Owner".into(),
+                Tag::LongArray(vec![(id >> 64) as i64, id as i64]),
             );
+            crate::energy::advance::grant_player(h, player, "buildcraftbuilders:shaping_the_world");
+        }
+        if let Some(patch) = e.stack.components() {
+            n.insert("Placed".into(), Tag::Compound(patch.as_nbt().clone()));
+        }
+        if let Some(be) = h.block_entity(l, e.pos) {
+            let _ = be.merge_data(h, n);
         }
     }
 }
@@ -127,4 +133,50 @@ pub(super) fn pipe(h: &mut dyn ServerHost, l: LevelRef, at: P, stack: &ItemStack
         }
     }
     false
+}
+
+type Active = BTreeMap<(String, u128), (i64, P)>;
+static FULL: LazyLock<Mutex<Active>> = LazyLock::new(Default::default);
+pub(super) fn reset() {
+    if let Ok(mut a) = FULL.lock() {
+        a.clear()
+    }
+}
+pub(super) fn achievements(
+    h: &mut dyn ServerHost,
+    l: LevelRef,
+    n: &Compound,
+    s: Site,
+    at: P,
+    finished: bool,
+    full: bool,
+) {
+    if s.hi[0] - s.lo[0] != 63 || s.hi[2] - s.lo[2] != 63 || !(finished || full) {
+        return;
+    }
+    let Some(Tag::LongArray(v)) = n.get(&"Owner".into()) else {
+        return;
+    };
+    let &[a, b] = v.as_slice() else { return };
+    let id = ((a as u128) << 64) | (b as u64 as u128);
+    let Some(player) = h.player(id) else { return };
+    if finished {
+        crate::energy::advance::grant_player(h, player, "buildcraftbuilders:diggy_diggy_hole");
+    }
+    if full {
+        let tick = l.game_time(h).unwrap_or(0);
+        let key = (h.dimension().to_owned(), id);
+        let both = FULL
+            .lock()
+            .ok()
+            .and_then(|mut a| a.insert(key, (tick, at)))
+            .is_some_and(|(t, p)| t == tick && p != at);
+        if both {
+            crate::energy::advance::grant_player(
+                h,
+                player,
+                "buildcraftbuilders:destroying_the_world",
+            );
+        }
+    }
 }

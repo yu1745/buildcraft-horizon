@@ -124,6 +124,7 @@ pub fn unload(dim: &str, chunk: Option<[i32; 2]>) {
     }
 }
 pub fn reset() {
+    items::reset();
     if let Ok(mut sites) = SITES.lock() {
         sites.clear()
     }
