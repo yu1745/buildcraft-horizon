@@ -3539,17 +3539,61 @@ pub fn filler_step(
             }
         }
         let count = runtime.cells();
+        // 模板只区分空气和非空气。一次读出方块键，避免每格反复转成状态字符串。
+        let air = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
+            .map(|name| host.block_key(name));
         for _ in 0..count.min(if runtime.unknown > 0 { 256 } else { 128 }) {
             let index = runtime.orders.as_ref().unwrap().check_order[runtime.check_cursor];
-            check_cell(host, level, runtime, index);
+            if let Some(pos) = runtime.world_of(index)
+                && level.is_loaded(&*host, pos)
+                && let Some(key) = level.block(&*host, pos)
+            {
+                let empty = air.contains(&Some(key));
+                let target_air = target_is_air(runtime, index);
+                let next = task::classify(target_air, empty, empty == target_air, empty);
+                runtime.update_counts(index, next);
+            }
             runtime.check_cursor = (runtime.check_cursor + 1) % count;
         }
         // 建造者第零槽是图纸，填充器没有此槽。仅为调用期间借用同一布局。
         items.insert(0, None);
         remove_correct_tasks(runtime);
         add_break_tasks(host, level, runtime);
-        if runtime.place_tasks.len() < task::MAX_QUEUED_TASKS {
-            add_place_tasks(host, level, runtime, items);
+        if runtime.place_tasks.len() < task::MAX_QUEUED_TASKS && runtime.to_place > 0
+            && runtime.break_tasks.is_empty()
+        {
+            // 模板任意格都取同一优先级的材料。每种只查一次可用量，仍逐任务预留、提交时扣料。
+            let (found, cursor) = task::pending_slice(
+                &runtime.orders.as_ref().unwrap().place_order, runtime.place_cursor,
+                &runtime.check_results, task::CHECK_TO_PLACE, &runtime.active_place_indices(),
+            );
+            runtime.place_cursor = cursor;
+            let mut selected = None;
+            let mut left = 0;
+            for index in found {
+                if runtime.place_tasks.len() == task::MAX_QUEUED_TASKS {
+                    break;
+                }
+                if left == 0 {
+                    let Some(stack) = template_selector(&*host, items, &runtime.reserved_items) else {
+                        break;
+                    };
+                    left = available_builder_items(&*host, items, &runtime.reserved_items, &stack);
+                    selected = Some(stack);
+                }
+                let Some(pos) = runtime.world_of(index) else { continue };
+                if !level.is_loaded(&*host, pos) || !air_at(&*host, level, pos) {
+                    continue;
+                }
+                let task = HostPlaceTask {
+                    task: PlaceTask { pos, power: 0, reserved: 0 },
+                    items: vec![selected.as_ref().unwrap().clone()],
+                    fluids: Vec::new(), charged: true, template_item: None,
+                };
+                runtime.reserve_place(&task);
+                runtime.place_tasks.push(task);
+                left -= 1;
+            }
         }
         let max = task::max_work_power(runtime.battery.stored(), task::BATTERY_CAPACITY);
         if !runtime.break_tasks.is_empty() {

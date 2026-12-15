@@ -120,6 +120,26 @@ def probe(g,c):
     c.that('耗材 512，剩余 0',not any(g.slots(AT)) and number(g,'Placed')==512,g.slots(AT))
 
 
+def mixed(g,c):
+    size=(5,3,4)
+    g.new_world('wp23-mixed')
+    box(g,c,size)
+    place(g,c)
+    select(g,1)
+    expected={'minecraft:stone':7,'minecraft:oak_planks':22,'minecraft:bricks':31}
+    for item,n in expected.items():
+        base.supply(g,AT,item,n)
+    engine(g)
+    done(g,c)
+    high=tuple(a+b-1 for a,b in zip(LOW,size))
+    reply=g.raw('blocks',*LOW,*high,timeout=60)
+    with (OUT/'grids.jsonl').open('a') as f:
+        f.write(json.dumps(reply)+'\n')
+    c.that('同批次按库存切换三种材料，逐类守恒',
+           reply['counts']==expected and not any(g.slots(AT)) and number(g,'Placed')==60,
+           (reply['counts'],g.slots(AT)))
+
+
 def compare(g,c,name):
     import subprocess
     ref=base.BASELINE/name
@@ -602,7 +622,7 @@ def portable(g,c):
     grid(g,c,size,mask(size,7,1))
 
 
-PARTS={'probe':probe,'controls':controls,'loop':loop,'portable':portable,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+PARTS={'probe':probe,'mixed':mixed,'controls':controls,'loop':loop,'portable':portable,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')
