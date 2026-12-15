@@ -189,11 +189,15 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
         self.worlds.append(name)
+        # Across worlds the server can keep the previous slot while the client shows slot 1.
+        # Force a real hotbar change so Horizon sends SetCarriedItem for slot 1.
+        self.raw("select", 9, timeout=30)
         for text in ("gamerule minecraft:spawn_mobs false",
                      f"fill -16 {TOP - 1} -16 40 {TOP - 1} 40 minecraft:stone",
                      f"fill -16 {TOP} -16 40 {TOP + 12} 40 minecraft:air"):
             self.command(text)
         self.wait(10)
+        self.raw("select", 1, timeout=30)
         self.stand(8.5, TOP, 12.5)
         return name
 
@@ -337,9 +341,14 @@ def make_architect(game, pos):
     hit = game.aim((pos[0], pos[1] - 1, pos[2]), "up")
     if "block" not in hit:
         raise SystemExit(f"could not aim at the floor under {pos}")
+    held = game.command("data get entity @s SelectedItem")
+    if not any(ARCHITECT in line for line in held):
+        raise SystemExit(f"server is not holding the architect at {pos}: {held}")
     game.click()
     game.wait(4)
-    return game.block(*pos)
+    state = game.block(*pos)
+    if not state.startswith(ARCHITECT) or "facing=south" not in state:
+        raise SystemExit(f"architect placement failed at {pos}: {state}")
 
 
 def scan_one(game, table, blank=BLUEPRINT, timeout=60):
