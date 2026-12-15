@@ -1831,13 +1831,13 @@ def perf(game, checks):
     game.wait(4)
     for table in tables:
         filled = game.command(
-            f"bc inv fill {table[0]} {table[1]} {table[2]} center minecraft:redstone 1")[0]
+            f"bc inv fill {table[0]} {table[1]} {table[2]} center minecraft:redstone_block 1")[0]
         if "went=1" not in filled:
             raise SystemExit(f"could not fill the perf table at {table}: {filled}")
     game.wait(16)
     for table in tables:
         saved = game.command(
-            f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/redstone_chipset")[0]
+            f"bc silicon save {table[0]} {table[1]} {table[2]} buildcraftsilicon:assembly/redstone_crystal")[0]
         if "saved" not in saved:
             raise SystemExit(f"could not save the perf recipe at {table}: {saved}")
     game.wait(16)
@@ -1858,7 +1858,9 @@ def perf(game, checks):
 
     def top_up():
         for laser_pos, _, _ in rigs:
-            push(game, laser_pos, "up", 1_024_000_000)
+            reply = push(game, laser_pos, "up", 1_024_000_000)
+            if reply.get("after") != 1_024_000_000 or reply.get("accepted", 0) <= 0:
+                raise SystemExit(f"laser at {laser_pos} did not discharge and refill: {reply}")
         game.wait(4)
 
     def server_windows(label, count, ticks, wait_ticks):
@@ -1866,11 +1868,22 @@ def perf(game, checks):
         for index in range(count):
             if label == "full":
                 top_up()
+                before = [mj_line(game, table)[0] for table in tables]
             game.command(f"bc perf {ticks}")
             game.wait(wait_ticks)
             profile = game.command("bc perf")[0]
             cost = profile_cost(profile)
             cost["window"] = index + 1
+            if label == "full":
+                after = [mj_line(game, table)[0] for table in tables]
+                increments = [end - start for start, end in zip(before, after)]
+                states = [parse_laser(game, pos) for pos, _, _ in rigs]
+                working = sum(state["target"] == table and 0 < state["battery"] < 1_024_000_000
+                              and state["render"] > 0 for state, (_, _, table) in zip(states, rigs))
+                cost.update(table_increments=increments, working_lasers=working)
+                checks.that(f"perf: full window {index + 1} keeps 64 lasers firing and all 16 tables advancing",
+                            working == 64 and min(increments) > 0 and max(after) < 100_000_000_000,
+                            (working, increments))
             windows.append(cost)
         return windows
 
@@ -1878,7 +1891,7 @@ def perf(game, checks):
     game.wait(8)
     active_tables = [mj_line(game, table) for table in tables]
     checks.that("perf: sixteen tables are receiving energy under full load",
-                all(power > 0 and cap == 10_000_000_000 for power, cap in active_tables), active_tables[:4])
+                all(power > 0 and cap == 100_000_000_000 for power, cap in active_tables), active_tables[:4])
 
     # 64 beams on screen at once, then frame time in three windows.
     game.command("gamemode spectator")
@@ -1954,7 +1967,7 @@ def perf(game, checks):
     }
     (EVIDENCE / "perf.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n")
     game.say(
-        f"    perf full median {full_median:.3f} ms/tick, idle median {idle_median:.3f} ms/tick, "
+        f"    perf full median {full_median:.4f} ms/tick, idle median {idle_median:.4f} ms/tick, "
         f"frame p95 median {frame_median:.2f} ms")
     return world
 
