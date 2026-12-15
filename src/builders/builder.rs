@@ -3177,7 +3177,7 @@ impl BlockEntityPart for BuilderEntity {
             && !RUNTIMES_ANY.load(Ordering::Relaxed)
             && !OPENERS_ANY.load(Ordering::Relaxed)
         {
-            crate::gui::menu::grown(&*host, event);
+            crate::gui::menu::grown_if_pending(&*host, event);
             return;
         }
         let dimension = host.dimension().to_owned();
