@@ -20,18 +20,22 @@ import sys
 import time
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from hdb import ControlError, Hdb, control_socket, game_dir  # noqa: E402
 
 EVIDENCE = ROOT / "evidence" / "wp17"
+BCCE_HEAT = ROOT.parent / "ui-baseline" / "bcce" / "heat_exchange"
 DISTILLER = "buildcraftfactory:distiller"
 ENGINE = "buildcraftcore:engine"
 HEAT = "buildcraftfactory:heat_exchange"
 TOP = 64
 PARTS = ("split", "recipes", "ramp", "refund", "faces", "hand", "drop", "persist",
          "heat_structure", "heat_flows", "heat_balance", "heat_faces",
-         "heat_hand", "heat_slots_menu")
+         "heat_hand", "heat_slots_menu", "heat_rotate", "heat_drop",
+         "heat_output", "heat_owner", "heat_persist", "refinery", "gui")
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 MICRO = 1_000_000
 
@@ -44,6 +48,8 @@ class Game:
         self.process = None
         self.worlds = []
         self.output = None
+        self.window = (960, 540)
+        self.scale = None
 
     def trace(self, command, reply):
         self.log.write(f"{time.strftime('%H:%M:%S')} {command}\n    {json.dumps(reply, ensure_ascii=False)[:1200]}\n")
@@ -75,11 +81,16 @@ class Game:
             pass
         else:
             raise SystemExit(f"a client of task {self.task} is already running; stop it first")
+        if self.scale is not None:
+            options = self.dir / "options.txt"
+            lines = options.read_text().splitlines() if options.exists() else []
+            lines = [line for line in lines if not line.startswith("guiScale:")] + [f"guiScale:{self.scale}"]
+            options.write_text("\n".join(lines) + "\n")
         self.output = open(EVIDENCE / "client.log", "a")
         self.process = subprocess.Popen(
             [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"],
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True,
-            env=dict(os.environ, BC_WIDTH="960", BC_HEIGHT="540"))
+            env=dict(os.environ, BC_WIDTH=str(self.window[0]), BC_HEIGHT=str(self.window[1])))
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(120)
         for key, value in (("tutorialStep", "none"), ("chatVisibility", "2"), ("enableVsync", "false"),
@@ -167,6 +178,36 @@ class Game:
     def set(self, pos, block):
         self.raw("setblock", *pos, block, timeout=30)
         self.wait(2)
+
+    def place(self, pos, item):
+        """Put an item down as the player's right click does, from the block beside it."""
+        self.stand(pos[0] + 1, pos[1], pos[2])
+        for attempt in range(4):
+            try:
+                self.raw("close", timeout=20)
+            except SOCKET_ERRORS:
+                pass
+            self.look_at([pos[axis] + 0.5 for axis in range(3)])
+            try:
+                self.raw("place", *pos, "--item", item, timeout=30)
+                self.wait(4)
+                return
+            except ControlError:
+                if attempt == 3:
+                    raise
+                self.wait(10)
+
+    def shot(self, name):
+        path = EVIDENCE / name
+        path.unlink(missing_ok=True)
+        self.raw("screenshot", path, timeout=60)
+        deadline = time.monotonic() + 20
+        while not path.exists():
+            if time.monotonic() > deadline:
+                raise SystemExit(f"no screenshot came for {name}")
+            time.sleep(0.05)
+        time.sleep(0.4)
+        return path
 
     def block(self, pos):
         return self.raw("getblock", *pos, timeout=30)["block"]
@@ -372,7 +413,9 @@ def heat_slots(game, pos):
 
 
 def set_heat_tank(game, pos, which, fluid, amount):
-    game.command(f"bc heat tank {pos[0]} {pos[1]} {pos[2]} {which} {fluid} {amount}")
+    line = game.bc("heat", "tank", pos[0], pos[1], pos[2], which, fluid, amount)
+    match = re.search(r"time=(\d+)", line)
+    return int(match.group(1)) if match else None
 
 
 def set_heat_progress(game, pos, progress, state):
@@ -867,6 +910,88 @@ def shard_drops(game):
         if fluid and amount:
             found.append((fluid.group(1), int(amount.group(1))))
     return found
+
+
+def item_drops(game):
+    lines = game.command("execute as @e[type=minecraft:item] run data get entity @s Item")
+    found = []
+    for line in lines:
+        item = re.search(r'id:\s*"([^"]+)"', line)
+        if not item:
+            continue
+        count = re.search(r"\bcount:\s*(\d+)", line)
+        found.append((item.group(1), int(count.group(1)) if count else 1))
+    return found
+
+
+def player_name(game):
+    line = game.command("list")[-1]
+    return line.rsplit(":", 1)[-1].strip()
+
+
+def tank_level(game, pos):
+    line = game.bc("tank", "info", *pos)
+    match = re.search(r"local=(.+?):(\d+)/(\d+)(?:\s|$)", line)
+    if not match:
+        raise SystemExit(f"no tank answer for {pos}: {line}")
+    fluid = None if match.group(1) == "empty" else match.group(1)
+    return fluid, int(match.group(2)), int(match.group(3))
+
+
+def put_tank(game, pos, fluid, amount):
+    line = game.bc("fluid", "put", *pos, fluid, amount)
+    match = re.search(r"put=(\d+)", line)
+    return int(match.group(1)) if match else None
+
+
+def pipe_probe(game, pos):
+    line = game.bc("fpipe", *pos)
+    fields = dict(re.findall(r"(\w+)=(\S+)", line))
+    return {
+        "line": line,
+        "total": int(fields.get("total", 0)),
+        "fluid": fields.get("fluid", "-"),
+    }
+
+
+def heat_snapshot(game, positions):
+    return [
+        {
+            "info": heat_info(game, pos),
+            "block": game.block(pos),
+        }
+        for pos in positions
+    ]
+
+
+def picture(path):
+    return Image.open(path).convert("RGB")
+
+
+def changed_pixels(first, second, region=None):
+    a, b = picture(first), picture(second)
+    if region is None:
+        region = (0, 0, a.width, a.height)
+    diff = ImageChops.difference(a.crop(region), b.crop(region))
+    red, green, blue = diff.split()
+    mask = ImageChops.lighter(ImageChops.lighter(red, green), blue).point(
+        lambda value: 255 if value > 24 else 0)
+    count = sum(1 for value in mask.getdata() if value)
+    return count, mask.getbbox()
+
+
+def ui_compare(tag, baseline, horizon):
+    metrics = EVIDENCE / f"{tag}.json"
+    command = [
+        sys.executable, str(ROOT / "tools" / "ui-compare"),
+        str(baseline), str(horizon), str(EVIDENCE / f"{tag}-compare.png"),
+        "--baseline-screen", str(BCCE_HEAT),
+        "--current-body", "232", "94", "176", "171",
+        "--extents", "24", "5", "24", "0",
+        "--metrics", str(metrics),
+    ]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    return json.loads(metrics.read_text())["rects"][0]
 
 
 def drop(game, checks):
@@ -1917,6 +2042,917 @@ def heat_slots_menu(game, checks):
                 {"exchanger": exchanger_slots, "hopper": hopper_slots})
 
 
+def heat_rotate(game, checks):
+    game.new_world("heatrotate")
+    game.command("clear")
+    game.give("buildcraftcore:wrench", 1)
+    game.wait(4)
+
+    def close_menu():
+        if screen(game) == "container":
+            game.raw("close", timeout=20)
+            game.wait(3)
+
+    def wrench_click(pos, label):
+        game.stand(pos[0], TOP, pos[2] + 2)
+        game.raw("key", "shift", "down", timeout=20)
+        game.wait(5)
+        checks.aimed(label, pos)
+        game.raw("mouse", "right", "click", timeout=30)
+        game.wait(5)
+        game.raw("key", "shift", "up", timeout=20)
+        game.wait(4)
+
+    # One block: a plain click is absorbed by onActivated (there is no controller to open a menu
+    # for), while sneaking lets the wrench turn it along ROTATE_HORIZONTAL.
+    single = (4, TOP, 6)
+    game.set(single, f"{HEAT}[facing=north]")
+    game.wait(4)
+    game.stand(single[0], TOP, single[2] + 2)
+    checks.aimed("heat rotate: crosshair on the single exchanger before a plain wrench click", single)
+    game.raw("mouse", "right", "click", timeout=30)
+    game.wait(8)
+    plain = screen(game)
+    plain_block = game.block(single)
+    checks.that("heat rotate: a plain wrench click on a single section neither turns it nor opens a menu",
+                plain not in ("container",) and "facing=north" in plain_block
+                and "part=middle" in plain_block,
+                {"screen": plain, "block": plain_block})
+    close_menu()
+
+    order = []
+    for expected in ("east", "south", "west", "north"):
+        wrench_click(single, f"heat rotate: crosshair on the single exchanger before turning to {expected}")
+        order.append((game.block(single), heat_info(game, single)["part"]))
+    checks.that("heat rotate: four wrench clicks turn a single block north, east, south, west and back",
+                all(f"facing={expected}" in block and part == "middle"
+                    for (block, part), expected in zip(order, ("east", "south", "west", "north"))),
+                order)
+
+    # A 4-block chain: every facing becomes the opposite, Start and End swap ends, their tanks
+    # and the Start's progress follow the section object.
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 4)
+    start, end = chain[0], chain[-1]
+    set_heat_tank(game, start, "input", "oil", 1234)
+    set_heat_tank(game, start, "output", "oil", 456)
+    set_heat_tank(game, end, "input", "oil_heat_1", 789)
+    set_heat_tank(game, end, "output", "oil_heat_1", 321)
+    set_heat_progress(game, start, 0, 1)
+    game.wait(2)
+    before = heat_info(game, start)
+    # Opening the menu records the player as the controller's owner; it follows the Start section.
+    game.command("clear")
+    game.wait(2)
+    game.stand(start[0], TOP, start[2] + 2)
+    checks.aimed("heat rotate: crosshair on the 4-block chain's start before opening its menu", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(8)
+    close_menu()
+    before = heat_info(game, start)
+    owner = before["owner"]
+    checks.that("heat rotate: opening the menu records a named owner on the start section",
+                before["section"] == "start" and owner not in ("", "-")
+                and before["state"] == 1 and 0 < before["progress"] < 120,
+                before)
+    game.give("buildcraftcore:wrench", 1)
+    game.wait(4)
+
+    wrench_click(chain[1], "heat rotate: crosshair on the middle of the 4-block chain")
+    game.wait(4)
+    blocks = [game.block(pos) for pos in chain]
+    infos = [heat_info(game, pos) for pos in chain]
+    new_start, new_end = chain[-1], chain[0]
+    checks.that("heat rotate: a chain rotation turns every segment to the opposite facing",
+                all("facing=south" in block for block in blocks), blocks)
+    checks.that("heat rotate: the old end becomes the start with the old start's tanks and progress",
+                infos[-1]["section"] == "start" and infos[-1]["part"] == "start"
+                and infos[-1]["middle_count"] == 2 and infos[-1]["has_end"]
+                and infos[-1]["end"] == f"{new_end[0]},{new_end[1]},{new_end[2]}"
+                and infos[-1]["state"] == 1 and infos[-1]["progress"] >= before["progress"]
+                and infos[-1]["input"] == ("buildcraftenergy:oil", 1234)
+                and infos[-1]["output"] == ("buildcraftenergy:oil", 456)
+                and infos[-1]["end_input"] == ("buildcraftenergy:oil_heat_1", 789)
+                and infos[-1]["end_output"] == ("buildcraftenergy:oil_heat_1", 321),
+                {"new_start": infos[-1], "before": before})
+    checks.that("heat rotate: the old start becomes the end with the old end's tanks",
+                infos[0]["section"] == "end" and infos[0]["part"] == "end"
+                and infos[0]["state"] == 0 and infos[0]["progress"] == 0
+                and infos[0]["input"] == ("buildcraftenergy:oil_heat_1", 789)
+                and infos[0]["output"] == ("buildcraftenergy:oil_heat_1", 321),
+                infos[0])
+    checks.that("heat rotate: the chain's middle sections stay unassigned",
+                all(info["section"] == "none" and info["part"] == "middle"
+                    for info in infos[1:-1]),
+                [info["section"] for info in infos[1:-1]])
+    checks.that("heat rotate: the rotated start keeps the controller owner",
+                infos[-1]["owner"] == owner,
+                {"owner": owner, "after": infos[-1]["owner"]})
+    checks.that("heat rotate: block states swap start and end and keep the inward connections",
+                "part=start" in blocks[3] and "connected_left=false" in blocks[3]
+                and "connected_right=true" in blocks[3]
+                and "part=end" in blocks[0] and "connected_left=true" in blocks[0]
+                and "connected_right=false" in blocks[0]
+                and all("part=middle" in block for block in blocks[1:3]),
+                blocks)
+    total_before = sum(heat_amounts(before).values())
+    checks.that("heat rotate: rotating the whole chain conserves every millibucket",
+                sum(heat_amounts(infos[-1]).values()) == total_before
+                and infos[0]["input"] == ("buildcraftenergy:oil_heat_1", 789)
+                and infos[0]["output"] == ("buildcraftenergy:oil_heat_1", 321),
+                (total_before, heat_amounts(infos[0]), heat_amounts(infos[-1])))
+
+    # A second rotation returns the chain to north and swaps the sections back with their contents.
+    wrench_click(chain[1], "heat rotate: crosshair on the rotated middle for a second turn")
+    game.wait(4)
+    blocks = [game.block(pos) for pos in chain]
+    back = [heat_info(game, pos) for pos in chain]
+    checks.that("heat rotate: a second rotation restores north and moves the sections back",
+                all("facing=north" in block for block in blocks)
+                and back[0]["section"] == "start" and back[0]["part"] == "start"
+                and back[0]["input"] == ("buildcraftenergy:oil", 1234)
+                and back[0]["output"] == ("buildcraftenergy:oil", 456)
+                and back[0]["end_input"] == ("buildcraftenergy:oil_heat_1", 789)
+                and back[0]["end_output"] == ("buildcraftenergy:oil_heat_1", 321)
+                and back[0]["owner"] == owner
+                and back[-1]["section"] == "end" and back[-1]["part"] == "end"
+                and back[-1]["input"] == ("buildcraftenergy:oil_heat_1", 789)
+                and back[-1]["output"] == ("buildcraftenergy:oil_heat_1", 321),
+                {"start": back[0], "end": back[-1]})
+
+    # A 2-block chain is not a valid structure but BCCE still rotates both blocks to the opposite
+    # facing (findAdjacentExchangers returns both).
+    pair = [(3, TOP, 8), (3, TOP, 7)]
+    for pos in pair:
+        game.set(pos, f"{HEAT}[facing=east]")
+    game.wait(6)
+    wrench_click(pair[0], "heat rotate: crosshair on a 2-block dissolved pair")
+    game.wait(4)
+    pair_blocks = [game.block(pos) for pos in pair]
+    checks.that("heat rotate: a 2-block dissolved pair turns both blocks to the opposite facing",
+                all("facing=west" in block and "part=middle" in block for block in pair_blocks),
+                pair_blocks)
+
+
+def heat_drop(game, checks):
+    game.new_world("heatdrop")
+
+    def expected_shards(fluids):
+        wanted = {}
+        for fluid, amount in fluids.items():
+            parts = []
+            while amount > 500:
+                parts.append(500)
+                amount -= 500
+            if amount:
+                parts.append(amount)
+            wanted[fluid] = sorted(parts)
+        return wanted
+
+    def check_shards(label, fluids):
+        shards = shard_drops(game)
+        by_fluid = {}
+        for fluid, amount in shards:
+            by_fluid.setdefault(fluid, []).append(amount)
+        got = {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+        want = expected_shards(fluids)
+        checks.that(label, got == want,
+                    {"want": want, "got": got, "shards": shards})
+
+    # Break the Start of a 3-chain: its own tanks and container slot drop, and dissolving the
+    # remaining 2 blocks drops the End's tanks exactly once.
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    set_heat_tank(game, start, "input", "oil", 1700)
+    set_heat_tank(game, start, "output", "oil_heat_1", 600)
+    set_heat_tank(game, end, "input", "lava", 900)
+    set_heat_tank(game, end, "output", "oil_heat_2", 150)
+    game.raw("container", *start, "minecraft:stone", 1, timeout=30)
+    game.wait(3)
+    slots = game.raw("container", *start, timeout=30)["slots"]
+    checks.that("heat drop: the start's container slot holds the stone fixture",
+                any(slot and slot.get("item") == "minecraft:stone" for slot in slots), slots)
+    game.command("kill @e[type=minecraft:item]")
+    game.stand(start[0], TOP, start[2] + 3)
+    checks.aimed("heat drop: crosshair on the start section about to be broken", start)
+    reply = game.raw("break", *start, timeout=60)
+    game.wait(10)
+    shards = shard_drops(game)
+    by_fluid = {}
+    for fluid, amount in shards:
+        by_fluid.setdefault(fluid, []).append(amount)
+    want = expected_shards({
+        "buildcraftenergy:oil": 1700,
+        "buildcraftenergy:oil_heat_1": 600,
+        "minecraft:lava": 900,
+        "buildcraftenergy:oil_heat_2": 150,
+    })
+    got = {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+    dropped_items = item_drops(game)
+    checks.that("heat drop: breaking the start drops both sections' four tanks as 500 mB shards",
+                got == want, {"want": want, "got": got, "reply": reply})
+    checks.that("heat drop: the start's container-slot item drops with the block",
+                any(item == "minecraft:stone" and count == 1 for item, count in dropped_items),
+                dropped_items)
+    checks.that("heat drop: the remaining 2 blocks dissolve after the start is removed",
+                "air" in game.block(start)
+                and heat_info(game, middle)["section"] == "none"
+                and heat_info(game, end)["section"] == "none",
+                {"start": game.block(start), "middle": heat_info(game, middle),
+                 "end": heat_info(game, end)})
+
+    # Break a middle of a 4-chain: the hole splits both sides and every remaining section drops
+    # its tanks once.
+    chain4 = make_heat_chain(game, (2, TOP, 8), "east", 4)
+    s4, m4, e4 = chain4[0], chain4[1], chain4[-1]
+    set_heat_tank(game, s4, "input", "oil", 1234)
+    set_heat_tank(game, s4, "output", "oil_heat_1", 567)
+    set_heat_tank(game, e4, "input", "lava", 890)
+    set_heat_tank(game, e4, "output", "oil_heat_2", 234)
+    game.command("kill @e[type=minecraft:item]")
+    game.stand(m4[0] + 3, TOP, m4[2])
+    checks.aimed("heat drop: crosshair on the middle section of a 4-block chain", m4)
+    reply = game.raw("break", *m4, timeout=60)
+    game.wait(10)
+    shards = shard_drops(game)
+    by_fluid = {}
+    for fluid, amount in shards:
+        by_fluid.setdefault(fluid, []).append(amount)
+    want = expected_shards({
+        "buildcraftenergy:oil": 1234,
+        "buildcraftenergy:oil_heat_1": 567,
+        "minecraft:lava": 890,
+        "buildcraftenergy:oil_heat_2": 234,
+    })
+    got = {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+    checks.that("heat drop: breaking a middle drops both ends' tanks once without duplication",
+                got == want and "air" in game.block(m4)
+                and all(heat_info(game, pos)["section"] == "none" for pos in (s4, chain4[2], e4)),
+                {"want": want, "got": got, "reply": reply})
+
+    # Break the End of a 3-chain: the End drops its tanks at once and the dissolving Start drops
+    # its own.
+    chain3 = make_heat_chain(game, (10, TOP, 9), "north", 3)
+    s3, e3 = chain3[0], chain3[-1]
+    set_heat_tank(game, s3, "input", "oil", 700)
+    set_heat_tank(game, s3, "output", "oil_heat_1", 800)
+    set_heat_tank(game, e3, "input", "lava", 600)
+    set_heat_tank(game, e3, "output", "oil_heat_2", 950)
+    game.command("kill @e[type=minecraft:item]")
+    game.stand(e3[0], TOP, e3[2] + 3)
+    checks.aimed("heat drop: crosshair on the end section about to be broken", e3)
+    reply = game.raw("break", *e3, timeout=60)
+    game.wait(10)
+    shards = shard_drops(game)
+    by_fluid = {}
+    for fluid, amount in shards:
+        by_fluid.setdefault(fluid, []).append(amount)
+    want = expected_shards({
+        "buildcraftenergy:oil": 700,
+        "buildcraftenergy:oil_heat_1": 800,
+        "minecraft:lava": 600,
+        "buildcraftenergy:oil_heat_2": 950,
+    })
+    got = {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+    checks.that("heat drop: breaking the end drops all four tanks once",
+                got == want and "air" in game.block(e3)
+                and all(heat_info(game, pos)["section"] == "none" for pos in chain3[:2]),
+                {"want": want, "got": got, "reply": reply})
+
+    # Growing a valid 5-chain to 6 blocks dissolves it and drops its tanks; cutting it back to 5
+    # makes a clean chain with no duplicated drops.
+    long5 = make_heat_chain(game, (2, TOP, 8), "east", 5)
+    sixth = chain_positions((2, TOP, 8), "east", 6)[5]
+    ls, le = long5[0], long5[-1]
+    set_heat_tank(game, ls, "input", "oil", 1200)
+    set_heat_tank(game, ls, "output", "oil_heat_1", 500)
+    set_heat_tank(game, le, "input", "lava", 700)
+    set_heat_tank(game, le, "output", "oil_heat_2", 400)
+    game.command("kill @e[type=minecraft:item]")
+    game.set(sixth, f"{HEAT}[facing=east]")
+    game.wait(10)
+    shards = shard_drops(game)
+    by_fluid = {}
+    for fluid, amount in shards:
+        by_fluid.setdefault(fluid, []).append(amount)
+    want = expected_shards({
+        "buildcraftenergy:oil": 1200,
+        "buildcraftenergy:oil_heat_1": 500,
+        "minecraft:lava": 700,
+        "buildcraftenergy:oil_heat_2": 400,
+    })
+    got = {fluid: sorted(amounts) for fluid, amounts in by_fluid.items()}
+    checks.that("heat drop: a 6-block chain dissolves and drops its tanks",
+                got == want
+                and all(heat_info(game, pos)["section"] == "none" for pos in long5),
+                {"want": want, "got": got})
+    game.set(sixth, "minecraft:air")
+    game.wait(10)
+    five = [heat_info(game, pos) for pos in long5]
+    shards_after = shard_drops(game)
+    checks.that("heat drop: cutting the 6-chain to 5 forms a fresh empty chain without extra drops",
+                five[0]["section"] == "start" and five[0]["middle_count"] == 3
+                and five[-1]["section"] == "end"
+                and all(amount == 0 for amount in heat_amounts(five[0]).values())
+                and all(amount == 0 for amount in heat_amounts(five[-1]).values())
+                and len(shards_after) == len(shards),
+                {"start": five[0], "end": five[-1],
+                 "shards_before": len(shards), "shards_after": len(shards_after)})
+
+
+def heat_output(game, checks):
+    game.new_world("heatout")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    # Correct targets: the Start's clockwise (east) neighbour, and the End's block above.
+    start_target = (start[0] + 1, TOP, start[2])
+    end_target = (end[0], TOP + 1, end[2])
+    # Decoys on faces BCCE never uses.
+    decoys = [
+        (start[0], TOP + 1, start[2]),
+        (start[0], TOP, start[2] + 2),
+        (end[0] - 1, TOP, end[2]),
+        (end[0], TOP, end[2] + 2),
+    ]
+    for pos in decoys:
+        game.set(pos, "buildcraftfactory:tank")
+    game.wait(12)
+    set_heat_tank(game, start, "output", "oil", 1200)
+    set_heat_tank(game, end, "output", "oil_heat_1", 1300)
+    game.wait(10)
+    decoy_levels = [tank_level(game, pos) for pos in decoys]
+    info = heat_info(game, start)
+    checks.that("heat output: wrong-side tanks receive nothing from the outputs",
+                all(level[1] == 0 for level in decoy_levels)
+                and info["output"] == ("buildcraftenergy:oil", 1200)
+                and info["end_output"] == ("buildcraftenergy:oil_heat_1", 1300),
+                {"decoys": decoy_levels,
+                 "output": info["output"], "end_output": info["end_output"]})
+
+    # Start output: at most 1 000 mB per tick into the clockwise neighbour's facing side.
+    game.set(start_target, "buildcraftfactory:tank")
+    game.wait(10)
+    checks.that("heat output: the start drains its output into its clockwise neighbour",
+                tank_level(game, start_target)[0:2] == ("buildcraftenergy:oil", 1200)
+                and heat_info(game, start)["output"] is None,
+                {"target": tank_level(game, start_target),
+                 "info": heat_info(game, start)})
+    def out_amount(info, key):
+        value = info[key]
+        return value[1] if value else 0
+
+    start_baseline = tank_level(game, start_target)[1]
+    start_trials = 0
+    start_best = None
+    while start_trials < 6:
+        start_trials += 1
+        t_start = set_heat_tank(game, start, "output", "oil", 2000)
+        samples = []
+        for _ in range(10):
+            info = heat_info(game, start)
+            amount = out_amount(info, "output")
+            samples.append((info["time"], amount))
+            if amount == 0:
+                break
+        if any(0 < amount < 2000 for _, amount in samples):
+            start_best = (t_start, samples)
+            break
+        for _ in range(10):
+            if out_amount(heat_info(game, start), "output") == 0:
+                break
+            game.wait(1)
+    checks.that("heat output: the start pushes at most 1000 mB/t into its clockwise neighbour",
+                start_best is not None and start_best[0] is not None
+                and start_best[1][-1][1] == 0
+                and all(dt > 0 and 0 <= delta <= 1000 * dt
+                        for dt, delta in zip(
+                            [b[0] - a[0] for a, b in zip(start_best[1], start_best[1][1:])],
+                            [a[1] - b[1] for a, b in zip(start_best[1], start_best[1][1:])]))
+                and sum(a[1] - b[1] for a, b in zip(start_best[1], start_best[1][1:]))
+                + (2000 - start_best[1][0][1]) == 2000
+                and tank_level(game, start_target)[0] == "buildcraftenergy:oil",
+                {"trials": start_trials, "best": start_best,
+                 "target": tank_level(game, start_target)})
+    for _ in range(20):
+        if heat_info(game, start)["output"] is None:
+            break
+        game.wait(2)
+    final_target = tank_level(game, start_target)
+    checks.that("heat output: the rest of the start output drains to the same neighbour",
+                final_target[0] == "buildcraftenergy:oil"
+                and final_target[1] == start_baseline + 2000 * start_trials
+                and heat_info(game, start)["output"] is None,
+                final_target)
+
+    # End output: only the block directly above, at most 1 000 mB per tick.
+    game.set(end_target, "buildcraftfactory:tank")
+    game.wait(10)
+    checks.that("heat output: the end drains its output into the block above",
+                tank_level(game, end_target)[0:2] == ("buildcraftenergy:oil_heat_1", 1300)
+                and heat_info(game, start)["end_output"] is None,
+                {"target": tank_level(game, end_target),
+                 "info": heat_info(game, start)})
+    end_baseline = tank_level(game, end_target)[1]
+    end_trials = 0
+    end_best = None
+    while end_trials < 6:
+        end_trials += 1
+        t_start = set_heat_tank(game, end, "output", "oil_heat_1", 2000)
+        samples = []
+        for _ in range(10):
+            info = heat_info(game, start)
+            amount = out_amount(info, "end_output")
+            samples.append((info["time"], amount))
+            if amount == 0:
+                break
+        if any(0 < amount < 2000 for _, amount in samples):
+            end_best = (t_start, samples)
+            break
+        for _ in range(10):
+            if out_amount(heat_info(game, start), "end_output") == 0:
+                break
+            game.wait(1)
+    checks.that("heat output: the end pushes at most 1000 mB/t into the block above",
+                end_best is not None and end_best[0] is not None
+                and end_best[1][-1][1] == 0
+                and all(dt > 0 and 0 <= delta <= 1000 * dt
+                        for dt, delta in zip(
+                            [b[0] - a[0] for a, b in zip(end_best[1], end_best[1][1:])],
+                            [a[1] - b[1] for a, b in zip(end_best[1], end_best[1][1:])]))
+                and sum(a[1] - b[1] for a, b in zip(end_best[1], end_best[1][1:]))
+                + (2000 - end_best[1][0][1]) == 2000
+                and tank_level(game, end_target)[0] == "buildcraftenergy:oil_heat_1",
+                {"trials": end_trials, "best": end_best,
+                 "target": tank_level(game, end_target)})
+    for _ in range(20):
+        if heat_info(game, start)["end_output"] is None:
+            break
+        game.wait(2)
+    final_target = tank_level(game, end_target)
+    checks.that("heat output: the rest of the end output drains to the block above",
+                final_target[0] == "buildcraftenergy:oil_heat_1"
+                and final_target[1] == end_baseline + 2000 * end_trials
+                and heat_info(game, start)["end_output"] is None,
+                final_target)
+
+
+def heat_owner(game, checks):
+    game.new_world("heatowner")
+    game.command("clear")
+    game.give(HEAT, 1)
+    pos = (4, TOP, 8)
+    game.place(pos, HEAT)
+    placed = game.block(pos)
+    facing_match = re.search(r"facing=(\w+)", placed)
+    facing = facing_match.group(1) if facing_match else None
+    name = player_name(game)
+    info = heat_info(game, pos)
+    checks.that("heat owner: a player-placed exchanger records the placing player's name",
+                HEAT in placed and facing is not None and name
+                and info["owner"] == name,
+                {"block": placed, "owner": info["owner"], "player": name})
+    if facing is None:
+        return
+    chain = chain_positions(pos, facing, 3)
+    game.set(chain[1], f"{HEAT}[facing={facing}]")
+    game.set(chain[2], f"{HEAT}[facing={facing}]")
+    game.wait(8)
+    start, middle, end = chain
+    info = heat_info(game, start)
+    checks.that("heat owner: the player-placed block becomes the chain start and keeps its owner",
+                info["section"] == "start" and info["owner"] == name,
+                info)
+
+    # A chain laid down by /setblock has no owner until a player opens its menu, as
+    # TileBC_Neptune.onPlayerOpen claims it in BCCE.
+    bare = make_heat_chain(game, (9, TOP, 9), "north", 3)
+    checks.that("heat owner: a chain placed without a player has no owner",
+                heat_info(game, bare[0])["owner"] in ("", "-"),
+                heat_info(game, bare[0]))
+    game.command("clear")
+    game.wait(2)
+    game.stand(bare[0][0], TOP, bare[0][2] + 2)
+    checks.aimed("heat owner: crosshair on the unowned chain's start to open its menu", bare[0])
+    game.raw("interact", *bare[0], "south", timeout=60)
+    game.wait(8)
+    if screen(game) == "container":
+        game.raw("close", timeout=20)
+        game.wait(3)
+    checks.that("heat owner: opening the menu claims the controller for the opening player",
+                heat_info(game, bare[0])["owner"] == name,
+                {"owner": heat_info(game, bare[0])["owner"], "player": name})
+
+
+def heat_persist(game, checks):
+    world = game.new_world("heatpersist")
+    game.command("clear")
+    game.give(HEAT, 1)
+    pos = (8, TOP, 8)
+    game.place(pos, HEAT)
+    placed = game.block(pos)
+    facing_match = re.search(r"facing=(\w+)", placed)
+    facing = facing_match.group(1) if facing_match else "east"
+    chain = chain_positions(pos, facing, 4)
+    for at in chain[1:]:
+        game.set(at, f"{HEAT}[facing={facing}]")
+    game.wait(8)
+    start, end = chain[0], chain[-1]
+    set_heat_tank(game, start, "input", "oil", 1357)
+    set_heat_tank(game, start, "output", "oil", 468)
+    set_heat_tank(game, end, "input", "oil_heat_1", 791)
+    set_heat_tank(game, end, "output", "oil_heat_1", 246)
+    set_heat_progress(game, start, 0, 1)
+    game.wait(2)
+    owner = heat_info(game, start)["owner"]
+    checks.that("heat persist: the fixture has an owner, a preparing chain and four tanks",
+                owner not in ("", "-") and heat_info(game, start)["state"] == 1
+                and heat_info(game, start)["middle_count"] == 2,
+                heat_info(game, start))
+
+    def core(at):
+        info = heat_info(game, at)
+        return {
+            "section": info["section"],
+            "part": info["part"],
+            "facing": info["facing"],
+            "middle_count": info["middle_count"],
+            "end": info["end"],
+            "has_end": info["has_end"],
+            "state": info["state"],
+            "owner": info["owner"],
+            "input": info["input"],
+            "output": info["output"],
+            "end_input": info["end_input"],
+            "end_output": info["end_output"],
+        }
+
+    before_start = heat_info(game, start)
+    before_cores = [core(at) for at in chain]
+    before_blocks = [game.block(at) for at in chain]
+    (EVIDENCE / "heat-persist-before.json").write_text(
+        json.dumps({"start": before_start, "cores": before_cores, "blocks": before_blocks},
+                   ensure_ascii=False, indent=2) + "\n")
+
+    game.title()
+    game.stop()
+    game.start()
+    game.open_world(world)
+    game.wait(2)
+    after_start = heat_info(game, start)
+    after_cores = [core(at) for at in chain]
+    after_blocks = [game.block(at) for at in chain]
+    dt = after_start["time"] - before_start["time"]
+    (EVIDENCE / "heat-persist-after.json").write_text(
+        json.dumps({"start": after_start, "cores": after_cores, "blocks": after_blocks,
+                    "dt": dt}, ensure_ascii=False, indent=2) + "\n")
+    checks.that("heat persist: tanks, sections, owner and block states survive a new process",
+                after_cores == before_cores and after_blocks == before_blocks,
+                {"before": before_cores, "after": after_cores,
+                 "before_blocks": before_blocks, "after_blocks": after_blocks})
+    checks.that("heat persist: the warm-up progress stays on the same clock across the restart",
+                after_start["state"] == 1 and after_start["progress"] < 120
+                and before_start["progress"] + dt < 120
+                and after_start["progress"] == before_start["progress"] + dt,
+                {"before": before_start["progress"], "after": after_start["progress"],
+                 "dt": dt, "time_before": before_start["time"],
+                 "time_after": after_start["time"]})
+
+    # Reset a small progress, leave the area so the chunk unloads for 120 ticks, and come back.
+    # A Preparing chain must not advance while unloaded and must still have its state and tanks.
+    set_heat_progress(game, start, 10, 1)
+    game.wait(1)
+    before_unload = heat_info(game, start)
+    before_unload_core = [core(at) for at in chain]
+    game.command("tp @s 20000 100 20000")
+    game.wait(120)
+    unloads = {}
+    for at in chain:
+        line = game.command(f"bc heat unloads {at[0]} {at[1]} {at[2]}")[0]
+        unloads[str(at)] = int(line.rsplit("=", 1)[1])
+    game.stand(0, TOP, 0)
+    game.wait(5)
+    after_unload = heat_info(game, start)
+    after_unload_core = [core(at) for at in chain]
+    (EVIDENCE / "heat-persist-unload.json").write_text(
+        json.dumps({"before": before_unload, "after": after_unload, "unloads": unloads},
+                   ensure_ascii=False, indent=2) + "\n")
+    checks.that("heat persist: leaving the area really unloads the exchanger chunk",
+                all(count > 0 for count in unloads.values()), unloads)
+    checks.that("heat persist: unloading and returning preserves tanks, owner, visible state and sections",
+                after_unload_core == before_unload_core
+                and after_unload["visible"][:3] == before_unload["visible"][:3],
+                {"before": before_unload, "after": after_unload})
+    checks.that("heat persist: the warm-up did not advance during the 120 unloaded ticks",
+                after_unload["state"] == 1 and after_unload["progress"] < 120
+                and after_unload["progress"] >= before_unload["progress"]
+                and after_unload["progress"] - before_unload["progress"]
+                < (after_unload["time"] - before_unload["time"]) - 60,
+                {"before": before_unload["progress"], "after": after_unload["progress"],
+                 "time_before": before_unload["time"], "time_after": after_unload["time"]})
+
+
+def refinery(game, checks):
+    """Oil tank -> heat exchanger -> distiller -> storage tanks, all direct and adjacent.
+
+    The exchanger heats oil (Start input) to oil_heat_1 at the End output and cools oil_heat_2
+    (End input) to oil_heat_1 at the Start output.  The Start output pushes into the adjacent
+    distiller, which distils oil_heat_1 into gas and liquid.  Every interface is the real fluid
+    capability on the touching faces; pipes are exercised separately in `refinery_pipe`.
+    """
+    game.new_world("refinery")
+    wanted = recipe("distiller.json", "buildcraftenergy:oil_heat_1")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 4)
+    start, end = chain[0], chain[-1]
+    distiller = (start[0] + 1, TOP, start[2])
+    gas_tank = (distiller[0], TOP + 1, distiller[2])
+    liquid_tank = (distiller[0], TOP - 1, distiller[2])
+    heated_tank = (end[0], TOP + 1, end[2])
+    oil_tank = (start[0], TOP - 1, start[2])
+    hot_tank = (end[0] - 1, TOP, end[2])
+    engine_pos = (distiller[0], TOP, distiller[2] + 1)
+    power_pos = (engine_pos[0], TOP - 1, engine_pos[2])
+
+    game.set(distiller, f"{DISTILLER}[facing=north]")
+    game.set(engine_pos, f"{ENGINE}[type=creative,facing=north]")
+    game.command(f"data merge block {engine_pos[0]} {engine_pos[1]} {engine_pos[2]} {{CurrentOutputIndex:1}}")
+    for pos in (oil_tank, hot_tank, heated_tank, gas_tank, liquid_tank):
+        game.set(pos, "buildcraftfactory:tank")
+    game.wait(12)
+
+    info = heat_info(game, start)
+    checks.that("refinery: the 4-segment chain runs north with its end to the west",
+                info["section"] == "start" and info["middle_count"] == 2
+                and info["facing"] == "north" and info["has_end"]
+                and info["end"] == f"{end[0]},{end[1]},{end[2]}",
+                info)
+    placed = put_tank(game, oil_tank, "oil", 1000)
+    placed_hot = put_tank(game, hot_tank, "oil_heat_2", 1000)
+    checks.that("refinery: the two source tanks take the 1 000 mB charges",
+                placed == 1000 and placed_hot == 1000
+                and tank_level(game, oil_tank)[0:2] == ("buildcraftenergy:oil", 1000)
+                and tank_level(game, hot_tank)[0:2] == ("buildcraftenergy:oil_heat_2", 1000),
+                {"oil": tank_level(game, oil_tank), "hot": tank_level(game, hot_tank)})
+
+    moved_oil = move_fluid(game, oil_tank, "up", start, "down", 1000)
+    moved_hot = move_fluid(game, hot_tank, "east", end, "west", 1000)
+    after_moves = heat_info(game, start)
+    checks.that("refinery: adjacent capabilities load the cold input with oil and the hot input with oil_heat_2",
+                moved_oil == 1000 and moved_hot == 1000
+                and after_moves["input"] == ("buildcraftenergy:oil", 1000)
+                and after_moves["end_input"] == ("buildcraftenergy:oil_heat_2", 1000)
+                and tank_level(game, oil_tank)[1] == 0
+                and tank_level(game, hot_tank)[1] == 0,
+                {"oil_moved": moved_oil, "hot_moved": moved_hot, "info": after_moves})
+
+    game.wait(2)
+    before_engine = engine(game, engine_pos)
+    before_state = machine_state(game, distiller)
+    recipes_done = 1000 // wanted["input"]["amount_mb"]
+    gas_need = recipes_done * wanted["gas"]["amount_mb"]
+    liquid_need = recipes_done * wanted["liquid"]["amount_mb"]
+    checks.that("refinery: the distiller starts with an empty battery and no escrow",
+                before_state["battery"] == 0 and before_state["distill_power"] == 0
+                and before_state["pending"] == 0, before_state)
+    game.set(power_pos, "minecraft:redstone_block")
+
+    steps = []
+    bad = []
+    previous_liquid = 0
+    saw_running = False
+    saw_products = False
+    finished = False
+    for _ in range(140):
+        game.wait(10)
+        heat = heat_info(game, start)
+        tanks, _ = contents(game, distiller)
+        start_in = heat["input"][1] if heat["input"] else 0
+        end_in = heat["end_input"][1] if heat["end_input"] else 0
+        dist_in = tanks.get("in", (None, 0, 0))[1]
+        gas_out = tanks.get("gasOut", (None, 0, 0))[1]
+        liquid_out = tanks.get("liquidOut", (None, 0, 0))[1]
+        step = {
+            "time": heat["time"],
+            "state": heat["state"],
+            "progress": heat["progress"],
+            "oil_left": start_in,
+            "hot_left": end_in,
+            "start_output": heat["output"],
+            "end_output": heat["end_output"],
+            "distiller_in": dist_in,
+            "distiller_gas": gas_out,
+            "distiller_liquid": liquid_out,
+            "heated_tank": list(tank_level(game, heated_tank)),
+        }
+        steps.append(step)
+        if heat["state"] == 2:
+            saw_running = True
+        if liquid_out > 0 or gas_out > 0:
+            saw_products = True
+        if start_in != end_in:
+            bad.append({"why": "heat sides consumed different amounts", **step})
+        if gas_out != wanted["gas"]["amount_mb"] * liquid_out:
+            bad.append({"why": "gas/liquid ratio is not the recipe's", **step})
+        if liquid_out < previous_liquid:
+            bad.append({"why": "distiller liquid output went backwards", **step})
+        if dist_in < 0 or dist_in > 4000:
+            bad.append({"why": "distiller input out of range", **step})
+        previous_liquid = liquid_out
+        if (start_in == 0 and end_in == 0 and dist_in == 0
+                and liquid_out == liquid_need and gas_out == gas_need):
+            finished = True
+            break
+
+    checks.that("refinery: the line warms up, runs and distils all 1 000 mB of oil_heat_1",
+                finished and saw_running and saw_products,
+                {"finished": finished, "saw_running": saw_running,
+                 "saw_products": saw_products, "steps": len(steps)})
+    checks.that("refinery: every 10-tick step keeps both heat sides, the recipe ratio and monotonic output",
+                bad == [],
+                {"bad": bad[:3], "steps": len(steps)})
+    (EVIDENCE / "refinery-steps.json").write_text(
+        json.dumps({"steps": steps, "bad": bad}, ensure_ascii=False, indent=2) + "\n")
+
+    final_heat = heat_info(game, start)
+    heated = tank_level(game, heated_tank)
+    gas_before = contents(game, distiller)[0]
+    gas_moved = move_fluid(game, distiller, "up", gas_tank, "down", 10000)
+    liquid_moved = move_fluid(game, distiller, "down", liquid_tank, "up", 10000)
+    gas_stored = tank_level(game, gas_tank)
+    liquid_stored = tank_level(game, liquid_tank)
+    dist_after, _ = contents(game, distiller)
+    checks.that("refinery: the heated output fills the tank above the end with 1 000 mB oil_heat_1",
+                final_heat["end_output"] is None
+                and heated[0] == "buildcraftenergy:oil_heat_1" and heated[1] == 1000,
+                {"heat": final_heat, "heated": heated})
+    checks.that("refinery: the Start output reached the adjacent distiller without a pipe",
+                final_heat["output"] is None
+                and gas_before.get("in", (None, 0, 0))[1] == 0,
+                {"heat": final_heat, "distiller": gas_before})
+    checks.that("refinery: the distiller's gas and liquid move into their storage tanks",
+                gas_moved == gas_need and liquid_moved == liquid_need
+                and gas_stored[0] == wanted["gas"]["fluid"] and gas_stored[1] == gas_need
+                and liquid_stored[0] == wanted["liquid"]["fluid"] and liquid_stored[1] == liquid_need
+                and dist_after.get("gasOut", (None, 0, 0))[1] == 0
+                and dist_after.get("liquidOut", (None, 0, 0))[1] == 0,
+                {"gas_moved": gas_moved, "liquid_moved": liquid_moved,
+                 "gas": gas_stored, "liquid": liquid_stored, "distiller": dist_after})
+    checks.that("refinery: 1 000 mB oil + 1 000 mB oil_heat_2 balance to 1 000 oil_heat_1 plus the recipe's products",
+                heated[1] + gas_stored[1] + liquid_stored[1] == 1000 + gas_need + liquid_need
+                and tank_level(game, oil_tank)[1] == 0
+                and tank_level(game, hot_tank)[1] == 0,
+                {"heated": heated, "gas": gas_stored, "liquid": liquid_stored,
+                 "oil_source": tank_level(game, oil_tank),
+                 "hot_source": tank_level(game, hot_tank)})
+
+    game.set(power_pos, "minecraft:stone")
+    game.wait(4)
+    after_engine = engine(game, engine_pos)
+    after_state = machine_state(game, distiller)
+    after_mj = mj(game, distiller)
+    generated = after_engine["gen"] - before_engine["gen"]
+    pushed = after_engine["pushed"] - before_engine["pushed"]
+    recipe_power = wanted["power_uj"]
+    spent = pushed - after_state["battery"] - after_state["distill_power"] - after_state["pending"]
+    (EVIDENCE / "refinery-power.json").write_text(
+        json.dumps({"before_engine": before_engine, "after_engine": after_engine,
+                    "before_state": before_state, "after_state": after_state,
+                    "after_mj": after_mj, "recipes": recipes_done,
+                    "recipe_power": recipe_power, "spent": spent},
+                   ensure_ascii=False, indent=2) + "\n")
+    checks.that("refinery: the creative engine generated exactly what it pushed",
+                generated == pushed and after_engine["power"] == 0,
+                (before_engine, after_engine))
+    checks.that("refinery: the distiller battery and MJ capability agree after the run",
+                after_mj is not None and after_mj[0] == after_state["battery"]
+                and after_mj[1] == 1_024_000_000,
+                (after_mj, after_state))
+    checks.that("refinery: engine push = battery + pending + recipe energy for every complete recipe",
+                pushed == after_state["battery"] + after_state["distill_power"]
+                + after_state["pending"] + recipes_done * recipe_power
+                and spent == recipes_done * recipe_power,
+                {"generated": generated, "pushed": pushed, "state": after_state,
+                 "spent": spent, "want_spent": recipes_done * recipe_power})
+
+
+def gui(game, checks):
+    """The 176x171 heat exchanger panel at 1280x720 / GUI scale 2."""
+    game.title()
+    game.stop()
+    game.window = (1280, 720)
+    game.scale = 2
+    game.start()
+    game.new_world("gui")
+    chain = make_heat_chain(game, (10, TOP, 2), "north", 3)
+    start, middle, end = chain
+    game.raw("command", "clear", timeout=30)
+    game.wait(2)
+    game.stand(start[0], TOP, start[2] + 2)
+    checks.aimed("heat gui: crosshair on the start section to open its menu", start)
+    game.raw("interact", *start, "south", timeout=60)
+    game.wait(15)
+
+    widgets = ui_widgets(game)
+    slot_bounds = [widgets.get(f"slot-{300 + index}", {}).get("bounds") for index in range(4)]
+    expected = [(240, 117), (240, 158), (384, 106), (384, 148)]
+    layout_ok = all(
+        bounds is not None and len(bounds) >= 4
+        and round(bounds[0]) == x and round(bounds[1]) == y
+        and round(bounds[2]) == 16 and round(bounds[3]) == 16
+        for bounds, (x, y) in zip(slot_bounds, expected)
+    )
+    checks.that("heat gui: the panel is centred at (232,94) with BCCE's four slot positions",
+                screen(game) == "container" and layout_ok,
+                {"screen": screen(game), "slots": slot_bounds})
+
+    game.raw("scroll-at", 100, 60, 0, timeout=30)
+    game.wait(20)
+    empty = game.shot("heat-gui-empty.png")
+    checks.that("heat gui: the screenshot is 1280x720 at GUI scale 2",
+                picture(empty).size == (1280, 720), picture(empty).size)
+    rect = ui_compare("heat-gui-empty", BCCE_HEAT / "empty-window.png", empty)
+    checks.that(f"heat gui: the empty panel matches the BCCE baseline ({rect['pixel_match']:.4f})",
+                rect["pixel_match"] >= 0.97, rect)
+
+    gauges = [
+        ("hot_in", 284, 125),
+        ("cold_in", 293, 167),
+        ("heated_out", 347, 115),
+        ("cooled_out", 356, 156),
+    ]
+    empty_tips = {}
+    for name, x, y in gauges:
+        game.raw("scroll-at", x, y, 0, timeout=30)
+        game.wait(15)
+        shot = game.shot(f"heat-gui-tip-{name}.png")
+        empty_tips[name] = changed_pixels(empty, shot)
+    checks.that("heat gui: hovering each of the four tank gauges shows a tooltip",
+                all(count > 100 for count, _ in empty_tips.values()), empty_tips)
+
+    # A filled tank's tooltip names the fluid and amount: it differs from the empty tooltip in
+    # the region above the gauge.
+    game.raw("scroll-at", 100, 60, 0, timeout=30)
+    game.wait(5)
+    set_heat_tank(game, start, "input", "oil", 1000)
+    game.wait(16)
+    filled_plain = game.shot("heat-gui-filled-nohover.png")
+    game.raw("scroll-at", 293, 167, 0, timeout=30)
+    game.wait(15)
+    filled_tip = game.shot("heat-gui-tip-cold-filled.png")
+    filled_count, filled_bbox = changed_pixels(filled_plain, filled_tip)
+    tooltip_region = (2 * 293 - 180, 2 * 167 - 120, 2 * 293 + 180, 316)
+    empty_vs_filled = changed_pixels(empty, filled_tip, tooltip_region)
+    checks.that("heat gui: a filled gauge's tooltip shows its fluid and amount above the gauge",
+                filled_count > 100 and filled_bbox is not None
+                and empty_vs_filled[0] > 30,
+                {"count": filled_count, "bbox": filled_bbox,
+                 "region_diff": empty_vs_filled})
+    game.raw("scroll-at", 100, 60, 0, timeout=30)
+    game.wait(10)
+
+    # Help ledger: open it, hover all five BCCE help regions, and confirm each changes the text.
+    game.raw("click-at", 221, 111, timeout=30)
+    game.wait(40)
+    hint = game.shot("heat-gui-help-hint.png")
+
+    def purple(shot):
+        return sum(
+            1 for r, g, b in picture(shot).crop((120, 185, 464, 535)).getdata()
+            if r > 105 and b > 170 and b > g + 40
+        )
+
+    checks.that("heat gui: the help ledger opens with its purple panel and hint",
+                purple(hint) > 300, purple(hint))
+    help_targets = gauges + [("progress", 320, 141)]
+    help_diffs = {}
+    for name, x, y in help_targets:
+        game.raw("scroll-at", x, y, 0, timeout=30)
+        game.wait(20)
+        shot = game.shot(f"heat-gui-help-{name}.png")
+        help_diffs[name] = changed_pixels(hint, shot, (120, 185, 464, 535))
+    checks.that("heat gui: hovering each of the five help regions changes the open help ledger",
+                all(count > 30 for count, _ in help_diffs.values()), help_diffs)
+
+    game.raw("scroll-at", 100, 60, 0, timeout=30)
+    game.raw("click-at", 221, 111, timeout=30)
+    game.wait(30)
+    name = player_name(game)
+    owner = heat_info(game, start)["owner"]
+    checks.that("heat gui: opening the menu recorded the player as the controller owner",
+                owner == name, {"owner": owner, "player": name})
+    game.raw("click-at", 419, 111, timeout=30)
+    game.wait(40)
+    owned = game.shot("heat-gui-owner.png")
+    owner_img = picture(owned).crop((816, 185, 1160, 535))
+    light = sum(1 for r, g, b in owner_img.getdata() if b > 200 and g > 180 and r > 150)
+    dark = sum(
+        1 for r, g, b in picture(owned).crop((840, 210, 1140, 320)).getdata()
+        if max(r, g, b) - min(r, g, b) < 50 and r < 110
+    )
+    checks.that("heat gui: the owner ledger opens with its light panel and drawn text",
+                light > 500 and dark > 30, {"light": light, "dark": dark})
+    game.raw("click-at", 419, 111, timeout=30)
+    game.wait(20)
+
+
 RUN = {
     "split": split,
     "recipes": recipes,
@@ -1932,6 +2968,13 @@ RUN = {
     "heat_faces": heat_faces,
     "heat_hand": heat_hand,
     "heat_slots_menu": heat_slots_menu,
+    "heat_rotate": heat_rotate,
+    "heat_drop": heat_drop,
+    "heat_output": heat_output,
+    "heat_owner": heat_owner,
+    "heat_persist": heat_persist,
+    "refinery": refinery,
+    "gui": gui,
 }
 
 

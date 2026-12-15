@@ -799,9 +799,12 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let which = word(argument("which"))?;
                 let fluid = fluid_word(word(argument("fluid"))?)?;
                 let amount = integer(argument("amount"))?.max(0) as u64;
-                crate::factory::heat_exchange::debug_set_tank(host, pos, which, &fluid, amount)
-                    .map(|()| "tank set".to_owned())
-                    .ok_or_else(|| "no heat exchanger section or tank there".to_owned())
+                if crate::factory::heat_exchange::debug_set_tank(host, pos, which, &fluid, amount).is_none() {
+                    return Err("no heat exchanger section or tank there".to_owned());
+                }
+                let name = host.dimension();
+                let time = host.level(&name).and_then(|level| level.game_time(host)).unwrap_or(0);
+                Ok(format!("tank set time={time}"))
             })(),
             Some("progress") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;

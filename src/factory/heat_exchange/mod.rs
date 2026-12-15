@@ -90,18 +90,26 @@ impl TileState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visible {
     pub kind: u8,
     pub middle_count: u8,
     pub end: Pos,
     pub state: u8,
     pub progress: i32,
+    pub owner: String,
 }
 
 impl Default for Visible {
     fn default() -> Self {
-        Self { kind: 0, middle_count: 0, end: [0, 0, 0], state: 0, progress: 0 }
+        Self {
+            kind: 0,
+            middle_count: 0,
+            end: [0, 0, 0],
+            state: 0,
+            progress: 0,
+            owner: String::new(),
+        }
     }
 }
 
@@ -181,6 +189,9 @@ fn encode_visible(visible: &Visible) -> Result<Compound, AttachmentError> {
     out.insert("end".into(), Tag::IntArray(vec![visible.end[0], visible.end[1], visible.end[2]]));
     out.insert("state".into(), Tag::Int(i32::from(visible.state)));
     out.insert("progress".into(), Tag::Int(visible.progress));
+    if !visible.owner.is_empty() {
+        out.insert("owner".into(), Tag::String(visible.owner.as_str().into()));
+    }
     Ok(out)
 }
 
@@ -195,6 +206,7 @@ fn decode_visible(data: &Compound) -> Result<Visible, AttachmentError> {
         end,
         state: util::int(data, "state").clamp(0, 3) as u8,
         progress: util::int(data, "progress").clamp(0, DEFAULT_WARMUP),
+        owner: util::text(data, "owner").unwrap_or_default(),
     })
 }
 
@@ -562,7 +574,11 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                 if state != states[index] {
                     save_state(host, *pos, &state);
                 }
-                update_visible(host, *pos, Visible::default());
+                update_visible(
+                    host,
+                    *pos,
+                    Visible { owner: states[index].owner.clone(), ..Visible::default() },
+                );
                 if let Some(facing) = facing_of(&*host, level, *pos) {
                     write_block_state(host, level, *pos, "middle", facing);
                 }
@@ -691,6 +707,7 @@ fn reconcile(host: &mut dyn ServerHost, level: LevelRef, chain: &[Pos]) {
                         end: end_pos,
                         state: start_state.tile.start.progress_state.ordinal(),
                         progress: start_state.tile.start.progress,
+                        owner: start_state.owner.clone(),
                     }
                 } else if index == end_dest {
                     Visible { kind: 2, ..Visible::default() }
@@ -975,6 +992,7 @@ pub fn debug_set_progress(host: &mut dyn ServerHost, pos: Pos, progress: i32, st
             end: end.unwrap_or([0, 0, 0]),
             state: state.tile.start.progress_state.ordinal(),
             progress: state.tile.start.progress,
+            owner: state.owner.clone(),
         },
     );
     Some(())
@@ -1290,6 +1308,7 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
                 end: end.unwrap_or([0, 0, 0]),
                 state: state.tile.start.progress_state.ordinal(),
                 progress: state.tile.start.progress,
+                owner: state.owner.clone(),
             },
         );
     }
@@ -1383,6 +1402,27 @@ fn size_items(host: &mut dyn ServerHost, entity: BlockEntityRef) {
 
 fn open_start_menu(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, player: PlayerRef) -> bool {
     let Some(start) = find_start(host, level, pos) else { return false };
+    let mut state = load_state(host, start);
+    if state.owner.is_empty()
+        && let Some(name) = player.name(&*host)
+        && !name.is_empty()
+    {
+        state.owner = name;
+        save_state(host, start, &state);
+        let end = end_position(host, level, start, &state);
+        update_visible(
+            host,
+            start,
+            Visible {
+                kind: 1,
+                middle_count: state.tile.start.middle_count,
+                end: end.unwrap_or([0, 0, 0]),
+                state: state.tile.start.progress_state.ordinal(),
+                progress: state.tile.start.progress,
+                owner: state.owner.clone(),
+            },
+        );
+    }
     let Some(entity) = host.block_entity(level, start) else { return false };
     if let Some(data) = menu_data(host, level, start) {
         let _ = entity.set_data_slots(host, data);

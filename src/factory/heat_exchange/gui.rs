@@ -4,8 +4,8 @@
 use mod_api::*;
 
 use crate::factory::heat_exchange::{
-    end_position, fluid_from_code, load_state, read_tanks, spec_for, stored_fluid, unpack_i32,
-    BLOCK, MENU,
+    end_position, fluid_from_code, load_state, read_tanks, read_visible, spec_for, stored_fluid,
+    unpack_i32, BLOCK, MENU,
 };
 use crate::fluid::store;
 use crate::fluid::table;
@@ -168,7 +168,8 @@ impl Menu for HeatMenu {
                 "buildcraft.help.heat_exchange.progress.desc2",
             ],
         ));
-        ui.ledger(Ledger::ownership("", &|key| tr(ui, key)));
+        let owner = menu_owner(ui);
+        ui.ledger(Ledger::ownership(&owner, &|key| tr(ui, key)));
         ui.help_ledger();
     }
 
@@ -194,6 +195,20 @@ impl Menu for HeatMenu {
             None => false,
         }
     }
+}
+
+/// The Start position the server put after the menu's session token, and its synced owner.
+fn menu_owner(ui: &Ui<'_>) -> String {
+    let session = ui.session();
+    if session.len() < 16 {
+        return String::new();
+    }
+    let pos = [
+        i32::from_le_bytes(session[4..8].try_into().unwrap_or([0; 4])),
+        i32::from_le_bytes(session[8..12].try_into().unwrap_or([0; 4])),
+        i32::from_le_bytes(session[12..16].try_into().unwrap_or([0; 4])),
+    ];
+    read_visible(ui.host(), pos).owner
 }
 
 fn tr(ui: &Ui<'_>, key: &str) -> String {
