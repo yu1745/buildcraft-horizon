@@ -567,16 +567,14 @@ def part_chain(game, checks):
     for x in range(length):
         game.setblock((x, y, 0), pipe("cobblestone_power"))
     game.setblock((length, y, 0), CONVERTER)
-    game.wait(8)
+    # Let the sink's demand walk all 64 pipes back to the head first (one pipe a tick), then feed
+    # the head at its full 4 MJ/t: energy now takes 64 ticks to cross the chain.
+    game.wait(80)
     set_converter(game, (length, y, 0), 0)
-    # Feed the head at its full 4 MJ/t for 320 ticks, so demand propagates back, the chain fills,
-    # and the steady state can be measured at the far end.
     game.bc("ppipe", "feed", 0, y, 0, "west", 4_000_000, 320)
-    # Demand takes 64 ticks to walk back to the head (64 pipes from the sink to the head), then
-    # each packet advances one pipe a tick: first arrival at about tick 128.
-    game.wait(118)
+    game.wait(58)
     early = converter(game, (length, y, 0))["fe"]
-    game.wait(12)
+    game.wait(10)
     mid = converter(game, (length, y, 0))["fe"]
     game.wait(20)
     steady_a = converter(game, (length, y, 0))["fe"]
@@ -1027,3 +1025,34 @@ def part_perf(game, checks):
     checks.that("perf.frame_p95_under_5ms", frames["frame_p95_ms"] <= 5.0,
                 {"frames": frames, "p95": frames["frame_p95_ms"]})
     game.raw("camera", "off", timeout=30)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--task", default="wp11")
+    parser.add_argument("--only", default="")
+    args = parser.parse_args()
+    parts = [word for word in args.only.split(",") if word] or list(PARTS)
+    for part in parts:
+        if part not in PARTS:
+            raise SystemExit(f"unknown part {part}")
+    EVIDENCE.mkdir(parents=True, exist_ok=True)
+    game = Game(args.task)
+    checks = Checks(game)
+    try:
+        game.start()
+        for part in parts:
+            game.say(f"===== {part} =====")
+            run_part(game, checks, part)
+            (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
+        game.delete_worlds()
+    finally:
+        failed = checks.failed()
+        game.say(f"{len(checks.results) - len(failed)}/{len(checks.results)} checks passed")
+        game.stop()
+    if failed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
