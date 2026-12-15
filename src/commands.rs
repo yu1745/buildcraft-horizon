@@ -755,6 +755,16 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 let level = level(host)?;
                 transport::power::seed(host, level, pos, side, amount).map(|took| format!("seeded {took} at {}", util::SIDES[side as usize]))
             })(),
+            Some("feed") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let amount = i64::from(integer(argument("amount"))?.max(0));
+                let ticks = i64::from(integer(argument("ticks"))?.max(0));
+                let level = level(host)?;
+                let name = level.dimension().id(&*host).ok_or("no level")?;
+                let now = level.game_time(host).unwrap_or(0);
+                transport::power::feed(now, &name, pos, side, amount, ticks).map(|()| format!("feeding {amount} x {ticks} ticks"))
+            })(),
             Some("abort") => (|| -> Answer {
                 let pos = block_pos(argument("pos"))?;
                 let side = side(word(argument("side"))?)?;
@@ -782,9 +792,9 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
                 Ok(format!("save {}", if on { "on" } else { "off" }))
             })(),
             Some("client") => block_pos(argument("pos")).map(|pos| {
-                transport::power::client::offsets_of(pos).map_or_else(
+                transport::power::client::details_of(pos).map_or_else(
                     || "client unknown".to_owned(),
-                    |(display, offsets, centre)| format!("client display={display:?} offsets={offsets:?} centre={centre:?} loss={}", transport::power::client::loss_enabled()),
+                    |(display, flow, offsets, centre)| format!("client display={display:?} flow={flow:?} offsets={offsets:?} centre={centre:?} loss={}", transport::power::client::loss_enabled()),
                 )
             }),
             Some("quads") => block_pos(argument("pos")).map(|pos| {
@@ -1033,6 +1043,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe stats",
         "bc ppipe <pos:block_pos>",
         "bc ppipe seed <pos:block_pos> <side:word> <amount:integer>",
+        "bc ppipe feed <pos:block_pos> <side:word> <amount:integer> <ticks:integer>",
         "bc ppipe abort <pos:block_pos> <side:word> <amount:integer>",
         "bc ppipe shift <pos:block_pos> <shift:integer>",
         "bc ppipe loss <on:word>",

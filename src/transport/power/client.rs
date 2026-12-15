@@ -17,6 +17,7 @@ const MAX_PIPES: usize = 8192;
 
 #[derive(Clone, Debug)]
 struct Known {
+    filled: u8,
     display: [i32; 6],
     flow: [i8; 6],
     /// The six face offsets, in `[0, 16)`.
@@ -29,7 +30,7 @@ struct Known {
 
 impl Known {
     fn new() -> Self {
-        Self { display: [0; 6], flow: [0; 6], offset: [0.0; 6], offset_last: [0.0; 6], centre: [0.0; 3], centre_last: [0.0; 3] }
+        Self { filled: 0, display: [0; 6], flow: [0; 6], offset: [0.0; 6], offset_last: [0.0; 6], centre: [0.0; 3], centre_last: [0.0; 3] }
     }
 
     /// `onTick` on the client: `diff = flow.value * 2.4 * step`; each face's offset and each
@@ -110,6 +111,7 @@ pub fn received(_host: &dyn ClientHost, message: &wire::Message) {
     client.received += message.entries.len() as u64;
     for entry in &message.entries {
         let known = client.pipes.entry(entry.pos).or_insert_with(Known::new);
+        known.filled = entry.filled;
         known.display = entry.display;
         known.flow = entry.flow;
     }
@@ -118,6 +120,10 @@ pub fn received(_host: &dyn ClientHost, message: &wire::Message) {
 /// The block entity's `limitShift` arrived (an update tag of a power pipe).
 pub fn received_limit(pos: Pos, shift: u8) {
     lock().limits.insert(pos, shift.min(6));
+}
+
+pub fn filled_of(pos: Pos) -> u8 {
+    lock().pipes.get(&pos).map_or(0, |known| known.filled)
 }
 
 pub fn loss_enabled() -> bool {
@@ -146,11 +152,10 @@ pub fn for_render(pos: Pos, partial: f32) -> Option<Render> {
     })
 }
 
-/// A connected face's `isConnected`, for tests that compare the server's mask with the client's
-/// texture animation.
-pub fn offsets_of(pos: Pos) -> Option<([i32; 6], [f64; 6], [f64; 3])> {
+/// The client's copy of a pipe's displays, flows and texture offsets, for the acceptance.
+pub fn details_of(pos: Pos) -> Option<([i32; 6], [i8; 6], [f64; 6], [f64; 3])> {
     let client = lock();
     let known = client.pipes.get(&pos)?;
-    Some((known.display, known.offset, known.centre))
+    Some((known.display, known.flow, known.offset, known.centre))
 }
 

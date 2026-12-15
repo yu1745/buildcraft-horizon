@@ -49,6 +49,20 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
             names.push(format!("daizuli_item_{dye}_{dir}_filled"));
         }
     }
+    // Power pipes: the limiter shifts' core and arms, and the wooden filled arms.
+    for kind in ["iron_power", "diamond_power", "iron_fe", "diamond_fe"] {
+        for value in [128u32, 64, 32, 16, 8, 4, 0] {
+            names.push(format!("{kind}_m{value}_core"));
+            for dir in DIRS {
+                names.push(format!("{kind}_m{value}_{dir}"));
+            }
+        }
+    }
+    for kind in ["wood_power", "wood_fe", "diamond_wood_power", "diamond_wood_fe"] {
+        for dir in DIRS {
+            names.push(format!("{kind}_{dir}_filled"));
+        }
+    }
     for name in names {
         forms.push(StandaloneModelForm::Combined { id: form(&name), parts: vec![model(&name)] });
     }
@@ -105,6 +119,34 @@ fn joined(host: &dyn ClientHost, state: BlockState) -> u8 {
 
 /// The block entity's own body, by the state the server sent (`block_entity_submit`).
 pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, _nbt: &Compound) {
+    if let Some(params) = crate::transport::power::params_named(crate::transport::kind_of_state(host, state)) {
+        let mask = joined(host, state);
+        if params.limiter {
+            let shift = crate::transport::power::client::limit_of(pos);
+            if shift != 0 {
+                let value = crate::transport::power::sim::limiter_texture_value(shift);
+                let mut names = vec![format!("{}_m{value}_core", params.name)];
+                for side in 0..6u8 {
+                    if mask & (1 << side) != 0 {
+                        names.push(format!("{}_m{value}_{}", params.name, DIRS[side as usize]));
+                    }
+                }
+                over(draw, &names);
+            }
+        } else if params.extracts {
+            let filled = crate::transport::power::client::filled_of(pos) & mask;
+            if filled != 0 {
+                let mut names = Vec::new();
+                for side in 0..6u8 {
+                    if filled & (1 << side) != 0 {
+                        names.push(format!("{}_{}_filled", params.name, DIRS[side as usize]));
+                    }
+                }
+                over(draw, &names);
+            }
+        }
+        return;
+    }
     let Some(client) = behaviour::client_state(pos) else { return };
     let mask = joined(host, state);
     let kind = client.kind;

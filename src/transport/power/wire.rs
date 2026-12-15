@@ -16,6 +16,8 @@ pub struct Entry {
     pub pos: Pos,
     /// Replace the client's copy without easing: a load, a removal, or a new block here.
     pub reset: bool,
+    /// Wooden pipes' `_filled` arms (`PipeBehaviourWoodPower.getTextureIndex`), one bit a face.
+    pub filled: u8,
     pub display: [i32; 6],
     /// 1 sent (`OUT`), -1 received (`IN`), 0 free.
     pub flow: [i8; 6],
@@ -24,12 +26,12 @@ pub struct Entry {
 impl Entry {
     pub fn of(pos: Pos, pipe: &super::sim::PowerPipe) -> Self {
         let (display, flow) = pipe.display();
-        Self { pos, reset: false, display, flow }
+        Self { pos, reset: false, filled: 0, display, flow }
     }
 
     /// A removed pipe: empty every face and stop drawing it.
     pub fn gone(pos: Pos) -> Self {
-        Self { pos, reset: true, display: [0; 6], flow: [0; 6] }
+        Self { pos, reset: true, filled: 0, display: [0; 6], flow: [0; 6] }
     }
 }
 
@@ -45,7 +47,7 @@ pub struct Message {
 
 impl Message {
     pub fn pack(snapshot: bool, loss: bool, entries: &[Entry]) -> Vec<Message> {
-        let mut bytes = Vec::with_capacity(6 + entries.len() * 49);
+        let mut bytes = Vec::with_capacity(6 + entries.len() * 50);
         bytes.push(u8::from(snapshot));
         bytes.push(u8::from(loss));
         bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
@@ -54,6 +56,7 @@ impl Message {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
             bytes.push(u8::from(entry.reset));
+            bytes.push(entry.filled);
             for value in entry.display {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
@@ -97,7 +100,7 @@ impl Message {
         let mut at = 6usize;
         let mut entries = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
-            if at + 13 + 24 + 6 > bytes.len() {
+            if at + 14 + 24 + 6 > bytes.len() {
                 return Err(PayloadDecodeError::UnexpectedEnd);
             }
             let pos = [
@@ -107,6 +110,8 @@ impl Message {
             ];
             at += 12;
             let reset = bytes[at] != 0;
+            at += 1;
+            let filled = bytes[at];
             at += 1;
             let mut display = [0i32; 6];
             for value in &mut display {
@@ -118,7 +123,7 @@ impl Message {
                 *value = bytes[at] as i8;
                 at += 1;
             }
-            entries.push(Entry { pos, reset, display, flow });
+            entries.push(Entry { pos, reset, filled, display, flow });
         }
         self.entries = entries;
         Ok(())

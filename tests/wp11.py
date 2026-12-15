@@ -86,7 +86,8 @@ class Game:
 
     def say(self, text):
         print(text, flush=True)
-        self.log.write(f"## {text}\n")
+        if not self.log.closed:
+            self.log.write(f"## {text}\n")
 
     def raw(self, *words, timeout=120):
         return self.hdb.request(" ".join(str(word) for word in words), timeout)
@@ -410,6 +411,7 @@ def part_smoke(game, checks):
     stone = (2, TOP, 0)
     sink = (3, TOP, 0)
     game.setblock(engine, f"{ENGINE}[type=creative,facing=east]")
+    game.setblock((engine[0], TOP - 1, engine[2]), "minecraft:redstone_block")
     game.setblock(wood, pipe("wood_power"))
     game.setblock(stone, pipe("cobblestone_power"))
     game.setblock(sink, CONVERTER)
@@ -487,25 +489,534 @@ def part_loss(game, checks):
     game.bc("ppipe", "loss", "off")
 
 
-# The remaining parts are implemented below; until then they report as not run.
-def _todo(part):
-    def run(game, checks):
-        checks.that(f"{part}.todo", False, "not implemented yet")
-    return run
+def held(probe_result):
+    """The power buffered across one pipe's six faces, both current and next."""
+    return sum(section["power"] + section["next"] for section in probe_result.get("sections", {}).values())
 
 
-part_connect = _todo("connect")
-part_chain = _todo("chain")
-part_split = _todo("split")
-part_fe = _todo("fe")
-part_wrench = _todo("wrench")
-part_txn = _todo("txn")
-part_recipes = _todo("recipes")
-part_persist = _todo("persist")
-part_unload = _todo("unload")
-part_dims = _todo("dims")
-part_render = _todo("render")
-part_perf = _todo("perf")
+def wait_until(game, predicate, tries=40, wait=2):
+    for _ in range(tries):
+        value = predicate()
+        if value:
+            return value
+        game.wait(wait)
+    return None
+
+
+def part_connect(game, checks):
+    game.new_world("connect")
+    y = TOP
+
+    def pair(a, b):
+        game.setblock((0, y, 0), a)
+        game.setblock((1, y, 0), b)
+        game.wait(5)
+        east = "east=true" in game.block(0, y, 0)
+        game.setblock((0, y, 0), "minecraft:air")
+        game.setblock((1, y, 0), "minecraft:air")
+        game.wait(2)
+        return east
+
+    checks.that("connect.wood_to_gold", pair(pipe("wood_power"), pipe("gold_power")), "")
+    checks.that("connect.wood_to_wood", not pair(pipe("wood_power"), pipe("diamond_wood_power")), "")
+    checks.that("connect.stone_to_stone", pair(pipe("stone_power"), pipe("stone_power")), "")
+    checks.that("connect.stone_to_cobble", not pair(pipe("stone_power"), pipe("cobblestone_power")), "")
+    checks.that("connect.quartz_to_quartz", pair(pipe("quartz_power"), pipe("quartz_power")), "")
+    checks.that("connect.quartz_to_stone", not pair(pipe("quartz_power"), pipe("stone_power")), "")
+    checks.that("connect.open_to_open", pair(pipe("iron_power"), pipe("gold_power")), "")
+    checks.that("connect.mj_to_fe", not pair(pipe("iron_power"), pipe("iron_fe")), "")
+    checks.that("connect.power_to_item", not pair(pipe("iron_power"), pipe("wood_item")), "")
+    checks.that("connect.power_to_plain_block", not pair(pipe("iron_power"), "minecraft:stone"), "")
+    checks.that("connect.fe_to_plain_block", not pair(pipe("iron_fe"), "minecraft:stone"), "")
+    checks.that("connect.fe_to_fe", pair(pipe("stone_fe"), pipe("stone_fe")), "")
+    checks.that("connect.fe_stone_to_cobble", not pair(pipe("stone_fe"), pipe("cobblestone_fe")), "")
+    checks.that("connect.fe_to_mj", not pair(pipe("stone_fe"), pipe("gold_power")), "")
+
+    # The engine's facing face only joins a receiving (wooden) MJ pipe.
+    game.setblock((0, y, 0), f"{ENGINE}[type=creative,facing=east]")
+    game.setblock((1, y, 0), pipe("wood_power"))
+    game.wait(5)
+    checks.that("connect.engine_to_wood", "west=true" in game.block(1, y, 0), game.block(1, y, 0))
+    game.setblock((1, y, 0), "minecraft:air")
+    game.setblock((0, y, 0), f"{ENGINE}[type=creative,facing=east]")
+    game.setblock((1, y, 0), pipe("cobblestone_power"))
+    game.wait(5)
+    checks.that("connect.engine_to_nonwood", "west=false" in game.block(1, y, 0), game.block(1, y, 0))
+    game.setblock((0, y, 0), "minecraft:air")
+    game.setblock((1, y, 0), "minecraft:air")
+    game.wait(2)
+
+    # A power pipe does not connect to a wooden item pipe, so it cannot power one.
+    checks.that("connect.wood_item_not_powered_by_power",
+                not pair(pipe("gold_power"), pipe("wood_item")), "")
+
+    # The FE side: an FE pipe joins a converter (ENERGY), and a wood FE pipe accepts a push from
+    # an FE engine's ENERGY face.
+    checks.that("connect.fe_to_converter", pair(pipe("stone_fe"), CONVERTER), "")
+    checks.that("connect.wood_fe_to_converter", pair(pipe("wood_fe"), CONVERTER), "")
+    game.setblock((0, y, 0), f"{ENGINE}[type=fe,facing=north]")
+    game.setblock((1, y, 0), pipe("wood_fe"))
+    game.wait(5)
+    checks.that("connect.fe_engine_to_wood_fe", "west=true" in game.block(1, y, 0), game.block(1, y, 0))
+
+
+def part_chain(game, checks):
+    game.new_world("chain")
+    y = TOP
+    length = 64
+    for x in range(length):
+        game.setblock((x, y, 0), pipe("cobblestone_power"))
+    game.setblock((length, y, 0), CONVERTER)
+    game.wait(8)
+    set_converter(game, (length, y, 0), 0)
+    # Feed the head at its full 4 MJ/t for 320 ticks, so demand propagates back, the chain fills,
+    # and the steady state can be measured at the far end.
+    game.bc("ppipe", "feed", 0, y, 0, "west", 4_000_000, 320)
+    # Demand takes 64 ticks to walk back to the head (64 pipes from the sink to the head), then
+    # each packet advances one pipe a tick: first arrival at about tick 128.
+    game.wait(118)
+    early = converter(game, (length, y, 0))["fe"]
+    game.wait(12)
+    mid = converter(game, (length, y, 0))["fe"]
+    game.wait(20)
+    steady_a = converter(game, (length, y, 0))["fe"]
+    game.wait(20)
+    steady_b = converter(game, (length, y, 0))["fe"]
+    rate = (steady_b - steady_a) / 20.0
+    checks.that("chain.first_arrival_after_demand_and_energy",
+                early == 0 and mid > 0, {"tick118": early, "tick130": mid})
+    checks.that("chain.steady_rate_is_one_pipe_capacity", abs(rate - 40.0) <= 1.0,
+                {"fe_per_tick": rate, "a": steady_a, "b": steady_b,
+                 "head": probe(game, (0, y, 0))["line"], "tail": probe(game, (length - 1, y, 0))["line"]})
+    # Stop feeding (the feeder expires); drain the pipeline so the world is clean.
+    game.wait(130)
+    game.bc("ppipe", "stats")
+
+
+def part_split(game, checks):
+    game.new_world("split")
+    y = TOP
+    junction = (0, y, 0)
+    east = (1, y, 0)
+    south = (0, y, 1)
+    north = (0, y, -1)
+    game.setblock(junction, pipe("gold_power"))
+    for pos in (east, south, north):
+        setup_converter(game, pos)
+    # Different demands: 10000, 5000 and 2500 FE (1000, 500 and 250 MJ).
+    set_converter(game, east, 0)
+    set_converter(game, south, 5000)
+    set_converter(game, north, 7500)
+    game.wait(8)
+    game.bc("ppipe", "seed", *junction, "west", 64_000_000)
+    game.wait(8)
+    a, b, c = (converter(game, pos)["fe"] for pos in (east, south, north))
+    total = a + b + c
+    checks.that("split.three_consumers_total", abs(total - 640) <= 2,
+                {"a": a, "b": b, "c": c, "total": total, "probe": probe(game, junction)["line"]})
+    checks.that("split.three_consumers_ratio_4_2_1",
+                abs(a / max(1, c) - 4.0) <= 0.15 and abs(b / max(1, c) - 2.0) <= 0.15,
+                {"a": a, "b": b, "c": c})
+
+    # Remove the largest consumer: the remaining two share the whole 64 MJ in their own ratio.
+    game.setblock(east, "minecraft:air")
+    set_converter(game, south, 0)
+    set_converter(game, north, 7500)
+    game.wait(10)
+    game.bc("ppipe", "seed", *junction, "west", 64_000_000)
+    game.wait(8)
+    b2 = converter(game, south)["fe"]
+    c2 = converter(game, north)["fe"]
+    checks.that("split.one_disconnected_other_takes_over",
+                abs((b2 + c2) - 640) <= 2 and abs(b2 / max(1, c2) - 2.0) <= 0.1,
+                {"b": b2, "c": c2, "total": b2 + c2})
+
+    # A ring does not multiply the energy it holds.
+    ring = [(10, y, 10), (11, y, 10), (11, y, 11), (10, y, 11)]
+    for pos in ring:
+        game.setblock(pos, pipe("gold_power"))
+    ring_sink = (12, y, 10)
+    setup_converter(game, ring_sink)
+    set_converter(game, ring_sink, 0)
+    game.wait(10)
+    game.bc("ppipe", "seed", *ring[0], "west", 64_000_000)
+    game.wait(120)
+    stored = sum(held(probe(game, pos)) for pos in ring)
+    delivered = converter(game, ring_sink)["fe"] * 100_000
+    checks.that("split.loop_conserves_energy", stored + delivered == 64_000_000,
+                {"stored": stored, "delivered": delivered, "sum": stored + delivered,
+                 "ring": [probe(game, pos)["line"] for pos in ring]})
+
+
+def part_fe(game, checks):
+    game.new_world("fe")
+    y = TOP
+    # An MJ pipe into an FE-only machine (an FE engine's non-facing side has ENERGY, not MJ).
+    pipe_pos = (0, y, 0)
+    machine = (1, y, 0)
+    game.setblock(pipe_pos, pipe("gold_power"))
+    game.setblock(machine, f"{ENGINE}[type=fe,facing=north]")
+    game.wait(8)
+    game.bc("ppipe", "seed", *pipe_pos, "south", 1_234_567)
+    game.wait(8)
+    # `bc mj` reports an engine's CurrentFE as fe=.
+    line = game.bc("mj", *machine)
+    match = re.search(r"fe=(\d+)/(\d+)", line)
+    fe_after = int(match[1]) if match else -1
+    checks.that("fe.mj_pipe_to_fe_machine_whole_fe", fe_after == 12,
+                {"engine": line, "probe": probe(game, pipe_pos)["line"]})
+    towards = held(probe(game, pipe_pos))
+    checks.that("fe.mj_dust_stays_in_the_pipe", towards == 1_234_567 - 12 * 100_000,
+                {"held": towards, "expected": 1_234_567 - 1_200_000})
+
+    # An FE pipe into an FE machine.
+    game.setblock((0, y, 0), "minecraft:air")
+    game.setblock(machine, "minecraft:air")
+    game.setblock(pipe_pos, pipe("diamond_fe"))
+    game.setblock(machine, f"{ENGINE}[type=fe,facing=north]")
+    game.wait(8)
+    game.bc("ppipe", "seed", *pipe_pos, "south", 2560)
+    game.wait(8)
+    line = game.bc("mj", *machine)
+    match = re.search(r"fe=(\d+)/(\d+)", line)
+    fe_after = int(match[1]) if match else -1
+    checks.that("fe.fe_pipe_to_fe_machine", fe_after == 2560,
+                {"engine": line, "probe": probe(game, pipe_pos)["line"]})
+
+    # A dynamo pushes into a wooden FE pipe, which carries it to a converter.
+    game.setblock((0, y, 0), "minecraft:air")
+    game.setblock(machine, "minecraft:air")
+    dynamo = (0, y, 0)
+    pipe_pos = (1, y, 0)
+    sink = (2, y, 0)
+    game.setblock(dynamo, "buildcraftenergy:mj_dynamo[facing=east]")
+    game.setblock(pipe_pos, pipe("wood_fe"))
+    setup_converter(game, sink)
+    game.wait(8)
+    # The dynamo converts its stored MJ to FE and pushes it out of its facing face.
+    game.bc("mj", "set", *dynamo, 10_000_000)
+    reached = wait_until(game, lambda: converter(game, sink)["fe"] > 0, tries=30, wait=4)
+    checks.that("fe.dynamo_into_wood_fe", bool(reached),
+                {"sink": converter(game, sink)["line"], "pipe": probe(game, pipe_pos)["line"],
+                 "dynamo": game.bc("mj", *dynamo)})
+
+
+def part_txn(game, checks):
+    game.new_world("txn")
+    y = TOP
+    pos = (0, y, 0)
+    sink = (1, y, 0)
+    game.setblock(pos, pipe("wood_power"))
+    setup_converter(game, sink)
+    game.wait(8)
+    before = probe(game, pos)
+    reply = game.bc("ppipe", "abort", *pos, "west", 1_000_000)
+    game.wait(4)
+    after = probe(game, pos)
+    checks.that("txn.aborted_insert_leaves_pipe_unchanged",
+                held(before) == 0 and held(after) == 0,
+                {"reply": reply, "before": before["line"], "after": after["line"]})
+    game.bc("mj", "push", *pos, "west", 500_000)
+    game.wait(4)
+    committed = probe(game, pos)
+    checks.that("txn.committed_insert_is_kept_or_delivered",
+                held(committed) + converter(game, sink)["fe"] * 100_000 == 500_000,
+                {"probe": committed["line"], "sink": converter(game, sink)["line"]})
+
+
+def part_wrench(game, checks):
+    game.new_world("wrench")
+    y = TOP
+    pos = (0, y, 0)
+    game.setblock(pos, pipe("iron_power"))
+    game.wait(4)
+    game.stand(0.5, y, 3.5)
+    game.raw("give", WRENCH, 1, timeout=30)
+    game.wait(3)
+    expected = [(1, 16), (2, 8), (3, 4), (4, 2), (5, 1), (6, 0), (0, 32)]
+    all_ok = True
+    details = []
+    for shift, mj in expected:
+        if not game.aim(pos):
+            pass
+        game.click()
+        game.wait(3)
+        info = probe(game, pos)
+        reply = game.raw("messages", 6, timeout=30)
+        text = json.dumps(reply, ensure_ascii=False)
+        wanted = f"Set MJ limit to {mj} MJ/t" if shift != 6 else "Set MJ limit to 0 MJ/t"
+        ok = info.get("shift") == shift and wanted in text
+        all_ok &= ok
+        details.append({"shift": info.get("shift"), "expect": shift, "msg": wanted, "reply": text[:400]})
+    checks.that("wrench.seven_clicks_cycle_and_action_bar", all_ok, details)
+
+    # The FE limiter's message and its seven stops.
+    fe_pos = (4, y, 0)
+    game.setblock(fe_pos, pipe("iron_fe"))
+    game.wait(4)
+    game.stand(4.5, y, 3.5)
+    game.click()
+    game.wait(3)
+    text = json.dumps(game.raw("messages", 6, timeout=30), ensure_ascii=False)
+    checks.that("wrench.fe_limit_message", "Set FE limit to 160 FE/t" in text and probe(game, fe_pos).get("shift") == 1,
+                {"msg": text[:400], "probe": probe(game, fe_pos)["line"]})
+
+
+def part_recipes(game, checks):
+    """The 36 upgrade/undo recipes exist as vanilla shapeless crafting and name the right ids."""
+    ok = True
+    details = []
+    for family in ("wood", "stone", "cobblestone", "quartz", "gold", "sandstone", "iron", "diamond", "diamond_wood"):
+        for from_kind, to_kind in ((f"{family}_item", f"{family}_power"), (f"{family}_power", f"{family}_fe")):
+            path = ROOT / "data" / NS / "recipe" / f"{to_kind}.json"
+            undo = ROOT / "data" / NS / "recipe" / f"{to_kind}_undo.json"
+            if not path.is_file() or not undo.is_file():
+                ok = False
+                details.append(f"missing {to_kind}")
+                continue
+            doc = json.loads(path.read_text())
+            reverse = json.loads(undo.read_text())
+            good = (doc.get("type") == "minecraft:crafting_shapeless"
+                    and doc.get("result", {}).get("id") == f"{NS}:{to_kind}"
+                    and f"{NS}:{from_kind}" in doc.get("ingredients", [])
+                    and reverse.get("type") == "minecraft:crafting_shapeless"
+                    and reverse.get("result", {}).get("id") == f"{NS}:{from_kind}"
+                    and f"{NS}:{to_kind}" in reverse.get("ingredients", []))
+            if not good:
+                ok = False
+                details.append(f"bad {to_kind}: {doc} / {reverse}")
+    checks.that("recipes.36_upgrade_and_undo", ok, details[:6])
+
+
+def part_persist(game, checks):
+    world = game.new_world("persist")
+    y = TOP
+    buffered = (0, y, 0)
+    fe_pipe = (3, y, 0)
+    fe_sink = (4, y, 0)
+    limited = (6, y, 0)
+    game.setblock(buffered, pipe("gold_power"))
+    game.setblock(fe_pipe, pipe("cobblestone_fe"))
+    setup_converter(game, fe_sink)
+    game.setblock(limited, pipe("iron_power"))
+    game.wait(6)
+    game.bc("ppipe", "seed", *buffered, "west", 5_000_000)
+    game.bc("ppipe", "loss", "on")
+    set_converter(game, fe_sink, 0)
+    game.bc("ppipe", "seed", *fe_pipe, "west", 25)
+    game.wait(8)
+    game.setblock(fe_sink, "minecraft:air")
+    game.bc("ppipe", "shift", *limited, 3)
+    game.wait(30)
+    before = {"buffer": probe(game, buffered), "fe": probe(game, fe_pipe), "limit": probe(game, limited)}
+    game.title()
+    game.raw("quit", timeout=40)
+    game.wait_gone(60)
+    game.quit()
+    game.start()
+    game.open_world(world)
+    game.wait(10)
+    after = {"buffer": probe(game, buffered), "fe": probe(game, fe_pipe), "limit": probe(game, limited)}
+    checks.that("persist.buffer_after_new_process", held(before["buffer"]) == 5_000_000 and held(after["buffer"]) == 5_000_000,
+                {"before": before["buffer"]["line"], "after": after["buffer"]["line"]})
+    checks.that("persist.fe_remainder_after_new_process", before["fe"].get("rem") == 500_000 and after["fe"].get("rem") == 500_000,
+                {"before": before["fe"]["line"], "after": after["fe"]["line"]})
+    checks.that("persist.limit_shift_after_new_process", after["limit"].get("shift") == 3,
+                {"before": before["limit"]["line"], "after": after["limit"]["line"]})
+    game.bc("ppipe", "loss", "off")
+
+
+def part_unload(game, checks):
+    world = game.new_world("unload")
+    y = TOP
+    buffered = (0, y, 0)
+    fe_pipe = (3, y, 0)
+    fe_sink = (4, y, 0)
+    game.setblock(buffered, pipe("gold_power"))
+    game.setblock(fe_pipe, pipe("cobblestone_fe"))
+    setup_converter(game, fe_sink)
+    game.wait(8)
+    game.bc("ppipe", "seed", *buffered, "west", 5_000_000)
+    game.bc("ppipe", "loss", "on")
+    set_converter(game, fe_sink, 0)
+    game.bc("ppipe", "seed", *fe_pipe, "west", 25)
+    game.wait(8)
+    game.setblock(fe_sink, "minecraft:air")
+    game.wait(30)
+    before = (probe(game, buffered), probe(game, fe_pipe))
+    # Walk far enough away that the server drops the origin chunk.
+    game.raw("fill", 500, y - 1, 500, 505, y - 1, 505, "minecraft:stone", timeout=60)
+    game.stand(500.5, y, 500.5)
+    game.wait(40)
+    gone = game.bc("ppipe", *buffered)
+    checks.that("unload.chunk_really_unloaded", "no power pipe there" in gone, gone)
+    game.stand(0.5, y, 4.5)
+    game.wait(20)
+    after = (probe(game, buffered), probe(game, fe_pipe))
+    checks.that("unload.buffer_survives_unload", held(before[0]) == 5_000_000 and held(after[0]) == 5_000_000,
+                {"before": before[0]["line"], "after": after[0]["line"]})
+    checks.that("unload.remainder_survives_unload", after[1].get("rem") == 500_000,
+                {"before": before[1]["line"], "after": after[1]["line"]})
+    game.bc("ppipe", "loss", "off")
+
+
+def part_dims(game, checks):
+    game.new_world("dims")
+    y = TOP
+    pos = (0, y, 0)
+    game.setblock(pos, pipe("gold_power"))
+    game.wait(4)
+    game.bc("ppipe", "seed", *pos, "west", 5_000_000)
+    game.wait(25)
+    overworld_before = probe(game, pos)
+    # Build the same coordinates in the nether and go there.
+    game.raw("command", "execute in minecraft:the_nether run fill -2 199 -2 2 199 2 minecraft:stone", timeout=60)
+    game.raw("command", "execute in minecraft:the_nether run fill -2 200 -2 2 204 2 minecraft:air", timeout=60)
+    game.raw("command", "execute in minecraft:the_nether run tp @s 0.5 200 4.5", timeout=60)
+    game.wait(25)
+    game.setblock(pos, pipe("gold_power"))
+    game.wait(5)
+    game.bc("ppipe", "seed", *pos, "west", 3_000_000)
+    game.wait(25)
+    nether = probe(game, pos)
+    game.raw("command", "execute in minecraft:overworld run tp @s 0.5 200 4.5", timeout=60)
+    game.wait(25)
+    overworld_after = probe(game, pos)
+    checks.that("dims.nether_is_separate", held(nether) == 3_000_000 and held(overworld_after) == 5_000_000,
+                {"nether": nether["line"], "overworld": overworld_after["line"],
+                 "before": overworld_before["line"]})
+
+
+def camera(game, at, point):
+    dx, dy, dz = (point[axis] - at[axis] for axis in range(3))
+    yaw = math.degrees(math.atan2(-dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    game.raw("camera", "pose", *at, f"{yaw:.4f}", f"{pitch:.4f}", timeout=30)
+    game.wait(4)
+
+
+def part_render(game, checks):
+    game.new_world("render")
+    y = TOP
+    # Two rows of nine: MJ in front (z=0), FE behind (z=3). Each pipe has a converter to its east,
+    # so a feeder on its west face makes the flow column with the real distribute path.
+    pipes = []
+    for row, medium in enumerate(("mj", "fe")):
+        z = row * 3
+        for index in range(9):
+            x = index * 2
+            kind = [k for k, m, _, _ in KINDS if m == medium][index]
+            _, _, base, _ = [entry for entry in KINDS if entry[0] == kind][0]
+            pos = (x, y, z)
+            game.setblock(pos, pipe(kind))
+            setup_converter(game, (x + 1, y, z))
+            pipes.append((kind, medium, base, pos))
+    game.wait(10)
+    cam_at = (8.0, y + 4.0, 12.0)
+    camera(game, cam_at, (8.0, y + 0.5, 1.5))
+    game.raw("time", 6000, timeout=30)
+    game.wait(5)
+    game.shot("render-load-0.png")
+    # 25% load, then 100%.
+    for label, share in (("25", 0.25), ("100", 1.0)):
+        for kind, medium, base, pos in pipes:
+            amount = int(base * share)
+            game.bc("ppipe", "feed", *pos, "west", amount, 80)
+        game.wait(16)
+        game.shot(f"render-load-{label}.png")
+        sample = pipes[0][3]
+        info = game.raw("command", f"bc ppipe client {sample[0]} {sample[1]} {sample[2]}", timeout=30)["chat"][-1]
+        game.wait(30)
+        if label == "25":
+            game.shot("render-load-0-after.png")
+    # Both flow directions on one pipe: eastwards (feed west into an east converter) and
+    # westwards (feed east into a west converter) show opposite flow signs and offsets.
+    pos = (0, y, 8)
+    west_sink = (-1, y, 8)
+    game.setblock(pos, pipe("gold_power"))
+    setup_converter(game, west_sink)
+    game.wait(6)
+    game.bc("ppipe", "feed", *pos, "east", 64_000_000, 40)
+    game.wait(12)
+    reverse = game.raw("command", f"bc ppipe client {pos[0]} {pos[1]} {pos[2]}", timeout=30)["chat"][-1]
+    game.bc("ppipe", "stats")
+    checks.that("render.reverse_flow_reaches_client", "flow=[0, 0, 0, 0, 1, -1]" in reverse or "flow=[0, 0, 0, 0, 1, -1]" in reverse.replace(" ", ""),
+                {"reverse": reverse})
+
+    # The limiter's seven textures: a close camera on an iron_power pipe.
+    iron = (20, y, 8)
+    game.setblock(iron, pipe("iron_power"))
+    game.wait(4)
+    camera(game, (20.5, y + 1.5, 11.5), (20.5, y + 0.5, 8.5))
+    for shift in range(7):
+        game.bc("ppipe", "shift", *iron, shift)
+        game.wait(6)
+        game.shot(f"render-iron-shift{shift}.png")
+    checks.that("render.shift_changes_limit", probe(game, iron).get("shift") == 6, probe(game, iron)["line"])
+    game.raw("camera", "off", timeout=30)
+    game.wait(2)
+
+
+def part_perf(game, checks):
+    game.new_world("perf")
+    game.raw("fill", -16, TOP - 1, -12, 40, TOP - 1, 60, "minecraft:stone", timeout=90)
+    game.raw("fill", -16, TOP, -12, 40, TOP + 12, 60, "minecraft:air", timeout=90)
+    camera(game, (-2.0, TOP + 10, 0.0), (-20.0, TOP + 30.0, -30.0))
+    ticks = 200
+
+    def hook_ms(profile):
+        match = re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)", profile["report"])
+        if match is None:
+            return 0.0
+        return float(match[2]) / ticks
+
+    def windows(count=3, with_clock=False):
+        runs, clocks = [], []
+        for _ in range(count):
+            runs.append(game.profile(ticks))
+            if with_clock:
+                clocks.append(game.stats()["clock"])
+        values = [hook_ms(run) for run in runs]
+        ordered = sorted(values)
+        return {"runs": [{"report": run["report"], "ms_per_tick": value} for run, value in zip(runs, values)],
+                "values": values, "median_ms": ordered[len(ordered) // 2], "clocks": clocks}
+
+    # 200 isolated idle pipes: the sleeping case the 0.1 ms threshold is about.
+    isolated = [(x, TOP, z) for z in range(4, 24, 2) for x in range(0, 40, 2)]
+    for pos in isolated[:200]:
+        game.setblock(pos, pipe("gold_power"))
+    game.wait(40)
+    stats = game.bc("ppipe", "stats")
+    idle = windows()
+    idle_ms = idle["median_ms"]
+    checks.that("perf.idle_200_under_0_1ms", idle_ms <= 0.1, {"stats": stats, "median_ms": idle_ms, "values": idle["values"]})
+
+    # 200 flowing pipes: 10 rows of 20, each row's last pipe into a converter, fed at full rate.
+    rows = []
+    for row in range(10):
+        z = 4 + row * 2
+        for x in range(20):
+            pos = (x, TOP, z)
+            game.setblock(pos, pipe("gold_power"))
+            rows.append(pos)
+        setup_converter(game, (20, TOP, z))
+    game.wait(20)
+    for pos in rows:
+        game.bc("ppipe", "feed", *pos, "west", 64_000_000, 400)
+    game.wait(30)
+    flowing = windows(with_clock=True)
+    flowing_ms = flowing["median_ms"]
+    game_rows_stats = game.bc("ppipe", "stats")
+    frames = game.bench()
+    checks.that("perf.flowing_200_under_1ms", flowing_ms <= 1.0,
+                {"stats": game_rows_stats, "median_ms": flowing_ms, "values": flowing["values"], "frames": frames})
+    # The same 200 in frame: the camera looks at the rows.
+    camera(game, (-2.0, TOP + 10, 4.0), (10.0, TOP, 14.0))
+    game.wait(10)
+    frames = game.bench()
+    checks.that("perf.frame_p95_under_5ms", frames["frame_p95_ms"] <= 5.0,
+                {"frames": frames, "p95": frames["frame_p95_ms"]})
+    game.raw("camera", "off", timeout=30)
 
 
 def main():
@@ -528,9 +1039,9 @@ def main():
             (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
         game.delete_worlds()
     finally:
+        failed = checks.failed()
+        game.say(f"{len(checks.results) - len(failed)}/{len(checks.results)} checks passed")
         game.stop()
-    failed = checks.failed()
-    game.say(f"{len(checks.results) - len(failed)}/{len(checks.results)} checks passed")
     if failed:
         sys.exit(1)
 

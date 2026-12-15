@@ -112,6 +112,9 @@ impl Hooks for BuildCraft {
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if transport::power::claim_wrench(HostSide::Client(&mut *host), event) {
+                    return Flow::Cancel;
+                }
                 fluid::util::right_click_block(HostSide::Client(host), event)
             }
             HostSide::Server(host) => {

@@ -418,7 +418,9 @@ fn wake(host: &mut dyn ServerHost, level: LevelRef, state: &mut Level, pos: Pos)
 /// The connections a pipe should have: what `update_shape` and `state_for_placement` cannot
 /// ask for. Another pipe joins by both behaviours' rules, anything else by whether the game
 /// answers an item handler on the face that touches the pipe, whatever block it is.
-fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, kind: u8) -> u8 {
+fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, kind: &'static str) -> u8 {
+    let material = sim::material(kind);
+    let to_inventory = sim::MATERIALS[material as usize].to_inventory;
     (0..6u8).fold(0, |mask, side| {
         let around = sim::offset(pos, side);
         let Some(neighbour) = level.block_state(host, around) else { return mask };
@@ -431,34 +433,25 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
             .flatten()
             .unwrap_or_default();
         let joined = if pipe {
-            sim::connects_kinds(
-                sim::MATERIALS[kind as usize].id,
-                kind_named(&other),
-            )
-        } else if sim::flow(sim::MATERIALS[kind as usize].id) == sim::Flow::Fluid {
-            sim::MATERIALS[kind as usize].to_inventory
+            sim::connects_kinds(kind, kind_named(&other))
+        } else if sim::flow(kind) == sim::Flow::Fluid {
+            to_inventory
                 && level
                     .capability(host, &FLUIDS, around, Some(Direction::ALL[sim::opposite(side) as usize]))
                     .is_some()
-        } else if matches!(sim::flow(sim::MATERIALS[kind as usize].id), sim::Flow::Power | sim::Flow::Fe) {
+        } else if matches!(sim::flow(kind), sim::Flow::Power | sim::Flow::Fe) {
             let dir = Some(Direction::ALL[sim::opposite(side) as usize]);
-            let id = sim::MATERIALS[kind as usize].id;
-            if sim::flow(id) == sim::Flow::Fe {
+            if sim::flow(kind) == sim::Flow::Fe {
                 level.capability(host, &ENERGY, around, dir).is_some()
             } else {
-                let receiver = power::params_named(id).is_some_and(|params| params.extracts);
+                let receiver = power::params_named(kind).is_some_and(|params| params.extracts);
                 let mj = level.capability(host, &crate::energy::MJ, around, dir);
                 let fe = level.capability(host, &ENERGY, around, dir);
                 mj.is_some_and(|handler| handler.can_insert() || receiver) || fe.is_some()
             }
-        } else if !sim::MATERIALS[kind as usize].to_inventory {
+        } else if !to_inventory {
             false
         } else {
-            // `ItemTransactorHelper.getTransactor` is no transactor when the block has no item
-            // handler. The engine block answers a handler for all five types so that a
-            // `before_game` provider can win over the game's five-slot container; the Stirling
-            // answers one slot, the other four answer none, and a zero-slot handler is no
-            // receiver here (`NoSpaceTransactor`).
             level
                 .capability(host, &ITEMS, around, Some(Direction::ALL[sim::opposite(side) as usize]))
                 .is_some_and(|handler| handler.size(host) > 0)
@@ -466,7 +459,6 @@ fn wanted_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos,
         mask | u8::from(joined) << side
     })
 }
-
 /// The paint of the pipe at `pos`, from its block entity; `None` for an unpainted pipe and for a
 /// pipe whose entity is not there.
 fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> Option<u8> {
@@ -476,14 +468,13 @@ fn paint_at(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, kind: u8) -> O
 /// The pipe's block takes the connections its neighbours give it. Nothing of the server's table
 /// is held while the game is asked or written: a write calls `block_changed` back, which locks it.
 fn reconnect(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) {
-    let Some(kind) = with_known(name, |_, state| state.net.pipe(pos).map(|pipe| pipe.kind)).flatten() else {
-        return;
-    };
     let Some(me) = level.block_state(host, pos) else { return };
+    let kind_name = kind_of_state(&*host, me);
+    let kind = sim::material(kind_name);
     let states = host.block_states();
     let mask = mask_of(|key| me.property(&states, key).ok().flatten().map(str::to_owned));
-    let mut wanted = wanted_mask(host, level, name, pos, kind);
-    if sim::flow(sim::MATERIALS[kind as usize].id) != sim::Flow::Structure && wanted != 0 {
+    let mut wanted = wanted_mask(host, level, name, pos, kind_name);
+    if sim::flow(kind_name) != sim::Flow::Structure && wanted != 0 {
         let mine = paint_at(host, level, pos, kind);
         for side in 0..6u8 {
             if wanted & (1 << side) == 0 {

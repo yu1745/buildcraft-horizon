@@ -211,9 +211,18 @@ struct Level {
     flushes: u64,
 }
 
+struct Feed {
+    level: String,
+    pos: Pos,
+    side: u8,
+    amount: i64,
+    until: i64,
+}
+
 #[derive(Default)]
 struct Server {
     levels: Vec<(String, Level)>,
+    feeds: Vec<Feed>,
     gone: BTreeSet<(String, Pos)>,
     removed: BTreeSet<(String, Pos)>,
     fresh: BTreeSet<(String, Pos)>,
@@ -576,6 +585,7 @@ pub fn flush_all(host: &mut dyn ServerHost) {
 pub fn stopped() {
     let mut server = lock();
     server.levels.clear();
+    server.feeds.clear();
     server.gone.clear();
     server.removed.clear();
     server.fresh.clear();
@@ -637,6 +647,34 @@ fn simulate_mj_extract(host: &mut dyn ServerHost, handler: &Capability<dyn MjHan
 /// propagates its requests. See `docs/wp11.md` 1.7.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let now = level.game_time(host).unwrap_or(0);
+    {
+        let mut server = lock();
+        server.feeds.retain(|feed| feed.until > now);
+        let active: Vec<(Pos, u8, i64)> = server
+            .feeds
+            .iter()
+            .filter(|feed| feed.level == name)
+            .map(|feed| (feed.pos, feed.side, feed.amount))
+            .collect();
+        for (pos, side, amount) in active {
+            if let Some(entry) = server.level(name).pipes.get_mut(&pos) {
+                let side = (side as usize).min(5);
+                match &mut entry.pipe {
+                    PowerPipe::Mj(pipe) => {
+                        let free = (pipe.max_power - pipe.sections[side].internal_next_power).max(0);
+                        let add = amount.min(free).max(0);
+                        pipe.sections[side].internal_next_power += add;
+                    }
+                    PowerPipe::Fe(pipe) => {
+                        let free = (pipe.max_power - pipe.sections[side].internal_next_power).max(0);
+                        let add = amount.clamp(0, i64::from(free)) as i32;
+                        pipe.sections[side].internal_next_power += add;
+                    }
+                }
+                server.level(name).awake.insert(pos);
+            }
+        }
+    }
     let mut entries: Vec<wire::Entry> = Vec::new();
     let mut spill: Vec<Pos> = Vec::new();
     {
@@ -809,8 +847,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             if !(idle && still_idle) {
                 propagate_power_requests(host, level, name, *pos, now, &mut entry, &mut server);
             }
+            let filled = filled_mask(host, level, name, *pos, &entry);
             if entry.pipe.sync_network(now) {
-                entries.push(wire::Entry::of(*pos, &entry.pipe));
+                let mut wire_entry = wire::Entry::of(*pos, &entry.pipe);
+                wire_entry.filled = filled;
+                entries.push(wire_entry);
             }
             flush(server.level(name), *pos, &mut entry);
             let wants = !entry.pipe.is_idle() || entry.connected != 0;
@@ -851,6 +892,48 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     if !entries.is_empty() {
         send(host, level, &entries, false);
     }
+}
+
+/// The wooden pipe's per-face `_filled` bits: a connected tile that cannot receive (`PipeBehaviourWoodPower.getTextureIndex`).
+fn filled_mask(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos, entry: &Entry) -> u8 {
+    let params = entry.pipe.params();
+    if !params.extracts {
+        return 0;
+    }
+    let mut mask = 0u8;
+    for face in 0..6usize {
+        if entry.connected & (1 << face) == 0 {
+            continue;
+        }
+        if matches!(entry.neighbours[face], Neighbour::Pipe(_) | Neighbour::None | Neighbour::Other) {
+            continue;
+        }
+        if plug::blocking(name, pos) >> face & 1 != 0 {
+            mask |= 1 << face;
+            continue;
+        }
+        let at = items_sim::offset(pos, face as u8);
+        let dir = Some(crate::fluid::util::direction(face ^ 1));
+        let receives = match params.medium {
+            sim::Medium::Mj => {
+                if let Some(handler) = level.capability(host, &MJ, at, dir) {
+                    handler.can_insert()
+                } else if let Some(handler) = level.capability(host, &ENERGY, at, dir) {
+                    simulate_fe_insert(host, &handler, 1) > 0
+                } else {
+                    false
+                }
+            }
+            sim::Medium::Fe => match level.capability(host, &ENERGY, at, dir) {
+                Some(handler) => simulate_fe_insert(host, &handler, 1) > 0,
+                None => false,
+            },
+        };
+        if !receives {
+            mask |= 1 << face;
+        }
+    }
+    mask
 }
 
 fn poll_local_consumers(
@@ -1259,6 +1342,27 @@ pub fn wrench(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, _side: Optio
     true
 }
 
+/// The client's claim for a wrench click on a limiter pipe: the server answers it, so the item's
+/// own use must not run after it (`RightClickBlockEvent`, `use_block`/`use_item` off).
+pub fn claim_wrench(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
+    let HostSide::Client(host) = host else { return false };
+    let click = *event.click;
+    let Some(stack) = click.stack else { return false };
+    if !crate::core::wrench::is_wrench(&*host, stack) {
+        return false;
+    }
+    let Some(level) = host.level(click.dimension.key().id()) else { return false };
+    let Some(state) = level.block_state(&*host, click.pos) else { return false };
+    let Some(params) = sim::params_named(kind_of_state(&*host, state)) else { return false };
+    if !params.limiter {
+        return false;
+    }
+    *event.use_block = TriState::False;
+    *event.use_item = TriState::False;
+    *event.cancellation_result = InteractionResult::Success;
+    true
+}
+
 /// `ActionPowerLimit`'s entry for the gate package (WP 12): set a limiter pipe's shift.
 pub fn apply_action_limit(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, shift: u8) -> bool {
     let Some(state) = level.block_state(&*host, pos) else { return false };
@@ -1339,14 +1443,19 @@ pub fn probe(name: &str, pos: Pos) -> Option<String> {
         };
         sections.push_str(&format!("{side}={power}/{next} d={display} f={flow} "));
     }
+    let rem = match &entry.pipe {
+        PowerPipe::Mj(_) => 0,
+        PowerPipe::Fe(pipe) => pipe.loss_remainder,
+    };
     Some(format!(
-        "kind={} max={} shift={} disabled={} conn={:#08b} idle={} {sections}",
+        "kind={} max={} shift={} disabled={} conn={:#08b} idle={} rem={} {sections}",
         entry.pipe.params().name,
         entry.pipe.max_power(),
         entry.pipe.limit_shift(),
         entry.pipe.disabled(),
         entry.connected,
-        entry.pipe.is_idle()
+        entry.pipe.is_idle(),
+        rem
     ))
 }
 
@@ -1372,6 +1481,14 @@ pub fn seed(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, amou
         }
     });
     got.ok_or_else(|| "no power pipe there".to_owned())
+}
+
+/// `bc ppipe feed`: setup only — push `amount` into the pipe's `side` every tick for `ticks`
+/// ticks, as a source that never runs dry would.
+pub fn feed(now: i64, name: &str, pos: Pos, side: u8, amount: i64, ticks: i64) -> Result<(), String> {
+    let mut server = lock();
+    server.feeds.push(Feed { level: name.to_owned(), pos, side, amount, until: now + ticks });
+    Ok(())
 }
 
 pub fn force_shift(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, shift: u8) -> Result<(), String> {
