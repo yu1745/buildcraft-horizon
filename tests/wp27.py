@@ -62,6 +62,85 @@ def chain(g, c):
             g.shot(board+'-failure.png')
 
 
+def agriculture(g,c):
+    g.new_world('agriculture')
+    # 每种板只圈定目标这一格，避免相邻试验干扰。
+    g.command('gamerule minecraft:random_tick_speed 0')
+    for x,board,tool,source,result,product in [
+            (-10,'farmer','iron_hoe','dirt','farmland',None),
+            (0,'planter','wheat_seeds','farmland[moisture=7]','wheat',None),
+            (10,'harvester',None,'wheat[age=7]','air','wheat'),
+            (20,'miner','iron_pickaxe','diamond_ore','air','diamond')]:
+        home=(x,200,4)
+        chest=(x-1,200,4)
+        p=(x+5,201,7)
+        above=(p[0],202,7)
+        g.set((p[0],200,7),'minecraft:farmland[moisture=7]' if board=='harvester' else 'minecraft:stone')
+        g.set(p,'minecraft:'+source)
+        base.setup_station(g,home)
+        g.set(chest,'minecraft:barrel')
+        rid=base.spawn(g,(x,201,4),board)
+        g.bc('robot','area',rid,*p,*p)
+        g.bc('robot','dock',rid,*home,'up')
+        if tool:
+            g.raw('container',*chest,'minecraft:'+tool,1)
+        flight=near=cargo=None
+        for _ in range(110):
+            g.wait(2)
+            r=base.robot_by_id(g,rid)
+            if r['dock']=='none' and r['pos'][0]>x+1:
+                flight=r
+            if math.dist(r['pos'],[v+.5 for v in p])<1.6:
+                near=r
+            if product and near and r['dock']=='none' and int(base.cargo_of(g,rid).get(product,0))>0:
+                cargo=r
+            if flight and r['dock']!='none':
+                break
+        c.that(board+' 起飞扣电、到达指定位置',flight and near and flight['energy']<100000,(flight,near))
+        changed=g.block(above if board=='planter' else p)
+        c.that(board+' 作业改变方块且消耗对应物资',changed.startswith('minecraft:'+result)
+               and (not tool or count(g,chest,'minecraft:'+tool)==0),(changed,g.raw('container',*chest)))
+        if product:
+            c.that(board+' 装入货舱并卸回箱子',cargo and count(g,chest,'minecraft:'+product)>0
+                   and product not in base.cargo_of(g,rid),cargo)
+        c.that(board+' 返回同一主站',r['dock']==f'{x}:200:4:1' and near and r['energy']<near['energy'],r)
+        g.bc('mj','push',*home,'up',20_000_000)
+        c.that(board+' 回站后补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
+def pump(g,c):
+    g.new_world('pump')
+    home=(3,200,4)
+    tank=(2,200,4)
+    p=(8,201,7)
+    base.setup_station(g,home)
+    g.set(tank,'buildcraftlib:fluid_totalcap')
+    g.bc('fluid','set',*tank,'water',0)
+    g.raw('fill',7,200,6,9,201,8,'minecraft:stone')
+    g.set(p,'minecraft:water')
+    rid=base.spawn(g,(3,201,4),'pump')
+    g.bc('robot','area',rid,*p,*p)
+    g.bc('robot','dock',rid,*home,'up')
+    flight=loaded=None
+    for _ in range(100):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['pos'][0]>4:
+            flight=r
+        fluid=base.fields(g.bc('robot','cap','fluid',rid))
+        if fluid.get('amount')=='1000' and r['dock']=='none' and fluid.get('held')=='minecraft:water':
+            loaded=r
+        if flight and r['dock']!='none' and fluid.get('amount')=='0':
+            break
+    c.that('泵板起飞扣电后抽走一个水源',flight and loaded and loaded['energy']<100000
+           and g.block(p)=='minecraft:air',(flight,loaded,g.block(p)))
+    line=g.bc('fluid','contents',*tank)
+    c.that('泵板回站向相邻储罐卸入 1000 mB',loaded and r['dock']=='3:200:4:1'
+           and 'water:1000/' in line and fluid.get('amount')=='0',(r,line,fluid))
+    g.bc('mj','push',*home,'up',20_000_000)
+    c.that('泵板回站补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
 def shepherd(g,c):
     g.new_world('shepherd')
     home=(3,200,4)
@@ -536,7 +615,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():
