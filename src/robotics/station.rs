@@ -242,31 +242,43 @@ pub fn block_changed(name: &str, pos: Pos, is_pipe: bool) {
 /// Called once per level tick: removes stations whose pipes are gone (at most one tick after the
 /// block change, as BCCE does in the removal's side effects).
 pub fn tick_level(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
-    let entries: Vec<(String, Pos)> = PENDING
-        .lock()
-        .map(|pending| pending.keys().filter(|(dim, _)| dim == name).cloned().collect())
-        .unwrap_or_default();
-    for (dim, pos) in entries {
-        if plug::fittings(name, pos).is_some() {
-            if let Ok(mut pending) = PENDING.lock() {
-                pending.remove(&(dim, pos));
+    // Every non-pipe block change in the level lands in `PENDING`; only the few that hit a
+    // registered station matter. Take them out in one pass, read the station book once, and
+    // drop the rest, so a builder or an explosion changing thousands of blocks costs one lookup
+    // each instead of a copy of the book each.
+    let entries: Vec<Pos> = match PENDING.lock() {
+        Ok(mut pending) => {
+            let mine: Vec<Pos> = pending.keys().filter(|(dim, _)| dim == name).map(|(_, pos)| *pos).collect();
+            for pos in &mine {
+                pending.remove(&(name.to_owned(), *pos));
             }
+            mine
+        }
+        Err(_) => return,
+    };
+    if entries.is_empty() {
+        return;
+    }
+    let book = entity::book_snapshot_in(host, name);
+    let mut later = Vec::new();
+    for pos in entries {
+        let keys: Vec<StationKey> = book.stations.keys().filter(|key| key.pos == pos).copied().collect();
+        if keys.is_empty() || plug::fittings(name, pos).is_some() {
             continue;
         }
         if !level.is_loaded(&*host, pos) {
+            later.push(pos);
             continue;
         }
-        let keys: Vec<StationKey> = entity::book_snapshot_in(host, name)
-            .stations
-            .keys()
-            .filter(|key| key.pos == pos)
-            .copied()
-            .collect();
         for key in keys {
             let _ = entity::remove_station_in(host, name, key);
         }
-        if let Ok(mut pending) = PENDING.lock() {
-            pending.remove(&(dim, pos));
+    }
+    if !later.is_empty()
+        && let Ok(mut pending) = PENDING.lock()
+    {
+        for pos in later {
+            pending.insert((name.to_owned(), pos), ());
         }
     }
 }
