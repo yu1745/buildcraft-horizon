@@ -287,7 +287,67 @@ def panels(g,c):
                and ("north=true" in g.block(*q))==(i==3),[g.block(*p),g.block(*q)])
 
 
-PARTS = {"lifecycle":lifecycle, "panels":panels, "adaptor":adaptor, "pulse": pulse, "sensors": sensors, "stripes": stripes}
+def perf(g,c):
+    import re
+    import statistics
+    g.new_world("wp13-perf")
+    g.raw("options-set","inactivityFpsLimit","minimized")
+    g.raw("camera","pose",25,TOP+41,19,180,90)
+    def sample():
+        g.wait(80)
+        g.bc("perf",160)
+        frames=g.bench(5)
+        g.wait(65)
+        report=g.bc("perf")
+        hit=re.search(r"level_tick_post calls=(\d+) total_ms=([\d.]+)",report)
+        if not hit or "ticks=160 running=false" not in report:
+            raise RuntimeError(report)
+        return {"report":report,"ms_per_tick":float(hit[2])/160,"frames":frames}
+    def clear():
+        g.raw("fill",0,TOP,0,49,TOP+2,39,"minecraft:air")
+    runs=[]
+    ids=["buildcraftsilicon:"+v for v in ("facade/stone","lens","daylight_sensor","timer","pulsar")]
+    ids+=["buildcrafttransport:blocker","buildcrafttransport:power_adaptor"]
+    for i in range(3):
+        clear()
+        base=sample()
+        for row in range(20):
+            g.raw("fill",0,TOP+2,row*2,49,TOP+2,row*2,WOOD)
+        g.wait(80)
+        installed=0
+        for n in range(1000):
+            pos=(n%50,TOP+2,2*(n//50))
+            key=ids[n%len(ids)]
+            line=g.bc("plug",*pos,"up",key)
+            installed+=int("up="+key.split("/")[0]+":" in line)
+        c.that("1000 根混合插件均已装入",installed==1000,installed)
+        idle=sample()
+        g.shot(f"perf-{i}.png")
+        clear()
+        g.wait(50)
+        active=[(10+3*x,TOP+2,9+3*z) for x in range(8) for z in range(8)]
+        for x,y,z in active:
+            g.raw("setblock",x,y,z,WOOD)
+            g.raw("setblock",x-1,y,z,"minecraft:chest")
+            g.raw("setblock",x+1,y,z,"minecraft:chest")
+            g.raw("container",x-1,y,z,"minecraft:stone",64)
+        g.wait(24)
+        for pos in active:
+            g.bc("plug",*pos,"up","buildcraftsilicon:pulsar/manual")
+        start=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
+        full=sample()
+        end=[count(g,(x-1,y,z),"minecraft:stone") for x,y,z in active]
+        c.that("64 个脉冲器各自抽取物品",all(a-b>=8 and b>0 for a,b in zip(start,end)),[start,end])
+        runs.append({"baseline":base,"idle":idle,"full":full,"delta":idle["ms_per_tick"]-base["ms_per_tick"]})
+        (E/"perf.json").write_text(json.dumps(runs,indent=2)+"\n")
+    for title,values,limit in [
+        ("千根空闲每刻增量",[r["delta"] for r in runs],.1),
+        ("64 活动每刻总量",[r["full"]["ms_per_tick"] for r in runs],1),
+        ("千根同屏帧时间 p95",[r["idle"]["frames"]["frame_p95_ms"] for r in runs],5)]:
+        c.that(title,statistics.median(values)<=limit,values)
+
+
+PARTS = {"perf":perf, "lifecycle":lifecycle, "panels":panels, "adaptor":adaptor, "pulse": pulse, "sensors": sensors, "stripes": stripes}
 
 
 def main():

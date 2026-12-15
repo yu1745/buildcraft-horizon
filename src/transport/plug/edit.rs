@@ -729,11 +729,23 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             match word(argument, "id")?.trim() {
                 "none" | "-" => left = next.plugs[side].take().map(|plug| (side, plug)),
                 id => {
+                    // 仅供批量布置测试场景，不参与物品放置、门求值和供能。
+                    let (id, data) = match id {
+                        "buildcraftsilicon:facade/stone" => {
+                            let state = Compound::from([("Name".into(), Tag::String("minecraft:stone".into()))]);
+                            let phase = Compound::from([("state".into(), Tag::Compound(state))]);
+                            let board = Compound::from([("states".into(), Tag::List(vec![Tag::Compound(phase)]))]);
+                            ("buildcraftsilicon:facade", Some(Compound::from([("facade".into(), Tag::Compound(board))])))
+                        }
+                        "buildcraftsilicon:pulsar/manual" => ("buildcraftsilicon:pulsar",
+                            Some(Compound::from([("manuallyEnabled".into(), Tag::Byte(1))]))),
+                        _ => (id, None),
+                    };
                     let definition = plug::lookup(id).ok_or_else(|| format!("no pluggable {id}"))?;
                     if next.plugs[side].is_some() {
                         return Err("a pluggable already stands there".into());
                     }
-                    next.plugs[side] = Some(Plug { def: definition, data: definition.create().into() });
+                    next.plugs[side] = Some(Plug { def: definition, data: data.unwrap_or_else(|| definition.create()).into() });
                 }
             }
             next.unknown[side] = false;
