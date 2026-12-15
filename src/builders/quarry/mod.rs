@@ -497,6 +497,26 @@ impl BlockEntityPart for QuarryEntity {
         let at = e.pos;
         let n = &mut e.entity.nbt;
         let dim = h.dimension().to_owned();
+        let mut w = match n.get(&"Work".into()) {
+            Some(Tag::LongArray(v)) => {
+                let Some(w) = Work::decode(v) else { return };
+                w
+            }
+            _ => Work::default(),
+        };
+        let mut b = long(n, "Battery").clamp(0, CAP);
+        // 尚未放下钻头时，没有碰撞需要跟随玩家。保留首次加载的申请、
+        // 退款和缺架处理，普通断电刻不再进入宿主查世界、时钟、框架或属性。
+        if w.phase < MINE
+            && w.kind != 0
+            && b == 0
+            && w.refund == 0
+            && SITES
+                .lock()
+                .is_ok_and(|sites| sites.get(&(dim.clone(), at)).is_some_and(|r| !r.repair))
+        {
+            return;
+        }
         let Some(l) = h.level(&dim) else { return };
         let s = site(n).unwrap_or_else(|| init(h, l, at));
         let (frames, repair, first, rewind) = {
@@ -524,14 +544,6 @@ impl BlockEntityPart for QuarryEntity {
         if first {
             world::watch(&dim, at, s);
         }
-        let mut w = match n.get(&"Work".into()) {
-            Some(Tag::LongArray(v)) => {
-                let Some(w) = Work::decode(v) else { return };
-                w
-            }
-            _ => Work::default(),
-        };
-        let mut b = long(n, "Battery").clamp(0, CAP);
         let before = w.clone();
         let rescan = w.phase >= MINE && rewind.is_some_and(|i| i < w.cursor);
         if rescan {
@@ -553,7 +565,7 @@ impl BlockEntityPart for QuarryEntity {
         if (first || repair || rescan && before.phase == DONE) && w.phase != DONE {
             crate::chunkload::request(h, l, &dim, at, s.chunks());
         }
-        let reconcile = first || l.game_time(h).unwrap_or(0) % 5 == 0;
+        let reconcile = first || (w.phase >= MINE && l.game_time(h).unwrap_or(0) % 5 == 0);
         if w.kind != 0 && b == 0 && w.refund == 0 || w.phase == DONE {
             if reconcile && w.phase >= MINE && collision::update(h, l, at, n, s, &w) {
                 *e.reply = BlockEntityTickReply::Changed;
