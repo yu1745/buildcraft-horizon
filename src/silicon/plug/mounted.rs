@@ -4,7 +4,7 @@ use crate::{
     transport::plug::{Pipe, render},
     util,
 };
-use mod_api::*;
+
 pub struct Mounted(&'static SiliconPlug);
 pub static GLASS: Mounted = Mounted(&LENS);
 pub static PANEL: Mounted = Mounted(&FACADE);
@@ -64,6 +64,10 @@ impl Pluggable for Mounted {
     }
     fn models(&self) -> &'static [&'static str] {
         match self.0.id {
+            "buildcraftsilicon:lens" => &[
+                "buildcraftsilicon:plugs/lens_frame",
+                "buildcraftsilicon:plugs/filter_frame",
+            ],
             "buildcraftsilicon:timer" => &["buildcraftsilicon:plugs/timer"],
             "buildcraftsilicon:daylight_sensor" => &["buildcraftsilicon:plugs/light_sensor"],
             _ => &[],
@@ -79,6 +83,31 @@ impl Pluggable for Mounted {
     ) {
         if self.0.kind == Kind::Facade {
             project(draw, h, pos, side, d)
+        } else if self.0.kind == Kind::Lens {
+            let lens = crate::transport::sim::lens::Lens::from_damage(util::int(d, "Damage"));
+            render::draw_model(draw, h, self.models()[usize::from(lens.filter)], side);
+            let tint = lens.colour.map_or(0xffffff, |i| {
+                [
+                    0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52,
+                    0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21,
+                ][i as usize]
+            });
+            let axis = [1, 1, 2, 2, 0, 0][side];
+            let mut lo = [4.; 3];
+            let mut hi = [12.; 3];
+            lo[axis] = if side % 2 == 0 { 0.5 } else { 14.5 };
+            hi[axis] = lo[axis] + 1.;
+            let tex = if lens.colour.is_some() {
+                "buildcraftsilicon:plugs/overlay_lens"
+            } else {
+                "minecraft:block/water_flow"
+            };
+            let _ = draw.cube(
+                lo,
+                hi,
+                [Some(CubeFace::new(tex).with_uv([6., 6., 10., 10.])); 6],
+                tint,
+            );
         } else {
             render::draw_models(self, draw, h, side)
         }

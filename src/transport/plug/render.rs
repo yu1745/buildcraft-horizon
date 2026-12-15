@@ -40,6 +40,10 @@ pub fn turns(side: usize) -> [u8; 3] {
 /// The standalone models the parts are drawn with: for `Hooks::standalone_models`. Each
 /// pluggable's models, turned to every face at baking.
 pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
+    for side in 0..6 {
+        let model="buildcrafttransport:plugs/stripes";
+        forms.push(StandaloneModelForm::Rotated {id:form_id(model,side),model:model.to_owned(),turns:turns(side),uvlock:false});
+    }
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
@@ -57,6 +61,11 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
 /// `Hooks::model_baking_completed`.
 pub fn baked(host: &mut dyn ClientHost) {
     let mut models = HashMap::new();
+    for side in 0..6 {
+        let id=form_id("buildcrafttransport:plugs/stripes",side);
+        let resolved=Identifier::parse(&id).ok().and_then(|id|host.render_assets().model(&id).ok());
+        models.insert(id,resolved);
+    }
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
@@ -153,14 +162,15 @@ impl From<Fittings> for Around {
 
 /// Draws the parts of the pipe at `pos` into its block entity. A pipe that holds none draws
 /// nothing; what is drawn is kept by the caller.
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) {
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, nbt: &Compound) -> bool {
     // Asked of every frame while items travel in the pipe: the saved tag is read once, and
     // `received` takes its place when the server sends another.
     let held = CLIENT.try_lock().ok().map(|mut client| {
         let held = client.entry(pos).or_insert_with(|| plug::read(nbt));
         (!held.is_empty()).then(|| held.clone())
     });
-    let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return };
+    let Some(mut fittings) = held.unwrap_or_else(|| Some(plug::read(nbt)).filter(|read| !read.is_empty())) else { return false };
+    let animated = fittings.plugs.iter().flatten().any(|p| p.def.id()=="buildcraftsilicon:pulsar" && p.def.needs_tick(&p.data));
     fittings.joined = joined_of(host, state);
     fittings.kind = kind_of(host, state);
     for (side, plug) in fittings.plugs.iter().enumerate() {
@@ -169,9 +179,9 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         }
     }
     if !fittings.any_wire() {
-        return;
+        return animated;
     }
-    let Some(level) = host.local_player().and_then(|player| player.level(host)) else { return };
+    let Some(level) = host.local_player().and_then(|player| player.level(host)) else { return animated };
     let snapshot = client_snapshot(host, level, pos, fittings);
     let light = draw.light();
     let segments = snapshot.betweens();
@@ -198,6 +208,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
             draw.set_light(light);
         }
     }
+    animated
 }
 
 /// One wire box as BCCE's `PipeWireRenderer` draws it: a corner is a cube whose six faces show the

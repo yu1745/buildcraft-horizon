@@ -1295,7 +1295,7 @@ impl BlockEntityPart for PipeEntity {
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        let animated = plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
@@ -1307,7 +1307,7 @@ impl BlockEntityPart for PipeEntity {
         let kind = sim::material(name);
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
         if !fluid {
-            client::submit(event.draw, event.pos);
+            client::submit(event.draw, event.pos, animated);
         }
         fluid::render::submit(host, event.draw, event.pos, event.state);
     }

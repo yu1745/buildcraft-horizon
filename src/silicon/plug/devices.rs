@@ -66,7 +66,43 @@ impl Pluggable for Pulsar {
         PULSAR.bounding_box(s)
     }
     fn models(&self) -> &'static [&'static str] {
-        &["buildcraftsilicon:plugs/pulsar_static"]
+        &[
+            "buildcraftsilicon:plugs/pulsar_static",
+            "buildcraftsilicon:plugs/pulsing_false",
+            "buildcraftsilicon:plugs/pulsing_true",
+        ]
+    }
+    fn draw_at(
+        &self,
+        draw: &mut dyn BlockEntityDrawContext,
+        h: &dyn ClientHost,
+        _: util::Pos,
+        side: usize,
+        d: &Compound,
+    ) {
+        use crate::transport::plug::render::draw_model;
+        draw_model(draw, h, self.models()[0], side);
+        let on = read(d).active();
+        let now = h
+            .local_player()
+            .and_then(|p| p.level(h))
+            .and_then(|l| l.game_time(h))
+            .unwrap_or_default();
+        let t = if on {
+            (stage(d, now) as f32 + draw.partial()) / 20.
+        } else {
+            0.
+        };
+        let distance = (2. * (1. - 2. * t.min(1. - t)) - 0.001) / 16.;
+        let light = draw.light();
+        if on {
+            draw.set_light(light | 0xf000)
+        }
+        draw.push();
+        draw.translate(util::NORMAL[side].map(|n| -(n as f32) * distance));
+        draw_model(draw, h, self.models()[1 + usize::from(on)], side);
+        draw.pop();
+        draw.set_light(light);
     }
     fn blocking(&self) -> bool {
         true

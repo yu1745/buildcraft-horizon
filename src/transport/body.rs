@@ -152,6 +152,9 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     let kind = client.kind;
     let router = MATERIALS[kind as usize].router;
     let dir = usize::try_from(client.dir).ok().filter(|dir| *dir < 6);
+    if kind == sim::STRIPES_ITEM && let Some(side) = dir {
+        super::plug::render::draw_model(draw, host, "buildcrafttransport:plugs/stripes", side);
+    }
     match router {
         sim::Router::Lapis => {
             if client.colour != 0 {

@@ -137,7 +137,7 @@ pub fn received(host: &dyn ClientHost, starts: &[Start], snapshot: bool) {
 
 /// Draws the items of the pipe at `pos` as its block entity; a pipe with nothing to show is left
 /// asleep (`draw.keep()`) until its block entity changes or its items' news comes.
-pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos) {
+pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos, animated: bool) {
     let mut client = CLIENT.lock().unwrap();
     client.submits += 1;
     let now = client.now;
@@ -149,7 +149,7 @@ pub fn submit(draw: &mut dyn BlockEntityDrawContext, pos: Pos) {
         }
     }
     let Some(segments) = client.pipes.get(&pos) else {
-        if !awake {
+        if !awake && !animated {
             draw.keep();
         }
         return;

@@ -46,3 +46,32 @@ for code in ["en_us", "zh_cn"]:
     for n, suffix in enumerate(["short", "medium", "long"], 1):
         table.setdefault("gate.trigger.timer." + suffix, table["gate.trigger.timer"].replace("%s", str(n * 5)))
     write(path, table)
+
+# 只转换物化资源里出现的常量面和四分之一圈旋转。活塞位移在提交时计算。
+def bake(name, elements, textures):
+    for e in elements:
+        for face in e["faces"].values():
+            face["texture"] = face["texture"].strip("'")
+            if "rotation" in face:
+                face["rotation"] *= 90
+    ns, path = name.split(":")
+    write(f"assets/{ns}/models/{path}.json", {"textures": textures, "elements": elements})
+
+def model(path):
+    return load_json((root / ("assets/buildcraft"+path+".json")).read_bytes())
+
+for key in ["lens","filter"]:
+    elements = model("silicon/bcmodels/plugs/lens")["cutout"]
+    if key == "filter":
+        elements.extend(model("silicon/bcmodels/plugs/filter")["cutout"])
+    bake("buildcraftsilicon:plugs/"+key+"_frame", elements,
+         {"main":"buildcraftsilicon:plugs/"+key, "particle":"#main"})
+head=model("transport/bcmodels/pipes/stripes")
+bake("buildcrafttransport:plugs/stripes", head["elements"], {"all":head["textures"]["#all"], "particle":"#all"})
+for e in model("silicon/bcmodels/plugs/pulsar_dynamic")["elements"][:2]:
+    on=e.pop("visible")=="on"
+    e.pop("light",None)
+    e["shade"]=not on
+    e["from"][0], e["to"][0]=0,2
+    key="pulsing_"+str(on).lower()
+    bake("buildcraftsilicon:plugs/"+key, [e], {key:"buildcraftsilicon:plugs/pulsar_dynamic_"+("on" if on else "off"),"particle":"#"+key})
