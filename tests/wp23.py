@@ -664,6 +664,9 @@ if __name__=='__main__':
             game.quit()
             game.stop()
             checks.that('没有停组',game.stopped_groups()==0)
+            errors = [line for line in (OUT/'client.log').read_text(errors='replace').splitlines()
+                      if re.search(r'ERROR', line)]
+            checks.that('客户端全程无 ERROR', not errors, errors[:5])
             log.write(json.dumps(checks.results,ensure_ascii=False,indent=2))
             (OUT/'client.pid').unlink(missing_ok=True)
     print(len(checks.results),'项，失败',len(checks.failed()))
