@@ -398,6 +398,8 @@ def blueprint(g,c):
         hit=g.aim((9,Y,8))
         g.click()
         c.that('真实点击录制'+item,hit.get('pos')==[9,Y,8],hit)
+        # 已录制的单格图会优先响应右键并尝试放置，切换到非单格图的手持物。
+        g.give('minecraft:stick')
         menu(g)
         base.click_widget(g,'slot-0','slot-'+str(slot))
         base.close_menu(g)
@@ -560,7 +562,17 @@ if __name__=='__main__':
         try:
             game.start()
             for name in args.only.split(','):
-                PARTS[name](game,checks)
+                try:
+                    PARTS[name](game,checks)
+                except Exception:
+                    import traceback
+                    trace=traceback.format_exc()
+                    game.say(trace)
+                    checks.that(name+' 执行异常',False,trace)
+                    if not game.running() or game.stopped_groups():
+                        raise
+                    game.shot(name+'-exception.png')
+                    base.close_menu(game)
         finally:
             game.quit()
             game.stop()

@@ -95,3 +95,8 @@ for lang in ['en_us','zh_cn']:
         k='advancements.buildcraftbuilders.building_for_the_future.'+suffix
         obj.setdefault(k,value if lang=='zh_cn' else en[k])
     write(path,obj)
+# 规划器模型使用的纹理需要进入方块图集。
+path=Path(f'assets/{ns}/textures/block/filler_planner.png')
+(root/path).parent.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(src/f'assets/{ns}/textures/addons/filler_planner.png',root/path)
+write(f'assets/{ns}/models/item/filler_planner.json',{'parent':'minecraft:block/cube_all','textures':{'all':ns+':block/filler_planner'}})

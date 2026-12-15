@@ -188,7 +188,7 @@ impl MenuPart for ScreenPart {
 struct Planner;
 impl Menu for Planner {
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![None]
+        vec![Some([-1000., -1000.])]
     }
     fn name(&self) -> &'static str {
         ID
