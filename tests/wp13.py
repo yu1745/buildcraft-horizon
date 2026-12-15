@@ -156,7 +156,138 @@ def stripes(g,c):
     g.shot("extension.png")
 
 
-PARTS = {"pulse": pulse, "sensors": sensors, "stripes": stripes}
+def facade(mat,hollow=False):
+    return '{facade:{states:[{state:{Name:"minecraft:'+mat+'"}}],isHollow:'+str(int(hollow))+'b}}'
+
+
+DEVICES = [
+    ("timer", "timer", None), ("light_sensor", "daylight_sensor", None),
+    ("pulsar", "pulsar", None), ("lens", "lens", "{Damage:14}"),
+    ("facade", "facade", facade("oak_planks")), ("power_adaptor", "power_adaptor", None),
+    ("blocker", "blocker", None),
+]
+
+
+def mount(g,p,label,data=None,face="south"):
+    item=("buildcrafttransport:plug_" if label in ("blocker","power_adaptor") else "buildcraftsilicon:plug/")+label
+    g.command("clear @s")
+    g.command("give @s "+item+("[custom_data="+data+"]" if data else ""))
+    g.wait(3)
+    g.raw("select",item)
+    g.look_at(face_point(p,face))
+    g.wait(2)
+    held=g.raw("inventory")["held"]
+    if not held or held["item"]!=item or held["count"]!=1:
+        raise RuntimeError(held)
+    g.click()
+    g.wait(3)
+    return held
+
+
+def lifecycle(g,c):
+    world=g.new_world("wp13-life")
+    positions=[(2*i+1,TOP,4+(i%3)) for i in range(len(DEVICES))]
+    wanted={}
+    g.mode("survival")
+    for p,(label,key,data) in zip(positions,DEVICES):
+        g.raw("setblock",*p,WOOD)
+        g.stand(p[0]+.5,TOP,p[2]+2.5)
+        held=mount(g,p,label,data)
+        item=held["item"]
+        wanted[p]={"south":item.split(":")[0]+":"+key}
+        parts=g.parts(p)
+        c.that(label+" 生存单次放置",parts["plugs"]==wanted[p] and item not in g.inventory(),parts)
+        g.look_at(face_point(p,"south",.375))
+        g.wait(3)
+        g.shot(label+".png")
+        aim=g.bc("aim",*p)
+        c.that(label+" 准星选中已装插件","Plug(3)" in aim,aim)
+        if "Plug(3)" not in aim:
+            continue
+        broke=g.mine(lambda:not g.parts(p)["plugs"])
+        c.that(label+" 只拆插件，精确掉落一件",broke and g.holdings().get(item)==1 and "kind=wood_item" in g.block(*p))
+        for entity in g.raw("entities",12)["entities"]:
+            if entity.get("kind")=="item" and entity["item"]["item"]==item:
+                g.raw("tp",*entity["pos"])
+        g.wait(14)
+        g.raw("select",item)
+        after=g.raw("inventory")["held"]
+        c.that(label+" 取回相同物品组件",after==held,(held,after))
+        g.stand(p[0]+.5,TOP,p[2]+2.5)
+        g.look_at(face_point(p,"south"))
+        g.click()
+        g.wait(3)
+    def verify(title):
+        for i,p in enumerate(positions):
+            parts=g.parts(p)
+            dump=" ".join(g.command("data get block %d %d %d"%p))
+            c.that(title+DEVICES[i][0],parts["plugs"]==wanted[p] and
+                   (i!=3 or "Damage:14" in dump.replace(" ","")) and
+                   (i!=4 or "minecraft:oak_planks" in dump),dump)
+    verify("保存前")
+    g.mode("creative")
+    g.raw("tp",2000.5,TOP,2000.5)
+    g.wait(30)
+    gone=[g.bc("plug",*p) for p in positions]
+    c.that("插件索引真实卸载",all("no pipe there" in msg for msg in gone),gone)
+    g.stand(6.5,TOP,9.5)
+    g.wait(20)
+    verify("卸载返回")
+    g.title()
+    pid=g.process.pid
+    g.quit()
+    g.stop()
+    g.start()
+    g.open_world(world)
+    c.that("同一存档新进程",pid!=g.process.pid,(pid,g.process.pid))
+    verify("重进")
+
+
+def adaptor(g,c):
+    import re
+    g.new_world("wp13-adaptor")
+    motor=(1,TOP,3)
+    source,sink=(0,TOP,4),(3,TOP,4)
+    for pos,b in [(source,"minecraft:chest"),(sink,"minecraft:chest"),(P,WOOD),((2,TOP,4),pipes.STONE_PIPE)]:
+        g.raw("setblock",*pos,b)
+    g.bc("plug",*P,"north","buildcrafttransport:power_adaptor")
+    g.raw("setblock",*motor,"buildcraftcore:engine[type=stone]")
+    g.raw("setblock",2,TOP,3,"minecraft:redstone_block")
+    g.wait(10)
+    item="minecraft:stone"
+    g.raw("container",*source,item,6)
+    g.raw("container",*motor,"minecraft:coal",8)
+    for _ in range(60):
+        g.wait(10)
+        if count(g,sink,item)==6:
+            break
+    g.bc("engine",*motor)
+    g.shot("adaptor.png")
+    paid=" ".join(g.command("data get block %d %d %d Pushed"%motor))
+    c.that("适配器面真实引擎为六件货物支付六MJ",g.parts(P)["plugs"]=={"north":"buildcrafttransport:power_adaptor"}
+           and count(g,source,item)==0 and count(g,sink,item)==6 and bool(re.search(r"\b6000000L",paid)),paid)
+
+
+def panels(g,c):
+    g.new_world("wp13-panels")
+    g.mode("survival")
+    for i,material in enumerate(["glass","blue_stained_glass","oak_log","stone"]):
+        p=(3*i,TOP,3)
+        g.raw("setblock",*p,pipes.STONE_PIPE)
+        g.stand(p[0]+.5,TOP,5.5)
+        mount(g,p,"facade",facade(material,i==3))
+        parts=g.parts(p)
+        c.that(material+" 伪装面存在",parts["plugs"]=={"south":"buildcraftsilicon:facade"},parts)
+        g.shot(material+".png")
+        g.stand(p[0]+2.5,TOP,5.5)
+        q=(p[0],TOP,4)
+        g.raw("setblock",*q,pipes.STONE_PIPE)
+        g.wait(4)
+        c.that(material+" 实心封闭、空心允许连接",("south=true" in g.block(*p))==(i==3)
+               and ("north=true" in g.block(*q))==(i==3),[g.block(*p),g.block(*q)])
+
+
+PARTS = {"lifecycle":lifecycle, "panels":panels, "adaptor":adaptor, "pulse": pulse, "sensors": sensors, "stripes": stripes}
 
 
 def main():
