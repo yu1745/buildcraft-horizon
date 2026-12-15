@@ -207,6 +207,21 @@ def circuit(g,c):
                and "triggers=3 " in g.bc("gate",*b,"up"),g.parts(b))
         g.toggle()
 
+    for colour in ["blue","yellow","green"]:
+        for pos,corner in zip(path,[7,3,2]):
+            g.bc("wire",*pos,corner,colour)
+        g.bc("gate",*P,"south",f"0/buildcraft:redstone.input.active=buildcraft:pipe.wire.output.{colour}")
+        g.bc("gate",*b,"up",f"0/buildcraft:pipe.wire.input.{colour}.active=buildcraft:redstone.output")
+        for on in (True,False):
+            g.toggle()
+            states=[g.parts(pos) for pos in path]
+            c.that("转角管线 "+colour+" "+str(on),
+                   all(s["wires"][corner]==colour and s["powered"]==(1<<corner if on else 0)
+                       for s,corner in zip(states,[7,3,2]))
+                   and states[0]["outputs"]==(["south:"+colour] if on else [])
+                   and states[-1]["signal"]==[15*on]*6
+                   and ("lit="+str(on).lower()) in g.block(*lamp),{"管道":states})
+
 
 def targets(g,c):
     import wp11
