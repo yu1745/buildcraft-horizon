@@ -382,7 +382,104 @@ def dimensions(g,c):
     grid(g,c,size,mask(size,1))
 
 
-PARTS={'probe':probe,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
+def blueprint(g,c):
+    g.new_world('wp23-blueprint')
+    old=base.simple_stone_blueprint(g)
+    c.that('建筑师台生成两格石头蓝图',bool(old),old)
+    g.set(*AT,'buildcraftbuilders:replacer')
+    g.stand(7.5,Y,10.5)
+    menu(g)
+    base.click_widget(g,'slot-0','slot-300')
+    base.close_menu(g)
+    for slot,item in [(301,'minecraft:stone'),(302,'minecraft:oak_planks')]:
+        g.empty_hand()
+        g.set(9,Y,8,item)
+        g.give(base.SCHEMATIC)
+        hit=g.aim((9,Y,8))
+        g.click()
+        c.that('真实点击录制'+item,hit.get('pos')==[9,Y,8],hit)
+        menu(g)
+        base.click_widget(g,'slot-0','slot-'+str(slot))
+        base.close_menu(g)
+    menu(g)
+    g.shot('blueprint-map.png')
+    click(g,110,145)
+    base.close_menu(g)
+    slots=g.slots(AT)
+    c.that('替换保留两张单格图',all(s and s['item']==base.SCHEMATIC for s in slots[1:]),slots)
+    changes=[s[:64] for s in g.command('bc snapshot') if re.match(r'[0-9a-f]{64} ',s) and s[:64]!=old]
+    c.that('替换生成独立蓝图且原图不变',len(changes)==1 and all(
+        'minecraft:stone' in g.bc('snapshot','block',old,x,0,0) and
+        'minecraft:oak_planks' in g.bc('snapshot','block',changes[0],x,0,0) for x in range(2)),changes)
+
+
+def perf(g,c):
+    from statistics import median
+    from PIL import Image,ImageChops
+    g.new_world('wp23-perf')
+    g.raw('options-set','maxFps','260')
+    g.raw('options-set','enableVsync','false')
+    box(g,c,(8,8,8))
+    windows=[]
+    def measure(ticks):
+        report=base.perf_session(g,ticks)
+        v=base.server_tick_cost(report)
+        c.that('性能窗口完整',not v['running'] and v['ticks']>=ticks-2 and bool(v['hooks']),report)
+        return {'raw':report,'ms':v['ms_per_tick']}
+    def view():
+        g.stand(7.5,Y,10.5)
+        g.look_at([12,Y+3,11])
+    for i in range(3):
+        view()
+        before=base.profile_start(g)
+        row={'baseline':measure(100),'empty_frames':g.bench(4)}
+        g.set(*AT,FILLER)
+        c.that('实测机器接管 8³ 工作区',FILLER+'#' in g.bc('volume'),g.bc('volume'))
+        row['idle']=measure(100)
+        row['idle_delta']=row['idle']['ms']-row['baseline']['ms']
+        select(g,1)
+        view()
+        off=g.shot(f'preview-off-{i}.png')
+        menu(g)
+        click(g,160,28)
+        base.close_menu(g)
+        view()
+        on=g.shot(f'preview-on-{i}.png')
+        def crop(path):
+            return Image.open(path).convert('RGB').crop((260,100,980,520))
+        diff=ImageChops.difference(crop(on),crop(off)).convert('L')
+        changed=sum(diff.histogram()[20:])
+        c.that('启用预览后画面出现大范围变化',number(g,'Preview')==1 and changed>5000,changed)
+        row['preview']=g.bench(5)
+        base.supply(g,AT,'minecraft:oak_planks',512)
+        # 仅预充电，放置和扣料经过正常的任务调度。
+        g.command('data merge block %d %d %d {battery:{stored:16000000000L},EnergyReceived:16000000000L}'%AT)
+        row['from']=number(g,'Placed') or 0
+        row['full']=measure(20)
+        row['to']=number(g,'Placed')
+        row['stored']=number(g,'battery.stored')
+        c.that('满速窗口一直施工且未提前完工',row['from']<row['to']<512 and number(g,'Done')==0,row)
+        row['profile']=base.profile_stop(g,f'profile-{i}.json',before)
+        hook,peak=base.slowest_hook(row['profile'])
+        c.that('回调峰值 <50 ms 且无样本丢失',peak['peak_ms']<50 and row['profile']['dropped']==0,(hook,peak))
+        windows.append(row)
+        (OUT/'perf.json').write_text(json.dumps(windows,indent=2))
+        g.say(f"窗口 {i+1} 空场 {row['baseline']['ms']} 空闲 {row['idle']['ms']} 满载 {row['full']['ms']} 帧 p95 {row['preview']['frame_p95_ms']} 峰值 {hook} {peak['peak_ms']}")
+        engine(g)
+        done(g,c)
+        c.that('性能窗口施工完成且耗完 512 块',number(g,'Placed')==512 and stock(g)==0)
+        g.set(*SIGNAL,'minecraft:air')
+        g.set(*ENGINE,'minecraft:air')
+        g.set(*AT,'minecraft:air')
+        g.command(f'fill 8 {Y} 8 15 {Y+7} 15 minecraft:air')
+    for key,vals,limit in [
+        ('空闲差值',[w['idle_delta'] for w in windows],.1),
+        ('满速总量',[w['full']['ms'] for w in windows],2),
+        ('预览 p95',[w['preview']['frame_p95_ms'] for w in windows],5)]:
+        c.that(f'{key} 中位数 ≤ {limit} ms',median(vals)<=limit,vals)
+
+
+PARTS={'probe':probe,'perf':perf,'blueprint':blueprint,'pause':pause,'persist':persist,'dimensions':dimensions,'dismantle':dismantle,'replacer':replacer,'patterns':series,'large':lambda g,c:series(g,c,True),'planner':planner}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp23')
