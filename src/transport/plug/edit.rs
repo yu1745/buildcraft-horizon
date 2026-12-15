@@ -503,6 +503,9 @@ fn use_item_on(host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> (Op
         if wrench && transport::power::wrench(host, level, click.pos, part, Some(player)) {
             return (Some(InteractionResult::Success), format!("a wrench on the power pipe at {:?}", click.pos));
         }
+        if router == transport::sim::Router::Propolis {
+            return (transport::menu::open(host, &click, level, crate::compat::screen::MENU, kind), "蜂胶管".into());
+        }
         if router == transport::sim::Router::Diamond {
             return (transport::menu::open(host, &click, level, transport::menu::DIAMOND, kind), format!("the diamond pipe's filters"));
         }
@@ -532,6 +535,7 @@ fn use_without_item(host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'
             let kind = transport::sim::material(transport::kind_of_state(&*host, state));
             let router = transport::sim::MATERIALS[kind as usize].router;
             let id = match router {
+                transport::sim::Router::Propolis => Some(crate::compat::screen::MENU),
                 transport::sim::Router::Diamond => Some(transport::menu::DIAMOND),
                 transport::sim::Router::WoodDiamond => Some(transport::menu::DIAMOND_WOOD),
                 transport::sim::Router::Emzuli => Some(transport::menu::EMZULI),

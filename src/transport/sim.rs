@@ -64,6 +64,7 @@ pub enum Router {
     Daizuli,
     /// Routes by six sets of filter slots (`PipeBehaviourDiamondItem`).
     Diamond,
+    Propolis,
     /// Wooden pipe with one filter list for what it pulls out (`PipeBehaviourWoodDiamond`).
     WoodDiamond,
     /// Wooden pipe with four coloured presets (`PipeBehaviourEmzuli`).
@@ -146,7 +147,7 @@ pub const NOT_ITEM: u8 = 7;
 /// its block entity state (a facing, a filter list, a mode) is read and written by the same code
 /// the item pipes use; its `router` only feeds the filter menus and the wrench. No item ever
 /// enters one (`connects_kinds` keeps the flows apart).
-pub const MATERIALS: [Material; 28] = [
+pub const MATERIALS: [Material; 29] = [
     Material { id: "wood_item", family: WOOD, speed: None, extracts: true, router: Router::Plain, to_inventory: true },
     Material { id: "stone_item", family: STONE, speed: Some((0.01, 0.008)), extracts: false, router: Router::Plain, to_inventory: true },
     Material { id: "cobblestone_item", family: COBBLE, speed: Some((0.01, 0.02)), extracts: false, router: Router::Plain, to_inventory: true },
@@ -177,6 +178,7 @@ pub const MATERIALS: [Material; 28] = [
     Material { id: "clay_fluid", family: OPEN, speed: None, extracts: false, router: Router::Clay, to_inventory: true },
     Material { id: "void_fluid", family: OPEN, speed: None, extracts: false, router: Router::Void, to_inventory: true },
     Material { id: "diamond_wood_fluid", family: WOOD, speed: None, extracts: true, router: Router::WoodDiamond, to_inventory: true },
+    Material { id: "forestry_propolis", family: OPEN, speed: None, extracts: false, router: Router::Propolis, to_inventory: true },
 ];
 /// The material of an item pipe kind. A fluid, power or FE pipe has no item material; its
 /// behaviour is [`behaviour`]'s, and [`flow`] keeps it out of item connections.
@@ -229,7 +231,7 @@ pub fn behaviour(kind: &str) -> u8 {
         | "diamond_item" | "diamond_fluid" | "diamond_power" | "diamond_fe"
         | "clay_item" | "clay_fluid"
         | "void_item" | "void_fluid"
-        | "lapis_item" | "daizuli_item" | "stripes_item" => OPEN,
+        | "forestry_propolis" | "lapis_item" | "daizuli_item" | "stripes_item" => OPEN,
         _ => NOT_ITEM,
     }
 }
@@ -330,6 +332,7 @@ pub struct Pipe<S> {
     pub active_ttl: [u8; 4],
     /// A field of this pipe changed outside a menu or wrench (it turned, its filter cursor
     /// advanced, a preset expired): the level writes it back to the block entity and syncs it.
+    pub rules: [u8; 6],
     pub state_dirty: bool,
 }
 
@@ -349,6 +352,7 @@ impl<S> Pipe<S> {
             slot_colours: [None; 4],
             active: 0,
             active_ttl: [0; 4],
+            rules: [0; 6],
             state_dirty: false,
         }
     }
@@ -934,6 +938,10 @@ impl<S: Stack> Net<S> {
                 } else {
                     candidates &= !dir;
                 }
+            }
+            Router::Propolis => {
+                let pipe = &self.pipes[&pos];
+                candidates = propolis::route(candidates, &pipe.rules, &pipe.filters, |filter| filter.same_item(&stack));
             }
             Router::Diamond => {
                 let filters = &self.pipes[&pos].filters;
@@ -1728,3 +1736,6 @@ mod tests {
         }
     }
 }
+
+#[path = "../compat/propolis.rs"]
+pub mod propolis;

@@ -51,7 +51,7 @@ pub static FILTERED_MENU: Filtered = Filtered;
 
 /// The pipe's state as the client last got it, and the position the menu names: the session is
 /// the pipe's id byte followed by its three coordinates.
-fn client_pipe(ui: &Ui<'_>) -> Option<(Pos, std::sync::Arc<State>)> {
+pub(crate) fn client_pipe(ui: &Ui<'_>) -> Option<(Pos, std::sync::Arc<State>)> {
     let session = ui.session();
     if session.len() < 13 {
         return None;
@@ -415,6 +415,7 @@ static ORIGINS: LazyLock<Mutex<Vec<(&'static str, [f32; 2])>>> = LazyLock::new(|
 
 fn menu_for(id: &str) -> Option<&'static dyn Menu> {
     match id {
+        crate::compat::screen::MENU => Some(&crate::compat::screen::PANEL),
         DIAMOND => Some(&DIAMOND_MENU),
         DIAMOND_WOOD => Some(&WOOD_MENU),
         EMZULI => Some(&EMZULI_MENU),
@@ -645,6 +646,7 @@ pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuP
     if state_block.block() != super::block_key() { return; }
     let kind = sim::material(super::kind_of_state(&*host, state_block));
     let wanted = match sim::MATERIALS[kind as usize].router {
+        sim::Router::Propolis => crate::compat::screen::MENU,
         sim::Router::Diamond => DIAMOND,
         sim::Router::WoodDiamond => DIAMOND_WOOD,
         sim::Router::Emzuli => EMZULI,
@@ -725,6 +727,16 @@ fn apply(host: &mut dyn ServerHost, player: u128, kind: u8, current: &mut State,
     let router = sim::MATERIALS[kind as usize].router;
     let mut changed = false;
     match router {
+        sim::Router::Propolis => {
+            if let Some(slot) = id.0.checked_sub(0x500).filter(|n| *n < 54 && *n % 9 < 6) {
+                changed = ghost_press(host, player, carried, &mut current.filters[slot as usize], click, crate::gui::ghost::Count::One);
+            } else if let Some(face) = id.0.checked_sub(0x540).filter(|n| *n < 6) {
+                let rule = &mut current.rules[face as usize];
+                let next = if click.right { 0 } else { (*rule + 1) % 4 };
+                changed = next != *rule;
+                *rule = next;
+            }
+        }
         sim::Router::Diamond => {
             if let Some(slot) = id.0.checked_sub(DIAMOND_FIRST).filter(|slot| *slot < 54) {
                 let mut filters = current.filters.clone();
@@ -815,6 +827,7 @@ fn advance_state_filter(state: &mut State) {
 /// Registers the three pipe menus: one `MenuPart` each, so a menu opened without a block finds
 /// its panel.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    r.menu_part(crate::compat::screen::MENU, ScreenPart::new(&crate::compat::screen::PANEL));
     r.menu_part(DIAMOND, ScreenPart { menu: &DIAMOND_MENU });
     r.menu_part(DIAMOND_WOOD, ScreenPart { menu: &WOOD_MENU });
     r.menu_part(EMZULI, ScreenPart { menu: &EMZULI_MENU });
