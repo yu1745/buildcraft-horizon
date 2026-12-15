@@ -55,7 +55,6 @@ class Game(wp05.Game):
             self.title()
         self.raw("open", name, seed, "creative", timeout=120)
         self.hdb.loaded(300)
-        self.command("gamerule doMobSpawning false")
         self.command("time set noon")
         self.command("weather clear")
         self.command("gamerule minecraft:advance_time false")
