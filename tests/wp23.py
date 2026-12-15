@@ -457,10 +457,15 @@ def blueprint(g,c):
         'minecraft:oak_planks' in g.bc('snapshot','block',changes[0],x,0,0) for x in range(2)),changes)
 
 
-def perf(g,c):
+def perf(g,c,diagnose=False):
     from statistics import median
     from PIL import Image,ImageChops
     g.new_world('wp23-perf')
+    g.command('gamerule minecraft:mob_drops false')
+    g.command('kill @e[type=!minecraft:player]')
+    if diagnose:
+        import wp27
+        wp27.OUT = OUT
     g.raw('options-set','maxFps','60')
     g.raw('options-set','enableVsync','false')
     box(g,c,(8,8,8))
@@ -476,12 +481,16 @@ def perf(g,c):
     for i in range(3):
         view()
         row={'baseline':measure(100)}
+        if diagnose:
+            wp27.sections(g, f'empty-{i+1}', robots=False)
         g.raw('options-set','maxFps','240')
         row['empty_frames']=g.bench(4)
         g.raw('options-set','maxFps','60')
         g.set(*AT,FILLER)
         c.that('实测机器接管 8³ 工作区',FILLER+'#' in g.bc('volume'),g.bc('volume'))
         row['idle']=measure(100)
+        if diagnose:
+            wp27.sections(g, f'idle-{i+1}', robots=False)
         row['idle_delta']=row['idle']['ms']-row['baseline']['ms']
         select(g,1)
         view()

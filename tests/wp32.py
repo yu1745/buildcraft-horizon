@@ -1146,6 +1146,12 @@ def awards(g):
     check('七项新增进度全部完成', len(results) == 7 and all(results.values()), results)
 
 
+def filler_profile(g):
+    import wp23
+    wp23.OUT = base.EVIDENCE
+    wp23.perf(g, Strict(), diagnose=True)
+
+
 def quarry_profile(g):
     import wp22
     target = E / 'quarry_profile'
@@ -1174,7 +1180,7 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'awards': awards, 'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'filler_profile': filler_profile, 'awards': awards, 'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board', 'chips') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
