@@ -57,6 +57,7 @@ fn axis_of(face: usize) -> usize {
 #[derive(Default)]
 struct Client {
     now: i64,
+    loss: bool,
     pipes: BTreeMap<Pos, Known>,
     /// The limit shift of each pipe, from its block entity update tag: the texture the limiter
     /// draws depends on it.
@@ -94,6 +95,7 @@ pub fn tick() {
 /// A message arrived: its display values and flows become the client's copy.
 pub fn received(_host: &dyn ClientHost, message: &wire::Message) {
     let mut client = lock();
+    client.loss = message.loss;
     if message.snapshot
         && let Some(first) = message.entries.first()
     {
@@ -116,6 +118,10 @@ pub fn received(_host: &dyn ClientHost, message: &wire::Message) {
 /// The block entity's `limitShift` arrived (an update tag of a power pipe).
 pub fn received_limit(pos: Pos, shift: u8) {
     lock().limits.insert(pos, shift.min(6));
+}
+
+pub fn loss_enabled() -> bool {
+    lock().loss
 }
 
 pub fn limit_of(pos: Pos) -> u8 {

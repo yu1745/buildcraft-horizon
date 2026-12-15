@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 99 |
+| 物品 | 186 | 105 |
 | 方块 | 66 | 9 |
 | 创造栏 | 6 | 3 |
-| 配方 | 325 | 67 |
+| 配方 | 325 | 103 |
 | 战利品表 | 32 | 8 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -50,7 +50,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 08 | 17/17 | — |
 | 09 | 18/18 | 1/1 |
 | 10 | 12/12 | — |
-| 11 | 18/12 | — |
+| 11 | 18/18 | — |
 | 12 | — | — |
 | 13 | — | — |
 | 14 | 1/1 | 1/1 |
@@ -244,19 +244,19 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:diamond_fluid` | 10 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_wood_fluid` | 10 | 已有（模型断链） |  |
 | `buildcrafttransport:wood_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:wood_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:wood_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:cobblestone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:cobblestone_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:cobblestone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:stone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:stone_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:stone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:quartz_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:quartz_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:quartz_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:iron_power` | 11 | 已有（模型断链） |  |
 | `buildcrafttransport:iron_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:gold_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:gold_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:gold_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:sandstone_power` | 11 | 已有（模型断链） |  |
-| `buildcrafttransport:sandstone_fe` | 11 | 无 | FE 管 |
+| `buildcrafttransport:sandstone_fe` | 11 | 已有（模型断链、无中文名） | FE 管 |
 | `buildcrafttransport:diamond_power` | 11 | 已有（模型断链） |  |
 | `buildcrafttransport:diamond_fe` | 11 | 已有（模型断链） | FE 管 |
 | `buildcrafttransport:diamond_wood_power` | 11 | 已有（模型断链） |  |
@@ -358,7 +358,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:pipes`（itemGroup.buildcraft.pipes）
 
-- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 42）（本移植的栏是 `buildcraftcore:pipes`）
+- 图标：`buildcrafttransport:diamond_item`；条目 48 个物品；现在：不一致（图标 buildcrafttransport:wood_item，条目 48）（本移植的栏是 `buildcraftcore:pipes`）
 
 - 1. `buildcrafttransport:waterproof`，2. `buildcrafttransport:structure`，3. `buildcrafttransport:wood_item`，4. `buildcrafttransport:cobblestone_item`，5. `buildcrafttransport:stone_item`，6. `buildcrafttransport:quartz_item`
 - 7. `buildcrafttransport:iron_item`，8. `buildcrafttransport:gold_item`，9. `buildcrafttransport:clay_item`，10. `buildcrafttransport:sandstone_item`，11. `buildcrafttransport:void_item`，12. `buildcrafttransport:obsidian_item`
@@ -443,41 +443,41 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:clay_item` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_item` | 09 | 已有 | — |
 | `buildcrafttransport:cobblestone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:cobblestone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 已有 | — |
-| `buildcrafttransport:cobblestone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:cobblestone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_item` | 09 | 已有 | — |
 | `buildcrafttransport:daizuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:daizuli_item` | 09 | 可导入 | — |
 | `buildcrafttransport:diamond_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:diamond_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 已有 | — |
-| `buildcrafttransport:diamond_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:diamond_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_item` | 09 | 已有 | — |
 | `buildcrafttransport:diamond_wood_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:diamond_wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 已有 | — |
-| `buildcrafttransport:diamond_wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:diamond_wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 已有 | — |
 | `buildcrafttransport:emzuli_item` | `buildcrafttransport:pipe` | `buildcrafttransport:emzuli_item` | 09 | 自定义（buildcrafttransport:pipe upgrade） | — |
 | `buildcrafttransport:emzuli_item_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:filtered_buffer` | `minecraft:crafting_shaped` | `buildcrafttransport:filtered_buffer` | 09 | 已有 | — |
 | `buildcrafttransport:gold_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:gold_item` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 已有 | — |
-| `buildcrafttransport:gold_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:gold_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_item` | 09 | 已有 | — |
 | `buildcrafttransport:iron_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:iron_item` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 已有 | — |
-| `buildcrafttransport:iron_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:iron_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_item` | 09 | 已有 | — |
 | `buildcrafttransport:lapis_item` | `buildcrafttransport:pipe` | `buildcrafttransport:lapis_item` | 09 | 可导入 | — |
 | `buildcrafttransport:obsidian_item` | `buildcrafttransport:pipe` | `buildcrafttransport:obsidian_item` | 09 | 已有 | — |
 | `buildcrafttransport:quartz_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:quartz_item` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 已有 | — |
-| `buildcrafttransport:quartz_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:quartz_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_item` | 09 | 已有 | — |
 | `buildcrafttransport:sandstone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:sandstone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 已有 | — |
-| `buildcrafttransport:sandstone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:sandstone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_item` | 09 | 已有 | — |
 | `buildcrafttransport:stone_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:stone_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 已有 | — |
-| `buildcrafttransport:stone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:stone_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_item` | 09 | 已有 | — |
 | `buildcrafttransport:stripes_item` | `buildcrafttransport:pipe` | `buildcrafttransport:stripes_item` | 09 | 已有 | — |
 | `buildcrafttransport:structure` | `minecraft:crafting_shaped` | `buildcrafttransport:structure` | 09 | 可导入 | — |
 | `buildcrafttransport:void_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:void_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:void_item` | `buildcrafttransport:pipe` | `buildcrafttransport:void_item` | 09 | 已有 | — |
 | `buildcrafttransport:wood_fluid_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
 | `buildcrafttransport:wood_item` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 已有 | — |
-| `buildcrafttransport:wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 自定义（buildcrafttransport:pipe downgrade） | — |
+| `buildcrafttransport:wood_power_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_item` | 09 | 已有 | — |
 | `buildcraftenergy:residue_to_pipe_sealant` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 等 10 | `buildcraftenergy:oil_residue/cool_bucket` |
 | `buildcrafttransport:clay_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:clay_fluid` | 10 | 已有 | — |
 | `buildcrafttransport:cobblestone_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fluid` | 10 | 已有 | — |
@@ -492,33 +492,33 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcrafttransport:void_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:void_fluid` | 10 | 已有 | — |
 | `buildcrafttransport:waterproof` | `minecraft:crafting_shapeless` | `buildcrafttransport:waterproof` | 10 | 已有 | — |
 | `buildcrafttransport:wood_fluid` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fluid` | 10 | 已有 | — |
-| `buildcrafttransport:cobblestone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:cobblestone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:cobblestone_fe` |
-| `buildcrafttransport:cobblestone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:diamond_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:diamond_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:diamond_power` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:diamond_wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:diamond_wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:diamond_wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:gold_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:gold_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:gold_fe` |
-| `buildcrafttransport:gold_power` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:iron_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:iron_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | — |
-| `buildcrafttransport:iron_power` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:quartz_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:quartz_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:quartz_fe` |
-| `buildcrafttransport:quartz_power` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:sandstone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:sandstone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:sandstone_fe` |
-| `buildcrafttransport:sandstone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:stone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:stone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:stone_fe` |
-| `buildcrafttransport:stone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fe` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
-| `buildcrafttransport:wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 自定义（buildcrafttransport:pipe downgrade） | `buildcrafttransport:wood_fe` |
-| `buildcrafttransport:wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 自定义（buildcrafttransport:pipe upgrade） | — |
+| `buildcrafttransport:cobblestone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_fe` | 11 | 已有 | — |
+| `buildcrafttransport:cobblestone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 已有 | — |
+| `buildcrafttransport:cobblestone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:cobblestone_power` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_fe` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_power` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_power` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_power` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_fe` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_power` | 11 | 已有 | — |
+| `buildcrafttransport:diamond_wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:diamond_wood_power` | 11 | 已有 | — |
+| `buildcrafttransport:gold_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_fe` | 11 | 已有 | — |
+| `buildcrafttransport:gold_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_power` | 11 | 已有 | — |
+| `buildcrafttransport:gold_power` | `buildcrafttransport:pipe` | `buildcrafttransport:gold_power` | 11 | 已有 | — |
+| `buildcrafttransport:iron_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_fe` | 11 | 已有 | — |
+| `buildcrafttransport:iron_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_power` | 11 | 已有 | — |
+| `buildcrafttransport:iron_power` | `buildcrafttransport:pipe` | `buildcrafttransport:iron_power` | 11 | 已有 | — |
+| `buildcrafttransport:quartz_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_fe` | 11 | 已有 | — |
+| `buildcrafttransport:quartz_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_power` | 11 | 已有 | — |
+| `buildcrafttransport:quartz_power` | `buildcrafttransport:pipe` | `buildcrafttransport:quartz_power` | 11 | 已有 | — |
+| `buildcrafttransport:sandstone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_fe` | 11 | 已有 | — |
+| `buildcrafttransport:sandstone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_power` | 11 | 已有 | — |
+| `buildcrafttransport:sandstone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:sandstone_power` | 11 | 已有 | — |
+| `buildcrafttransport:stone_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_fe` | 11 | 已有 | — |
+| `buildcrafttransport:stone_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_power` | 11 | 已有 | — |
+| `buildcrafttransport:stone_power` | `buildcrafttransport:pipe` | `buildcrafttransport:stone_power` | 11 | 已有 | — |
+| `buildcrafttransport:wood_fe` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_fe` | 11 | 已有 | — |
+| `buildcrafttransport:wood_fe_undo` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
+| `buildcrafttransport:wood_power` | `buildcrafttransport:pipe` | `buildcrafttransport:wood_power` | 11 | 已有 | — |
 | `buildcraftsilicon:plug_gate_create/clay_brick_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
 | `buildcraftsilicon:plug_gate_create/iron_lapis` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |
 | `buildcraftsilicon:plug_gate_create/iron_no_modifier` | `minecraft:crafting_shaped` | `buildcraftsilicon:plug/gate` | 12 | 等 12 | — |

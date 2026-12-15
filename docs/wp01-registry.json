@@ -1018,7 +1018,7 @@
    "id": "buildcrafttransport:wood_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:cobblestone_power",
@@ -1030,7 +1030,7 @@
    "id": "buildcrafttransport:cobblestone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:stone_power",
@@ -1042,7 +1042,7 @@
    "id": "buildcrafttransport:stone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:quartz_power",
@@ -1054,7 +1054,7 @@
    "id": "buildcrafttransport:quartz_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:iron_power",
@@ -1078,7 +1078,7 @@
    "id": "buildcrafttransport:gold_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:sandstone_power",
@@ -1090,7 +1090,7 @@
    "id": "buildcrafttransport:sandstone_fe",
    "owner": "11",
    "note": "FE 管",
-   "now": "无"
+   "now": "已有（模型断链、无中文名）"
   },
   {
    "id": "buildcrafttransport:diamond_power",
@@ -2435,7 +2435,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:pipes",
-   "now": "不一致（图标 buildcrafttransport:wood_item，条目 42）",
+   "now": "不一致（图标 buildcrafttransport:wood_item，条目 48）",
    "expected": [
     "buildcrafttransport:waterproof",
     "buildcrafttransport:structure",
@@ -2475,7 +2475,13 @@
     "buildcrafttransport:sandstone_power",
     "buildcrafttransport:diamond_power",
     "buildcrafttransport:diamond_wood_power",
+    "buildcrafttransport:wood_fe",
+    "buildcrafttransport:cobblestone_fe",
+    "buildcrafttransport:stone_fe",
+    "buildcrafttransport:quartz_fe",
     "buildcrafttransport:iron_fe",
+    "buildcrafttransport:gold_fe",
+    "buildcrafttransport:sandstone_fe",
     "buildcrafttransport:diamond_fe",
     "buildcrafttransport:diamond_wood_fe"
    ]
@@ -5948,7 +5954,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -5960,10 +5966,8 @@
    "ingredients": [
     "buildcrafttransport:cobblestone_fe"
    ],
-   "missing": [
-    "buildcrafttransport:cobblestone_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6034,7 +6038,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6047,7 +6051,7 @@
     "buildcrafttransport:cobblestone_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6092,7 +6096,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6105,7 +6109,7 @@
     "buildcrafttransport:diamond_fe"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6176,7 +6180,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6189,7 +6193,7 @@
     "buildcrafttransport:diamond_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6203,7 +6207,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6216,7 +6220,7 @@
     "buildcrafttransport:diamond_wood_fe"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6288,7 +6292,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6301,7 +6305,7 @@
     "buildcrafttransport:diamond_wood_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6358,7 +6362,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6370,10 +6374,8 @@
    "ingredients": [
     "buildcrafttransport:gold_fe"
    ],
-   "missing": [
-    "buildcrafttransport:gold_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6444,7 +6446,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6457,7 +6459,7 @@
     "buildcrafttransport:gold_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6471,7 +6473,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6484,7 +6486,7 @@
     "buildcrafttransport:iron_fe"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6555,7 +6557,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6568,7 +6570,7 @@
     "buildcrafttransport:iron_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6671,7 +6673,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6683,10 +6685,8 @@
    "ingredients": [
     "buildcrafttransport:quartz_fe"
    ],
-   "missing": [
-    "buildcrafttransport:quartz_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6757,7 +6757,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6770,7 +6770,7 @@
     "buildcrafttransport:quartz_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6799,7 +6799,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6811,10 +6811,8 @@
    "ingredients": [
     "buildcrafttransport:sandstone_fe"
    ],
-   "missing": [
-    "buildcrafttransport:sandstone_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6887,7 +6885,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6900,7 +6898,7 @@
     "buildcrafttransport:sandstone_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6914,7 +6912,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -6926,10 +6924,8 @@
    "ingredients": [
     "buildcrafttransport:stone_fe"
    ],
-   "missing": [
-    "buildcrafttransport:stone_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7000,7 +6996,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7013,7 +7009,7 @@
     "buildcrafttransport:stone_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7143,7 +7139,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7155,10 +7151,8 @@
    "ingredients": [
     "buildcrafttransport:wood_fe"
    ],
-   "missing": [
-    "buildcrafttransport:wood_fe"
-   ],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7229,7 +7223,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "now": "已有",
    "simple": false
   },
   {
@@ -7242,7 +7236,7 @@
     "buildcrafttransport:wood_power"
    ],
    "missing": [],
-   "now": "自定义（buildcrafttransport:pipe downgrade）",
+   "now": "已有",
    "simple": false
   }
  ],
@@ -7749,6 +7743,7 @@
    "buildcraftlib:statement_demo",
    "buildcrafttransport:clay_fluid",
    "buildcrafttransport:clay_item",
+   "buildcrafttransport:cobblestone_fe",
    "buildcrafttransport:cobblestone_fluid",
    "buildcrafttransport:cobblestone_item",
    "buildcrafttransport:cobblestone_power",
@@ -7763,6 +7758,7 @@
    "buildcrafttransport:diamond_wood_power",
    "buildcrafttransport:emzuli_item",
    "buildcrafttransport:filtered_buffer",
+   "buildcrafttransport:gold_fe",
    "buildcrafttransport:gold_fluid",
    "buildcrafttransport:gold_item",
    "buildcrafttransport:gold_power",
@@ -7773,12 +7769,15 @@
    "buildcrafttransport:lapis_item",
    "buildcrafttransport:obsidian_item",
    "buildcrafttransport:plug_blocker",
+   "buildcrafttransport:quartz_fe",
    "buildcrafttransport:quartz_fluid",
    "buildcrafttransport:quartz_item",
    "buildcrafttransport:quartz_power",
+   "buildcrafttransport:sandstone_fe",
    "buildcrafttransport:sandstone_fluid",
    "buildcrafttransport:sandstone_item",
    "buildcrafttransport:sandstone_power",
+   "buildcrafttransport:stone_fe",
    "buildcrafttransport:stone_fluid",
    "buildcrafttransport:stone_item",
    "buildcrafttransport:stone_power",
@@ -7803,6 +7802,7 @@
    "buildcrafttransport:wire/red",
    "buildcrafttransport:wire/white",
    "buildcrafttransport:wire/yellow",
+   "buildcrafttransport:wood_fe",
    "buildcrafttransport:wood_fluid",
    "buildcrafttransport:wood_item",
    "buildcrafttransport:wood_power"
@@ -7923,7 +7923,13 @@
      "buildcrafttransport:lapis_item",
      "buildcrafttransport:daizuli_item",
      "buildcrafttransport:filtered_buffer",
-     "buildcrafttransport:waterproof"
+     "buildcrafttransport:waterproof",
+     "buildcrafttransport:wood_fe",
+     "buildcrafttransport:stone_fe",
+     "buildcrafttransport:cobblestone_fe",
+     "buildcrafttransport:quartz_fe",
+     "buildcrafttransport:gold_fe",
+     "buildcrafttransport:sandstone_fe"
     ]
    },
    "buildcrafttransport:plugs": {
@@ -7991,6 +7997,42 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftfactory:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",

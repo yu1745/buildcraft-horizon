@@ -1315,6 +1315,11 @@ impl ItemPart for PipeItem {
     fn tooltip(&self, _: &dyn ClientHost, event: &mut TooltipEvent<'_>) {
         let Some(kind) = kind_of(event.stack.item()) else { return };
         if let Some(params) = power::params_named(kind) {
+            let tip = power::canonical_tip(kind);
+            event.lines.push((
+                Text::translate(tip, vec![]),
+                u32::MAX,
+            ));
             let key = match params.medium {
                 power::sim::Medium::Mj => "buildcraft.mj.flow.short",
                 power::sim::Medium::Fe => "buildcraft.fe.flow.short",
@@ -1327,7 +1332,7 @@ impl ItemPart for PipeItem {
                 Text::translate(key, vec![Text::literal(amount)]),
                 u32::MAX,
             ));
-            if power::loss_enabled()
+            if power::client::loss_enabled()
                 && let Some(loss) = power::loss_text(kind)
             {
                 event.lines.push((

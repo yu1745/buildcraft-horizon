@@ -743,6 +743,56 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             Some("stats") => Ok(transport::fluid::stats()),
             Some(other) => Err(format!("unknown fpipe command {other}")),
         },
+        "ppipe" => match event.command.literals.get(2).map(String::as_str) {
+            None => block_pos(argument("pos")).and_then(|pos| {
+                let name = host.dimension();
+                transport::power::probe(&name, pos).ok_or_else(|| "no power pipe there".to_owned())
+            }),
+            Some("seed") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let amount = i64::from(integer(argument("amount"))?.max(0));
+                let level = level(host)?;
+                transport::power::seed(host, level, pos, side, amount).map(|took| format!("seeded {took} at {}", util::SIDES[side as usize]))
+            })(),
+            Some("abort") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let side = side(word(argument("side"))?)?;
+                let amount = i64::from(integer(argument("amount"))?.max(0));
+                let level = level(host)?;
+                transport::power::abort_insert(host, level, pos, side, amount)
+                    .map(|(before, after, got)| format!("abort before={before} after={after} inserted={got}"))
+            })(),
+            Some("shift") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let shift = u8::try_from(integer(argument("shift"))?.clamp(0, 6)).unwrap_or(0);
+                let level = level(host)?;
+                transport::power::force_shift(host, level, pos, shift).map(|()| format!("shift {shift}"))
+            })(),
+            Some("loss") => (|| -> Answer {
+                let on = matches!(word(argument("on"))?, "1" | "on" | "true");
+                let level = level(host)?;
+                transport::power::set_loss(host, on);
+                let _ = level;
+                Ok(format!("loss {}", if on { "on" } else { "off" }))
+            })(),
+            Some("save") => (|| -> Answer {
+                let on = matches!(word(argument("on"))?, "1" | "on" | "true");
+                transport::power::SAVE_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
+                Ok(format!("save {}", if on { "on" } else { "off" }))
+            })(),
+            Some("client") => block_pos(argument("pos")).map(|pos| {
+                transport::power::client::offsets_of(pos).map_or_else(
+                    || "client unknown".to_owned(),
+                    |(display, offsets, centre)| format!("client display={display:?} offsets={offsets:?} centre={centre:?} loss={}", transport::power::client::loss_enabled()),
+                )
+            }),
+            Some("quads") => block_pos(argument("pos")).map(|pos| {
+                transport::power::render::cached_quads(pos).map_or_else(|| "quads unknown".to_owned(), |count| format!("quads {count}"))
+            }),
+            Some("stats") => Ok(transport::power::stats()),
+            Some(other) => Err(format!("unknown ppipe command {other}")),
+        },
         "trace" => Ok(format!("{}{}", transport::trace().join(" | "), transport::plug::drop_trace())),
         "engine" => (|| {
             let name = event.command.dimension.id(&*host).ok_or("no level")?;
@@ -981,6 +1031,15 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc fpipe client <pos:block_pos>",
         "bc fpipe quads <pos:block_pos>",
         "bc fpipe stats",
+        "bc ppipe <pos:block_pos>",
+        "bc ppipe seed <pos:block_pos> <side:word> <amount:integer>",
+        "bc ppipe abort <pos:block_pos> <side:word> <amount:integer>",
+        "bc ppipe shift <pos:block_pos> <shift:integer>",
+        "bc ppipe loss <on:word>",
+        "bc ppipe save <on:word>",
+        "bc ppipe client <pos:block_pos>",
+        "bc ppipe quads <pos:block_pos>",
+        "bc ppipe stats",
         "bc trace",
         "bc engine <pos:block_pos>",
         "bc engine_tank <pos:block_pos> <index:integer> <fluid:word> <amount:integer>",

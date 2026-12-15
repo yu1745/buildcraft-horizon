@@ -37,14 +37,17 @@ impl Entry {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
     pub snapshot: bool,
+    /// `pipes.energyLossEnabled`: the client's tooltip shows the loss line only while this is on.
+    pub loss: bool,
     pub entries: Vec<Entry>,
     pub bytes: Vec<u8>,
 }
 
 impl Message {
-    pub fn pack(snapshot: bool, entries: &[Entry]) -> Vec<Message> {
-        let mut bytes = Vec::with_capacity(5 + entries.len() * 49);
+    pub fn pack(snapshot: bool, loss: bool, entries: &[Entry]) -> Vec<Message> {
+        let mut bytes = Vec::with_capacity(6 + entries.len() * 49);
         bytes.push(u8::from(snapshot));
+        bytes.push(u8::from(loss));
         bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
         for entry in entries {
             for value in entry.pos {
@@ -58,11 +61,11 @@ impl Message {
                 bytes.push(value as u8);
             }
         }
-        vec![Message { snapshot, entries: entries.to_vec(), bytes }]
+        vec![Message { snapshot, loss, entries: entries.to_vec(), bytes }]
     }
 
     pub fn of(snapshot: bool, bytes: Vec<u8>) -> Self {
-        Self { snapshot, entries: Vec::new(), bytes }
+        Self { snapshot, loss: bytes.get(1) == Some(&1), entries: Vec::new(), bytes }
     }
 }
 
@@ -87,11 +90,11 @@ impl PayloadCodec for Message {
 impl Message {
     fn decode_entries(&mut self) -> Result<(), PayloadDecodeError> {
         let bytes = &self.bytes;
-        if bytes.len() < 5 {
+        if bytes.len() < 6 {
             return Err(PayloadDecodeError::UnexpectedEnd);
         }
-        let count = u32::from_le_bytes(bytes[1..5].try_into().expect("four bytes")) as usize;
-        let mut at = 5usize;
+        let count = u32::from_le_bytes(bytes[2..6].try_into().expect("four bytes")) as usize;
+        let mut at = 6usize;
         let mut entries = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
             if at + 13 + 24 + 6 > bytes.len() {

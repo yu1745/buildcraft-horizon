@@ -226,6 +226,7 @@ static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::def
 static NEWS: OnceLock<ToClient<wire::Message>> = OnceLock::new();
 /// A diagnostic switch: `bc ppipe save 0` stops attachment writes.
 pub static SAVE_ENABLED: AtomicBool = AtomicBool::new(true);
+static LAST_LOSS_SENT: AtomicBool = AtomicBool::new(false);
 
 impl Server {
     fn level(&mut self, name: &str) -> &mut Level {
@@ -835,6 +836,18 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         }
     }
     let _ = spill;
+    let loss = LOSS_ENABLED.load(Ordering::Relaxed);
+    if LAST_LOSS_SENT.swap(loss, Ordering::Relaxed) != loss && entries.is_empty() {
+        // Tell the clients the setting changed: an empty (non-snapshot) message carries the flag.
+        let messages = wire::Message::pack(false, loss, &[]);
+        if let Some(token) = NEWS.get() {
+            for player in level.online_players(host).unwrap_or_default() {
+                for message in &messages {
+                    let _ = token.send(host, player, message);
+                }
+            }
+        }
+    }
     if !entries.is_empty() {
         send(host, level, &entries, false);
     }
@@ -1027,7 +1040,7 @@ fn at_of(pos: Pos, face: usize) -> Pos {
 
 fn send(host: &mut dyn ServerHost, level: LevelRef, entries: &[wire::Entry], snapshot: bool) {
     let Some(token) = NEWS.get() else { return };
-    let messages = wire::Message::pack(snapshot, entries);
+    let messages = wire::Message::pack(snapshot, LOSS_ENABLED.load(Ordering::Relaxed), entries);
     let bytes: usize = messages.iter().map(|message| message.bytes.len()).sum();
     let players = level.online_players(host).unwrap_or_default();
     for message in &messages {
@@ -1057,7 +1070,7 @@ pub fn chunk_sent(host: &mut dyn ServerHost, level: LevelRef, name: &str, chunk:
         return;
     }
     let Some(token) = NEWS.get() else { return };
-    for message in wire::Message::pack(true, &entries) {
+    for message in wire::Message::pack(true, LOSS_ENABLED.load(Ordering::Relaxed), &entries) {
         let _ = token.send(host, player, &message);
     }
 }
@@ -1281,6 +1294,23 @@ pub fn set_loss(host: &mut dyn ServerHost, enabled: bool) {
         table.save_dirty = true;
     }
     let _ = host;
+}
+
+/// `PipeTooltipKeys.canonical`: kinds that share another kind's description line.
+pub fn canonical_tip(kind: &str) -> String {
+    let canonical = match kind {
+        "clay_item" => "clay_fluid",
+        "diamond_wood_fluid" | "wood_fluid" => "wood_item",
+        "quartz_fe" | "stone_fe" => "cobblestone_fe",
+        "quartz_fluid" | "stone_fluid" => "cobblestone_fluid",
+        "quartz_item" | "stone_item" => "cobblestone_item",
+        "quartz_power" | "stone_power" => "cobblestone_power",
+        "sandstone_fe" | "sandstone_fluid" | "sandstone_power" => "sandstone_item",
+        "wood_fe" => "diamond_wood_fe",
+        "wood_power" => "diamond_wood_power",
+        other => other,
+    };
+    format!("tip.pipe.buildcrafttransport.{canonical}")
 }
 
 /// The loss in parts per ten thousand, for the tooltip (`20000 ppm -> "2"`).
