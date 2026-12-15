@@ -8,7 +8,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use mod_api::*;
 
@@ -38,7 +38,7 @@ static ROBOTS: LazyLock<Mutex<BTreeMap<u32, LiveRobot>>> = LazyLock::new(|| Mute
 static TOUCHED: LazyLock<Mutex<BTreeSet<u32>>> = LazyLock::new(|| Mutex::new(BTreeSet::new()));
 /// Every dimension's live station book. The attachment is written on every change, so this cache
 /// is only a decode shortcut; it is dropped when the level unloads or the server stops.
-static BOOKS: LazyLock<Mutex<BTreeMap<String, StationBook>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static BOOKS: LazyLock<Mutex<BTreeMap<String, Arc<StationBook>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 /// Source entities BCCE's `hurt` refuses: enemies (`instanceof Enemy`) and falling blocks, by
 /// dimension and entity id, learned at `entity_join_level` (the damage hook has no entity lookup).
 static HOSTILE: LazyLock<Mutex<BTreeMap<(String, u32), Hostile>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
@@ -78,6 +78,8 @@ pub struct FluidStack {
 
 #[derive(Clone, Debug)]
 pub struct RobotState {
+    pub job: super::ai::Job,
+    pub charger: Option<StationKey>,
     pub robot_id: i64,
     pub board_id: String,
     pub battery: Battery,
@@ -104,6 +106,8 @@ pub struct RobotState {
 impl Default for RobotState {
     fn default() -> Self {
         Self {
+            job: Default::default(),
+            charger: None,
             robot_id: NULL_ROBOT_ID,
             board_id: String::new(),
             battery: Battery::default(),
@@ -248,6 +252,12 @@ fn decode_item(host: &dyn Host, data: &Compound) -> Option<ItemStack> {
 
 fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
     let mut root = Compound::new();
+    if let Some(pos) = state.job.work {
+        root.insert("bcWork".into(), Tag::IntArray(pos.to_vec()));
+        root.insert("bcProgress".into(), Tag::Int(i32::from(state.job.progress)));
+    }
+    if state.job.returning { root.insert("bcReturn".into(), Tag::Byte(1)); }
+    if let Some(area) = state.job.area { root.insert("bcArea".into(), Tag::IntArray(area.concat())); }
     root.insert("boardId".into(), Tag::String(board_by_id(&state.board_id).id.into()));
     root.insert("robotId".into(), Tag::Long(state.robot_id));
     let mut battery = Compound::new();
@@ -290,6 +300,9 @@ fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
     if let Some(key) = state.last_main_station {
         root.insert("lastMainStation".into(), Tag::Compound(write_station(key)));
     }
+    if let Some(key) = state.charger {
+        root.insert("bcCharger".into(), Tag::Compound(write_station(key)));
+    }
     if let Some(key) = state.current_station {
         root.insert("currentStation".into(), Tag::Compound(write_station(key)));
     }
@@ -321,6 +334,14 @@ fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
 
 fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     let mut state = RobotState::default();
+    if let Some(Tag::IntArray(p)) = data.get(&"bcWork".into()) {
+        state.job.work = p.as_slice().try_into().ok();
+        state.job.progress = int(data,"bcProgress").clamp(0,65535) as u16;
+    }
+    state.job.returning = byte(data,"bcReturn",0) != 0;
+    if let Some(Tag::IntArray(p)) = data.get(&"bcArea".into()) && p.len()==6 && (0..3).all(|i|p[i]<=p[i+3]) {
+        state.job.area = Some([[p[0],p[1],p[2]],[p[3],p[4],p[5]]]);
+    }
     state.board_id = text(data, "boardId").unwrap_or_default();
     state.robot_id = match data.get(&"robotId".into()) {
         Some(_) => long(data, "robotId"),
@@ -366,6 +387,9 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     }
     if let Some(Tag::Compound(station)) = data.get(&"lastMainStation".into()) {
         state.last_main_station = read_station(station);
+    }
+    if let Some(Tag::Compound(station)) = data.get(&"bcCharger".into()) {
+        state.charger = read_station(station);
     }
     if let Some(Tag::Compound(station)) = data.get(&"currentStation".into()) {
         state.current_station = read_station(station);
@@ -422,6 +446,24 @@ pub static STATE: AttachmentType<Compound> = AttachmentType {
     sync: false,
 };
 
+// 航行中电量独立存入同一实体的事务附件。主附件的 battery 不再重复存 stored。
+// 原存档、物品和 BCCE NBT 仍使用完整 battery。航点变化或到达时写完整状态。
+static FLIGHT_ENERGY: AttachmentType<i64> = AttachmentType {
+    namespace: MOD,
+    name: "flight_energy",
+    default: || 0,
+    codec: Some(AttachmentCodec {
+        encode: |value| {
+            let mut data = Compound::new();
+            data.insert("stored".into(), Tag::Long(*value));
+            Ok(data)
+        },
+        decode: |data| Ok(long(data, "stored")),
+    }),
+    copy_on_death: false,
+    sync: false,
+};
+
 pub static VIEW: AttachmentType<Vec<u8>> = AttachmentType {
     namespace: MOD,
     name: VIEW_NAME,
@@ -467,30 +509,31 @@ pub static BOOK: AttachmentType<Vec<u8>> = AttachmentType {
 // The per-dimension registry book
 // ---------------------------------------------------------------------------------------
 
-fn cached_book(dimension: &str) -> Option<StationBook> {
+fn cached_book(dimension: &str) -> Option<Arc<StationBook>> {
     BOOKS.lock().ok().and_then(|books| books.get(dimension).cloned())
 }
 
-fn put_book_cache(dimension: &str, book: StationBook) {
+fn put_book_cache(dimension: &str, book: Arc<StationBook>) {
     if let Ok(mut books) = BOOKS.lock() {
         books.insert(dimension.to_owned(), book);
     }
 }
 
 /// Reads the level's book into the cache if it is not loaded yet.
-fn load_book_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+fn load_book_in(host: &mut dyn ServerHost, dimension: &str) -> Arc<StationBook> {
     if let Some(book) = cached_book(dimension) {
         return book;
     }
     let bytes = BOOK.get_existing(host.attachments(), Holder::Level).ok().flatten().unwrap_or_default();
-    let book = StationBook::decode(&bytes).unwrap_or_default();
+    let book = Arc::new(StationBook::decode(&bytes).unwrap_or_default());
     put_book_cache(dimension, book.clone());
     book
 }
 
-fn store_book_in(host: &mut dyn ServerHost, dimension: &str, book: &StationBook) {
-    put_book_cache(dimension, book.clone());
-    let _ = BOOK.set(host.attachments(), Holder::Level, book.encode());
+fn store_book_in(host: &mut dyn ServerHost, dimension: &str, book: StationBook) {
+    let bytes = book.encode();
+    put_book_cache(dimension, Arc::new(book));
+    let _ = BOOK.set(host.attachments(), Holder::Level, bytes);
 }
 
 pub fn with_book_in<R>(
@@ -499,10 +542,15 @@ pub fn with_book_in<R>(
     edit: impl FnOnce(&mut StationBook) -> R,
 ) -> R {
     let before = load_book_in(host, dimension);
-    let mut book = before.clone();
+    let mut book = (*before).clone();
     let answer = edit(&mut book);
-    if book != before {
-        store_book_in(host, dimension, &book);
+    if book != *before {
+        for (&key, station) in &book.stations {
+            if before.station_state(key) != station.state(true) {
+                super::station::refresh(dimension, key.pos);
+            }
+        }
+        store_book_in(host, dimension, book);
     }
     answer
 }
@@ -512,21 +560,26 @@ pub fn with_book<R>(host: &mut dyn ServerHost, edit: impl FnOnce(&mut StationBoo
     with_book_in(host, &dimension, edit)
 }
 
-pub fn book_snapshot_in(host: &mut dyn ServerHost, dimension: &str) -> StationBook {
+pub fn book_snapshot_in(host: &mut dyn ServerHost, dimension: &str) -> Arc<StationBook> {
     load_book_in(host, dimension)
 }
 
-pub fn book_snapshot(host: &mut dyn ServerHost) -> StationBook {
+pub fn book_snapshot(host: &mut dyn ServerHost) -> Arc<StationBook> {
     let dimension = host.dimension().to_owned();
     load_book_in(host, &dimension)
 }
 
 pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {
     let before = load_book_in(host, dimension);
-    let mut book = before.clone();
+    let mut book = (*before).clone();
     book.init_restored_deadlines(now.saturating_add(RESTORED_LEASE_GRACE_TICKS));
-    if book != before {
-        store_book_in(host, dimension, &book);
+    if book != *before {
+        for (&key, station) in &book.stations {
+            if before.station_state(key) != station.state(true) {
+                super::station::refresh(dimension, key.pos);
+            }
+        }
+        store_book_in(host, dimension, book);
     }
 }
 
@@ -546,11 +599,7 @@ pub fn forget_book(dimension: &str) {
 /// level (rotating through the loaded robots). `/data merge entity` writes into entity NBT while
 /// the attachment stays the truth; any change made there is folded into the state, rebroadcast in
 /// the view and saved to the attachment, so the three layers stay consistent.
-pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
-    let tick = host
-        .level(dimension)
-        .and_then(|level| level.game_time(&*host))
-        .unwrap_or(0);
+pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str, tick:i64) {
     if tick < 0 || tick % 20 != 0 {
         return;
     }
@@ -582,6 +631,7 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
             apply_nbt_diff(&mut base, &seen, &now);
             let state = decode_state(&*host, &base);
             if encode_state(&*host, &state) != encode_state(&*host, &hot.state) {
+                hot.parked = 0;
                 hot.state = state;
                 hot.wearables = wearables_meta(&*host, &hot.state);
                 sync_view(host, &mut hot);
@@ -594,6 +644,10 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn mark_touched(entity: EntityRef) {
+    PARKED_CACHE.set(None);
+    if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
+        hot.parked = 0;
+    }
     if let Ok(mut touched) = TOUCHED.lock() {
         touched.insert(entity.id());
     }
@@ -624,6 +678,10 @@ struct LiveRobot {
     /// The BCCE keys last seen in the entity's own NBT (`/data merge` writes there).
     nbt_seen: Option<Compound>,
     dirty: bool,
+    // 变更通知提前唤醒，静默写槽按原取工具的时点复查。
+    parked: u8,
+    // 停靠后尚未经过原生生物更新、已进入整组休眠、已复核共享隐身位。
+    visibility: ParkedVisibility,
 }
 
 /// The BCCE robot keys in an entity's save NBT. `/data merge entity` changes these; `/data get`
@@ -645,6 +703,7 @@ const NBT_KEYS: &[&str] = &[
     "linkedStation",
     "lastMainStation",
     "currentStation",
+    "bcCharger",
     "wearables",
     "tank",
     "bcTarget",
@@ -767,12 +826,31 @@ fn view_of(state: &RobotState) -> RobotView {
 }
 
 fn save_state(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
-    let data = encode_state(&*host, state);
-    let _ = STATE.set(host.attachments(), Holder::Entity(entity.id()), data);
+    let mut data = encode_state(&*host, state);
+    let holder = Holder::Entity(entity.id());
+    if in_flight(state) {
+        if let Some(Tag::Compound(battery)) = data.get_mut(&"battery".into()) {
+            battery.remove(&"stored".into());
+        }
+        let _ = FLIGHT_ENERGY.set(host.attachments(), holder, state.battery.stored);
+    } else {
+        let _ = FLIGHT_ENERGY.remove(host.attachments(), holder);
+    }
+    let _ = STATE.set(host.attachments(), holder, data);
+}
+
+fn in_flight(state: &RobotState) -> bool {
+    state.target.is_some() && (state.job.returning || state.job.work.is_some())
 }
 
 fn load_saved(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
-    if let Some(data) = STATE.get_existing(host.attachments(), Holder::Entity(entity.id())).ok().flatten() {
+    if let Some(mut data) = STATE.get_existing(host.attachments(), Holder::Entity(entity.id())).ok().flatten() {
+        if let Some(Tag::Compound(battery)) = data.get_mut(&"battery".into())
+            && battery.get(&"stored".into()).is_none()
+            && let Ok(Some(value)) = FLIGHT_ENERGY.get_existing(host.attachments(), Holder::Entity(entity.id()))
+        {
+            battery.insert("stored".into(), Tag::Long(value));
+        }
         return decode_state(&*host, &data);
     }
     // A `/summon` may carry BCCE's saved keys directly in the entity's NBT.
@@ -785,28 +863,55 @@ fn load_saved(host: &mut dyn ServerHost, entity: EntityRef) -> RobotState {
 }
 
 fn sync_view(host: &mut dyn ServerHost, hot: &mut LiveRobot) -> bool {
-    let view = view_of(&hot.state);
+    let mut view = view_of(&hot.state);
+    // 跨维度传送时保留站键，但不得在新维度相同坐标上绘制旧主站的机器人。
+    if let Some(key) = hot.state.current_station {
+        view.docked = station_is_bound(host, &hot.dimension, key, hot.state.robot_id);
+    }
     if hot.view == Some(view) {
         return false;
     }
+    // 站点模型依赖同步的插件外观，旧站和新站都要重新核对。
+    if let Some(old) = hot.view.filter(|old| old.docked) {
+        super::station::refresh(&hot.dimension, old.dock_pos);
+    }
+    if view.docked {
+        super::station::refresh(&hot.dimension, view.dock_pos);
+    }
+    // 停靠时模型由站点绘制。关闭原生实体的重复提交，
+    // 离站时恢复实体插值渲染。这里只在停靠状态切换或加入世界时同步。
+    if hot.view.is_none_or(|old| old.docked != view.docked) {
+        hot.visibility = ParkedVisibility::Pending;
+        let _ = hot.entity.set_invisible(host, view.docked);
+    }
     hot.view = Some(view);
-    let _ = VIEW.set(host.attachments(), Holder::Entity(hot.entity.id()), view.encode());
+    // 停站外观只由管道同步。移除实体绘制附件，客户端无需逐刻跨 WASM
+    // 边界枚举和解码整批静止机器人。首次加载也清理旧存档的显示附件。
+    if view.docked {
+        let _ = VIEW.remove(host.attachments(), Holder::Entity(hot.entity.id()));
+    } else {
+        let _ = VIEW.set(host.attachments(), Holder::Entity(hot.entity.id()), view.encode());
+    }
     true
 }
 
 /// Writes the synced view straight from an attachment-level state change (a capability handler
 /// inside a transaction). The hot table is reloaded from the attachment on the next tick.
 fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState) {
-    let _ = VIEW.set(host.attachments(), Holder::Entity(entity.id()), view_of(state).encode());
+    if state.current_station.is_none() {
+        let _ = VIEW.set(host.attachments(), Holder::Entity(entity.id()), view_of(state).encode());
+    }
 }
 
 fn put_hot(hot: LiveRobot) {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.insert(hot.entity.id(), hot);
     }
 }
 
 fn take_hot(entity: u32) -> Option<LiveRobot> {
+    PARKED_CACHE.set(None);
     robots().lock().ok().and_then(|mut table| table.remove(&entity))
 }
 
@@ -820,6 +925,8 @@ fn load_live(host: &mut dyn ServerHost, entity: EntityRef, dimension: &str) -> L
         view: None,
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
+        parked: 0,
+        visibility: ParkedVisibility::Pending,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -984,14 +1091,7 @@ pub fn docked_robot(
     key: StationKey,
 ) -> Option<(EntityRef, RobotState)> {
     let robot_id = station_holder(host, dimension, key)?;
-    let entity = entity_by_robot_id(host, robot_id)?;
-    let in_dimension = robots()
-        .lock()
-        .ok()
-        .is_some_and(|table| table.get(&entity.id()).is_some_and(|hot| hot.dimension == dimension));
-    if !in_dimension {
-        return None;
-    }
+    let entity = loaded_in(dimension, robot_id)?;
     let state = state_of_in(host, dimension, entity)?;
     (state.current_station == Some(key)).then_some((entity, state))
 }
@@ -1001,11 +1101,16 @@ pub fn station_state_in(
     dimension: &str,
     key: StationKey,
 ) -> StationState {
-    let book = book_snapshot_in(host, dimension);
-    book.stations.get(&key).map_or(StationState::None, |station| station.state(true))
+    if let Ok(books) = BOOKS.lock() && let Some(book) = books.get(dimension) {
+        return book.station_state(key);
+    }
+    load_book_in(host, dimension).station_state(key)
 }
 
 pub fn ensure_station_in(host: &mut dyn ServerHost, dimension: &str, key: StationKey) {
+    if BOOKS.lock().ok().is_some_and(|books| books.get(dimension).is_some_and(|book| book.stations.contains_key(&key))) {
+        return;
+    }
     with_book_in(host, dimension, |book| book.register_station(key));
 }
 
@@ -1061,8 +1166,24 @@ pub fn with_state_in<R>(
         hot.wearables = wearables_meta(&*host, &hot.state);
         hot.dirty = false;
     }
+    hot.parked = 0;
     let before_view = view_of(&hot.state);
+    let prior_home = hot.state.linked_station;
     let answer = edit(&mut hot.state);
+    if prior_home.is_some() && (prior_home != hot.state.linked_station
+        || before_view.board_index != view_of(&hot.state).board_index)
+    {
+        super::driver::forget(host, dimension, entity.id());
+        if let Some(key)=hot.state.charger.take() {
+            with_book_in(host,dimension,|b|b.release_dock(key,hot.state.robot_id));
+            if hot.state.current_station==Some(key) { hot.state.current_station=None; }
+        }
+        if hot.state.job.work.is_some() || hot.state.job.returning {
+            hot.state.target = None;
+            hot.state.item_active = false;
+        }
+        hot.state.job = super::ai::Job { area: hot.state.job.area, ..Default::default() };
+    }
     hot.wearables = wearables_meta(&*host, &hot.state);
     if view_of(&hot.state) != before_view {
         sync_view(host, &mut hot);
@@ -1363,6 +1484,7 @@ pub fn summon_centered(
 }
 
 pub fn clear_all(host: &mut dyn ServerHost) {
+    PARKED_CACHE.set(None);
     let ids: Vec<u32> = robots()
         .lock()
         .map(|table| table.keys().copied().collect())
@@ -1425,6 +1547,8 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) {
         view: None,
         wearables: Vec::new(),
         nbt_seen: Some(bbce_nbt(host, entity)),
+        parked: 0,
+        visibility: ParkedVisibility::Pending,
         dirty: false,
     };
     hot.wearables = wearables_meta(&*host, &hot.state);
@@ -1443,6 +1567,7 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
     if let Some(mut hot) = take_hot(event.entity) {
         let robot_id = hot.state.robot_id;
         let docked = hot.state.current_station;
+        if let Some(key) = docked { super::station::refresh(&dimension, key.pos); }
         let was_loaded = robot_id > 0
             && robot_id != NULL_ROBOT_ID
             && book_snapshot_in(host, &dimension).loaded.contains(&robot_id);
@@ -1457,6 +1582,7 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
 }
 
 pub fn level_unloaded(dimension: &str) {
+    PARKED_CACHE.set(None);
     let mut gone = Vec::new();
     if let Ok(mut table) = robots().lock() {
         gone.extend(table.values().filter(|hot| hot.dimension == dimension).map(|hot| hot.entity.id()));
@@ -1473,16 +1599,121 @@ pub fn level_unloaded(dimension: &str) {
     forget_book(dimension);
 }
 
+/// 只有已知的整组都进入停靠休眠时，才让宿主跳过整批 Pre。
+/// 表为空仍走原来的实体发现路径（tick_pre 可以补入尚无热状态的实体）。
+pub fn all_parked() -> bool {
+    if let Some(answer)=PARKED_CACHE.get() {return answer}
+    let table = robots().lock().unwrap();
+    let answer=!table.is_empty() && table.values().all(|hot| hot.parked > 0);
+    PARKED_CACHE.set(Some(answer));
+    answer
+}
+
+thread_local! {
+    static PARKED_CACHE: Cell<Option<bool>> = const {Cell::new(None)};
+}
+
+/// 原版容器的正常事务提交只登记唤醒，不在通知里递归抽取。兼顾双箱远半边。
+pub struct ToolSupply;
+#[mod_api::horizon_part]
+impl BlockPart for ToolSupply {
+    fn contents_changed(&self, host: &mut dyn ServerHost, event: &mut ContentsChangedEvent) {
+        let p = [event.pos.x,event.pos.y,event.pos.z];
+        let dim = host.dimension();
+        for r in robots().lock().unwrap().values_mut() {
+            if r.parked > 0 && r.dimension == dim
+                && r.state.current_station.is_some_and(|k| super::ai::distance(k.pos,p)<=2)
+            {
+                r.parked=1;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ParkedVisibility {
+    Pending,
+    Sleeping(i32),
+    Checked,
+}
+
+/// 静默写槽不触发 contents_changed。保持 40 刻的兜底复查，空库存不进 tick_robot。
+pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, now:i64) {
+    let sleeping = all_parked();
+    let mut verify = Vec::new();
+    let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
+        if hot.parked == 0 || hot.dimension != dimension { return None; }
+        // 整组休眠期间，首次原生更新会消费 effects_dirty。以实体年龄的
+        // 实际变化为准，区块暂停、其它实体唤醒时不推断它已经 tick。
+        if sleeping && hot.view.is_some_and(|view| view.docked) {
+            match hot.visibility {
+                ParkedVisibility::Pending => {
+                    if let Some(age) = hot.entity.tick_count(&*host) {
+                        hot.visibility = ParkedVisibility::Sleeping(age);
+                    }
+                }
+                ParkedVisibility::Sleeping(age) => {
+                    if hot.entity.tick_count(&*host).is_some_and(|now| now != age) {
+                        verify.push(hot.entity);
+                        hot.visibility = ParkedVisibility::Checked;
+                    }
+                }
+                ParkedVisibility::Checked => {}
+            }
+        }
+        hot.parked -= 1;
+        if hot.parked != 0 {return None}
+        Some((hot.entity, hot.state.current_station?, board_by_id(&hot.state.board_id).key))
+    }).collect();
+    for entity in verify {
+        if entity.is_invisible(&*host) == Some(false) {
+            let _ = entity.set_invisible(host, true);
+        }
+    }
+    if due.is_empty() {return}
+    PARKED_CACHE.set(None);
+    for (entity, key, board) in due {
+        let Some(center) = station_center(key) else { continue };
+        if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) != Some(true) {
+            continue;
+        }
+        if super::logistics::signal(dimension,now,key.pos,super::logistics::GOTO).is_some() {
+            let _ = tick_robot(host,dimension,entity.id());
+            continue;
+        }
+        if !super::processor::permitted(dimension,entity.id(),now) { continue }
+        // 提取会触发库存通知，调用期间不持有热表锁。
+        let item = super::driver::equip(dimension,now,host,level,key.pos,board,None);
+        let mut table=robots().lock().unwrap();
+        let Some(hot)=table.get_mut(&entity.id()) else {continue};
+        if let Some(item)=item {
+            hot.state.item_in_use=Some(item);
+            hot.dirty=true;
+            drop(table);
+            let _ = tick_robot(host,dimension,entity.id());
+        } else {
+            hot.parked=40;
+        }
+    }
+}
+
 pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
     if event.kind != KIND {
         return Flow::Continue;
     }
     event.cancelled = true;
-    let id = event.entity;
+    if robots().lock().unwrap().get(&event.entity).is_some_and(|hot| hot.parked > 0 && hot.dimension == event.dimension) {
+        return Flow::Cancel;
+    }
+    tick_robot(host, event.dimension, event.entity)
+}
+
+fn tick_robot(host: &mut dyn ServerHost, dimension: &str, id: u32) -> Flow {
+    super::profile::mark(host,"begin");
     let Some(entity) = host.entity(id) else {
         return Flow::Cancel;
     };
-    let dimension = event.dimension.to_owned();
+    let dimension = dimension.to_owned();
     let mut hot = match take_hot(id) {
         Some(hot) => hot,
         None => load_live(host, entity, &dimension),
@@ -1511,6 +1742,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         return Flow::Cancel;
     }
 
+    let mut energy_only = !hot.dirty && in_flight(&hot.state) && hot.state.ticks_charging == 0;
     let lost = hot.state.battery.tick_loss();
     if lost != 0 {
         hot.dirty = true;
@@ -1520,6 +1752,11 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         hot.dirty = true;
     }
 
+    super::profile::mark(host,"prepare");
+    let effect = if hot.state.linked_station.is_some_and(|key| station_is_bound(host,&dimension,key,hot.state.robot_id)) {
+        super::driver::tick(host,&dimension,entity,&mut hot.state,&mut hot.dirty,&mut hot.parked)
+    } else { None };
+    super::profile::mark(host,"ai");
     let docked_here = hot
         .state
         .current_station
@@ -1570,6 +1807,7 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
             let aim_changed = (hot.state.aim_yaw - aim_yaw).abs() > 1.0e-4
                 || (hot.state.aim_pitch - aim_pitch).abs() > 1.0e-4;
             if aim_changed {
+                energy_only = false;
                 hot.state.aim_yaw = aim_yaw;
                 hot.state.aim_pitch = aim_pitch;
                 hot.dirty = true;
@@ -1593,12 +1831,22 @@ pub fn tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -
         }
     }
 
+    super::profile::mark(host,"move");
     sync_view(host, &mut hot);
     if hot.dirty {
-        save_state(host, hot.entity, &hot.state);
+        if energy_only && in_flight(&hot.state) {
+            super::profile::mark(host,"energy_begin");
+            let _ = FLIGHT_ENERGY.set(host.attachments(), Holder::Entity(id), hot.state.battery.stored);
+        } else {
+            super::profile::mark(host,"save_begin");
+            save_state(host, hot.entity, &hot.state);
+        }
         hot.dirty = false;
     }
+    super::profile::mark(host,"sync");
     put_hot(hot);
+    if let Some(effect) = effect { super::driver::apply(host,&dimension,entity,effect); }
+    super::profile::mark(host,"end");
     Flow::Cancel
 }
 
@@ -1693,6 +1941,10 @@ pub fn living_incoming_damage(
 
 fn patch_saved_battery(level: &mut dyn LevelRandomHost, entity: u32, state: &RobotState) {
     let store = level.attachments();
+    if in_flight(state) {
+        let _ = FLIGHT_ENERGY.set(store, Holder::Entity(entity), state.battery.stored);
+        return;
+    }
     if let Ok(Some(mut data)) = STATE.get_existing(store, Holder::Entity(entity)) {
         let mut battery = Compound::new();
         battery.insert("stored".into(), Tag::Long(state.battery.stored));
@@ -1811,7 +2063,7 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
         HostSide::Client(client) => {
             let player = client.local_player()?;
             if player.entity().is_shift_key_down(&*client) == Some(true)
-                && crate::core::wrench::is_wrench(&*client, stack)
+                && (crate::core::wrench::is_wrench(&*client, stack) || stack.item().id(&*client)==super::processor::CONTROL)
             {
                 Some(InteractionResult::Success)
             } else if is_wearable(&*client, stack) {
@@ -1823,6 +2075,12 @@ pub fn interact(host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Opti
         HostSide::Server(server) => {
             let player = server.players().acting_player()?;
             let entity = u32::try_from(event.entity).ok().and_then(|id| server.entity(id))?;
+            if player.entity().is_shift_key_down(&*server) == Some(true)
+                && stack.item().id(&*server)==super::processor::CONTROL {
+                let state = state_of_in(server, event.dimension, entity)?;
+                if !can_manage(&state, &*server, player) { return Some(InteractionResult::Fail); }
+                return Some(super::processor::link(server, stack, super::processor::Link::Robot(state.robot_id)));
+            }
             if player.entity().is_shift_key_down(&*server) == Some(true)
                 && crate::core::wrench::is_wrench(&*server, stack)
             {
@@ -1906,6 +2164,7 @@ pub fn flush_in(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn reset() {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.clear();
     }
@@ -1921,4 +2180,42 @@ pub fn reset() {
     if let Ok(mut convert) = CONVERT.lock() {
         convert.clear();
     }
+}
+
+/// 门查询不复制整本注册表，也不在持锁时进入宿主。
+pub fn station_owner(dimension: &str, key: StationKey) -> Option<(i64, bool)> {
+    let books = BOOKS.lock().ok()?;
+    let station = books.get(dimension)?.station(key)?;
+    Some((station.robot_id, station.is_main))
+}
+
+pub fn loaded_in(dimension: &str, robot_id: i64) -> Option<EntityRef> {
+    robots().lock().ok()?.values()
+        .find(|r| r.dimension == dimension && r.state.robot_id == robot_id)
+        .map(|r| r.entity)
+}
+
+/// 处理器只取链接实体的编号与忙闲位，不复制物品、可穿戴物与整份机器人状态。
+pub fn linked_jobs(dimension: &str, ids: &[i64]) -> Vec<(u32, bool)> {
+    let Ok(table) = robots().lock() else { return Vec::new() };
+    ids.iter().filter_map(|id| {
+        let hot = table.values().find(|r| r.dimension == dimension && r.state.robot_id == *id)?;
+        Some((hot.entity.id(), hot.state.job.work.is_some() || hot.state.job.returning))
+    }).collect()
+}
+
+
+pub fn vacant_stations(dimension: &str) -> Vec<StationKey> {
+    let books = BOOKS.lock().unwrap();
+    let Some(book) = books.get(dimension) else {return Vec::new()};
+    book.stations.iter().filter_map(|(&k,s)| (s.robot_id == NULL_ROBOT_ID).then_some(k)).collect()
+}
+
+// 仅在站点外观队列消费时读取，不复制物品、任务或站点表。
+pub fn docked_view(dimension: &str, key: StationKey) -> Option<RobotView> {
+    let table = robots().lock().ok()?;
+    table.values().find_map(|r| {
+        if r.dimension != dimension || r.state.current_station != Some(key) {return None}
+        r.view.filter(|v| v.docked && v.dock_pos == key.pos && v.dock_side == key.side)
+    })
 }

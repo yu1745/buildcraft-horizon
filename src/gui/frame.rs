@@ -1111,6 +1111,10 @@ pub fn click(host: &dyn ClientHost, at: [f32; 2], right: bool, menu: &'static dy
             .screen_menu()
             .and_then(|menu| menu.carried(host))
             .flatten()
+            .or_else(|| {
+                crate::silicon::gate::screen(menu.name())?;
+                crate::transport::menu::gate_cursor(host)
+            })
             .map(|stack| crate::statement::host::stack_param(host, &stack));
         match &found.kind {
             Kind::Button { button, .. } => {

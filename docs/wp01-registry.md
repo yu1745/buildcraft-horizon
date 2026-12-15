@@ -9,11 +9,11 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 144 |
-| 方块 | 66 | 30 |
+| 物品 | 186 | 146 |
+| 方块 | 66 | 31 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 239 |
-| 战利品表 | 32 | 24 |
+| 配方 | 325 | 240 |
+| 战利品表 | 32 | 25 |
 | 方块/物品标签 | 16 | 13 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
@@ -66,7 +66,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 24 | 3/3 | 2/2 |
 | 25 | 4/4 | 4/4 |
 | 26 | 2/2 | — |
-| 27 | 4/2 | — |
+| 27 | 4/4 | 1/1 |
 | 28 | — | — |
 | 29 | — | — |
 | 31 | — | — |
@@ -173,8 +173,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:redstone_board` | 27 | 已有（模型断链） |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
-| `buildcraftrobotics:controller` | 27 | 无 |  |
-| `buildcraftrobotics:robot_processor` | 27 | 无 |  |
+| `buildcraftrobotics:controller` | 27 | 已有（模型断链） |  |
+| `buildcraftrobotics:robot_processor` | 27 | 已有（模型断链） |  |
 | `buildcraftrobotics:hard_disk` | 27 | 已有（模型断链） |  |
 | `buildcraftsilicon:redstone_crystal` | 24 | 已有（模型断链） |  |
 | `buildcraftsilicon:plug/gate` | 12 | 已有（模型断链） |  |
@@ -323,7 +323,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:autoworkbench_item` | 16 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
-| `buildcraftrobotics:robot_processor` | 27 | 无 |  |
+| `buildcraftrobotics:robot_processor` | 27 | 已有 |  |
 | `buildcraftsilicon:laser` | 24 | 已有 |  |
 | `buildcraftsilicon:assembly_table` | 24 | 已有 |  |
 | `buildcraftsilicon:charging_table` | 25 | 已有 |  |
@@ -724,7 +724,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 已有 | — |
 | `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | — |
 | `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | — |
-| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | — |
+| `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 已有 | — |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 已有 | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 已有 | — |
 | `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner` |
@@ -781,7 +781,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:blocks/pump` | 15 | 已有 |
 | `buildcraftfactory:blocks/tank` | 14 | 已有 |
 | `buildcraftrobotics:blocks/requester` | 28 | 无 |
-| `buildcraftrobotics:blocks/robot_processor` | 27 | 无 |
+| `buildcraftrobotics:blocks/robot_processor` | 27 | 已有 |
 | `buildcraftrobotics:blocks/zone_planner` | 28 | 无 |
 | `buildcraftsilicon:blocks/advanced_crafting_table` | 25 | 已有 |
 | `buildcraftsilicon:blocks/assembly_table` | 24 | 已有 |

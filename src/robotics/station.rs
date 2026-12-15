@@ -2,7 +2,7 @@
 //!
 //! The station's identity, claims and bindings live in the dimension's station book
 //! (`buildcraftrobotics:robots`), never in plug data. Plug data carries only the client-facing
-//! state byte (`none=0, available=1, reserved=2, linked=3`) which drives the model choice.
+//! derived robot appearance and the state byte (`none=0, available=1, reserved=2, linked=3`) which drives the model choice.
 
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -91,7 +91,7 @@ impl Pluggable for RobotStation {
     }
 
     fn ticking(&self) -> bool {
-        true
+        false
     }
 
     fn models(&self) -> &'static [&'static str] {
@@ -112,6 +112,7 @@ impl Pluggable for RobotStation {
             _ => return,
         };
         crate::transport::plug::render::draw_model(draw, host, model, side);
+        super::render::parked(draw, side, data);
     }
 
     fn tick(&self, pipe: &mut Pipe<'_>, data: &mut Compound) {
@@ -201,6 +202,12 @@ struct RobotStationMj {
 }
 
 impl MjHandler for RobotStationMj {
+    fn requested(&self, host: &mut dyn ServerHost) -> i64 {
+        let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
+        entity::station_requested_micro(host, &name, at_key(self.at))
+    }
+
+
     fn amount(&self, host: &mut dyn ServerHost) -> i64 {
         let Some(name) = self.at.level.dimension().id(&*host) else { return 0 };
         entity::station_battery_micro(host, &name, at_key(self.at)).0
@@ -242,6 +249,7 @@ pub fn block_changed(name: &str, pos: Pos, is_pipe: bool) {
 /// Called once per level tick: removes stations whose pipes are gone (at most one tick after the
 /// block change, as BCCE does in the removal's side effects).
 pub fn tick_level(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    refresh_views(host, level, name);
     // Every non-pipe block change in the level lands in `PENDING`; only the few that hit a
     // registered station matter. Take them out in one pass, read the station book once, and
     // drop the rest, so a builder or an explosion changing thousands of blocks costs one lookup
@@ -283,7 +291,52 @@ pub fn tick_level(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     }
 }
 
+// 登记表和插件只在变化时通知。取出队列后再读管道，避免持锁反向进入。
+static VIEWS: LazyLock<Mutex<BTreeMap<String, std::collections::BTreeSet<Pos>>>> =
+    LazyLock::new(Default::default);
+
+pub fn refresh(name: &str, pos: Pos) {
+    VIEWS.lock().unwrap().entry(name.to_owned()).or_default().insert(pos);
+}
+
+fn refresh_views(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    let Some(queue) = VIEWS.lock().unwrap().remove(name) else { return };
+    for pos in queue {
+        let Some(mut f) = plug::fittings(name, pos) else { continue };
+        let mut changed = false;
+        for (side, part) in f.plugs.iter_mut().enumerate() {
+            let Some(part) = part.as_mut().filter(|part| part.def.id() == ID) else { continue };
+            let key = key_for(pos, side);
+            entity::ensure_station_in(host, name, key);
+            let value = state_byte(current_state(host, name, key));
+            let appearance = entity::docked_view(name, key).map(|view| {
+                let look = view.look();
+                Tag::IntArray(vec![i32::from(view.board_index), view.aim_yaw.to_bits() as i32,
+                    if look.overlays { i32::from(look.red) } else { -1 }])
+            });
+            if part.data.get(&"robotLook".into()) != appearance.as_ref() {
+                let data = std::sync::Arc::make_mut(&mut part.data);
+                if let Some(tag) = appearance {
+                    data.insert("robotLook".into(), tag);
+                } else {
+                    data.remove(&"robotLook".into());
+                }
+                changed = true;
+            }
+            if state_of(&part.data) != value {
+                set_state(std::sync::Arc::make_mut(&mut part.data), value);
+                changed = true;
+            }
+        }
+        if changed {
+            plug::store(name, pos, &f);
+            plug::write_one(host, level, name, pos);
+        }
+    }
+}
+
 pub fn reset() {
+    VIEWS.lock().unwrap().clear();
     if let Ok(mut pending) = PENDING.lock() {
         pending.clear();
     }

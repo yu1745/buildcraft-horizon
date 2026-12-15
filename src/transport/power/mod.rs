@@ -1276,6 +1276,10 @@ pub fn register_capability(r: &mut dyn Registrar) {
         if at.side.is_none() || params.medium != sim::Medium::Mj {
             return None;
         }
+        // 有 MJ 插件的面先交给插件。否则先注册的管面会截获停靠站的充电事务。
+        if let Some(handler) = plug::mj_handler(at) {
+            return Some(handler);
+        }
         Some(Box::new(MjFace { at, extracts: params.extracts }) as Box<dyn MjHandler>)
     });
     r.block_capability(&ENERGY, &pipe, |host, at, state, _| {

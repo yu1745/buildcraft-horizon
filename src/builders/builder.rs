@@ -3728,3 +3728,6 @@ pub fn filler_module(host: &mut dyn ServerHost, level: LevelRef, click: &BlockCl
         false
     }
 }
+// WP27 只在此子模块读取建造者私有运行态，避免向其它系统暴露整张任务表。
+#[path = "../robotics/construction.rs"]
+pub(crate) mod construction;

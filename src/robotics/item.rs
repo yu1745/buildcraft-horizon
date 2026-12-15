@@ -396,6 +396,7 @@ pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativ
             event.items.push(stack);
         }
     }
+    super::processor::creative(host,event);
     if let Some(key) = station_item_key()
         && let Some(stack) = ItemStack::new(key, 1)
     {
@@ -453,3 +454,7 @@ pub fn command_stack(host: &mut dyn ServerHost, board_name: &str, energy: i64) -
 
 #[allow(dead_code)]
 fn _pipe_types(_pipe: &Pipe<'_>) {}
+
+pub(super) fn named(host: &dyn Host, stack: ItemStack, key: &str) -> Option<ItemStack> {
+    with_item_name(host, stack, key)
+}
