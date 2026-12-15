@@ -94,15 +94,15 @@ def probe(g, c):
         n,
     )
     g.set(*BOX, "minecraft:chest")
-    power(g)
+    power(g,5)
+    first=wait_state(g,lambda v:v.get("mined",0)>0)
+    view(g, "drill-first", (-3, Y + 6, -4))
     for _ in range(50):
         g.wait(10)
         slots = g.slots(BOX)
         if any(v and v["item"] == "minecraft:diamond" for v in slots):
             break
     g.shot("probe.png")
-    first = state(g)
-    view(g, "drill-first", (-3, Y + 6, -4))
     second = state(g)
     c.that(
         "两次取景时钻头位置不同",
@@ -663,10 +663,9 @@ def missing(g, c):
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
-        # 先使远端退出驻留范围，再用 WP19 在主机西侧的相邻区块建立独立需求。
-        # 主机位于该需求的方块刻环，远端相距四块，不会被重新加载。
-        g.command(f"setblock -1 {Y} -4 {PROBE}")
-        g.say("独立加载探针 " + g.bc("chunk", "list"))
+        # 已加载的区块在视距外还有驻留环。先退出该环，再恢复主机所需的方块刻视距。
+        g.raw("options-set","renderDistance",4)
+        g.say("回到方块刻视距 "+g.bc("chunk","list"))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
         initial = ticks()
         active = base.wait_for(g, lambda: ticks() > initial, limit=4)
