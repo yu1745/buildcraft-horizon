@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """WP22 采石场实机验收。只通过 bc103 执行。"""
-import argparse,json,re,math,statistics
+import argparse,json,re,statistics,traceback
 from pathlib import Path
 import wp21 as base
 E=base.EVIDENCE=base.ROOT/'evidence/wp22'
@@ -63,8 +63,8 @@ def probe(g,c):
     mark(g,c)
     g.set(3,Y-1,4,'minecraft:diamond_ore')
     machine(g,c)
-    n=data(g)
-    c.that('采石场接管 8×8，标记已收回',f'0,{Y},0,7,{Y+4},7,' in n.replace(' ','') and g.block(0,Y,0)=='minecraft:air',n)
+    n=state(g)
+    c.that('采石场接管 8×8，标记已收回',n.get('lo')==[0,Y,0] and n.get('hi')==[7,Y+4,7] and g.block(0,Y,0)=='minecraft:air',n)
     g.set(*BOX,'minecraft:chest')
     power(g)
     for _ in range(50):
@@ -74,7 +74,7 @@ def probe(g,c):
     g.shot('probe.png')
     n=data(g)
     c.that('完成远角框架',g.block(7,Y+4,7).startswith(F),n)
-    c.that('钻头挖掉第一层钻石矿',g.block(3,Y-1,4)=='minecraft:air',n)
+    c.that('钻头挖掉第一层钻石矿',air(g,(3,Y-1,4)),n)
     c.that('相邻箱子收到钻石','minecraft:diamond' in str(slots),slots)
 
 
@@ -322,7 +322,13 @@ def main():
         try:
             game.start()
             for part in args.only.split(','):
-                PARTS[part](game,checks)
+                game.say('开始 '+part)
+                try:
+                    PARTS[part](game,checks)
+                except (AssertionError,base.ControlError,KeyError,ValueError) as err:
+                    game.say(traceback.format_exc())
+                    checks.that(part+' 异常',False,str(err))
+                    if game.in_world(): game.shot('fail-'+part+'.png')
                 if game.stopped_groups(): raise RuntimeError('模组停组')
         finally:
             game.quit()
