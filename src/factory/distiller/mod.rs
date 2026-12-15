@@ -301,7 +301,7 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible, time: i64)
         if VISIBLE.set(host, holder(pos), want).is_err() {
             return;
         }
-        super::hot::POWER.put(host.dimension(), pos, want);
+        super::hot::POWER.remember(host.dimension(), pos, want);
         if let Some(level) = host.level(host.dimension()) {
             crate::factory::bump_visual(host, level, pos);
         }

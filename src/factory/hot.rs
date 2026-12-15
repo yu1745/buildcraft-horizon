@@ -68,6 +68,12 @@ impl<T: Clone + Default + PartialEq + Send + Sync> Table<T> {
         current
     }
 
+    pub(super) fn remember(&self, name: &'static str, pos: Pos, value: T) {
+        self.levels.lock().unwrap().entry(name).or_default().entries.insert(
+            pos, Entry { current: Arc::new(value), pending: Vec::new() },
+        );
+    }
+
     pub(crate) fn put(&self, name: &'static str, pos: Pos, value: T) {
         let mut levels = self.levels.lock().unwrap();
         let level = levels.entry(name).or_default();

@@ -838,7 +838,10 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             continue;
         }
         let tile_state = load_state(host, pos);
-        if tile_state.kind() == Some(SectionKind::Start) && tick_start(host, level, pos, tile_state) {
+        if tile_state.kind() == Some(SectionKind::Start)
+            && let Some(facing) = state.property(&host.block_states(), "facing").ok().flatten().and_then(Face::from_name)
+            && tick_start(host, level, pos, tile_state, facing)
+        {
             wake(name, pos);
         }
     }
@@ -1318,25 +1321,28 @@ fn recipe_view(recipe: &recipe::HeatRecipe) -> HeatRecipeView<'_> {
 }
 
 fn end_position(host: &mut dyn ServerHost, level: LevelRef, start: Pos, state: &TileState) -> Option<Pos> {
+    let facing = facing_of(host, level, start)?;
+    end_along(host, level, start, state, facing)
+}
+
+fn end_along(host: &mut dyn ServerHost, level: LevelRef, start: Pos, state: &TileState, facing: Face) -> Option<Pos> {
     let middle = state.tile.start.middle_count;
     if !(1..=3).contains(&middle) {
         return None;
     }
-    let facing = facing_of(&*host, level, start)?;
     let end = facing.counter_clockwise().offset(start, i32::from(middle) + 1);
     if !chunk_loaded(&*host, level, end) {
         return None;
     }
-    let end_state = load_state(host, end);
+    let end_state = super::hot::HEAT.read(host, end);
     (end_state.kind() == Some(SectionKind::End)).then_some(end)
 }
 
 /// `TileHeatExchange.update` on the server for one Start section.
-fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: TileState) -> bool {
-    let facing = facing_of(&*host, level, pos).unwrap_or(Face::North);
-    let end = end_position(host, level, pos, &state);
-    let start_tanks = read_tanks(host, pos);
-    let end_tanks = end.map(|end| read_tanks(host, end)).unwrap_or_default();
+fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: TileState, facing: Face) -> bool {
+    let end = end_along(host, level, pos, &state, facing);
+    let start_tanks = super::hot::TANKS.read(host, pos);
+    let end_tanks = end.map(|end| super::hot::TANKS.read(host, end)).unwrap_or_default();
     let c_in = stored_fluid(&end_tanks, "input");
     let c_out = stored_fluid(&start_tanks, "output");
     let h_in = stored_fluid(&start_tanks, "input");
