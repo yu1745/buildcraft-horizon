@@ -77,13 +77,14 @@ const SKIPPED_COUNT: &str = "Skipped";
 const STUCK_COUNT: &str = "Stuck";
 const ENTITY_FAILED: &str = "EntityFailed";
 const DEFERRED_CURSOR: &str = "DeferredCursor";
-const CLIENT_FIELDS: [&str; 19] = [
+const CLIENT_FIELDS: [&str; 20] = [
     SNAP_KEY,
     SNAPSHOT_TYPE,
     BASE,
     LOW,
     HIGH,
     TURNS,
+    PATH,
     NEED_MATERIAL,
     CAN_ROTATE,
     CAN_EXCAVATE,
@@ -397,6 +398,7 @@ struct Runtime {
     hash: [u8; 32],
     kind: Kind,
     snapshot: Arc<Snapshot>,
+    path: Vec<Pos>,
     base_poses: Vec<Pos>,
     base_index: usize,
     base: Pos,
@@ -956,6 +958,7 @@ fn init_runtime(
         hash: key.hash,
         kind,
         snapshot,
+        path,
         base_poses,
         base_index,
         base,
@@ -2258,35 +2261,128 @@ fn refresh_display(
     }
 }
 
+fn client_break_tag(host: &dyn ServerHost, level: LevelRef, runtime: &Runtime) -> Tag {
+    let mut entries = Vec::new();
+    for task in runtime.break_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+        let target = level
+            .block_state(host, task.pos)
+            .and_then(|world| host.block_states().destroy_speed(world))
+            .map_or(0, |hardness| {
+                task::break_target(hardness, 1.0, task::BREAKING_ENERGY_MULTIPLIER)
+            });
+        let mut item = Compound::new();
+        put_position(&mut item, "p", task.pos);
+        put_long(&mut item, "w", task.power);
+        put_long(&mut item, "t", target);
+        entries.push(Tag::Compound(item));
+    }
+    Tag::List(entries)
+}
+
+fn client_place_tag(runtime: &Runtime) -> Tag {
+    let mut entries = Vec::new();
+    for task in runtime.place_tasks.iter().take(task::MAX_QUEUED_TASKS) {
+        let mut item = Compound::new();
+        put_position(&mut item, "p", task.task.pos);
+        put_long(&mut item, "w", task.task.power);
+        put_long(&mut item, "t", task::place_target(runtime.pos, task.task.pos));
+        let stacks: Vec<Tag> = task
+            .items
+            .iter()
+            .map(|stack| {
+                let mut entry = Compound::new();
+                put_text(&mut entry, "id", &stack.item);
+                put_int(&mut entry, "c", stack.count.max(1));
+                Tag::Compound(entry)
+            })
+            .collect();
+        item.insert("items".into(), Tag::List(stacks));
+        entries.push(Tag::Compound(item));
+    }
+    Tag::List(entries)
+}
+
+fn mix_bytes(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash = (*hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
+    }
+    *hash = (*hash ^ 0xff).wrapping_mul(0x100_0000_01b3);
+}
+
+fn mix_i64(hash: &mut u64, value: i64) {
+    *hash = (*hash ^ value as u64).wrapping_mul(0x100_0000_01b3);
+}
+
+fn client_structure_hash(runtime: &Runtime) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for value in runtime.low.into_iter().chain(runtime.high).chain(runtime.base) {
+        mix_i64(&mut hash, i64::from(value));
+    }
+    mix_i64(&mut hash, i64::from(runtime.turns));
+    mix_i64(&mut hash, i64::from(runtime.status));
+    mix_i64(&mut hash, i64::from(runtime.paused));
+    mix_i64(&mut hash, i64::from(runtime.done));
+    mix_bytes(&mut hash, &runtime.hash);
+    for pos in &runtime.path {
+        for value in *pos {
+            mix_i64(&mut hash, i64::from(value));
+        }
+    }
+    for task in &runtime.break_tasks {
+        for value in task.pos {
+            mix_i64(&mut hash, i64::from(value));
+        }
+    }
+    for task in &runtime.place_tasks {
+        for value in task.task.pos {
+            mix_i64(&mut hash, i64::from(value));
+        }
+        for stack in &task.items {
+            mix_bytes(&mut hash, stack.item.as_bytes());
+            mix_i64(&mut hash, i64::from(stack.count));
+        }
+        if let Some(item) = &task.template_item {
+            mix_bytes(&mut hash, item.as_bytes());
+        }
+    }
+    hash
+}
+
+fn client_progress_hash(runtime: &Runtime, pending: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    mix_bytes(&mut hash, pending);
+    for task in &runtime.break_tasks {
+        hash = (hash ^ task.power as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    for task in &runtime.place_tasks {
+        hash = (hash ^ task.task.power as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    hash
+}
+
 fn maybe_sync_client(host: &mut dyn ServerHost, at: Pos, runtime: &mut Runtime, nbt: &mut Compound) {
     let pending = pending_mask(runtime);
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in &pending {
-        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100_0000_01b3);
-    }
-    let structure = {
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        let mix = |value: u64, hash: &mut u64| *hash = (*hash ^ value).wrapping_mul(0x100_0000_01b3);
-        mix(runtime.low[0] as i64 as u64, &mut hash);
-        mix(runtime.low[1] as i64 as u64, &mut hash);
-        mix(runtime.low[2] as i64 as u64, &mut hash);
-        mix(runtime.high[0] as i64 as u64, &mut hash);
-        mix(runtime.high[1] as i64 as u64, &mut hash);
-        mix(runtime.high[2] as i64 as u64, &mut hash);
-        mix(u64::from(runtime.turns), &mut hash);
-        mix(runtime.base[0] as i64 as u64, &mut hash);
-        mix(runtime.base[1] as i64 as u64, &mut hash);
-        mix(runtime.base[2] as i64 as u64, &mut hash);
-        hash
-    };
+    let progress = client_progress_hash(runtime, &pending);
+    let structure = client_structure_hash(runtime);
     let structure_changed = runtime.last_structure_hash != structure;
-    let progress_changed = runtime.last_pending_hash != hash;
+    let progress_changed = runtime.last_pending_hash != progress;
     let due = runtime.last_sync_tick < 0 || runtime.ticks - runtime.last_sync_tick >= 10;
     if structure_changed || (progress_changed && due) {
         nbt.insert(PENDING_MASK.into(), Tag::ByteArray(pending));
+        let level = host.level(&runtime.dimension);
+        let breaks = level
+            .map(|level| client_break_tag(&*host, level, runtime))
+            .unwrap_or(Tag::List(Vec::new()));
+        nbt.insert("ClientBreak".into(), breaks);
+        nbt.insert("ClientPlace".into(), client_place_tag(runtime));
+        if runtime.path.is_empty() {
+            nbt.remove(&PATH.into());
+        } else {
+            put_positions(nbt, PATH, &runtime.path);
+        }
         // The structural fields are already in nbt by the caller.
         host.block_entity_sync(at);
-        runtime.last_pending_hash = hash;
+        runtime.last_pending_hash = progress;
         runtime.last_structure_hash = structure;
         runtime.last_sync_tick = runtime.ticks;
     }
@@ -2350,7 +2446,11 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
     put_long(nbt, SKIPPED_COUNT, runtime.skipped);
     put_long(nbt, STUCK_COUNT, runtime.stuck);
     put_int(nbt, PATH_PROGRESS, runtime.base_index as i32);
-    put_text(nbt, SNAPSHOT_TYPE, snapshot_type_name(Some(runtime.kind)));
+    put_text(
+        nbt,
+        SNAPSHOT_TYPE,
+        if runtime.done { "none" } else { snapshot_type_name(Some(runtime.kind)) },
+    );
     put_hash(nbt, runtime.hash);
     put_text(nbt, "OwnerName", "");
     nbt.remove(&NEED_SYNC.into());
@@ -2531,6 +2631,7 @@ fn tick_builder(
         }
     }
     if item_key.is_none() {
+        let was_active = snapshot_type_of(nbt).is_some();
         if let Some(mut old) = runtime.take() {
             let mut refund = old.pending_power_refund;
             for task in old.break_tasks.drain(..) {
@@ -2559,6 +2660,12 @@ fn tick_builder(
         }
         if host.set_block_property(at, "snapshot_type", "none") {
             changed = true;
+        }
+        if was_active {
+            put_flag(nbt, PAUSED, false);
+            put_flag(nbt, DONE, false);
+            put_int(nbt, STATUS, -1);
+            host.block_entity_sync(at);
         }
         put_flag(nbt, NEED_SYNC, true);
         return (changed, crate::builders::builder_gui::menu_data(host, at, nbt, items, None));
