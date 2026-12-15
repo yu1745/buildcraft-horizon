@@ -637,7 +637,7 @@ def missing(g, c):
         g.command("forceload remove 0 -16 63 0")
         c.that(
             "探针和矿场强制均由管理员暂时撤销",
-            "force loaded chunks were found" not in " ".join(g.command("forceload query")),
+            " ".join(g.command("forceload query")) == "No force loaded chunks were found in minecraft:overworld",
         )
         g.raw("options-set", "renderDistance", 2)
         g.raw("options-set", "simulationDistance", 6)
