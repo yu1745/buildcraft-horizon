@@ -351,18 +351,18 @@ def place(g, pos, item, expected, direction=1):
     check('生存放置 ' + item, expected in state and count(g, item) == before - 1, state)
 
 
-def coal(g, pos, n=4):
-    craft(g, 'minecraft:coal', n)
+def coal(g, pos, n=4, fuel='minecraft:coal'):
+    craft(g, fuel, n)
     g.stand(pos[0] + .5, Y, pos[2] - 2.5)
     g.aim(pos, 'north')
     g.raw('interact', *pos, 'north')
     g.wait(4)
-    slot_click(g, inventory_slot(g, 'minecraft:coal'))
+    slot_click(g, inventory_slot(g, fuel))
     x, y, _, _ = g.ui()['slot-300']['bounds']
     g.raw('click-at', x + 8, y + 8)
     g.wait(4)
     stack = g.ui()['slot-300'].get('stack')
-    check('燃料槽入煤', stack and stack['item'] == 'minecraft:coal' and stack['count'] == n, stack)
+    check('燃料槽入料', stack and stack['item'] == fuel and stack['count'] == n, stack)
     g.raw('close')
     g.wait(3)
 
@@ -376,7 +376,7 @@ class SurvivalGame(base.Game):
         assert math.dist(actual, [x, y, z]) < .6, actual
 
 
-def chain(g, start_at_oil=False, start_at_board=False):
+def chain(g, start_at_oil=False, start_at_board=False, start_at_chips=False):
     import wp22
     base.EVIDENCE = E / 'chain'
     g.raw('open', 'Wp32-chain-' + str(os.getpid()), 0, 'survival', timeout=120)
@@ -389,6 +389,8 @@ def chain(g, start_at_oil=False, start_at_board=False):
     g.raw('fill', -16, Y, -16, 40, Y + 8, 40, 'minecraft:air')
     g.raw('select', 1)
     g.set(*TABLE, 'minecraft:crafting_table')
+    if start_at_chips:
+        return chipset_batch(g, fixture=True)
     if start_at_board:
         return board_job(g, fixture=True)
     if start_at_oil:
@@ -438,6 +440,8 @@ def chain(g, start_at_oil=False, start_at_board=False):
           [state, wp22.counts(g)])
     g.shot('quarry.png')
     refinery(g)
+    chipset_batch(g)
+    board_job(g)
 
 
 def use_face(g, pos, item, side):
@@ -555,14 +559,14 @@ LASER = 'buildcraftsilicon:laser'
 POWER = 'buildcrafttransport:wood_power'
 
 
-def machine_input(g, item, dst):
+def machine_input(g, item, dst, n=1):
     import wp28
     source = wp28.find(g, item)
-    check('入槽数量 ' + item, source['stack']['count'] == 1, source)
+    check('入槽数量 ' + item, source['stack']['count'] == n, source)
     wp28.click(g, source)
     base.click_widget(g, 'slot-' + str(dst))
     stack = g.ui()['slot-' + str(dst)].get('stack') or {}
-    check('机器收到 ' + item, stack.get('item') == item and stack['count'] == 1, stack)
+    check('机器收到 ' + item, stack.get('item') == item and stack['count'] == n, stack)
 
 
 def machine_output(g, src, item):
@@ -581,6 +585,76 @@ def work_ticks(g, ticks):
     import wp18
     wp18.sprint(g, ticks)
     g.wait(5)
+
+
+def chipset_batch(g, fixture=False):
+    """保存四个配方，一次投料，核对从组装台进入相邻箱子的全部产物。"""
+    import wp22
+    table, chest = (18, Y, 10), (19, Y, 10)
+    if fixture:
+        g.set(*table, 'buildcraftsilicon:assembly_table')
+        g.set(*chest, 'minecraft:chest')
+        g.raw('container', *chest, 'buildcraftsilicon:redstone_chipset/red', 1)
+    else:
+        for x, z in [(-10, 9), (1, -2), (13, 6), (18, 5)]:
+            g.set(x, Y, z, 'minecraft:air')
+    for x in (16, 17, 19, 20):
+        if fixture:
+            g.give(LASER, select=False)
+            g.give(STIRLING, select=False)
+        else:
+            craft(g, LASER)
+            craft(g, STIRLING)
+        place(g, (x, Y, 7), LASER, 'facing=south')
+        place(g, (x, Y, 6), STIRLING, 'facing=south', -1)
+        coal(g, (x, Y, 6), 8, 'minecraft:coal_block')
+    ingredients = {'redstone': 4, 'diamond': 2, 'iron_ingot': 1, 'gold_ingot': 1, 'redstone_block': 1}
+    for key, n in ingredients.items():
+        craft(g, 'minecraft:' + key, n)
+    use_face(g, table, 'minecraft:redstone', 'south')
+
+    def toggle(recipe):
+        state = g.bc('silicon', 'state', *table)
+        entries = re.findall(r'assembly/([^:]+):[0-3]', state)
+        assert recipe in entries, state
+        index = entries.index(recipe)
+        x, y, _, _ = g.ui()['slot-300']['bounds']
+        base.click_at(g, x + 116 + 18*(index % 3), y + 8 + 18*(index // 3))
+        return g.bc('silicon', 'state', *table)
+
+    if not fixture:
+        state = toggle('redstone_chipset')
+        check('取消已完成的单红石配方', 'redstone_chipset:1' not in state, state)
+    for i, (key, n) in enumerate(ingredients.items()):
+        machine_input(g, 'minecraft:' + key, 300+i, n)
+    for recipe in ('diamond_chipset', 'iron_chipset', 'gold_chipset', 'redstone_crystal'):
+        state = toggle(recipe)
+        check('选中组装配方 ' + recipe, re.search('assembly/' + recipe + ':[23]', state), state)
+    g.shot('batch.png')
+    base.close_menu(g)
+    for x in (16, 17, 19, 20):
+        g.set(x, Y, 5, 'minecraft:redstone_block')
+    expected = {'buildcraftsilicon:redstone_chipset/'+k: n for k,n in
+                [('red', 1), ('diamond', 2), ('iron', 1), ('gold', 1)]}
+    expected['buildcraftsilicon:redstone_crystal'] = 1
+    for _ in range(14):
+        work_ticks(g, 10000)
+        actual = wp22.counts(g, chest)
+        g.say(f"组装进度 {actual} {g.bc('silicon', 'state', *table)}")
+        if actual == expected:
+            break
+    check('六件组装产物数量精确', actual == expected, actual)
+    check('组装台原料耗尽', not wp22.counts(g, table), g.slots(table))
+    g.stand(19.5, Y, 12.5)
+    point(g, chest, (19.5, Y+.5, 10.5))
+    g.click()
+    g.wait(4)
+    for s in g.raw('screen')['slots']:
+        if s['slot'] >= 300 and s.get('item') in expected:
+            slot_click(g, s['slot'], 'shift')
+    base.close_menu(g)
+    got = {k: count(g, k) for k in expected}
+    check('从箱中实收六件组装产物', not wp22.counts(g, chest) and got == expected, got)
 
 
 def board_job(g, fixture=False):
@@ -952,8 +1026,8 @@ def main():
         raise SystemExit('仅在 bc103 的 wp32 作业中使用')
     failures = []
     for part in args.only.split(','):
-        action = {'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
-        target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board') else part)
+        action = {'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board', 'chips') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
             (target / f).unlink(missing_ok=True)
@@ -966,7 +1040,9 @@ def main():
                 g = (SurvivalGame if action == chain else base.Game)(args.task, log)
             try:
                 g.start()
-                if part == 'board':
+                if part == 'chips':
+                    chain(g, start_at_chips=True)
+                elif part == 'board':
                     chain(g, start_at_board=True)
                 elif part == 'refinery':
                     chain(g, start_at_oil=True)
