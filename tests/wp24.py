@@ -26,7 +26,7 @@ EVIDENCE = ROOT / "evidence" / "wp24"
 BASELINE = ROOT.parent / "ui-baseline" / "bcce" / "assembly_table"
 ASSEMBLY_PANEL = ROOT / "assets/buildcraftsilicon/textures/gui/assembly_table.png"
 TOP = 200
-PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow", "energy", "work", "perf")
+PARTS = ("basic", "laser", "gui", "render", "products", "persist", "flow", "automation", "energy", "work", "perf")
 STONE_PIPE = "buildcrafttransport:pipe_holder[kind=stone_item]"
 SOCKET_ERRORS = (ControlError, OSError, ValueError)
 
@@ -1483,6 +1483,58 @@ def flow(game, checks):
     return world
 
 
+def automation(game, checks):
+    world = game.new_world("automation")
+    source, sink = (-4, TOP, 3), (1, TOP, 3)
+    above, below = (-4, TOP + 1, 3), (1, TOP - 1, 3)
+    material = "minecraft:white_stained_glass"
+
+    def contents(pos):
+        return stack_ids(game.raw("container", *pos, timeout=30)["slots"])
+
+    game.set(source, "buildcraftsilicon:assembly_table")
+    game.set(above, "minecraft:hopper[facing=down]")
+    game.raw("container", *above, material, 1, timeout=30)
+    game.wait(25)
+    checks.that("automation: a hopper inserts glass and wakes recipe discovery",
+                contents(above) == [] and contents(source) == [(material, 1)]
+                and "lens/regular/white:0" in table_state(game, source), inv_dump(game, source))
+    game.set(sink, "buildcraftsilicon:assembly_table")
+    game.set((-3, TOP, 3), "buildcrafttransport:pipe_holder[kind=wood_item]")
+    for column in (-2, -1, 0):
+        game.set((column, TOP, 3), STONE_PIPE)
+    motor = (-3, TOP, 2)
+    place_engine(game, motor, "south")
+    for _ in range(80):
+        game.wait(10)
+        if contents(sink):
+            break
+    checks.that("automation: a redstone engine drives the wooden pipe from one input grid to another",
+                contents(source) == [] and contents(sink) == [(material, 1)]
+                and engine_line(game, motor)["pushed"] > 0 and not item_entities(game),
+                (contents(source), contents(sink), engine_line(game, motor)))
+    game.set(below, "minecraft:hopper[facing=east]")
+    game.wait(25)
+    checks.that("automation: the lower hopper extracts exactly the real input and clears the preview",
+                contents(sink) == [] and contents(below) == [(material, 1)]
+                and "entries=[]" in table_state(game, sink), (contents(below), table_state(game, sink)))
+
+    table, chest = (4, TOP, -3), (5, TOP, -3)
+    game.stand(4, TOP, 0)
+    prepare_table(game, table, chest)
+    for slot in range(27):
+        game.command(f"item replace block 5 200 -3 container.{slot} with minecraft:stone 64")
+    packed = [("minecraft:stone", 64)] * 27
+    checks.that("automation: every destination slot is full before crafting", contents(chest) == packed, contents(chest))
+    push(game, table, "up", 500_000_000)
+    game.wait(5)
+    dropped = item_entities(game)
+    checks.that("automation: a full chest stays intact and one lens drops after one glass is consumed",
+                contents(chest) == packed and not contents(table) and dropped == {"buildcraftsilicon:plug/lens": 1},
+                (contents(chest), contents(table), dropped))
+    return world
+
+
 def engine_line(game, pos):
     line = game.command(f"bc engine {pos[0]} {pos[1]} {pos[2]}")[0]
     pushed = re.search(r"pushed=(-?\d+)", line)
@@ -1911,6 +1963,8 @@ def main():
             persist(game, checks)
         if "flow" in parts:
             flow(game, checks)
+        if "automation" in parts:
+            automation(game, checks)
         if "energy" in parts:
             energy(game, checks)
         if "work" in parts:
