@@ -406,13 +406,13 @@ def program(g,c):
     supply(g,c,T,L,800000000)
     card=dump(g)
     c.that("编程只耗一块板，输出带板标识和颜色",slots(g,T)==[(BOARD,1)] and " 0:- 1:{" in card and all(x in card for x in ["boardRobotCarrier","carrier","green","max_stack_size"]),card)
+    g.set(L,"minecraft:air")
     p=(2,TOP,-2)
     machine(g,p,1)
     put(g,p,0,ROBOT)
     g.command("item replace block 2 200 -2 container.4 from block 0 200 0 container.1")
     g.wait(3)
     c.that("机器人装板请求 5000 MJ",mj_line(g,p)==(0,5000000000),dump(g,p))
-    g.set(L,"minecraft:air")
     lasers=[((2,TOP,-5),"south"),((4,TOP,-2),"west"),((-1,TOP,-2),"east"),((2,TOP+2,-2),"down")]
     for q,face in lasers:
         g.set(q,f"buildcraftsilicon:laser[facing={face}]")
@@ -509,7 +509,7 @@ def gui(g,c):
         base=ROOT.parent/"ui-baseline/bcce"/name
         metrics=EVIDENCE/(name+".json")
         subprocess.run([sys.executable,str(ROOT/"tools/ui-compare"),str(base/"empty-window.png"),str(image),str(EVIDENCE/(name+"-compare.png")),
-                        "--baseline-screen",str(base),"--current-body",*map(str,g._origin),"176",str(HEIGHT[k]),"--metrics",str(metrics),"--diff",str(EVIDENCE/(name+"-diff.png")),
+                        "--baseline-screen",str(base),"--current-body",*map(lambda n:str(round(n)),g._origin),"176",str(HEIGHT[k]),"--metrics",str(metrics),"--diff",str(EVIDENCE/(name+"-diff.png")),
                         "--mask",str(ROOT/f"assets/buildcraftsilicon/textures/gui/{name}.png"),"--rect","0","0","176",str(HEIGHT[k])],check=True)
         rect=json.loads(metrics.read_text())["rects"][0]
         c.that(name+" 面板匹配率",rect["within_8"]>=.97,rect)
@@ -849,7 +849,8 @@ def placement(g,c):
     for k,name in enumerate(NAMES):
         block="buildcraftsilicon:"+name
         p=(0,TOP,0)
-        g.command("gamemode creative")
+        if k:
+            g.command("gamemode creative")
         g.stand(0,TOP,3)
         g.command("item replace entity @s hotbar.0 with "+block)
         g.raw("select",block)
