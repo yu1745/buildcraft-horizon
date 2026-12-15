@@ -58,7 +58,7 @@
    "id": "buildcraftbuilders:marker_construction",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:frame",
@@ -70,7 +70,7 @@
    "id": "buildcraftbuilders:quarry",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcompat:pipe_item_propolis",
@@ -1152,25 +1152,25 @@
    "id": "buildcraftbuilders:marker_construction",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:frame",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:quarry",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:quarry_drill_collision",
    "owner": "22",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftcore:engine",
@@ -2335,10 +2335,11 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 43）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 45）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
+    "buildcraftbuilders:marker_construction",
     "buildcraftcore:engine_redstone",
     "buildcraftenergy:engine_stone",
     "buildcraftenergy:engine_iron",
@@ -2374,6 +2375,7 @@
     "buildcraftbuilders:builder",
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
+    "buildcraftbuilders:quarry",
     "buildcraftfactory:tank",
     "buildcrafttransport:filtered_buffer",
     "buildcraftcore:redstone_control_module",
@@ -2738,7 +2740,7 @@
     "minecraft:redstone_torch"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2755,7 +2757,7 @@
     "minecraft:redstone"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7273,12 +7275,12 @@
   {
    "id": "buildcraftbuilders:blocks/marker_construction",
    "owner": "22",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:blocks/quarry",
    "owner": "22",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:blocks/quarry_drill_collision",
@@ -7524,7 +7526,7 @@
    "owners": [
     "22"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "minecraft:item/enchantable/mining_loot",
@@ -7532,7 +7534,7 @@
    "owners": [
     "22"
    ],
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "minecraft:item/enchantable/vanishing",
@@ -7698,6 +7700,8 @@
    "buildcraftbuilders:blueprint",
    "buildcraftbuilders:builder",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:marker_construction",
+   "buildcraftbuilders:quarry",
    "buildcraftbuilders:schematic_single",
    "buildcraftbuilders:template",
    "buildcraftcompat:mj_converter",
@@ -7816,7 +7820,11 @@
   "blocks": [
    "buildcraftbuilders:architect",
    "buildcraftbuilders:builder",
+   "buildcraftbuilders:frame",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:marker_construction",
+   "buildcraftbuilders:quarry",
+   "buildcraftbuilders:quarry_drill_collision",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:chunk_probe",
    "buildcraftcore:engine",
@@ -7883,7 +7891,9 @@
      "buildcraftbuilders:blueprint",
      "buildcraftbuilders:template",
      "buildcraftbuilders:schematic_single",
-     "buildcraftbuilders:builder"
+     "buildcraftbuilders:builder",
+     "buildcraftbuilders:quarry",
+     "buildcraftbuilders:marker_construction"
     ]
    },
    "buildcraftcore:pipes": {
@@ -7970,6 +7980,8 @@
    }
   },
   "recipes": [
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
    "buildcraftbuilders:",
    "buildcraftbuilders:",
    "buildcraftbuilders:",
@@ -8081,6 +8093,8 @@
    "buildcraftbuilders:architect",
    "buildcraftbuilders:builder",
    "buildcraftbuilders:library",
+   "buildcraftbuilders:marker_construction",
+   "buildcraftbuilders:quarry",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:engine",
    "buildcraftcore:marker_path",
@@ -8109,6 +8123,8 @@
    "c:gears/wood",
    "c:gears/wooden",
    "c:tools/wrench",
+   "minecraft:enchantable/mining",
+   "minecraft:enchantable/mining_loot",
    "minecraft:mineable/pickaxe"
   ]
  }

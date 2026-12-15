@@ -174,6 +174,7 @@ impl Hooks for BuildCraft {
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(builders::quarry::construction::click(HostSide::Client(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
@@ -192,6 +193,7 @@ impl Hooks for BuildCraft {
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(builders::quarry::construction::click(HostSide::Server(&mut *host), event), Flow::Cancel) { return Flow::Cancel; }
                 if matches!(builders::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }

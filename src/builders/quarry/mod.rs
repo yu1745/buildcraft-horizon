@@ -1,4 +1,5 @@
 //! 采石场。电池和任务只写方块实体，能力事务不修改运行缓存。
+pub mod construction;
 pub mod items;
 pub mod plan;
 pub mod render;
@@ -80,6 +81,7 @@ impl MjHandler for Port {
     }
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
+    construction::register(r)?;
     let b = r.block_key(BLOCK);
     let k = r.block_entity_type("quarry").blocks(&[BLOCK]).build();
     let _ = KEYS.set([b, r.block_key(RAIL)]);

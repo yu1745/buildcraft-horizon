@@ -27,7 +27,6 @@ for kind in ['block','item']:
         del obj['state_properties']['snapshot_type'],obj['default_state']['snapshot_type']
         obj['properties'].update(hardness=5,requires_tool=True)
     write(d/f'horizon/{kind}/quarry.json',obj)
-write(d/'loot_table/blocks/quarry.json',json.loads((root/d/'loot_table/blocks/builder.json').read_text().replace('builders:builder','builders:quarry')))
 dirs=['down','up','north','south','west','east']
 props=['connected_'+n for n in dirs]+['waterlogged']
 shapes={}
@@ -53,3 +52,67 @@ for dest,source in [('gantry','frame/default'),('stripes','')]:
     path=root/a/f'textures/block/quarry/{dest}.png'
     path.parent.mkdir(parents=True,exist_ok=True)
     out.save(path)
+import sys
+sys.dont_write_bytecode=True
+from import_resources import recipe,loot
+def read(p):
+    return p.read_text() and json.loads(p.read_text())
+def append(path,key,values):
+    doc=read(root/path) if (root/path).exists() else {key:[]}
+    for v in values:
+        if v not in doc[key]:
+            doc[key].append(v)
+    write(path,doc)
+marker='marker_construction'
+collision='quarry_drill_collision'
+for block in [marker,collision]:
+    copy(a/f'blockstates/{block}.json')
+for model in ['marker_construction_up',collision]:
+    copy(a/f'models/block/{model}.json')
+for tex in ['construction_marker/default','marker/construction_default','marker/construction_recording']:
+    copy(a/f'textures/blocks/{tex}.png')
+for block in ['quarry',marker]:
+    for k,fn in [('recipe',recipe),('loot_table/blocks',loot)]:
+        path=d/f'{k}/{block}.json'
+        write(path,fn(read(src/path)))
+for model in [marker,marker+'_recording']:
+    path=a/f'models/item/{model}.json'
+    obj=read(src/path)
+    obj.pop('overrides',None)
+    write(path,obj)
+write(a/f'items/{marker}.json',{'model':{'type':'minecraft:model','model':f'buildcraftbuilders:item/{marker}'}})
+write(d/f'horizon/item/{marker}.json',read(root/d/'horizon/item/quarry.json') | {'block':'buildcraftbuilders:'+marker,'components':{'minecraft:item_name':{'translate':'block.buildcraftbuilders.'+marker}}})
+m=read(root/'data/buildcraftcore/horizon/block/marker_volume.json')
+m['item']=False
+m['state_properties']['waterlogged']={'type':'boolean'}
+m['default_state']['waterlogged']='false'
+m['properties']['light']=8
+write(d/f'horizon/block/{marker}.json',m)
+parts=[[0,.25,.25,1,.75,.75],[.25,.25,0,.75,.75,1],[.25,0,.25,.75,1,.75]]
+shape={'property':'mask','values':{str(i):[p for j,p in enumerate(parts) if i>>j&1] for i in range(1,8)}}
+write(d/f'horizon/block/{collision}.json',dict(template='minecraft:barrier',item=False,properties=dict(occludes=False,hardness=-1.,explosion_resistance=3600000.),state_properties=dict(mask=dict(type='enum',values=list(shape['values'])),waterlogged=dict(type='boolean')),default_state=dict(mask='4',waterlogged='false'),shapes=shape,collision_shapes=shape))
+blocks=['buildcraftbuilders:'+v for v in ['quarry',marker]]
+append(Path('data/buildcraftcore/horizon/creative_tab/main.json'),'items',blocks)
+append(Path('data/minecraft/tags/block/mineable/pickaxe.json'),'values',blocks+['buildcraftbuilders:frame'])
+append(Path('data/buildcrafttransport/tags/block/pipe_connects/items.json'),'values',blocks[:1])
+for k in ['mining','mining_loot']:
+    append(Path('data/minecraft/tags/item/enchantable')/f'{k}.json','values',blocks[:1])
+for adv in ['shaping_the_world','diggy_diggy_hole','destroying_the_world']:
+    path=d/f'advancement/{adv}.json'
+    obj=read(src/path)
+    if adv=='destroying_the_world':
+        obj['display']['icon']['id']=blocks[0]
+    write(path,obj)
+loc=root/'.build-localizations'
+if not (loc/'buildcraft/lang/zh_cn.json').exists():
+    commit=(root.parent/'ui-baseline/bcce/localizations-commit.txt').read_text().strip()
+    subprocess.run(['git','init','-q',loc],check=True)
+    subprocess.run(['git','-C',loc,'fetch','-q','--depth=1','https://github.com/BCCE-team/Localizations.git',commit],check=True)
+    subprocess.run(['git','-C',loc,'checkout','-q','--detach','FETCH_HEAD'],check=True)
+for lang,base in [('en_us',src/'assets'),('zh_cn',loc)]:
+    path=Path(f'buildcraft/lang/{lang}.json')
+    doc=read(root/'assets'/path)
+    for k,v in read(base/path).items():
+        if k.startswith(('block.buildcraftbuilders.quarry','block.buildcraftbuilders.marker_construction','block.buildcraftbuilders.frame','advancements.buildcraftbuilders.shaping_the_world.','advancements.buildcraftbuilders.diggy.','advancements.buildcraftbuilders.destroying_the_world.')):
+            doc.setdefault(k,v)
+    write(Path('assets')/path,doc)
