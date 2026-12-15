@@ -292,6 +292,7 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         compat::hud::tick(host, level, &name);
         fluid::level_tick_post(host, level);
+        worldgen::oil_spot::tick(host, level, &name);
         factory::tick(host, level, &name);
         factory::pump::tick(host, level, &name);
         factory::workbench::tick(host, level, &name);
@@ -425,6 +426,7 @@ impl Hooks for BuildCraft {
         compat::hud::stopped();
         gui::stopped();
         fluid::stopped();
+        worldgen::oil_spot::reset();
         factory::unloaded(None);
         factory::pump::forget(None, None);
         factory::workbench::forget(None, None);

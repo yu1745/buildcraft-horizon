@@ -1,3 +1,4 @@
+pub mod oil_spot;
 mod oil;
 pub mod spring;
 

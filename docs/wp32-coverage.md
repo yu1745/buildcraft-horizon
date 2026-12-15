@@ -9,15 +9,12 @@
 |方块实体类型|36|36|0|0|
 |菜单|29|29|0|0|
 |配方|325|325|0|0|
-|进度|192|189|0|3|
+|进度|192|192|0|0|
 |语句与图案|182|151|0|31|
 |实体|1|1|0|0|
 
 ## 缺失清单
 
-- 进度 `buildcraftenergy:fine_riches`
-- 进度 `buildcraftenergy:sticky_dipping`
-- 进度 `buildcrafttransport:too_many_pipe_filters`
 - 语句与图案 `BCBuildersStatements.PATTERN_ARC`
 - 语句与图案 `BCBuildersStatements.PATTERN_CIRCLE`
 - 语句与图案 `BCBuildersStatements.PATTERN_EIGHTH_SPHERE`
@@ -760,12 +757,12 @@
 |`buildcraftcore:root`|已移植|同名声明|
 |`buildcraftcore:wrenched`|已移植|同名声明|
 |`buildcraftenergy:engine`|已移植|同名声明|
-|`buildcraftenergy:fine_riches`|缺失|未找到对应注册|
+|`buildcraftenergy:fine_riches`|已移植|同名声明|
 |`buildcraftenergy:ice_cool`|已移植|同名声明|
 |`buildcraftenergy:lava_power`|已移植|同名声明|
 |`buildcraftenergy:powering_up`|已移植|同名声明|
 |`buildcraftenergy:refine_and_redefine`|已移植|同名声明|
-|`buildcraftenergy:sticky_dipping`|缺失|未找到对应注册|
+|`buildcraftenergy:sticky_dipping`|已移植|同名声明|
 |`buildcraftenergy:to_much_power`|已移植|同名声明|
 |`buildcraftfactory:black_gold`|已移植|同名声明|
 |`buildcraftfactory:draining_the_world`|已移植|同名声明|
@@ -912,7 +909,7 @@
 |`buildcrafttransport:recipe/buildcraft.plugs/plug_blocker`|已移植|同名声明|
 |`buildcrafttransport:recipe/buildcraft.plugs/plug_power_adaptor`|已移植|同名声明|
 |`buildcrafttransport:sealing_fluids`|已移植|同名声明|
-|`buildcrafttransport:too_many_pipe_filters`|缺失|未找到对应注册|
+|`buildcrafttransport:too_many_pipe_filters`|已移植|同名声明|
 
 ## 语句与图案
 

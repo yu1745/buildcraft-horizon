@@ -34,3 +34,7 @@ pub fn grant_player(host: &mut dyn ServerHost, player: PlayerRef, advancement: &
     };
     player.set_advancements(host, &out)
 }
+
+pub fn earned(host: &dyn ServerHost, player: PlayerRef, advancement: &str) -> bool {
+    player.advancements(host).is_some_and(|text| award::done(&text, advancement) == Some(true))
+}

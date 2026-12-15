@@ -1412,6 +1412,14 @@ impl ItemPart for PipeItem {
         (kind_of(event.stack.item()) == Some("forestry_propolis")).then(|| crate::compat::screen::place(host, event))
     }
     fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        if kind_of(event.stack.item()) == Some("diamond_item")
+            && let Some(player) = event.placer
+            && let Some(level) = host.level(host.dimension())
+            && let Some(be) = host.block_entity(level, event.pos)
+        {
+            let owner = player.uuid().to_string();
+            let _ = be.merge_data(host, Compound::from([("FilterOwner".into(), Tag::String(owner.as_str().into()))]));
+        }
         struct PipePlaced;
         impl CriterionTest for PipePlaced {
             fn test(&self, _: &dyn CriterionContext) -> Result<bool, CriterionTestError> {

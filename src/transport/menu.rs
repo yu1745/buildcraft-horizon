@@ -705,7 +705,23 @@ pub fn press_payload(host: &mut dyn ServerHost, player: PlayerRef, press: &MenuP
         return;
     }
     current.valid = current.filters.iter().any(Option::is_some);
-    behaviour::store(host, level, pos, &current);
+    if behaviour::store(host, level, pos, &current) {
+        award_filter(host, level, pos, &current, id, None);
+    }
+}
+
+fn award_filter(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], current: &State, id: Id, nbt: Option<&Compound>) {
+    // PipeBehaviourDiamond.onFilterSlotChange 只看被改动的那一面，进度归放置者。
+    if sim::MATERIALS[current.kind as usize].router == sim::Router::Diamond
+        && let Some(slot) = id.0.checked_sub(DIAMOND_FIRST).filter(|slot| *slot < 54)
+        && current.filters.chunks_exact(9).nth(slot as usize / 9)
+            .is_some_and(|row| row.iter().flatten().count() >= 7)
+        && let Some(saved) = nbt.cloned().or_else(|| host.block_entity(level, pos)?.data(&*host))
+        && let Some(owner) = crate::util::text(&saved, "FilterOwner").and_then(|id| id.parse().ok())
+        && let Some(player) = host.player(owner)
+    {
+        crate::energy::advance::grant_player(host, player, "buildcrafttransport:too_many_pipe_filters");
+    }
 }
 
 /// A pipe menu's press, from its block entity (`menu_button`): ghost filters, the diamond wooden
@@ -726,6 +742,7 @@ pub fn press(host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>, level: 
     }
     current.valid = current.filters.iter().any(Option::is_some);
     behaviour::write(&*host, &mut event.entity.nbt, &current);
+    award_filter(host, level, pos, &current, id, Some(&event.entity.nbt));
     super::set_behaviour(&name, pos, &current);
     behaviour::sync_later(&name, pos);
     true
