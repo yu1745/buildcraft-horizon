@@ -270,8 +270,9 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 }
 
 /// Every pluggable, in the order they are registered.
-static ALL: [&'static dyn Pluggable; 7] = [
+static ALL: [&'static dyn Pluggable; 8] = [
     &blocker::BLOCKER,
+    &crate::robotics::station::ROBOT_STATION,
     &crate::silicon::plug::GATE,
     &crate::silicon::plug::LENS,
     &crate::silicon::plug::FACADE,

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Imports what the fluid pipes (wp10) need from BCCE.
+
+ - the waterproof item: model, texture, item declaration, name and recipe;
+ - the eleven upgrade recipes (an item pipe plus waterproof), translated from BCCE's custom
+   `buildcrafttransport:pipe` recipe kind to vanilla shapeless crafting;
+ - the fluid-flow tooltip keys and the flow names appended to the language files;
+ - the waterproof entry in the pipes creative tab.
+
+Run after tools/import-slice1. The pipes' own models, textures, items, loot and tab entries are
+slice1's; this adds only what wp10 uses beyond them.
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from import_resources import json_bytes, load_json, write  # noqa: E402
+import slice1_assets as s1  # noqa: E402
+
+NS = "buildcrafttransport"
+GENERATED = ".bc-generated-wp10.json"
+UPGRADES = (
+    ("wood_item", "wood_fluid"),
+    ("stone_item", "stone_fluid"),
+    ("cobblestone_item", "cobblestone_fluid"),
+    ("quartz_item", "quartz_fluid"),
+    ("gold_item", "gold_fluid"),
+    ("sandstone_item", "sandstone_fluid"),
+    ("iron_item", "iron_fluid"),
+    ("diamond_item", "diamond_fluid"),
+    ("clay_item", "clay_fluid"),
+    ("void_item", "void_fluid"),
+    ("diamond_wood_item", "diamond_wood_fluid"),
+)
+
+
+def main():
+    source = Path(subprocess.check_output(
+        [sys.executable, "-B", str(ROOT / "tools/bcce_source.py")], text=True).strip())
+    resources = source / "src/main/resources"
+    files = {}
+
+    # The waterproof item.
+    files[Path("assets", NS, "textures/items/pipewaterproof.png")] = (
+        resources / "assets" / NS / "textures/items/pipewaterproof.png").read_bytes()
+    files[Path("assets", NS, "models/item/waterproof.json")] = json_bytes({
+        "parent": "minecraft:item/generated",
+        "textures": {"layer0": "buildcrafttransport:items/pipewaterproof"},
+    })
+    files[Path("assets", NS, "items/waterproof.json")] = json_bytes({
+        "model": {"type": "minecraft:model", "model": "buildcrafttransport:item/waterproof"},
+    })
+    files[Path("data", NS, "horizon/item/waterproof.json")] = json_bytes({
+        "template": s1.ITEM_TEMPLATE,
+        "components": {"minecraft:item_name": {"translate": "item.buildcrafttransport.waterproof"}},
+    })
+    # BCCE's waterproof recipe takes a slime ball or a green dye; a shapeless recipe has one
+    # ingredient list, so this port names the slime ball (the green dye was the alternate).
+    files[Path("data", NS, "recipe/waterproof.json")] = json_bytes({
+        "type": "minecraft:crafting_shapeless",
+        "ingredients": ["minecraft:slime_ball"],
+        "result": {"id": "buildcrafttransport:waterproof"},
+    })
+    for from_kind, to_kind in UPGRADES:
+        files[Path("data", NS, "recipe", f"{to_kind}.json")] = json_bytes({
+            "type": "minecraft:crafting_shapeless",
+            "group": "buildcrafttransport:pipe_upgrades",
+            "ingredients": [f"buildcrafttransport:{from_kind}", "buildcrafttransport:waterproof"],
+            "result": {"id": f"buildcrafttransport:{to_kind}"},
+        })
+
+    # The names: the item, and the flow line of every fluid pipe's tooltip.
+    keys = ["item.buildcrafttransport.waterproof",
+            "buildcraft.fluid.flow.milli.long", "buildcraft.fluid.flow.milli.short"]
+    localizations = ROOT / ".build-localizations/buildcraft/lang/zh_cn.json"
+    tables = {
+        "en_us": load_json((resources / "assets/buildcraft/lang/en_us.json").read_bytes()),
+        "zh_cn": load_json(localizations.read_bytes()) if localizations.is_file() else {},
+    }
+    for language, table in tables.items():
+        path = Path("assets/buildcraft/lang", f"{language}.json")
+        merged = dict(load_json((ROOT / path).read_bytes())) if (ROOT / path).is_file() else {}
+        for key in keys:
+            if key in table:
+                merged.setdefault(key, table[key])
+        files[path] = json_bytes(merged)
+
+    # The waterproof in the pipes creative tab, after the pipes.
+    tab_path = Path("data/buildcraftcore/horizon/creative_tab/pipes.json")
+    if (ROOT / tab_path).is_file():
+        tab = load_json((ROOT / tab_path).read_bytes())
+        items = list(tab.get("items", []))
+        if "buildcrafttransport:waterproof" not in items:
+            items.append("buildcrafttransport:waterproof")
+        tab["items"] = items
+        files[tab_path] = json_bytes(tab)
+
+    # The item texture's atlas entry: `items/pipewaterproof.png` is not under a folder the vanilla
+    # item atlas walks by itself.
+    atlas_path = Path("assets/minecraft/atlases/items.json")
+    atlas = load_json((ROOT / atlas_path).read_bytes()) if (ROOT / atlas_path).is_file() else {"sources": []}
+    if not any(source.get("source") == "items" for source in atlas["sources"]):
+        atlas["sources"].append({"type": "minecraft:directory", "source": "items", "prefix": "items/"})
+    files[atlas_path] = json_bytes(atlas)
+
+    manifest = ROOT / GENERATED
+    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    for path in previous - {path.as_posix() for path in files}:
+        (ROOT / path).unlink(missing_ok=True)
+    for path, content in sorted(files.items()):
+        write(ROOT / path, content)
+    write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
+    print(json.dumps({"files": len(files), "recipes": len(UPGRADES) + 1}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

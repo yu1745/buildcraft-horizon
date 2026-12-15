@@ -4,19 +4,19 @@
    "id": "buildcraftbuilders:blueprint",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:template",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:schematic_single",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:filler_planner",
@@ -40,13 +40,13 @@
    "id": "buildcraftbuilders:architect",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:library",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftbuilders:replacer",
@@ -142,7 +142,7 @@
    "id": "buildcraftcore:map_location",
    "owner": "01",
    "note": "地图位置（区域的读写归 28，路径/区域提供者归 19）",
-   "now": "已有（无模型）"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcraftcore:list",
@@ -562,13 +562,13 @@
    "id": "buildcraftrobotics:robot",
    "owner": "26",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:robot_station",
    "owner": "26",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:redstone_board",
@@ -730,7 +730,7 @@
    "id": "buildcrafttransport:waterproof",
    "owner": "10",
    "note": "流体管的防水剂",
-   "now": "无"
+   "now": "已有（模型断链）"
   },
   {
    "id": "buildcrafttransport:plug_blocker",
@@ -1134,13 +1134,13 @@
    "id": "buildcraftbuilders:architect",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:library",
    "owner": "20",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:replacer",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 50）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 55）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2369,6 +2369,11 @@
     "buildcraftcore:paintbrush/orange",
     "buildcraftcore:paintbrush/white",
     "buildcraftcore:map_location",
+    "buildcraftbuilders:blueprint",
+    "buildcraftbuilders:template",
+    "buildcraftbuilders:schematic_single",
+    "buildcraftbuilders:architect",
+    "buildcraftbuilders:library",
     "buildcraftfactory:tank",
     "buildcrafttransport:filtered_buffer",
     "buildcraftsilicon:laser",
@@ -2443,8 +2448,9 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:pipes",
-   "now": "不一致（图标 buildcrafttransport:wood_item，条目 41）",
+   "now": "不一致（图标 buildcrafttransport:wood_item，条目 42）",
    "expected": [
+    "buildcrafttransport:waterproof",
     "buildcrafttransport:structure",
     "buildcrafttransport:wood_item",
     "buildcrafttransport:cobblestone_item",
@@ -2604,9 +2610,11 @@
     "buildcraftrobotics:robot": 41,
     "buildcraftrobotics:redstone_board": 21
    },
-   "port_id": null,
-   "now": "无",
+   "port_id": "buildcraftrobotics:boards",
+   "now": "不一致（图标 buildcraftrobotics:robot，条目 2）",
    "expected": [
+    "buildcraftrobotics:robot",
+    "buildcraftrobotics:robot_station",
     "buildcraftrobotics:hard_disk"
    ]
   },
@@ -2641,10 +2649,9 @@
     "minecraft:yellow_dye"
    ],
    "missing": [
-    "buildcraftbuilders:blueprint",
     "buildcraftcore:marker_volume"
    ],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2658,7 +2665,7 @@
     "minecraft:paper"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2730,10 +2737,8 @@
     "minecraft:iron_ingot",
     "minecraft:redstone"
    ],
-   "missing": [
-    "buildcraftbuilders:blueprint"
-   ],
-   "now": "等",
+   "missing": [],
+   "now": "已有",
    "simple": true
   },
   {
@@ -2795,7 +2800,7 @@
     "minecraft:paper"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -2809,7 +2814,7 @@
     "minecraft:paper"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4480,7 +4485,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -4513,7 +4518,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -5867,10 +5872,8 @@
     "buildcrafttransport:clay_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -5955,10 +5958,8 @@
     "buildcrafttransport:cobblestone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6099,10 +6100,8 @@
     "buildcrafttransport:diamond_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6212,10 +6211,8 @@
     "buildcrafttransport:diamond_wood_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6371,10 +6368,8 @@
     "buildcrafttransport:gold_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6484,10 +6479,8 @@
     "buildcrafttransport:iron_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6688,10 +6681,8 @@
     "buildcrafttransport:quartz_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6776,7 +6767,7 @@
    "missing": [
     "buildcraftenergy:oil_residue/cool_bucket"
    ],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -6818,10 +6809,8 @@
     "buildcrafttransport:sandstone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -6935,10 +6924,8 @@
     "buildcrafttransport:stone_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7065,10 +7052,8 @@
     "buildcrafttransport:void_item",
     "buildcrafttransport:waterproof"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7126,7 +7111,7 @@
     "minecraft:slime_ball"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7168,10 +7153,8 @@
     "buildcrafttransport:waterproof",
     "buildcrafttransport:wood_item"
    ],
-   "missing": [
-    "buildcrafttransport:waterproof"
-   ],
-   "now": "自定义（buildcrafttransport:pipe upgrade）",
+   "missing": [],
+   "now": "已有",
    "simple": false
   },
   {
@@ -7249,7 +7232,7 @@
   {
    "id": "buildcraftbuilders:blocks/architect",
    "owner": "20",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:blocks/builder",
@@ -7269,7 +7252,7 @@
   {
    "id": "buildcraftbuilders:blocks/library",
    "owner": "20",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftbuilders:blocks/marker_construction",
@@ -7696,6 +7679,11 @@
  },
  "port": {
   "items": [
+   "buildcraftbuilders:architect",
+   "buildcraftbuilders:blueprint",
+   "buildcraftbuilders:library",
+   "buildcraftbuilders:schematic_single",
+   "buildcraftbuilders:template",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:engine_creative",
    "buildcraftcore:engine_redstone",
@@ -7742,6 +7730,8 @@
    "buildcraftlib:inv_test",
    "buildcraftlib:statement_demo",
    "buildcraftrobotics:hard_disk",
+   "buildcraftrobotics:robot",
+   "buildcraftrobotics:robot_station",
    "buildcraftsilicon:advanced_crafting_table",
    "buildcraftsilicon:assembly_table",
    "buildcraftsilicon:charging_table",
@@ -7800,6 +7790,7 @@
    "buildcrafttransport:structure",
    "buildcrafttransport:void_fluid",
    "buildcrafttransport:void_item",
+   "buildcrafttransport:waterproof",
    "buildcrafttransport:wire/black",
    "buildcrafttransport:wire/blue",
    "buildcrafttransport:wire/brown",
@@ -7821,6 +7812,8 @@
    "buildcrafttransport:wood_power"
   ],
   "blocks": [
+   "buildcraftbuilders:architect",
+   "buildcraftbuilders:library",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:chunk_probe",
    "buildcraftcore:engine",
@@ -7888,6 +7881,11 @@
      "buildcraftfactory:tank",
      "buildcraftenergy:mj_dynamo",
      "buildcraftcompat:mj_converter",
+     "buildcraftbuilders:architect",
+     "buildcraftbuilders:library",
+     "buildcraftbuilders:blueprint",
+     "buildcraftbuilders:template",
+     "buildcraftbuilders:schematic_single",
      "buildcraftsilicon:laser",
      "buildcraftsilicon:assembly_table",
      "buildcraftsilicon:advanced_crafting_table",
@@ -7947,8 +7945,14 @@
      "buildcrafttransport:stripes_item",
      "buildcrafttransport:lapis_item",
      "buildcrafttransport:daizuli_item",
-     "buildcrafttransport:filtered_buffer"
+     "buildcrafttransport:filtered_buffer",
+     "buildcrafttransport:waterproof"
     ]
+   },
+   "buildcraftrobotics:boards": {
+    "title": "itemGroup.buildcraft.boards",
+    "icon": "buildcraftrobotics:robot",
+    "items": []
    },
    "buildcrafttransport:plugs": {
     "title": "itemGroup.buildcraft.plugs",
@@ -7980,6 +7984,11 @@
    }
   },
   "recipes": [
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
+   "buildcraftbuilders:",
    "buildcraftcore:",
    "buildcraftcore:",
    "buildcraftcore:",
@@ -8015,6 +8024,8 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftfactory:",
+   "buildcraftrobotics:",
+   "buildcraftrobotics:",
    "buildcraftrobotics:hard_disk",
    "buildcraftsilicon:",
    "buildcraftsilicon:",
@@ -8118,9 +8129,24 @@
    "buildcrafttransport:",
    "buildcrafttransport:",
    "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
+   "buildcrafttransport:",
    "buildcrafttransport:"
   ],
   "loot": [
+   "buildcraftbuilders:architect",
+   "buildcraftbuilders:library",
    "buildcraftcompat:mj_converter",
    "buildcraftcore:engine",
    "buildcraftcore:marker_path",
@@ -8145,6 +8171,7 @@
    "buildcrafttransport:pipe_holder"
   ],
   "tags": [
+   "buildcrafttransport:pipe_connects/fluids",
    "buildcrafttransport:pipe_connects/items",
    "c:gears",
    "c:gears/diamond",

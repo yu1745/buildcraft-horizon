@@ -5,6 +5,7 @@
 //! Joules, and wooden and stone item pipes.
 
 pub mod commands;
+pub mod builders;
 pub mod chunkload;
 pub mod compat;
 pub mod core;
@@ -14,6 +15,7 @@ pub mod fluid;
 pub mod gui;
 pub mod inventory;
 pub mod mj;
+pub mod robotics;
 pub mod silicon;
 pub mod statement;
 pub mod transport;
@@ -36,8 +38,57 @@ impl Hooks for BuildCraft {
         let ready = ready.and_then(|()| factory::register(r));
         let ready = ready.and_then(|()| chunkload::register(r));
         let ready = ready.and_then(|()| statement::register(r));
+        let ready = ready.and_then(|()| builders::register(r));
+        // Every package has now declared its menus: give each its `SlotRules` part.
+        gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
+        let ready = ready.and_then(|()| robotics::register(r));
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
+    }
+
+    fn entity_tick_listened(&self, _: &mut dyn ServerHost, event: &mut EntityTickListenedEvent) {
+        robotics::tick_listened(event);
+    }
+
+    fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
+        robotics::tick_pre(host, event)
+    }
+
+    fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        robotics::joined(host, event)
+    }
+
+    fn entity_leave_level(&self, host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
+        robotics::left(host, event);
+    }
+
+    fn entity_size(&self, host: &dyn Host, event: &mut EntitySizeEvent<'_>) {
+        robotics::size(host, event);
+    }
+
+    fn mob_despawn(&self, _: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+        robotics::despawn(event);
+    }
+
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        robotics::drops(host, event);
+        Flow::Continue
+    }
+
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn LevelRandomHost,
+        event: &mut LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        robotics::living_incoming_damage(level, event)
+    }
+
+    fn entity_interact(&self, host: HostSide<'_>, event: &mut EntityInteractEvent<'_>) -> Option<InteractionResult> {
+        robotics::interact(host, event)
+    }
+
+    fn register_entity_renderers(&self, _: &RegistrationContext, event: &mut RegisterEntityRenderersEvent<'_>) {
+        event.renderers.register(robotics::entity::KIND.to_owned(), robotics::render::renderer());
     }
 
     /// The item component a fluid container keeps its fluid in (`fluid::items`).
@@ -71,17 +122,30 @@ impl Hooks for BuildCraft {
         core::marker::client::resolve_pipelines(host);
     }
 
-    /// The map location's item model asks for BCCE's `map_type` number.
+    /// The item models ask for BCCE's numeric properties (`map_type`, `used`, robot board/charge).
     fn register_range_select_item_model_property(
         &self,
         _: &RegistrationContext,
         event: &mut RegisterRangeSelectItemModelPropertyEvent<'_>,
     ) {
         core::register_model_properties(event);
+        builders::items::register_model_properties(event);
+        robotics::register_model_properties(event);
     }
 
     fn item_model_range_property(&self, _: &dyn ClientHost, event: &mut ItemModelRangePropertyEvent<'_>) {
         core::model_property(event);
+        builders::items::model_property(event);
+        robotics::model_property(event);
+    }
+
+    /// The robotics creative tab's robot stacks carry per-board and per-charge custom data.
+    fn build_creative_mode_tab_contents(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut BuildCreativeModeTabContentsEvent<'_>,
+    ) {
+        robotics::creative_tab_contents(host, event);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
@@ -102,10 +166,16 @@ impl Hooks for BuildCraft {
                 if matches!(core::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(robotics::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
                 if matches!(factory::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 if matches!(silicon::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                if matches!(builders::right_click_block(HostSide::Client(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 fluid::util::right_click_block(HostSide::Client(host), event)
@@ -114,10 +184,16 @@ impl Hooks for BuildCraft {
                 if matches!(core::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
+                if matches!(robotics::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
                 if matches!(factory::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 if matches!(silicon::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
+                    return Flow::Cancel;
+                }
+                if matches!(builders::right_click_block(HostSide::Server(&mut *host), event), Flow::Cancel) {
                     return Flow::Cancel;
                 }
                 fluid::util::right_click_block(HostSide::Server(host), event)
@@ -137,6 +213,7 @@ impl Hooks for BuildCraft {
             (kind, mask)
         });
         transport::block_changed(name, pos, pipe);
+        robotics::block_changed(name, pos, pipe.is_some());
         factory::block_changed(name, pos, event.old, event.new);
         energy::block_changed(name, pos, event.old, event.new);
         silicon::block_changed(&name, pos, event.old, event.new);
@@ -156,20 +233,33 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         fluid::level_tick_post(host, level);
         factory::tick(host, level, &name);
+        builders::tick(host);
         core::marker::tick(host, level, &name);
         chunkload::tick(host, level, &name);
         statement::level_tick_post(host, level, &name);
         silicon::level_tick_post(host, level, &name);
+        robotics::level_tick_post(host, level, &name);
     }
 
     fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
         core::marker::level_loaded(host, event.dimension);
         chunkload::loaded(host, event.dimension);
+        let now = host.level(event.dimension).and_then(|level| level.game_time(&*host)).unwrap_or(0);
+        robotics::level_loaded(host, event.dimension, now);
+        builders::level_loaded(host, event.dimension);
     }
 
     /// A level is about to be saved: the engines' table state goes into their block entities.
     fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
         energy::save_level(host, event.dimension);
+        robotics::level_save(host, event.dimension);
+    }
+
+    /// The server's data tables were built (first open or `/reload`): the engine fuel list is
+    /// read again from the item registry and its data-pack components.
+    fn tags_updated(&self, host: HostSide<'_>, event: &mut TagsUpdatedEvent) {
+        silicon::tags_updated();
+        energy::tags_updated(host, event);
     }
 
     /// A player is sent a chunk: the items in its pipes go with it.
@@ -192,13 +282,16 @@ impl Hooks for BuildCraft {
         statement::unloaded(event.dimension);
         core::marker::unloaded(event.dimension);
         silicon::level_unloaded(event.dimension);
+        robotics::level_unloaded(&event.dimension);
     }
 
     /// Before the world's last save, so that it holds the items in the pipes.
     fn server_stopping(&self, host: &mut dyn ServerHost, _: &mut ServerStoppingEvent) {
         transport::stopping(host);
+        robotics::server_stopping(host);
         energy::save_all(host);
         silicon::save_all(host);
+        builders::flush(host);
     }
 
     fn server_stopped(&self, _: &mut dyn ServerHost, _: &mut ServerStoppedEvent) {
@@ -211,10 +304,8 @@ impl Hooks for BuildCraft {
         core::marker::reset();
         statement::stopped();
         silicon::server_stopped();
-    }
-
-    fn tags_updated(&self, _: HostSide<'_>, _: &mut TagsUpdatedEvent) {
-        silicon::tags_updated();
+        robotics::server_stopped();
+        builders::reset();
     }
 
     /// Record the advancement criteria the game granted (the tests' `bc advancement`).
@@ -224,10 +315,13 @@ impl Hooks for BuildCraft {
 
     fn client_level_load(&self, _: &mut dyn ClientHost, _: &mut ClientLevelLoadEvent<'_>) {
         transport::client::reset();
+        transport::fluid::client::reset();
         transport::plug::render::reset();
         gui::reset();
         fluid::client_level();
+        robotics::client_reset();
         energy::client_reset();
+        builders::library::client_reset();
     }
 
     /// A menu of ours opens: the client is told which opening it is (`gui::menu`).
@@ -243,6 +337,7 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         silicon::render::reset();
         transport::client::reset();
+        transport::fluid::client::reset();
         transport::behaviour::reset_client();
         transport::menu::reset_cursor();
         transport::plug::render::reset();
@@ -250,6 +345,8 @@ impl Hooks for BuildCraft {
         gui::reset();
         fluid::client_level();
         core::marker::client_reset();
+        robotics::client_reset();
+        builders::library::client_reset();
     }
 
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
@@ -308,9 +405,12 @@ impl Hooks for BuildCraft {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         core::marker::client::refresh(host);
         transport::client::tick();
+        transport::fluid::client::tick();
         transport::menu::client_tick(host);
         gui::tick(host);
         fluid::client_tick_post(host);
+        robotics::client_tick(host);
+        builders::client_tick(host);
     }
 
     /// The cursor stack after each predicted click, which a pipe menu's press sends with it (a
@@ -322,6 +422,7 @@ impl Hooks for BuildCraft {
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         silicon::render::forget_chunk(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::plug::render::forget_chunk((event.chunk[0], event.chunk[1]));
     }
@@ -362,6 +463,7 @@ impl Hooks for BuildCraft {
     fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
         if event.stage == RenderLevelStage::AfterTranslucentBlocks {
             core::marker::client::render_boxes(host, event.draw);
+            builders::scan_visual::render_boxes(host, event.draw);
         }
     }
 

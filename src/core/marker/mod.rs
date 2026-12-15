@@ -724,7 +724,8 @@ pub fn record_advancement(advancement: &str, criterion: &str, grant: bool) {
     if !grant
         || !(advancement.starts_with("buildcraftcore:")
             || advancement.starts_with("buildcraftenergy:")
-            || advancement.starts_with("buildcraftfactory:"))
+            || advancement.starts_with("buildcraftfactory:")
+            || advancement.starts_with("buildcraftbuilders:"))
     {
         return;
     }

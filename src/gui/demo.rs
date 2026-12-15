@@ -302,7 +302,7 @@ fn data(host: &dyn ServerHost, nbt: &Compound, record: Option<&ItemStack>, ticks
 /// Registers the debug block, its block entity and its menu. From `Hooks::register`.
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let block = r.block_key(BLOCK);
-    let rules = crate::gui::menu::Rules { outputs: &[1], fixed: &[2] };
+    let rules = crate::gui::menu::Rules { outputs: &[1], fixed: &[2], filters: &[] };
     crate::gui::menu::declare(BLOCK, MENU, rules);
     let entity = r.block_entity_type("gui_demo").blocks(&[BLOCK]).build();
     r.block_entity_part(&entity, DemoPart).map_err(|error| format!("{error:?}"))?;

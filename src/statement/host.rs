@@ -55,12 +55,6 @@ fn engine_type(host: &dyn ServerHost, level: LevelRef, at: Pos) -> Option<String
     state.property(&host.block_states(), "type").ok().flatten().map(str::to_owned)
 }
 
-/// `BCEnergy.registerCapabilities` registers `ItemHandler.BLOCK` for the Stirling engine alone.
-/// Here the five types share one container block, so the others are told apart by their type.
-fn hides_items(host: &dyn ServerHost, level: LevelRef, at: Pos) -> bool {
-    engine_type(host, level, at).is_some_and(|kind| kind != "stone")
-}
-
 /// Makes a lone stack reachable as an item place, so `ITEM_FLUIDS` (BCCE's
 /// `FluidUtil.getFluidContained`) answers for it without listing item ids.
 pub fn register_place(r: &mut dyn Registrar) {
@@ -170,7 +164,9 @@ impl World for ServerWorld<'_> {
         let (level, at, side) = target(ctx, self.level, reach.0)?;
         // The handler is only asked for when something is left to read from it.
         let filter = searched.and_then(|stack| stack_of(self.host, stack)).map(|stack| ItemResource::of(&stack));
-        let handler = if (known.is_none() || filter.is_some()) && !hides_items(self.host, level, at) {
+        // The engine's `ITEMS` capability answers one slot for the Stirling engine and none for
+        // the other four (`energy::EngineItems`); a zero-slot handler is no item holder.
+        let handler = if known.is_none() || filter.is_some() {
             level.capability(self.host, &ITEMS, at, side)
         } else {
             None
@@ -274,7 +270,9 @@ impl World for ServerWorld<'_> {
         let Some((level, at, side)) = target(ctx, self.level, self.container.target()) else {
             return false;
         };
-        !hides_items(self.host, level, at) && level.capability(self.host, &ITEMS, at, side).is_some()
+        level
+            .capability(self.host, &ITEMS, at, side)
+            .is_some_and(|handler| handler.size(self.host) > 0)
     }
 
     fn has_fluids(&mut self, ctx: StmtCtx) -> bool {
