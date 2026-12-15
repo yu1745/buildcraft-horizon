@@ -243,7 +243,12 @@ def perf(g):
     g.raw("look 0 -60")
     g.wait(20)
 
-    def profile():
+    position = g.raw("state")["player"]["position"]
+
+    def profile(holding):
+        state = g.raw("state")
+        assert state["player"]["position"] == position, state
+        assert ((state.get("held") or {}).get("item") == BOOK) == holding, state
         assert g.bc("perf", 200) == "profiling 200 ticks"
         g.wait(210)
         window = wp17.profile_report(g, 200)
@@ -258,10 +263,24 @@ def perf(g):
     for i in range(3):
         g.command("clear @s")
         g.wait(3)
-        base = profile()
+        # 每个窗口按空场、持书、持书、空场排列，抵消时间漂移。
+        before = profile(False)
         g.raw("give", BOOK, 1)
         g.wait(3)
-        idle = profile()
+        held = [profile(True), profile(True)]
+        g.command("clear @s")
+        g.wait(3)
+        empty = [before, profile(False)]
+
+        def combined(pair):
+            return dict(
+                raw=[w["raw"] for w in pair],
+                ms_per_tick=sum(w["ms_per_tick"] for w in pair) / 2,
+            )
+
+        base, idle = combined(empty), combined(held)
+        g.raw("give", BOOK, 1)
+        g.wait(3)
         # 在 60 tick 自动结束的 profiler 会话里取分段追踪。
         # 只有 tick_end（回调外）会真正释放最后一个计时租约。
         assert g.bc("perf", 60) == "profiling 60 ticks"

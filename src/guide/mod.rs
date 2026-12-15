@@ -29,7 +29,10 @@ impl ItemPart for Guide {
     }
 }
 static PENDING: Mutex<Option<(Hand, Bookmark)>> = Mutex::new(None);
-static CURRENT: Mutex<Option<ScreenState>> = Mutex::new(None);
+// 排版和输入只在客户端使用。关书时读空槽直接返回，无需每 tick 上锁。
+thread_local! {
+    static CURRENT: std::cell::RefCell<Option<ScreenState>> = const { std::cell::RefCell::new(None) };
+}
 struct ScreenState {
     reader: Reader,
     hand: Option<Hand>,
@@ -63,7 +66,7 @@ fn open(host: &mut dyn ClientHost, page: &str) -> bool {
     if !host.mod_screen_open("buildcraft") {
         return false;
     }
-    *CURRENT.lock().unwrap() = Some(ScreenState {
+    CURRENT.set(Some(ScreenState {
         reader: Reader::new(book, mark.clone()),
         hand,
         saved: mark,
@@ -71,17 +74,16 @@ fn open(host: &mut dyn ClientHost, page: &str) -> bool {
         hits: vec![],
         report: None,
         close: false,
-    });
+    }));
     true
 }
 pub fn reset() {
-    *CURRENT.lock().unwrap() = None;
+    CURRENT.set(None);
     *PENDING.lock().unwrap() = None;
 }
 pub fn tick(host: &mut dyn ClientHost) {
-    let (save, report, close) = {
-        let mut current = CURRENT.lock().unwrap();
-        let Some(s) = current.as_mut() else { return };
+    let Some((save, report, close)) = CURRENT.with_borrow_mut(|current| {
+        let s = current.as_mut()?;
         s.tick = s.tick.wrapping_add(1);
         let save = if s.reader.mark != s.saved {
             let mark = s.reader.saved();
@@ -94,7 +96,9 @@ pub fn tick(host: &mut dyn ClientHost) {
         } else {
             None
         };
-        (save, s.report.take(), s.close)
+        Some((save, s.report.take(), s.close))
+    }) else {
+        return;
     };
     if let Some((hand, mark)) = save {
         wire::send(host, hand, mark);
@@ -110,7 +114,7 @@ pub fn tick(host: &mut dyn ClientHost) {
     }
 }
 fn input(screen: &ScreenView<'_>, f: impl FnOnce(&mut ScreenState) -> bool) -> bool {
-    screen.id == "mod" && CURRENT.lock().unwrap().as_mut().is_some_and(f)
+    screen.id == "mod" && CURRENT.with_borrow_mut(|slot| slot.as_mut().is_some_and(f))
 }
 pub fn click(screen: &ScreenView<'_>, button: i32) -> bool {
     input(screen, |s| {
@@ -175,11 +179,11 @@ pub fn draw(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
     if e.screen.id != "mod" || host.mod_screen() != Some("buildcraft") {
         return;
     }
-    let Some(mut s) = CURRENT.lock().unwrap().take() else {
+    let Some(mut s) = CURRENT.take() else {
         return;
     };
     render::paint(host, e.draw, e.screen.mouse, &mut s);
-    *CURRENT.lock().unwrap() = Some(s);
+    CURRENT.set(Some(s));
 }
 
 /// 取本次短窗口内每种回调的最大耗时。取满表示窗口不完整，验收必须拒绝。
