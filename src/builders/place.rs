@@ -26,7 +26,8 @@ pub fn excavate(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
     if !level.is_loaded(&*host, pos) || !can_excavate(&*host, level, pos) {
         return None;
     }
-    level.destroy_block(host, pos, true, None, true).ok().flatten()
+    let pickaxe = ItemStack::of(host.item_key(&Identifier::parse("minecraft:diamond_pickaxe").ok()?)?);
+    level.destroy_block(host, pos, true, Some(&pickaxe), true).ok().flatten()
 }
 
 /// What a cell looked like before a placement, kept only while a transaction may still roll back.

@@ -930,6 +930,10 @@ def excavate(game, checks):
                 and final[2].startswith("minecraft:air") and final[3].startswith("minecraft:air"),
                 f"state={state} final={final}")
 
+    recovered = resource_counts(game, builder)
+    checks.that("excavate on: both drops reach the resource slots exactly once",
+                recovered == {"minecraft:dirt": 1, "minecraft:cobblestone": 1, BLUEPRINT: 1}, recovered)
+
     # The same blueprint with canExcavate turned off by the GUI switch: debris stays, the
     # empty stone cell is still built, and toggling it back on completes the job.
     hsh, builder2, face2, low, high = excavate_pair(game, "excavate-off")
