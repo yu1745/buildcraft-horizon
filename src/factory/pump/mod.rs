@@ -67,6 +67,7 @@ impl MjHandler for Receiver {
 #[derive(Default)]
 struct Job {
     awarded: u8,
+    cleared: u16,
     controlled: Option<bool>,
     outlets: Option<u8>,
     well: bool,
@@ -446,6 +447,9 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
                     }
                     produced = true;
                     s.finish();
+                    // 与 trace 同步移位。在世界下一次流体更新前读取真实方块。
+                    let air = l.block(h, q) == Some(KEYS.get().unwrap()[2]);
+                    j.cleared = (j.cleared << 1) | u16::from(air);
                     if j.trace.len() == 16 {
                         j.trace.pop_front();
                     }
@@ -600,17 +604,18 @@ pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
     }
     let s = MINERS.read(h, p);
     let [x, y, z] = s.target.unwrap_or(p);
-    let trace = JOBS
+    let (cleared, trace) = JOBS
         .lock()
         .unwrap()
         .get(h.dimension())
         .and_then(|m| m.get(&p))
         .map(|j| {
-            j.trace
+            let trace = j.trace
                 .iter()
                 .map(|(t, [x, y, z])| format!("{t}:{x},{y},{z}"))
                 .collect::<Vec<_>>()
-                .join("/")
+                .join("/");
+            (j.cleared, trace)
         })
         .unwrap_or_default();
     let saved = STATE
@@ -625,7 +630,7 @@ pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
         .filter(|v| v.0 == [p[0] >> 4, p[2] >> 4])
         .map_or(0, |v| v.1);
     Ok(format!(
-        "saved={} unloads={unloaded} energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} open={} trace={trace}",
+        "saved={} unloads={unloaded} energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} open={} cleared={cleared} trace={trace}",
         saved.progress,
         s.energy,
         s.progress,
