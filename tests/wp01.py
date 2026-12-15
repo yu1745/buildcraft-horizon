@@ -21,7 +21,6 @@ with its reply go to evidence/wp01/. The exit code is 1 when a check fails. The 
 here and stopped by its own pid, never by name.
 """
 import argparse
-import glob
 import hashlib
 import json
 import math
@@ -539,9 +538,28 @@ def tab(game, checks):
 
 def recipes():
     """Every recipe this package imported, as the grid it fills: (row, column) -> ingredient."""
-    found = {}
-    for path in glob.glob(str(ROOT / "data" / "**" / "recipe" / "**" / "*.json"), recursive=True):
+    found, refused = {}, []
+    for path in sorted(ROOT.glob("data/*/recipe/**/*.json")):
         data = json.loads(Path(path).read_text())
+        # Validate every file before indexing by result. WP24 assembly recipes
+        # share gate outputs and have their own strict-NBT ingredient codec.
+        assembly = data.get("type") == "buildcraftsilicon:assembly"
+
+        def valid(value):
+            if isinstance(value, list):
+                return bool(value) and all(valid(option) for option in value)
+            if isinstance(value, str):
+                return bool(value)
+            return (assembly and isinstance(value, dict)
+                    and value.get("type") == "buildcraftlib:strict_nbt"
+                    and isinstance(value.get("item"), str)
+                    and isinstance(value.get("nbt", ""), str))
+
+        ingredients = list((data.get("key") or {}).values()) + (data.get("ingredients") or [])
+        if not all(valid(value) for value in ingredients):
+            refused.append(str(path.relative_to(ROOT)))
+        if assembly:
+            continue
         result = data.get("result") or {}
         item = result.get("id") or result.get("item")
         if not item:
@@ -567,7 +585,7 @@ def recipes():
                 grid[(index // 3, index % 3)] = ingredient
         found[item] = {"grid": grid, "count": result.get("count", 1), "type": data.get("type"),
                        "path": str(Path(path).relative_to(ROOT))}
-    return found
+    return found, refused
 
 
 def substitute(ingredient, have):
@@ -622,12 +640,10 @@ def craft(game, checks):
     game.new_world("craft")
     game.raw("setblock", 3, TOP, 0, "minecraft:crafting_table", timeout=30)
     game.wait(4)
-    known = recipes()
-    # Horizon drops a recipe whose ingredient is 1.21.1's `{"item": ...}` object, saying so only in
-    # the log: an ingredient here is an id or `#tag`.
-    refused = [entry["path"] for entry in known.values()
-               if any(not isinstance(ingredient, str) for ingredient in entry["grid"].values() if ingredient)]
-    checks.that("craft: every recipe writes its ingredients the way Horizon reads them", not refused, refused)
+    known, refused = recipes()
+    checks.that("craft: every recipe uses its own ingredient format", not refused, refused)
+    if refused:
+        return
     # What the player carries: every ingredient the recipes ask for, tags resolved to a concrete
     # item, so each grid can be filled. One stack a recipe needs is one item, and `give` tops up.
     everything = set()
