@@ -56,9 +56,9 @@ def edit(g, key, value=None):
         g.wait(2)
 
 
-def state(g, profile="DEFAULT", loss="false", battery=1024000000):
+def state(g, profile="DEFAULT", loss="false", battery=1024000000, notify="false"):
     line = g.command("bc configstate")[0]
-    assert f"profile={profile} loss={loss} distiller={battery} " in line, line
+    assert f"profile={profile} loss={loss} distiller={battery} auto=true notify={notify}" in line, line
 
 
 def functional(g):
@@ -83,7 +83,7 @@ def functional(g):
     g.shot("update_settings.png")
     click(g, 320, 236)
     click(g, 450, 226)
-    state(g)
+    state(g, notify="true")
     initial = server.read_text()
     rows = [r.split("|") for r in (wp03.ROOT / "docs/wp30.md").read_text().splitlines() if r.startswith("|buildcraft")]
     assert len(rows) == 257
@@ -162,11 +162,10 @@ def compare(g):
     import json
     import subprocess
     failures = []
-    for page, controls in {
-        "configuration": [(8, 47, 624, 18), (8, 335, 116, 20)],
-        "update_settings": [(140, 148 + 26 * i, 360, 20) for i in range(4)],
-        "update_warning": [(x, y, 296, 20) for y in (190, 216) for x in (20, 324)],
-    }.items():
+    for page in ("configuration", "update_settings", "update_warning"):
+        widgets = json.loads((wp03.BASELINE.parent / page / "screen.json").read_text())["widgets"]
+        controls = [(w["x"], w["y"], w["width"], w["height"]) for w in widgets if w["visible"]]
+        assert len(controls) == (5 if page == "configuration" else 4)
         metrics = E / f"{page}.json"
         args = [wp03.ROOT / "tools/ui-compare", wp03.BASELINE.parent / page / "empty-window.png",
                 E / f"{page}.png", E / f"{page}-compare.png", "--body", 0, 0, 640, 360,
