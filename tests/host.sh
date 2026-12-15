@@ -121,10 +121,17 @@ bake() {
     echo "bake tool: $engine engine models, $gate gate models"
 }
 
+wp18() {
+    rustc "$rustc" --edition 2024 --test "$root/src/worldgen/oil/oilgen.rs" -o "$out/wp18-tests"
+    "$out/wp18-tests"
+    rustc "$rustc" --edition 2024 "$root/tests/wp18_oracle.rs" -o "$out/wp18-oracle"
+    "$out/wp18-oracle" | cmp - <(gzip -dc "$root/tests/wp18_oracle.gz")
+}
+
 if (($#)); then
     for suite in "$@"; do
         case $suite in
-            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp15|wp17) "$suite" ;;
+            engine|advance|transport|fluidpipe|powerpipe|plug|models|gui|inventory|fluid|tank|mj|marker|chunk|statement|gate|silicon|robotics|builders|bake|wp15|wp17|wp18) "$suite" ;;
             *) echo "unknown suite '$suite'" >&2; exit 2 ;;
         esac
     done
@@ -151,4 +158,5 @@ else
     bake
     wp15
     wp17
+    wp18
 fi

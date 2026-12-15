@@ -471,6 +471,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "pipe_draw" => Ok(transport::client::batch::stats()),
         "pipe_trace" => { transport::profile::start(); Ok("pipe_trace 40".into()) },
+        "oiltrace" => crate::worldgen::trace(host, event.command.literals.get(2).map(String::as_str)),
         "perf" => match argument("ticks") {
             // A profile of the mod's own hooks over `ticks` server ticks.
             Some(ticks) => integer(Some(ticks)).and_then(|ticks| {
@@ -515,6 +516,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             transport::inject(host, level, pos, side, stack, speed)
                 .map(|items| format!("injected {items} into {pos:?} from {}", util::SIDES[side as usize]))
         })(),
+        "spring" => block_pos(argument("pos")).and_then(|pos| crate::worldgen::spring::info(host,pos)),
         "probe" => block_pos(argument("pos")).and_then(|pos| probe(host, pos)),
         "pipe" => match event.command.literals.get(2).map(String::as_str) {
             Some("filter") => (|| -> Answer {
@@ -1177,9 +1179,13 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc stats",
         "bc pipe_draw",
         "bc pipe_trace",
+        "bc oiltrace start",
+        "bc oiltrace take",
+        "bc oiltrace stop",
         "bc perf <ticks:integer>",
         "bc perf",
         "bc inject <pos:block_pos> <side:word> <count:integer> <item:item> <speed:integer>",
+        "bc spring <pos:block_pos>",
         "bc probe <pos:block_pos>",
         "bc pipe <pos:block_pos>",
         "bc pipe filter <pos:block_pos> <slot:integer> <item:item>",

@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 资源导入泉和油田。"""
+
+import json
+import shutil
+import sys
+from pathlib import Path
+from subprocess import check_output, run
+from tempfile import TemporaryDirectory
+
+from import_resources import recipe
+
+source = (
+    Path(check_output([sys.executable, "-B", "tools/bcce_source.py"], text=True).strip())
+    / "src/main/resources"
+)
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def write(path, obj):
+    path = Path(path + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+
+def states(ns, block):
+    variants = read(source / f"assets/{ns}/blockstates/{block}.json")["variants"]
+    write(
+        f"assets/{ns}/blockstates/{block}",
+        {"variants": {k.split(",")[0]: v for k, v in variants.items() if k.endswith("waterlogged=false")}},
+    )
+
+
+states("buildcraftcore", "spring")
+write(
+    "data/buildcraftcore/horizon/block/spring",
+    {
+        "template": "minecraft:stone",
+        "item": False,
+        "properties": {"hardness": -1.0, "explosion_resistance": 3600000.0, "sounds": "minecraft:stone"},
+        "state_properties": {"type": {"type": "enum", "values": ["water", "oil"]}},
+    },
+)
+cfg = read(source / "data/buildcraftenergy/worldgen/placed_feature/oil_placed_feature.json")["feature"][
+    "config"
+]
+vanilla = Path.home() / "Desktop/mc/horizon/resources/data/minecraft"
+biomes = read(vanilla / "tags/worldgen/biome/is_overworld.json")["values"]
+write(
+    "data/buildcraftenergy/tags/worldgen/biome/is_oil_biome",
+    read(source / "data/buildcraftenergy/tags/worldgen/biome/is_oil_biome.json"),
+)
+noise = {v["biome"]: v for v in cfg["excessiveBiomes"]}
+dry = [b if isinstance(b, str) else b["id"] for b in biomes]
+write(
+    "data/buildcraftenergy/tags/worldgen/biome/oil_normal",
+    {"values": [b for b in dry if b not in noise and b not in cfg["excludedBiomes"]]},
+)
+for i, biome in enumerate([None, *noise]):
+    name = "oil_v1_" + (biome.split(":")[1] if biome else "normal")
+    surface = biome in cfg["surfaceDepositBiomes"]
+    definition = {
+        "type": "buildcraft:oil_well",
+        "step": "fluid_springs",
+        "terrain_adaptation": "none",
+        "biomes": [biome] if biome else "#buildcraftenergy:oil_normal",
+        "buildcraft:rate": cfg["oilWellGenerationRate"],
+        "buildcraft:biome_bonus": 3 if surface else 1,
+        "buildcraft:lakes": surface,
+    }
+    gen = cfg["oilStructureSetting"]
+    definition.update({"buildcraft:" + k: gen[k + "OilGenProb"] for k in ("large", "medium", "small")})
+    definition["buildcraft:spouts"] = gen["enableOilSpouts"]
+    for size in ("large", "small"):
+        for bound in ("min", "max"):
+            definition[f"buildcraft:{size}_{bound}"] = gen[size + "Spout" + bound.title() + "Height"]
+    if biome:
+        definition["buildcraft:excessive"] = {
+            "noise_scale": noise[biome]["noiseScale"],
+            "noise_threshold": noise[biome]["noiseThreshold"],
+        }
+    write("data/buildcraftenergy/worldgen/structure/" + name, definition)
+    write(
+        "data/buildcraftenergy/worldgen/structure_set/" + name,
+        {
+            "structures": [{"structure": "buildcraftenergy:" + name, "weight": 1}],
+            "placement": {
+                "type": "minecraft:random_spread",
+                "spacing": 1,
+                "separation": 0,
+                "salt": 808001 + i,
+            },
+        },
+    )
+
+# 通用转换器单独输出，避免清除其他工作包的导入记录。
+items = {
+    "buildcraftcore:spring_oil": "item.buildcraftcore.spring_oil_oil",
+    "buildcraftcore:spring_water": "item.buildcraftcore.spring_water_water",
+    "buildcraftfactory:gel": "item.buildcraftfactory.gel",
+    "buildcraftfactory:water_gel": "item.buildcraftfactory.water_gel",
+}
+keys = [
+    *items.values(),
+    "block.buildcraftcore.spring",
+    "block.buildcraftcore.spring_oil",
+    "block.buildcraftcore.spring_water",
+    "block.buildcraftfactory.water_gel",
+    "advancements.buildcraftfactory.black_gold.title",
+    "advancements.buildcraftfactory.black_gold.description",
+]
+with TemporaryDirectory(dir=".", prefix=".build-wp18-") as tmp:
+    args = ["tools/import-bcce", "--output", tmp]
+    for key in keys:
+        args += ["--lang-key", key]
+    for item in items:
+        ns, name = item.split(":")
+        args += ["--model", f"{ns}:item/{name}"]
+    for stage in sorted((source / "assets/buildcraftfactory/models/block/gel").glob("*.json")):
+        args += ["--model", "buildcraftfactory:block/gel/" + stage.stem]
+    run(args, check=True)
+    for f in sorted((Path(tmp) / "assets").rglob("*")):
+        if f.is_dir():
+            continue
+        dest = f.relative_to(tmp)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.parent.name == "lang":
+            content = read(dest)
+            content.update({k: v for k, v in read(f).items() if k not in content})
+            write(str(dest.with_suffix("")), content)
+        else:
+            shutil.copyfile(f, dest)
+for item, key in items.items():
+    ns, name = item.split(":")
+    components = {"minecraft:item_name": {"translate": key}}
+    item_def = {"template": "minecraft:iron_ingot", "components": components}
+    if name == "water_gel":
+        item_def["max_stack_size"] = 16
+    write(f"data/{ns}/horizon/item/{name}", item_def)
+    write(f"assets/{ns}/items/{name}", {"model": {"type": "minecraft:model", "model": f"{ns}:item/{name}"}})
+states("buildcraftfactory", "water_gel")
+stages = [
+    key.split("=")[1] for key in read(Path("assets/buildcraftfactory/blockstates/water_gel.json"))["variants"]
+]
+# 模板提供随机刻，取消模板自身的融化逻辑。
+write(
+    "data/buildcraftfactory/horizon/block/water_gel",
+    {
+        # 需要随机刻，且采集后不能像冰模板一样留下水。凝胶钩子接管氧化随机刻。
+        "template": "minecraft:copper_block",
+        "item": False,
+        "properties": {
+            "hardness": 3.0,
+            "explosion_resistance": 10.0,
+            "sounds": "minecraft:slime_block",
+            "requires_tool": False,
+        },
+        "state_properties": {"stage": {"type": "enum", "values": stages}},
+    },
+)
+write(
+    "data/buildcraftfactory/loot_table/blocks/water_gel",
+    {
+        "type": "minecraft:block",
+        "pools": [
+            {
+                "rolls": 1,
+                "entries": [
+                    {
+                        "type": "minecraft:item",
+                        "name": "buildcraftfactory:gel",
+                        "condition": {
+                            "type": "minecraft:block_state_property",
+                            "block": "buildcraftfactory:water_gel",
+                            "properties": {"stage": "gel"},
+                        },
+                    }
+                ],
+            }
+        ],
+    },
+)
+for name in ("water_gel", "water_gel_to_bucket"):
+    doc = recipe(read(source / f"data/buildcraftfactory/recipe/{name}.json"))
+    if name == "water_gel":
+        assert doc["key"]["r"] == "buildcraftenergy:oil_residue/cool_bucket"
+        doc["key"]["r"] = "buildcraftenergy:oil_residue_bucket"
+    write("data/buildcraftfactory/recipe/" + name, doc)
+for path, key, values in [
+    (
+        "data/buildcraftcore/horizon/creative_tab/main",
+        "items",
+        ["buildcraftfactory:water_gel", "buildcraftfactory:gel"],
+    ),
+    ("data/minecraft/tags/block/mineable/pickaxe", "values", ["buildcraftfactory:water_gel"]),
+]:
+    obj = read(Path(path + ".json"))
+    obj[key].extend(v for v in values if v not in obj[key])
+    write(path, obj)
+# 泵与上级进度由 WP15 引入。依赖未齐时不能引用尚未注册的图标或父节点。
+adv = read(source / "data/buildcraftfactory/advancement/black_gold.json")
+if not Path("data/buildcraftfactory/advancement/oil_platform.json").exists():
+    adv["parent"] = "buildcraftfactory:fluid_storage"
+    adv["display"]["icon"]["id"] = "buildcraftenergy:oil_bucket"
+write("data/buildcraftfactory/advancement/black_gold", adv)

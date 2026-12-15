@@ -9,10 +9,10 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 135 |
-| 方块 | 66 | 22 |
+| 物品 | 186 | 139 |
+| 方块 | 66 | 24 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 232 |
+| 配方 | 325 | 234 |
 | 战利品表 | 32 | 20 |
 | 方块/物品标签 | 16 | 9 |
 
@@ -57,7 +57,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 15 | 3/3 | 4/4 |
 | 16 | — | — |
 | 17 | 2/2 | 2/2 |
-| 18 | — | — |
+| 18 | 4/4 | 2/2 |
 | 19 | 4/2 | 2/2 |
 | 20 | 5/5 | 2/2 |
 | 21 | 1/1 | 1/1 |
@@ -103,8 +103,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftcore:fragile_fluid_shard` | 01 | 已有（无模型） | 易碎流体容器（流体内容归 05） |
 | `buildcraftcore:engine_redstone` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
 | `buildcraftcore:engine_creative` | R0/07 | 已有（模型断链） | 物品与方块已在 R0，行为归 07 |
-| `buildcraftcore:spring_water` | 18 | 无 | 油泉/水泉 |
-| `buildcraftcore:spring_oil` | 18 | 无 | 油泉/水泉 |
+| `buildcraftcore:spring_water` | 18 | 已有（模型断链） | 油泉/水泉 |
+| `buildcraftcore:spring_oil` | 18 | 已有（模型断链） | 油泉/水泉 |
 | `buildcraftcore:marker_path` | 19 | 无 |  |
 | `buildcraftcore:marker_volume` | 19 | 无 |  |
 | `buildcraftcore:paintbrush/white` | 01 | 已有（模型断链） | 画刷 |
@@ -165,8 +165,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:distiller` | 17 | 已有（模型断链） |  |
 | `buildcraftfactory:heat_exchange` | 17 | 已有（模型断链） |  |
 | `buildcraftfactory:autoworkbench_item` | 16 | 无 |  |
-| `buildcraftfactory:water_gel` | 18 | 无 | `BlockWaterGel` 归 18 |
-| `buildcraftfactory:gel` | 18 | 无 | 水凝胶的产物 |
+| `buildcraftfactory:water_gel` | 18 | 已有 | `BlockWaterGel` 归 18 |
+| `buildcraftfactory:gel` | 18 | 已有 | 水凝胶的产物 |
 | `buildcraftlib:guide` | 29 | 无 | 指南书 |
 | `buildcraftrobotics:robot` | 26 | 已有 |  |
 | `buildcraftrobotics:robot_station` | 26 | 已有 |  |
@@ -276,7 +276,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:quarry` | 22 | 无 |  |
 | `buildcraftbuilders:quarry_drill_collision` | 22 | 无 |  |
 | `buildcraftcore:engine` | R0/07 | 已有 | 方块已在 R0，行为归 07 |
-| `buildcraftcore:spring` | 18 | 无 |  |
+| `buildcraftcore:spring` | 18 | 已有 |  |
 | `buildcraftcore:marker_path` | 19 | 已有 |  |
 | `buildcraftcore:marker_volume` | 19 | 已有 |  |
 | `buildcraftenergy:mj_dynamo` | 06 | 已有 |  |
@@ -319,7 +319,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:mining_well` | 15 | 已有 |  |
 | `buildcraftfactory:distiller` | 17 | 已有 |  |
 | `buildcraftfactory:heat_exchange` | 17 | 已有 |  |
-| `buildcraftfactory:water_gel` | 18 | 无 |  |
+| `buildcraftfactory:water_gel` | 18 | 已有 |  |
 | `buildcraftfactory:autoworkbench_item` | 16 | 无 |  |
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
@@ -340,7 +340,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:main`（itemGroup.buildcraft.main）
 
-- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 61）（本移植的栏是 `buildcraftcore:main`）
+- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 63）（本移植的栏是 `buildcraftcore:main`）
 
 - 1. `buildcraftlib:guide`，2. `buildcraftcore:wrench`，3. `buildcraftcore:marker_connector`，4. `buildcraftsilicon:gate_copier`，5. `buildcraftcore:marker_volume`，6. `buildcraftcore:marker_path`
 - 7. `buildcraftbuilders:marker_construction`，8. `buildcraftcore:engine_redstone`，9. `buildcraftenergy:engine_stone`，10. `buildcraftenergy:engine_iron`，11. `buildcraftcore:engine_creative`，12. `buildcraftenergy:engine_fe`
@@ -594,8 +594,8 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_residue_to_oil_residue_heat_1` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange heating） | — |
 | `buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_to_oil_heat_1` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange heating） | — |
 | `buildcraftfactory:heat_exchanger/heating/minecraft/water_consumed` | `buildcraftfactory:heat_exchange` | `None` | 17 | 自定义（buildcraftfactory:heat_exchange heating） | — |
-| `buildcraftfactory:water_gel` | `minecraft:crafting_shaped` | `buildcraftfactory:water_gel` | 18 | 等 18 | `buildcraftenergy:oil_residue/cool_bucket` |
-| `buildcraftfactory:water_gel_to_bucket` | `minecraft:crafting_shaped` | `minecraft:water_bucket` | 18 | 等 18 | `buildcraftfactory:gel` |
+| `buildcraftfactory:water_gel` | `minecraft:crafting_shaped` | `buildcraftfactory:water_gel` | 18 | 已有 | `buildcraftenergy:oil_residue/cool_bucket` |
+| `buildcraftfactory:water_gel_to_bucket` | `minecraft:crafting_shaped` | `minecraft:water_bucket` | 18 | 已有 | — |
 | `buildcraftcore:marker_connector` | `minecraft:crafting_shaped` | `buildcraftcore:marker_connector` | 19 | 已有 | — |
 | `buildcraftcore:marker_path` | `minecraft:crafting_shaped` | `buildcraftcore:marker_path` | 19 | 已有 | — |
 | `buildcraftcore:marker_volume` | `minecraft:crafting_shaped` | `buildcraftcore:marker_volume` | 19 | 已有 | — |
