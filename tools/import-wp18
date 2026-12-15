@@ -135,6 +135,12 @@ with TemporaryDirectory(dir=".", prefix=".build-wp18-") as tmp:
             shutil.copyfile(f, dest)
 for item, key in items.items():
     ns, name = item.split(":")
+    # The shared importer drops `item/generated` (it is the 1.21.1 default); 26.3 draws a model
+    # with no parent as nothing, so the two gel icons came out blank. Put BCCE's parent back.
+    model = Path(f"assets/{ns}/models/item/{name}.json")
+    doc = read(model)
+    if "parent" not in doc:
+        write(str(model.with_suffix("")), {"parent": "minecraft:item/generated", **doc})
     components = {"minecraft:item_name": {"translate": key}}
     item_def = {"template": "minecraft:iron_ingot", "components": components}
     if name == "water_gel":
