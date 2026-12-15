@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""从物化的 BCCE 资源导入填充器系列。"""
+import json, shutil, subprocess
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+src = Path(subprocess.check_output(['python3','-B',root/'tools/bcce_source.py'],text=True).strip())/'src/main/resources'
+ns='buildcraftbuilders'
+def write(p,o):
+    p=root/p
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_text(json.dumps(o,indent=2,ensure_ascii=False)+'\n')
+def copy(p):
+    dest=root/p
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(src/p,dest)
+def machine(name,slots):
+    for sub in ('horizon/block','horizon/item','loot_table/blocks'):
+        f=f'data/{ns}/{sub}/builder.json'
+        obj=json.loads((root/f).read_text().replace('buildcraftbuilders:builder',ns+':'+name).replace('block.buildcraftbuilders.builder','block.'+ns+'.'+name))
+        if sub=='horizon/block':
+            for key in ('state_properties','default_state'):
+                obj[key].pop('snapshot_type')
+        write(f'data/{ns}/{sub}/{name}.json',obj)
+    write(f'data/{ns}/horizon/menu/{name}.json',dict(slots=slots,data_slots=16))
+    write(f'assets/{ns}/items/{name}.json',dict(model=dict(type='minecraft:model',model=f'{ns}:item/{name}')))
+    for part in ('models/item/'+name+'.json','textures/gui/'+name+'.png'):
+        copy(f'assets/{ns}/'+part)
+machine('filler',27)
+for suffix in ('','_redstone'):
+    copy(f'assets/{ns}/models/block/filler/main{suffix}.json')
+for f in (src/f'assets/{ns}/textures/blocks/filler').glob('*.png'):
+    copy(f.relative_to(src))
+write(f'assets/{ns}/blockstates/filler.json',dict(variants={f'facing={face},redstone_module={red}':dict(model=f'{ns}:block/filler/main'+('_redstone' if red=='true' else ''),y=i*90) for i,face in enumerate(['north','east','south','west']) for red in ('true','false')}))
