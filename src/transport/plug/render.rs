@@ -43,7 +43,11 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
     for definition in plug::all() {
         for model in definition.models() {
             for side in 0..6 {
-                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: (*model).to_owned(), turns: turns(side), uvlock: false });
+                let (asset, rotation) = match definition.oriented_model(model, side) {
+                    Some(asset) => (asset, [0; 3]),
+                    None => ((*model).to_owned(), turns(side)),
+                };
+                forms.push(StandaloneModelForm::Rotated { id: form_id(model, side), model: asset, turns: rotation, uvlock: false });
             }
         }
     }

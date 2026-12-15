@@ -85,6 +85,9 @@ pub trait Pluggable: Send + Sync {
     fn models(&self) -> &'static [&'static str] {
         &[]
     }
+    /// 已离线按面烘焙的插件提供对应资源，其他插件沿用西面旋转。
+    fn oriented_model(&self, _model: &str, _side: usize) -> Option<String> { None }
+
     /// Draws itself in its pipe's block entity, in blocks from the pipe's corner. The default
     /// draws its turned model with the terrain's shading. Nothing here may depend on the frame:
     /// the draw is kept until the pipe's block entity changes.

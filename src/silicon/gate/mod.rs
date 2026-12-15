@@ -44,8 +44,29 @@ pub static GATES: std::sync::LazyLock<Vec<Gate>> = std::sync::LazyLock::new(|| {
         })
         .collect()
 });
-static MODELS: std::sync::LazyLock<Vec<&'static str>> =
-    std::sync::LazyLock::new(|| GATES.iter().map(|g| g.model.as_str()).chain(LED).collect());
+// 烘焙器还有 15 种无对应物品的模型，仅供管理员检查美术资源。
+static EXTRA: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    let mut extra = vec![];
+    for m in ["clay_brick", "iron", "nether_brick", "gold"] {
+        for l in ["and", "or"] {
+            for r in ["no_modifier", "lapis", "quartz", "diamond", "prismarine"] {
+                let name = format!("buildcraftsilicon:block/gate/{m}_{l}_{r}_west");
+                if !GATES.iter().any(|g| g.model == name) {
+                    extra.push(name)
+                }
+            }
+        }
+    }
+    extra
+});
+static MODELS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+    GATES
+        .iter()
+        .map(|g| g.model.as_str())
+        .chain(EXTRA.iter().map(String::as_str))
+        .chain(LED)
+        .collect()
+});
 
 struct Context {
     level: LevelRef,
@@ -150,13 +171,20 @@ impl Pluggable for Gate {
         true
     }
     fn needs_tick(&self, data: &Compound) -> bool {
-        !data.is_empty()
+        !data.is_empty() && !(data.len() == 1 && data.contains_key(&"preview".into()))
     }
     fn connects_redstone(&self, _: Option<usize>) -> bool {
         true
     }
     fn models(&self) -> &'static [&'static str] {
         if self.variant.0 == 0 { &MODELS } else { &[] }
+    }
+    fn oriented_model(&self, model: &str, side: usize) -> Option<String> {
+        Some(format!(
+            "{}_{}",
+            model.strip_suffix("_west")?,
+            plug::SIDES[side]
+        ))
     }
     fn draw(
         &self,
@@ -165,7 +193,11 @@ impl Pluggable for Gate {
         s: usize,
         data: &Compound,
     ) {
-        plug::render::draw_model(d, h, &self.model, s);
+        let model = util::byte(data, "preview")
+            .checked_sub(1)
+            .and_then(|i| EXTRA.get(i as usize))
+            .unwrap_or(&self.model);
+        plug::render::draw_model(d, h, model, s);
         plug::render::draw_model(d, h, LED[usize::from(util::byte(data, "lit") != 0)], s);
     }
     fn placed(&self, h: &mut dyn ServerHost, player: PlayerRef, _: bool) {

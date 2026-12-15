@@ -425,29 +425,37 @@ def faces(g,c):
 
 
 def render(g,c):
-    """每个面各一张 5×5，行优先按 variants 排序。镜头固定，从外侧正视。"""
+    """每个面一张 8×5，先 25 种物品，再 15 种仅烘焙的状态。镜头固定，从外侧正视。"""
     import wp11
     g.new_world("gate-render")
-    center=(8,TOP+9,8)
+    center=(10,TOP+12,10)
+    keys=[key for key,*_ in variants()]
+    extra=[f"{m}_{l}_{r}" for m in ("clay_brick","iron","nether_brick","gold") for l in ("and","or")
+           for r in ("no_modifier","lapis","quartz","diamond","prismarine")
+           if r=="prismarine" or (m=="clay_brick" and (l!="and" or r!="no_modifier"))]
+    assert len(keys)+len(extra)==40
     g.stand(0.5,TOP,12.5)
     pipes.hud(g)
     for face,(axis,sign) in pipes.WAYS.items():
-        g.raw("fill",3,TOP+4,3,13,TOP+14,13,"minecraft:air")
+        g.raw("fill",1,TOP+3,1,19,TOP+21,19,"minecraft:air")
         entries=[]
-        for i,(suffix,*_) in enumerate(variants()):
+        for i,suffix in enumerate(keys+[""]*len(extra)):
             pos=list(center)
             # 从面外看向中心，水平坐标按镜头的右方向取值。
             right=sign if axis==2 else -sign if axis==0 else 1
-            pos[0 if axis!=0 else 2]+=right*(i%5-2)*2
-            pos[1 if axis!=1 else 2]+=(2-i//5)*2
+            pos[0 if axis!=0 else 2]+=right*(i%8-3)*2
+            pos[1 if axis!=1 else 2]+=(2-i//8)*2
             g.raw("setblock",*pos,STONE_PIPE)
             entries.append((pos,suffix))
         g.wait(5)
         for pos,suffix in entries:
             g.bc("plug",*pos,face,ID+suffix)
+        for (pos,_),name in zip(entries[len(keys):],extra):
+            result=g.bc("gate",*pos,face,"model/"+name)
+            c.that("仅外观 "+face+" "+name,result=="buildcraftsilicon:block/gate/"+name+"_west",result)
         g.wait(12)
         at=[x+0.5 for x in center]
-        at[axis]+=sign*8
+        at[axis]+=sign*9
         wp11.camera(g,at,[x+0.5 for x in center])
         g.shot("render-"+face+".png")
         got=[g.parts(pos)["plugs"] for pos,suffix in entries]

@@ -19,6 +19,24 @@ pub fn command(
         .find(|g| g.id == gate.def.id())
         .ok_or("没有门")?
         .variant;
+    if let Some(preview) = config.and_then(|s| s.strip_prefix("model/")) {
+        if v.0 != 0 || !gate.data.is_empty() {
+            return Err("模型预览需要空白基础门".into());
+        }
+        let model = format!("buildcraftsilicon:block/gate/{preview}_west");
+        let index = EXTRA
+            .iter()
+            .position(|m| m == &model)
+            .ok_or("不是额外烘焙状态")?;
+        util::put(
+            Arc::make_mut(&mut gate.data),
+            "preview",
+            Tag::Byte(index as i8 + 1),
+        );
+        plug::store(&name, pos, &f);
+        plug::write_one(h, level, &name, pos);
+        return Ok(model);
+    }
     if let Some(config) = config {
         let mut program = Program::read(v, &st::Nbt::End);
         let (bits, lines) = config.split_once('/').ok_or("需要连接位/触发器=动作")?;
