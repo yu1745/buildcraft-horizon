@@ -114,89 +114,10 @@ def convert_bucket_ids(value):
     return value
 
 
-def achievements():
-    heating = {
-        "display": {
-            "icon": {"id": DISTILLER},
-            "title": {"translate": "advancements.buildcraftfactory.heating_and_distilling.title"},
-            "description": {
-                "translate": "advancements.buildcraftfactory.heating_and_distilling.description"
-            },
-        },
-        "parent": "buildcraftcore:root",
-        "criteria": {
-            "has_refinery_setup": {
-                "trigger": "minecraft:inventory_changed",
-                "conditions": {
-                    "items": [
-                        {"items": DISTILLER},
-                        {"items": HEAT_EXCHANGE},
-                    ]
-                },
-            }
-        },
-        "requirements": [["has_refinery_setup"]],
-    }
-    products = [
-        "oil",
-        "oil_residue",
-        "oil_heavy",
-        "oil_dense",
-        "oil_distilled",
-        "fuel_dense",
-        "fuel_mixed_heavy",
-        "fuel_light",
-        "fuel_mixed_light",
-        "fuel_gaseous",
-    ]
-    criteria = {
-        "has_all_oil_products": {
-            "trigger": "minecraft:inventory_changed",
-            "conditions": {
-                "items": [{"items": f"buildcraftenergy:{product}_bucket"} for product in products]
-            },
-        }
-    }
-    for product in products:
-        criteria[f"{product}_cool_bucket"] = {
-            "trigger": "minecraft:inventory_changed",
-            "conditions": {"items": [{"items": f"buildcraftenergy:{product}_bucket"}]},
-        }
-    criteria["classic_oil_seen"] = {
-        "trigger": "minecraft:inventory_changed",
-        "conditions": {
-            "items": [
-                {
-                    "items": [
-                        "buildcraftenergy:oil_bucket",
-                        "buildcraftenergy:oil_heat_1_bucket",
-                        "buildcraftenergy:oil_heat_2_bucket",
-                    ]
-                }
-            ]
-        },
-    }
-    criteria["code_trigger"] = {"trigger": "minecraft:impossible"}
-    requirements = [
-        ["has_all_oil_products", f"{product}_cool_bucket", "code_trigger"] for product in products
-    ]
-    requirements.append(
-        ["has_all_oil_products", "oil_cool_bucket", "code_trigger", "classic_oil_seen"]
-    )
-    refine = {
-        "display": {
-            "icon": {"id": "buildcraftenergy:fuel_dense_bucket"},
-            "title": {"translate": "advancements.buildcraftenergy.refine_and_redefine.title"},
-            "description": {
-                "translate": "advancements.buildcraftenergy.refine_and_redefine.description"
-            },
-            "frame": "challenge",
-        },
-        "parent": "buildcraftcore:root",
-        "criteria": criteria,
-        "requirements": requirements,
-    }
-    return heating, refine
+def advancement(source, path):
+    doc = convert_bucket_ids(load_json((source / path).read_bytes()))
+    doc["parent"] = "buildcraftcore:root"
+    return json_bytes(doc)
 
 
 def generate(output: Path, source: Path):
@@ -288,11 +209,9 @@ def generate(output: Path, source: Path):
     files[Path("data/buildcraftfactory/refinery/recipe/heat_exchange.json")] = json_bytes(
         heat_recipes(source)
     )
-    heating, refine = achievements()
-    files[Path("data/buildcraftfactory/advancement/heating_and_distilling.json")] = json_bytes(
-        heating
-    )
-    files[Path("data/buildcraftenergy/advancement/refine_and_redefine.json")] = json_bytes(refine)
+    for path in (Path("data/buildcraftfactory/advancement/heating_and_distilling.json"),
+                 Path("data/buildcraftenergy/advancement/refine_and_redefine.json")):
+        files[path] = advancement(source, path)
 
     tab_path = Path("data/buildcraftcore/horizon/creative_tab/main.json")
     tab = load_json((output / tab_path).read_bytes()) if (output / tab_path).is_file() else {
