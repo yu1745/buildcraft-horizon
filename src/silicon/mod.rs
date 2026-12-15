@@ -172,8 +172,6 @@ struct TableRuntime {
     nbt_states_dirty: bool,
     nbt_force: bool,
     nbt_write_timer: u8,
-    loaded_power: i64,
-    writes: u32,
 }
 
 impl TableRuntime {
@@ -194,8 +192,6 @@ impl TableRuntime {
             nbt_states_dirty: true,
             nbt_force: false,
             nbt_write_timer: 0,
-            loaded_power: 0,
-            writes: 0,
         }
     }
 
@@ -213,8 +209,7 @@ impl TableRuntime {
             padded.resize(INPUT_SLOTS, None);
             padded
         };
-        runtime.loaded_power = util::long(nbt, "power");
-        runtime.base = LaserTableBase::from_power(runtime.loaded_power);
+        runtime.base = LaserTableBase::from_power(util::long(nbt, "power"));
         if let Some(Tag::List(entries)) = nbt.get(&"recipes_states".into()) {
             for entry in entries {
                 let Tag::Compound(entry) = entry else { continue };
@@ -632,10 +627,12 @@ fn ensure_laser(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<
     Some(runtime)
 }
 
-fn read_table_items(host: &mut dyn ServerHost, entity: BlockEntityRef) -> Vec<Option<ItemStack>> {
-    (0..INPUT_SLOTS as u32)
-        .map(|slot| entity.item_slot(&*host, slot).ok().flatten())
-        .collect()
+fn read_table_items(host: &mut dyn ServerHost, entity: BlockEntityRef) -> Option<Vec<Option<ItemStack>>> {
+    let mut items = Vec::with_capacity(INPUT_SLOTS);
+    for slot in 0..INPUT_SLOTS as u32 {
+        items.push(entity.item_slot(&*host, slot).ok()?);
+    }
+    Some(items)
 }
 
 fn write_table_items(
@@ -689,7 +686,13 @@ fn load_table_runtime(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> O
     let nbt = entity.data(&*host)?;
     let recipes = load_recipes(host);
     let items = read_table_items(host, entity);
-    Some(TableRuntime::from_nbt(host, &nbt, &recipes[..], items))
+    let items_ready = items.is_some();
+    let items = items.unwrap_or_else(|| vec![None; INPUT_SLOTS]);
+    let mut runtime = TableRuntime::from_nbt(host, &nbt, &recipes[..], items);
+    if !items_ready {
+        runtime.inventory_dirty = true;
+    }
+    Some(runtime)
 }
 
 fn ensure_table(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) -> Option<TableRuntime> {
@@ -709,19 +712,6 @@ fn mark_table_inventory(name: &str, pos: Pos) {
             && let Some(runtime) = level.tables.get_mut(&pos)
         {
             runtime.inventory_dirty = true;
-            level.active.insert(pos);
-            return;
-        }
-    }
-    PENDING_TABLES.lock().unwrap().entry(name.to_owned()).or_default().insert(pos);
-}
-
-fn activate_table(name: &str, pos: Pos) {
-    {
-        let mut all = TABLES.lock().unwrap();
-        if let Some(level) = all.get_mut(name)
-            && level.tables.contains_key(&pos)
-        {
             level.active.insert(pos);
             return;
         }
@@ -1196,7 +1186,6 @@ fn write_table_nbt(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, runtime
     let written = entity.merge_data(host, data);
     TABLE_SAVING.store(false, Ordering::Relaxed);
     let Ok(changed) = written else { return false };
-    runtime.writes = runtime.writes.saturating_add(1);
     runtime.nbt_power_dirty = false;
     runtime.nbt_states_dirty = false;
     runtime.nbt_force = false;
@@ -1221,7 +1210,9 @@ fn tick_table(
     let mut inventory_changed = false;
     if runtime.inventory_dirty {
         let Some(entity) = host.block_entity(level, pos) else { return TableOutcome::Gone };
-        let items = read_table_items(host, entity);
+        let Some(items) = read_table_items(host, entity) else {
+            return TableOutcome::Active;
+        };
         inventory_changed = items != runtime.items;
         runtime.items = items;
         runtime.inventory_dirty = false;
@@ -1256,7 +1247,7 @@ fn tick_table(
         let slots = slots_view(&*host, &runtime.items);
         states_changed |= runtime.state.refresh(&slots, true);
     }
-    let mut target = runtime.state.target();
+    let target = runtime.state.target();
     runtime.base.set_target(target);
     if target <= 0 {
         runtime.base.power = 0;
@@ -1756,8 +1747,8 @@ impl BlockEntityPart for TableEntity {
         let Some(name) = level.dimension().id(&*host) else { return };
         let recipes = load_recipes(host);
         let Some(nbt) = event.entity.data(&*host) else { return };
-        let items = read_table_items(host, event.entity);
-        let runtime = TableRuntime::from_nbt(host, &nbt, &recipes[..], items);
+        let mut runtime = TableRuntime::from_nbt(host, &nbt, &recipes[..], vec![None; INPUT_SLOTS]);
+        runtime.inventory_dirty = true;
         let mut all = TABLES.lock().unwrap();
         let level_tables = all.entry(name).or_default();
         level_tables.tables.insert(pos, runtime);
@@ -1976,11 +1967,9 @@ pub fn command(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Flo
                     .map(|entry| format!("{}:{}", entry.recipe.id, entry.state as i32))
                     .collect();
                 Ok(format!(
-                    "table pos={pos:?} power={} target={} loaded_power={} writes={} entries=[{}]",
+                    "table pos={pos:?} power={} target={} entries=[{}]",
                     runtime.base.power,
                     runtime.base.target,
-                    runtime.loaded_power,
-                    runtime.writes,
                     entries.join(",")
                 ))
             }

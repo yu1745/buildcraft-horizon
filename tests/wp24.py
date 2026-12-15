@@ -1224,7 +1224,7 @@ def persist(game, checks):
     before_inv = game.command(
         f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
     checks.that("persist: before leaving, the table holds 3 GJ of progress and both inputs",
-                "power=3000000000" in before_state and "target=10000000000" in before_state
+                "power=3000000000 target=10000000000" in before_state
                 and "minecraft:redstone" in before_inv and "minecraft:quartz" in before_inv,
                 (before_state, before_inv))
     checks.that("persist: the laser holds its 500 MJ before the chunk unload",
@@ -1259,8 +1259,7 @@ def persist(game, checks):
     after_chunk_laser = parse_laser(game, laser)
     after_chunk_inv = game.command(f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
     checks.that("persist: after the chunk unloads and loads again, energy, progress, selection and inventory are unchanged",
-                reloaded and "power=3000000000" in after_chunk_state
-                and "target=10000000000" in after_chunk_state
+                reloaded and "power=3000000000 target=10000000000" in after_chunk_state
                 and "redstone_chipset:3" in after_chunk_state
                 and "quartz_chipset:0" in after_chunk_state
                 and after_chunk_inv == before_inv,
@@ -1279,7 +1278,7 @@ def persist(game, checks):
     re_laser = parse_laser(game, laser)
     re_inv = game.command(f"bc inv dump {table[0]} {table[1]} {table[2]}")[0]
     checks.that("persist: a new client process keeps the table's power, target, selected recipe and inventory",
-                "power=3000000000" in re_state and "target=10000000000" in re_state
+                "power=3000000000 target=10000000000" in re_state
                 and "redstone_chipset:3" in re_state and "quartz_chipset:0" in re_state
                 and re_inv == before_inv,
                 (re_state, re_inv))
