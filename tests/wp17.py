@@ -1663,7 +1663,10 @@ def stop_dimensions(game, checks):
         return game.command(f"execute in {dim} run {command}")[-1]
 
     def view(dim):
-        fields = dict(re.findall(r"(\w+)=([^\s]+)", run(dim, f"bc distiller {xyz}")))
+        line = run(dim, f"bc distiller {xyz}")
+        if "dimension=" not in line:
+            raise RuntimeError(f"{dim} 蒸馏器不可读，{line}")
+        fields = dict(re.findall(r"(\w+)=([^\s]+)", line))
         return {key: int(value) if value.isdecimal() else value for key, value in fields.items()}
 
     for dim, (battery, _, _) in doses.items():
@@ -1696,7 +1699,10 @@ def stop_dimensions(game, checks):
                     and (row["distill_power"] + batches * 32_000_000 - remainder) % 6_000_000 == 0, row)
     game.start()
     game.open_world(world)
+    # 新进程中重新申请下界区块，不能假设打开主世界也会加载下界。
+    run("minecraft:the_nether", "forceload add 0 0 15 15")
     game.wait(10)
+    run("minecraft:the_nether", f"data get block {xyz} BcFactoryStop")
     keys = ("dimension", "input", "gas", "liquid", "battery", "distill_power", "recipe", "pending")
     for dim in doses:
         after = view(dim)
