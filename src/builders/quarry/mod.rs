@@ -16,7 +16,7 @@ use crate::{
 };
 use mod_api::*;
 use plan::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 const BLOCK: &str = "buildcraftbuilders:quarry";
@@ -231,7 +231,37 @@ fn set(h: &mut dyn ServerHost, l: LevelRef, p: P, id: &str) -> bool {
     )
     .unwrap_or(false)
 }
+#[derive(Default)]
+struct Survey {
+    cursor: i32,
+    obstacles: BTreeSet<(i32, P)>,
+}
+impl Survey {
+    fn next(
+        &mut self,
+        h: &dyn ServerHost,
+        l: LevelRef,
+        s: Site,
+        at: P,
+        limit: &mut usize,
+    ) -> Option<Option<P>> {
+        while let Some(p) = s.scan(self.cursor) {
+            if *limit == 0 || !l.is_loaded(h, p) {
+                return None;
+            }
+            *limit -= 1;
+            let (_, id) = name(h, l, p)?;
+            if !pass(&id) && id != "minecraft:lava" && !(id == RAIL && s.edge(p)) {
+                let d = (0..3).map(|i| (at[i] - p[i]).pow(2)).sum();
+                self.obstacles.insert((d, p));
+            }
+            self.cursor += 1;
+        }
+        Some(self.obstacles.first().map(|(_, p)| *p))
+    }
+}
 struct Runtime {
+    survey: Survey,
     frames: Arc<Vec<P>>,
     site: Site,
     repair: bool,
@@ -249,11 +279,12 @@ fn select(
     limit: &mut usize,
     eff: i32,
     barriers: &mut Barriers,
+    survey: &mut Survey,
 ) -> Option<()> {
     while *limit > 0 {
         *limit -= 1;
         let p = match w.phase {
-            CLEAN => match s.scan(w.cursor) {
+            CLEAN => match survey.next(h, l, s, at, limit)? {
                 Some(p) => p,
                 None => {
                     w.phase = FRAME;
@@ -292,6 +323,9 @@ fn select(
             return Some(());
         }
         if pass(&id) || w.phase != MINE && ((id == RAIL && s.edge(p)) || id == "minecraft:lava") {
+            if w.phase == CLEAN {
+                survey.obstacles.pop_first();
+            }
             w.cursor += 1;
             continue;
         }
@@ -329,6 +363,7 @@ fn run(
     b: &mut i64,
     ench: Option<&Compound>,
     barriers: &mut Barriers,
+    survey: &mut Survey,
 ) {
     let refund = w.refund.min(CAP - *b);
     w.refund -= refund;
@@ -341,14 +376,34 @@ fn run(
             if !l.is_loaded(h, p) {
                 return;
             }
+            if w.kind == BREAK {
+                let Some((state, id)) = name(h, l, p) else {
+                    return;
+                };
+                if pass(&id)
+                    || !place::can_excavate(h, l, p)
+                    || h.block_states().destroy_speed(state).is_none_or(|d| d < 0.)
+                {
+                    w.finish(false);
+                    return;
+                }
+                w.target = break_cost(
+                    h.block_states().destroy_speed(state).unwrap_or(0.),
+                    items::efficiency(ench),
+                );
+            }
             if !w.charge(b, &mut left, i) {
                 return;
             }
             let ok = match w.kind {
-                ADD => {
-                    name(h, l, p).is_some_and(|(_, id)| pass(&id) || id == "minecraft:lava")
-                        && set(h, l, p, RAIL)
-                }
+                ADD => name(h, l, p).is_some_and(|(_, id)| {
+                    let rail = if id == "minecraft:water" {
+                        "buildcraftbuilders:frame[waterlogged=true]"
+                    } else {
+                        RAIL
+                    };
+                    (pass(&id) || id == "minecraft:lava") && set(h, l, p, rail)
+                }),
                 MOVE => {
                     w.drill = p;
                     true
@@ -367,6 +422,9 @@ fn run(
                     }
                 }
             };
+            if ok && w.phase == CLEAN && survey.obstacles.first().is_some_and(|(_, q)| *q == p) {
+                survey.obstacles.pop_first();
+            }
             if ok && w.kind != MOVE && !(w.phase == FRAME && w.kind == BREAK) {
                 w.cursor += 1
             }
@@ -382,6 +440,7 @@ fn run(
             &mut limit,
             items::efficiency(ench),
             barriers,
+            survey,
         )
         .is_none()
         {
@@ -418,6 +477,7 @@ impl BlockEntityPart for Quarry {
             let first = !sites.contains_key(&(dim.clone(), at));
             let r = sites.entry((dim.clone(), at)).or_insert_with(|| Runtime {
                 site: s,
+                survey: Survey::default(),
                 repair: false,
                 collision: collision::previous(n).collect(),
                 frames: Arc::new(s.frames(at)),
@@ -457,6 +517,16 @@ impl BlockEntityPart for Quarry {
             Some(Tag::LongArray(v)) if !repair && v.len() <= 64 => Barriers(v),
             _ => Barriers::default(),
         };
+        let key = (dim.clone(), at);
+        let mut survey = if w.phase == CLEAN {
+            SITES
+                .lock()
+                .ok()
+                .and_then(|mut map| map.get_mut(&key).map(|r| std::mem::take(&mut r.survey)))
+                .unwrap_or_default()
+        } else {
+            Survey::default()
+        };
         run(
             h,
             l,
@@ -467,7 +537,14 @@ impl BlockEntityPart for Quarry {
             &mut b,
             items::enchant(n),
             &mut barriers,
+            &mut survey,
         );
+        if w.phase == CLEAN
+            && let Ok(mut map) = SITES.lock()
+            && let Some(r) = map.get_mut(&key)
+        {
+            r.survey = survey;
+        }
         items::achievements(
             h,
             l,
