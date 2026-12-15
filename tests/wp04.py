@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The statement system in a real client (work package 04).
 
-  registry  the 52 registered statements, their icons, both language files and parameter counts
+  registry  the 60 registered statements, their icons, both language files and parameter counts
   triggers  every core trigger on real blocks: chests, the debug tank, a dynamo, engines and
             redstone; each flips with a real world change
   actions   a redstone lamp lights and goes dark from `redstone.output`; a second statement
@@ -104,6 +104,14 @@ EXPECTED = {
     "buildcraft:station.accept_items": ("A", 1, 3),  # ActionStationAcceptItems
     "buildcraft:station.provide_fluids": ("A", 1, 3),  # ActionStationProvideFluids
     "buildcraft:station.accept_fluids": ("A", 1, 3),  # ActionStationAcceptFluids
+    "buildcraft:station.request_items": ("A", 1, 3),  # ActionStationRequestItems
+    "buildcraft:robot.work_filter_tool": ("A", 1, 1),  # ActionRobotFilterTool
+    "buildcraft:station.forbid_robot": ("A", 1, 3),  # ActionStationForbidRobot(false)
+    "buildcraft:station.force_robot": ("A", 1, 3),  # ActionStationForbidRobot(true)
+    "buildcraft:robot.work_filter": ("A", 1, 3),  # ActionRobotFilter
+    "buildcraft:robot.work_in_area": ("A", 1, 1),  # ActionRobotWorkInArea(false)
+    "buildcraft:robot.load_unload_area": ("A", 1, 1),  # ActionRobotWorkInArea(true)
+    "buildcraft:robot.goto_station": ("A", 0, 1),  # ActionRobotGotoStation
 }
 
 
@@ -423,8 +431,8 @@ def registry(game, checks):
     found = {}
     for body in re.findall(r"(\S+?)\[([TA]);(\d+)-(\d+)\]", line):
         found[body[0]] = (body[1], int(body[2]), int(body[3]))
-    checks.that("registry: 52 BCCE statements in registration order",
-                line.startswith("52 statements:") and list(found) == list(EXPECTED), {"found": len(found), "line": line})
+    checks.that("registry: 60 BCCE statements in registration order",
+                line.startswith("60 statements:") and list(found) == list(EXPECTED), {"found": len(found), "line": line})
     checks.that("registry: every class, minimum and maximum parameter count matches",
                 found == EXPECTED, {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
     english = json.loads((ROOT / "assets/buildcraft/lang/en_us.json").read_text())

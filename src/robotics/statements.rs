@@ -1,8 +1,9 @@
+use super::logistics::*;
 use crate::statement::core::*;
 use crate::transport::plug::Fittings;
 use mod_api::ServerHost;
 struct Robot(&'static str, &'static str, &'static str);
-static ALL: [&dyn Statement; 9] = [
+static ALL: [&dyn Statement; 17] = [
     &Robot(
         "buildcraft:robot.in.station",
         "gate.trigger.robot.inStation",
@@ -48,6 +49,46 @@ static ALL: [&dyn Statement; 9] = [
         "gate.action.station.acceptFluids",
         "buildcraftrobotics:triggers/action_station_accept_fluids",
     ),
+    &Robot(
+        REQUEST,
+        "gate.action.station.requestItems",
+        "buildcraftrobotics:triggers/action_station_request_items",
+    ),
+    &Robot(
+        TOOL,
+        "gate.action.robot.filterTool",
+        "buildcraftrobotics:triggers/action_robot_filter_tool",
+    ),
+    &Robot(
+        FORBID,
+        "gate.action.station.forbidRobot",
+        "buildcraftrobotics:triggers/action_station_robot_forbidden",
+    ),
+    &Robot(
+        FORCE,
+        "gate.action.station.forceRobot",
+        "buildcraftrobotics:triggers/action_station_robot_mandatory",
+    ),
+    &Robot(
+        WORK,
+        "gate.action.robot.filter",
+        "buildcraftrobotics:triggers/action_robot_filter",
+    ),
+    &Robot(
+        AREA,
+        "gate.action.robot.work_in_area",
+        "buildcraftrobotics:triggers/action_robot_work_in_area",
+    ),
+    &Robot(
+        LOAD_AREA,
+        "gate.action.robot.load_unload_area",
+        "buildcraftrobotics:triggers/action_robot_load_unload_area",
+    ),
+    &Robot(
+        GOTO,
+        "gate.action.robot.gotoStation",
+        "buildcraftrobotics:triggers/action_robot_goto_station",
+    ),
 ];
 pub fn register() {
     for s in ALL {
@@ -72,7 +113,10 @@ impl Statement for Robot {
         self.0
     }
     fn class(&self) -> StatementClass {
-        if self.0 == "buildcraft:robot.wakeup" || self.0.starts_with("buildcraft:station.") {
+        if self.0 == "buildcraft:robot.wakeup"
+            || self.0.starts_with("buildcraft:station.")
+            || matches!(self.0, TOOL | WORK | AREA | LOAD_AREA | GOTO)
+        {
             StatementClass::Action
         } else {
             StatementClass::Trigger
@@ -95,22 +139,35 @@ impl Statement for Robot {
             super::logistics::PROVIDE => &ALL[5..6],
             super::logistics::ACCEPT => &ALL[6..7],
             super::logistics::FILL => &ALL[7..8],
-            super::logistics::DRAIN => &ALL[8..],
+            super::logistics::DRAIN => &ALL[8..9],
+            REQUEST => &ALL[9..10],
+            TOOL => &ALL[10..11],
+            FORBID | FORCE => &ALL[11..13],
+            WORK => &ALL[13..14],
+            AREA | LOAD_AREA => &ALL[14..16],
+            GOTO => &ALL[16..17],
             _ => &ALL[2..4],
         }
     }
     fn min_parameters(&self) -> usize {
-        usize::from(self.0.starts_with("buildcraft:station."))
+        usize::from(
+            self.class() == StatementClass::Action
+                && !matches!(self.0, GOTO | "buildcraft:robot.wakeup"),
+        )
     }
     fn max_parameters(&self) -> usize {
-        3 * self.min_parameters()
+        if matches!(self.0, TOOL | AREA | LOAD_AREA | GOTO) {
+            1
+        } else {
+            3 * self.min_parameters()
+        }
     }
     fn create_parameter(&self, index: usize) -> Option<Parameter> {
         if index >= self.max_parameters() {
             return None;
         }
         match self.0 {
-            super::logistics::PROVIDE | super::logistics::ACCEPT => {
+            super::logistics::PROVIDE | super::logistics::ACCEPT | REQUEST => {
                 Some(Parameter::StackExact(StackParam::empty()))
             }
             _ => Some(Parameter::Stack(StackParam::empty())),
@@ -140,7 +197,8 @@ pub fn evaluate(
     else {
         return false;
     };
-    if op.starts_with("buildcraft:station.") {
+    if op.starts_with("buildcraft:station.") || matches!(op, TOOL | WORK | AREA | LOAD_AREA | GOTO)
+    {
         return host
             .level(dim)
             .and_then(|l| l.game_time(&*host))

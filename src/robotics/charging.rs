@@ -60,7 +60,11 @@ pub fn destination(
     let candidates = entity::vacant_stations(dim);
     if let Some(key) = candidates
         .into_iter()
-        .filter(|&key| distance(home.pos, key.pos) <= 64 && powered(&*h, l, dim, key))
+        .filter(|&key| {
+            distance(home.pos, key.pos) <= 64
+                && !super::logistics::forbidden(h, dim, now, key.pos, s)
+                && powered(&*h, l, dim, key)
+        })
         .min_by_key(|key| distance(home.pos, key.pos))
         && entity::with_book_in(h, dim, |b| b.take_reserved(key, s.robot_id))
     {

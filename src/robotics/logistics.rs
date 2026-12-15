@@ -5,7 +5,7 @@ use crate::statement::{
     host::{contained_fluid, fluid_resource, stack_of_shared, stack_param},
 };
 use std::sync::Arc;
-type Filters = Arc<[StackParam]>;
+pub type Filters = Arc<[StackParam]>;
 use crate::util::NORMAL;
 use mod_api::*;
 use std::collections::BTreeMap;
@@ -16,10 +16,22 @@ pub const ACCEPT: &str = "buildcraft:station.accept_items";
 pub const FILL: &str = "buildcraft:station.provide_fluids";
 pub const DRAIN: &str = "buildcraft:station.accept_fluids";
 
+pub const REQUEST: &str = "buildcraft:station.request_items";
+pub const TOOL: &str = "buildcraft:robot.work_filter_tool";
+pub const FORBID: &str = "buildcraft:station.forbid_robot";
+pub const FORCE: &str = "buildcraft:station.force_robot";
+pub const WORK: &str = "buildcraft:robot.work_filter";
+pub const AREA: &str = "buildcraft:robot.work_in_area";
+pub const LOAD_AREA: &str = "buildcraft:robot.load_unload_area";
+pub const GOTO: &str = "buildcraft:robot.goto_station";
+const OPS: [&str; 12] = [
+    PROVIDE, ACCEPT, FILL, DRAIN, REQUEST, TOOL, FORBID, FORCE, WORK, AREA, LOAD_AREA, GOTO,
+];
+
 #[derive(Default)]
 struct Network {
     filters: BTreeMap<(Pos, usize), Filters>,
-    published: BTreeMap<Pos, [Option<i64>; 4]>,
+    published: BTreeMap<Pos, [Option<i64>; OPS.len()]>,
     tick: i64,
 }
 static NET: LazyLock<Mutex<BTreeMap<String, Network>>> = LazyLock::new(Default::default);
@@ -29,7 +41,7 @@ pub fn reset(dim: Option<&str>) {
         .retain(|d, _| dim.is_some_and(|x| x != d))
 }
 pub fn publish(dim: &str, pos: Pos, now: i64, op: &str, args: &[Option<Parameter>]) -> bool {
-    let Some(i) = [PROVIDE, ACCEPT, FILL, DRAIN].iter().position(|&s| s == op) else {
+    let Some(i) = OPS.iter().position(|&s| s == op) else {
         return false;
     };
     let mut networks = NET.lock().unwrap();
@@ -63,16 +75,20 @@ pub fn publish(dim: &str, pos: Pos, now: i64, op: &str, args: &[Option<Parameter
 fn active(t: Option<i64>, now: i64) -> bool {
     t.is_some_and(|v| v <= now && now - v <= 1)
 }
-pub fn sources(dim: &str, home: Pos, now: i64, fluid: bool) -> Vec<Pos> {
+pub fn sources(dim: &str, home: Pos, now: i64, fluid: bool, delivery: bool) -> Vec<Pos> {
     let nets = NET.lock().unwrap();
     let Some(net) = nets.get(dim) else {
         return vec![];
     };
     let i = if fluid { 2 } else { 0 };
+    let dest = if delivery { 4 } else { i + 1 };
+    if delivery && net.filters.get(&(home, dest)).is_none_or(|f| f.is_empty()) {
+        return vec![];
+    }
     if !net
         .published
         .get(&home)
-        .is_some_and(|t| active(t[i + 1], now))
+        .is_some_and(|t| active(t[dest], now))
     {
         return vec![];
     }
@@ -84,8 +100,18 @@ pub fn sources(dim: &str, home: Pos, now: i64, fluid: bool) -> Vec<Pos> {
 }
 trait Accepted {
     fn accepts(&self, h: &mut dyn ServerHost, filters: &[StackParam]) -> bool;
+    fn requested(&self, _h: &dyn Host, _filters: &[StackParam]) -> u32 {
+        0
+    }
 }
 impl Accepted for ItemResource {
+    fn requested(&self, h: &dyn Host, filters: &[StackParam]) -> u32 {
+        let stack = stack_param(h, self.as_stack());
+        filters
+            .iter()
+            .find(|f| f.same_item(&stack))
+            .map_or(0, StackParam::count)
+    }
     fn accepts(&self, h: &mut dyn ServerHost, filters: &[StackParam]) -> bool {
         if filters.is_empty() {
             return true;
@@ -118,6 +144,7 @@ fn filters(dim: &str, now: i64, p: Pos, i: usize) -> Option<Filters> {
 }
 /// 同一事务中先试插入，再按对端实际接收量扣减来源。机器人附件由 26 在下次访问时重读。
 pub fn transfer(
+    delivery: bool,
     dim: &str,
     home: Option<Pos>,
     h: &mut dyn ServerHost,
@@ -130,9 +157,12 @@ pub fn transfer(
     let Some(now) = l.game_time(&*h) else { return };
     let i = if fluid { 2 } else { 0 };
     let (source, dest) = if let Some(station) = home {
-        let Some(dest) = filters(dim, now as i64, station, i + 1) else {
+        let Some(dest) = filters(dim, now as i64, station, if delivery { 4 } else { i + 1 }) else {
             return;
         };
+        if delivery && dest.is_empty() {
+            return;
+        }
         let source = if load {
             let Some(f) = filters(dim, now as i64, pos, i) else {
                 return;
@@ -162,7 +192,10 @@ pub fn transfer(
                         if !r.accepts(h, &source) || !r.accepts(h, &dest) {
                             continue;
                         }
-                        let count = from.amount(h, slot);
+                        let mut count = from.amount(h, slot);
+                        if delivery {
+                            count = count.min(r.requested(&*h, &dest));
+                        }
                         if h.transaction(|h, tx| {
                             let n = to.insert_any(h, tx, &r, count);
                             if n == 0 || from.extract(h, tx, slot, &r, n) != n {
@@ -200,6 +233,7 @@ pub fn accepting(dim: &str, pos: Pos, now: i64, fluid: bool) -> bool {
         .is_some_and(|t| active(t[if fluid { 3 } else { 1 }], now))
 }
 pub fn has_supply(
+    delivery: bool,
     h: &mut dyn ServerHost,
     l: LevelRef,
     dim: &str,
@@ -209,8 +243,10 @@ pub fn has_supply(
     fluid: bool,
 ) -> bool {
     let i = if fluid { 2 } else { 0 };
-    let (Some(source), Some(dest)) = (filters(dim, now, p, i), filters(dim, now, home, i + 1))
-    else {
+    let (Some(source), Some(dest)) = (
+        filters(dim, now, p, i),
+        filters(dim, now, home, if delivery { 4 } else { i + 1 }),
+    ) else {
         return false;
     };
     for (side, d) in NORMAL.into_iter().enumerate() {
@@ -242,4 +278,49 @@ pub fn has_supply(
         }
     }
     false
+}
+
+pub fn signal(dim: &str, now: i64, p: Pos, op: &str) -> Option<Filters> {
+    filters(dim, now, p, OPS.iter().position(|&s| s == op)?)
+}
+
+pub fn forbidden(h: &dyn Host, dim: &str, now: i64, p: Pos, s: &super::entity::RobotState) -> bool {
+    for op in [FORBID, FORCE] {
+        let Some(args) = signal(dim, now, p, op) else {
+            continue;
+        };
+        let matches = args.iter().any(|f| {
+            if f.id() == Some(super::item::ROBOT_ITEM) {
+                stack_of_shared(h, f)
+                    .is_some_and(|item| super::item::read_data(&item).board().id == s.board_id)
+            } else {
+                s.wearables
+                    .iter()
+                    .any(|item| f.same_item(&stack_param(h, item)))
+            }
+        });
+        if matches != (op == FORCE) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn area(h: &dyn Host, dim: &str, now: i64, p: Pos, loading: bool) -> Option<[Pos; 2]> {
+    use crate::core::{data, map_location};
+    let args = signal(dim, now, p, if loading { LOAD_AREA } else { AREA })?;
+    let filter = args.first()?;
+    if filter.id() != Some("buildcraftcore:map_location") {
+        return None;
+    }
+    let stack = stack_of_shared(h, filter)?;
+    if map_location::kind(&stack) != map_location::Kind::Area {
+        return None;
+    }
+    let n = data::custom_data(&stack);
+    let lo = ["xMin", "yMin", "zMin"].map(|k| data::int(&n, k));
+    let hi = ["xMax", "yMax", "zMax"].map(|k| data::int(&n, k));
+    (0..3)
+        .all(|i| lo[i] <= hi[i] && lo[i].abs_diff(hi[i]) < 256)
+        .then_some([lo, hi])
 }

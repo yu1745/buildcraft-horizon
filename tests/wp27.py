@@ -221,6 +221,57 @@ def gate(g,c):
     c.that('睡眠触发器经门唤醒机器人',after['asleep']=='0' and after['dock']==asleep['dock'],(status,after))
 
 
+def delivery(g,c):
+    g.new_world('delivery')
+    home=(3,200,4)
+    source=(8,200,7)
+    origin=(9,200,7)
+    dest=(2,200,4)
+    for station,op in [(home,'request_items'),(source,'provide_items')]:
+        base.setup_station(g,station)
+        g.bc('plug',*station,'south','buildcraftsilicon:gate/iron_and_quartz')
+        assert '已设置' in g.bc('gate',*station,'south',f'0/buildcraftcore:trigger.true=buildcraft:station.{op}')
+    for p in (dest,origin):
+        g.set(p,'minecraft:barrel')
+    item='minecraft:cobblestone'
+    g.command('clear')
+    g.give(item,3)
+    g.stand(3.5,200,6.5)
+    g.look_at((3.5,200.5,4.875))
+    g.wait(3)
+    c.that('准星指向请求站',g.aimed_block().get('pos')==list(home),g.aimed_block())
+    g.click()
+    slots=g.raw('ui')['widgets']
+    stack=next(s for s in slots if (s.get('stack') or {}).get('item')==item)
+    x,y,w,h=stack['bounds']
+    g.raw('click-at',round(x+w/2),round(y+h/2))
+    g.wait(2)
+    g.raw('click-at',356,137)
+    g.wait(3)
+    g.shot('delivery-request.png')
+    g.raw('close')
+    saved=g.bc('gate',*home,'south')
+    c.that('门界面写入圆石请求',item in saved and 'StackExact' in saved,saved)
+    g.raw('container',*origin,item,7)
+    rid=base.spawn(g,(3,201,4),'delivery',20300)
+    g.bc('robot','dock',rid,*home,'up')
+    loaded=None
+    for _ in range(90):
+        g.wait(3)
+        if not loaded and count(g,origin,item)==4 and base.cargo_of(g,rid).get('cobblestone')=='3':
+            loaded=base.robot_by_id(g,rid)
+        if count(g,dest,item)==3:
+            break
+    r=base.robot_by_id(g,rid)
+    c.that('请求派送按三件取货并在飞行中扣电',loaded and loaded['dock']=='none'
+           and loaded['energy']<20300 and loaded['pos'][0]>6,loaded)
+    c.that('回请求站卸下三件，货源剩四件',r['dock']=='3:200:4:1' and count(g,origin,item)==4
+           and count(g,dest,item)==3 and 'cobblestone' not in base.cargo_of(g,rid),r)
+    g.bc('mj','push',*home,'up',20_000_000)
+    after=base.robot_by_id(g,rid)
+    c.that('派送完成可充电',after['energy']==r['energy']+2000,after)
+
+
 def logistics(g,c):
     g.new_world('logistics')
     home=(3,200,4)
@@ -615,7 +666,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

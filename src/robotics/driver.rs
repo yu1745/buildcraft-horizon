@@ -55,6 +55,7 @@ struct Scene<'a> {
     scan_limit: usize,
     nav: Option<&'a RefCell<scheduler::Navigation>>,
     sources: Option<Vec<Pos>>,
+    filter: super::logistics::Filters,
 }
 impl Scene<'_> {
     fn block(&self, p: Pos) -> Option<String> {
@@ -131,6 +132,9 @@ impl World for Scene<'_> {
         let tag = |name| self.h.block_in_tag(key, name) == Some(true);
         let id = key.id(self.h);
         let name = id.strip_prefix("minecraft:")?;
+        if !self.filter.is_empty() && !self.filter.iter().any(|f| f.id() == Some(id.as_str())) {
+            return None;
+        }
         match self.board {
             "lumberjack" if tag("minecraft:logs") || name.ends_with("_log") => {}
             "leave_cutter" if tag("minecraft:leaves") || name.ends_with("_leaves") => {}
@@ -225,7 +229,16 @@ fn crop(item: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<ItemStack> {
+fn equip(
+    dim: &str,
+    now: i64,
+    h: &mut dyn ServerHost,
+    l: LevelRef,
+    base: Pos,
+    board: &str,
+) -> Option<ItemStack> {
+    let filters =
+        super::logistics::signal(dim, now, base, super::logistics::TOOL).unwrap_or_default();
     for (i, d) in NORMAL.into_iter().enumerate() {
         let pos = offset(base, d);
         if !l.is_loaded(&*h, pos) {
@@ -242,6 +255,10 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
         for (r, amount) in page.entries() {
             if *amount > 0
                 && tool(board, &r.as_stack().item().id(&*h))
+                && (filters.is_empty()
+                    || filters.iter().any(|f| {
+                        f.same_item(&crate::statement::host::stack_param(&*h, r.as_stack()))
+                    }))
                 && h.transaction(|h, tx| {
                     if cap.extract(h, tx, r, 1) == 1 {
                         Ok(())
@@ -260,7 +277,7 @@ fn equip(h: &mut dyn ServerHost, l: LevelRef, base: Pos, board: &str) -> Option<
 pub enum Effect {
     Unload(Pos),
     Work(Pos, &'static str),
-    Transfer(Pos, bool, bool, Option<Pos>),
+    Transfer(Pos, bool, bool, Option<Pos>, bool),
 }
 pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
     let Some(l) = h.level(dim) else { return };
@@ -268,8 +285,8 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
         return;
     };
     match effect {
-        Effect::Transfer(p, fluid, load, home) => {
-            super::logistics::transfer(dim, home, h, l, e, p, fluid, load)
+        Effect::Transfer(p, fluid, load, home, delivery) => {
+            super::logistics::transfer(delivery, dim, home, h, l, e, p, fluid, load)
         }
         Effect::Work(p, board) => {
             let Some(state) = super::entity::state_of_in(h, dim, e) else {
@@ -296,6 +313,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 held,
                 scan_limit: 0,
                 sources: None,
+                filter: Default::default(),
                 nav: None,
             };
             if scene.candidate(p).is_none() {
@@ -495,6 +513,7 @@ pub fn tick(
             | "pump"
             | "picker"
             | "carrier"
+            | "delivery"
             | "fluid_carrier"
     ) {
         return None;
@@ -527,8 +546,23 @@ pub fn tick(
     let now = l.game_time(&*h)? as i64;
     let station = super::charging::destination(h, l, dim, s, now, dirty)?;
     let docked = s.current_station == Some(station);
-    let carrier = matches!(board, "carrier" | "fluid_carrier");
+    let carrier = matches!(board, "carrier" | "delivery" | "fluid_carrier");
     let fluid = board == "fluid_carrier";
+    let delivery = board == "delivery";
+    if s.charger.is_none()
+        && super::logistics::signal(dim, now, station.pos, super::logistics::GOTO).is_some()
+    {
+        if docked {
+            return None;
+        }
+        if !s.job.returning {
+            forget(dim, id);
+            s.job.abort();
+            s.target = None;
+            s.item_active = false;
+            *dirty = true;
+        }
+    }
     if docked
         && !s.job.returning
         && s.job.work.is_none()
@@ -536,13 +570,15 @@ pub fn tick(
     {
         return None;
     }
-    let mut sources = carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid));
+    let mut sources =
+        carrier.then(|| super::logistics::sources(dim, station.pos, now, fluid, delivery));
     if board == "pump" && docked && s.fluid.is_some() {
         return ((now + i64::from(id)) % 20 == 0).then_some(Effect::Transfer(
             station.pos,
             true,
             false,
             None,
+            false,
         ));
     }
     if carrier
@@ -553,28 +589,32 @@ pub fn tick(
             s.cargo.iter().any(Option::is_some)
         })
     {
-        if super::logistics::accepting(dim, station.pos, now, fluid)
-            && (now + i64::from(id)) % 20 == 0
+        if (if delivery {
+            super::logistics::signal(dim, now, station.pos, super::logistics::REQUEST).is_some()
+        } else {
+            super::logistics::accepting(dim, station.pos, now, fluid)
+        }) && (now + i64::from(id)) % 20 == 0
         {
             return Some(Effect::Transfer(
                 station.pos,
                 fluid,
                 false,
                 Some(station.pos),
+                delivery,
             ));
         }
         return None;
     }
     if !matches!(
         board,
-        "harvester" | "pump" | "picker" | "carrier" | "fluid_carrier"
+        "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
     ) && s.item_in_use.is_none()
         && docked
         && !s.job.returning
     {
         let phase = (now + i64::from(id)).rem_euclid(40) as u8;
         let item = (phase == 0)
-            .then(|| equip(h, l, station.pos, board))
+            .then(|| equip(dim, now, h, l, station.pos, board))
             .flatten();
         if item.is_none() {
             if s.battery.stored > 20000
@@ -593,7 +633,7 @@ pub fn tick(
     if !s.job.returning
         && !matches!(
             board,
-            "harvester" | "pump" | "picker" | "carrier" | "fluid_carrier"
+            "harvester" | "pump" | "picker" | "carrier" | "delivery" | "fluid_carrier"
         )
         && !tool(board, &s.item_in_use.as_ref()?.item().id(&*h))
     {
@@ -615,7 +655,10 @@ pub fn tick(
         if (now + i64::from(id)) % 20 != 0 {
             return None;
         }
-        sources.retain(|&p| super::logistics::has_supply(h, l, dim, now, station.pos, p, fluid));
+        sources.retain(|&p| {
+            !super::logistics::forbidden(&*h, dim, now, p, s)
+                && super::logistics::has_supply(delivery, h, l, dim, now, station.pos, p, fluid)
+        });
         if sources.is_empty() {
             return None;
         }
@@ -654,6 +697,8 @@ pub fn tick(
     fleet.nav.get_mut().begin(now);
     let mut scene = Scene {
         nav: Some(&fleet.nav),
+        filter: super::logistics::signal(&dim, now, station.pos, super::logistics::WORK)
+            .unwrap_or_default(),
         sources,
         scan_limit: 0,
         h: &*h,
@@ -662,6 +707,9 @@ pub fn tick(
         held: s.item_in_use.as_ref(),
     };
     let prior = s.job;
+    if let Some(area) = super::logistics::area(&*h, dim, now, station.pos, carrier) {
+        s.job.area = Some(area);
+    }
     let input = Input {
         id,
         home,
@@ -696,6 +744,7 @@ pub fn tick(
             .or_default()
             .tick(&scene, &mut fleet.leases, &mut s.job, input);
     FLEETS.lock().unwrap().insert(dim.to_owned(), fleet);
+    s.job.area = prior.area;
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
         s.battery.stored = (s.battery.stored
@@ -736,7 +785,13 @@ pub fn tick(
             return Some(Effect::Unload(station.pos));
         }
         Action::Harvest(p) if carrier => {
-            return Some(Effect::Transfer(p, fluid, true, Some(station.pos)));
+            return Some(Effect::Transfer(
+                p,
+                fluid,
+                true,
+                Some(station.pos),
+                delivery,
+            ));
         }
         Action::Harvest(p) => return Some(Effect::Work(p, board)),
     }
