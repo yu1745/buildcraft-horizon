@@ -37,13 +37,6 @@ LIMITERS = ("iron_power", "diamond_power", "iron_fe", "diamond_fe")
 LIMIT_VALUES = (128, 64, 32, 16, 8, 4, 0)
 WOODS = ("wood_power", "wood_fe", "diamond_wood_power", "diamond_wood_fe")
 FLOW_SPRITES = ("pipes/power_flow", "pipes/fe_flow", "pipes/power_flow_overload")
-UPGRADES = [
-    (f"{family}_item", f"{family}_power", "minecraft:redstone")
-    for family in ("wood", "stone", "cobblestone", "quartz", "gold", "sandstone", "iron", "diamond", "diamond_wood")
-] + [
-    (f"{family}_power", f"{family}_fe", "minecraft:redstone")
-    for family in ("wood", "stone", "cobblestone", "quartz", "gold", "sandstone", "iron", "diamond", "diamond_wood")
-]
 LANG_KEYS = (
     "tip.pipe.energy_loss", "tip.pipe.buildcrafttransport.cobblestone_fe",
     "tip.pipe.buildcrafttransport.cobblestone_power", "tip.pipe.buildcrafttransport.diamond_fe",
@@ -191,21 +184,21 @@ def main():
     files[tab_path] = json_bytes(tab)
 
     # The 36 upgrade and undo recipes, as shapeless crafting.
-    for source_kind, target_kind, additional in UPGRADES:
-        doc = recipe({
-            "type": "minecraft:crafting_shapeless",
-            "group": "buildcrafttransport:pipe_upgrades",
-            "ingredients": [f"{NS}:{source_kind}", additional],
-            "result": {"item": f"{NS}:{target_kind}"},
-        })
-        files[Path("data", NS, "recipe", f"{target_kind}.json")] = json_bytes(doc)
-        undo = recipe({
-            "type": "minecraft:crafting_shapeless",
-            "group": "buildcrafttransport:pipe_upgrades",
-            "ingredients": [f"{NS}:{target_kind}"],
-            "result": {"item": f"{NS}:{source_kind}"},
-        })
-        files[Path("data", NS, "recipe", f"{target_kind}_undo.json")] = json_bytes(undo)
+    for kind in ALL_POWER_KINDS:
+        for suffix, mode in (("", "upgrade"), ("_undo", "downgrade")):
+            path = Path("data", NS, "recipe", f"{kind}{suffix}.json")
+            source = load_json((resources / path).read_bytes())
+            if source["type"] != f"{NS}:pipe" or source["mode"] != mode:
+                raise ValueError(f"unexpected pipe recipe: {path}")
+            ingredients = [source["from"]]
+            if mode == "upgrade":
+                ingredients.append(source["additional"])
+            files[path] = json_bytes(recipe({
+                "type": "minecraft:crafting_shapeless",
+                "group": source["group"],
+                "ingredients": ingredients,
+                "result": source["result"],
+            }))
 
     advancements = Path("data", NS, "advancement")
     for name in ("pipe_dream", "pipe_diversification", "pipe_fanatic"):
@@ -239,7 +232,7 @@ def main():
         write(ROOT / path, content)
     write(manifest, json_bytes(sorted(path.as_posix() for path in files)))
     print(json.dumps({"files": len(files), "fe_kinds": len(FE_KINDS),
-                      "recipes": len(UPGRADES) * 2}, ensure_ascii=False))
+                      "recipes": len(ALL_POWER_KINDS) * 2}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

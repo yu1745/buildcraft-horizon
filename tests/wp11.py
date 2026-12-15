@@ -962,10 +962,10 @@ def part_recipes(game, checks):
             reverse = json.loads(undo.read_text())
             good = (doc.get("type") == "minecraft:crafting_shapeless"
                     and doc.get("result", {}).get("id") == f"{NS}:{to_kind}"
-                    and f"{NS}:{from_kind}" in doc.get("ingredients", [])
+                    and doc.get("ingredients") == [f"{NS}:{from_kind}", "minecraft:redstone"]
                     and reverse.get("type") == "minecraft:crafting_shapeless"
                     and reverse.get("result", {}).get("id") == f"{NS}:{from_kind}"
-                    and f"{NS}:{to_kind}" in reverse.get("ingredients", []))
+                    and reverse.get("ingredients") == [f"{NS}:{to_kind}"])
             if not good:
                 ok = False
                 details.append(f"bad {to_kind}: {doc} / {reverse}")
