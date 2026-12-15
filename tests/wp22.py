@@ -101,10 +101,14 @@ def probe(g, c):
         if any(v and v["item"] == "minecraft:diamond" for v in slots):
             break
     g.shot("probe.png")
-    first=state(g)
+    first = state(g)
     view(g, "drill-first", (-3, Y + 6, -4))
-    second=state(g)
-    c.that("两次取景时钻头位置不同",first["drill"]!=second["drill"] and second["mined"]>first["mined"],(first,second))
+    second = state(g)
+    c.that(
+        "两次取景时钻头位置不同",
+        first["drill"] != second["drill"] and second["mined"] > first["mined"],
+        (first, second),
+    )
     view(g, "drill-later", (9, Y + 5, 9))
     n = data(g)
     c.that("完成远角框架", g.block(7, Y + 4, 7).startswith(F), n)
@@ -268,8 +272,8 @@ def hold(g, c):
     wait_state(g, lambda v: v.get("mined", 0) >= 1)
     g.set(1, Y, -2, "minecraft:air")
     wait_state(g, lambda v: v.get("battery") == 0 and v["kind"] != 0)
-    hit=g.aim(AT,"north")
-    c.that("断电检查准星",hit.get("pos")==list(AT),hit)
+    hit = g.aim(AT, "north")
+    c.that("断电检查准星", hit.get("pos") == list(AT), hit)
     frozen = state(g)
     g.wait(12)
     c.that("断电后预扣和游标不变", frozen == state(g) and frozen["mined"] > 0, frozen)
@@ -286,7 +290,7 @@ def hold(g, c):
     c.that("框外主机区块真实卸载", gone and g.bc("quarry", *AT) == "unloaded")
     g.stand(0.5, Y, -3.5)
     base.wait_for(g, lambda: not base.chunk_unloaded(g, AT), limit=60)
-    c.that("回到相同观察位置",g.aim(AT,"north").get("pos")==list(AT))
+    c.that("回到相同观察位置", g.aim(AT, "north").get("pos") == list(AT))
     c.that("回到矿区游标任务与能量一致", state(g) == frozen and g.block(18, Y + 4, 5).startswith(F), state(g))
     g.bc("chunk", "orphan", 7, 7)
     g.wait(5)
@@ -295,7 +299,7 @@ def hold(g, c):
     g.stop()
     g.start()
     g.open_world(name)
-    g.stand(0.5,Y,-3.5)
+    g.stand(0.5, Y, -3.5)
     g.wait(50)
     query = " ".join(g.command("forceload query"))
     c.that(
@@ -472,9 +476,9 @@ def perf(g, c):
     for i in range(3):
         start = state(g)
         full.append(window(g, f"full-{i+1}"))
-        g.raw("options-set","maxFps","260")
+        g.raw("options-set", "maxFps", "260")
         frames.append(g.bench(4)["frame_p95_ms"])
-        g.raw("options-set","maxFps","60")
+        g.raw("options-set", "maxFps", "60")
         end = state(g)
         c.that(
             f"满速窗口 {i+1} 实际挖掘",
@@ -486,9 +490,9 @@ def perf(g, c):
         # 两种计时共用宿主 profiler，按窗口串行启停。短窗防止采样环覆盖。
         # 每线程只有 4096 个记录。连续五段合计仍覆盖至少 30 刻。
         for j in range(5):
-            before=base.profile_start(g)
+            before = base.profile_start(g)
             g.wait(6)
-            profiles.append(base.profile_stop(g,f"profile-{i+1}-{j+1}.json",before))
+            profiles.append(base.profile_stop(g, f"profile-{i+1}-{j+1}.json", before))
     peak = max(v["peak_ms"] for profile in profiles for v in profile["hooks"].values())
     dropped = sum(profile["dropped"] for profile in profiles)
     delta = [a - b for a, b in zip(idle, empty)]
@@ -649,19 +653,27 @@ def missing(g, c):
         g.command("forceload remove 0 -16 63 0")
         c.that(
             "探针和矿场强制均由管理员暂时撤销",
-            " ".join(g.command("forceload query")) == "No force loaded chunks were found in minecraft:overworld",
+            " ".join(g.command("forceload query"))
+            == "No force loaded chunks were found in minecraft:overworld",
         )
         # 方块实体同时受视距与模拟距离限制。主机距离 5 区块，矿石距离 8。
-        g.raw("options-set", "renderDistance", 4)
+        g.raw("options-set", "renderDistance", 2)
         g.raw("options-set", "simulationDistance", 5)
         power(g)
         g.stand(-65.5, Y, -1.5)
         gone = base.wait_for(g, lambda: base.chunk_unloaded(g, ore), limit=60)
         c.that("远端卸载，主机留在模拟距离内", gone and not base.chunk_unloaded(g, AT))
+        # 先使远端退出驻留范围，再用 WP19 在主机西侧的相邻区块建立独立需求。
+        # 主机位于该需求的方块刻环，远端相距四块，不会被重新加载。
+        g.command(f"setblock -1 {Y} -4 {PROBE}")
+        g.say("独立加载探针 " + g.bc("chunk", "list"))
         ticks = lambda: int(re.search(r"ticks=(\d+)", g.bc("chunk", *probe))[1])
         initial = ticks()
-        c.that("主机区块的探针确实在工作",base.wait_for(g,lambda:ticks()>initial,limit=4),initial)
-        if not gone:
+        active = base.wait_for(g, lambda: ticks() > initial, limit=4)
+        c.that("主机区块的探针确实在工作", active, initial)
+        if not active:
+            raise AssertionError("主机未运行")
+        if not gone or not base.chunk_unloaded(g, ore):
             raise AssertionError("远端仍然加载")
         paused = wait_state(
             g, lambda v: v.get("battery") == 24000000000 and v["phase"] == 1 and v["kind"] == 0
