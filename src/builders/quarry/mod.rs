@@ -1,6 +1,7 @@
 //! 采石场。电池和任务只写方块实体，能力事务不修改运行缓存。
 pub mod items;
 pub mod plan;
+pub mod render;
 pub mod world;
 use std::sync::OnceLock;
 static KEYS: OnceLock<[BlockKey; 2]> = OnceLock::new();
@@ -144,7 +145,7 @@ fn init(h: &mut dyn ServerHost, l: LevelRef, at: P) -> Site {
         s.hi[1] = s.hi[1].max(s.lo[1] + 4);
         marker::take_area(h, l, provider);
     }
-    let (bottom, height) = h.level_height(l).unwrap_or((-64, 384));
+    let (bottom, height) = l.height(h).unwrap_or((-64, 384));
     let top = bottom + height;
     if s.hi[1] >= top {
         let dy = s.hi[1] - s.lo[1];
@@ -472,12 +473,47 @@ impl BlockEntityPart for Quarry {
             n.insert("Battery".into(), Tag::Long(b));
             n.insert("Done".into(), Tag::Byte((w.phase == DONE) as i8));
             *e.reply = BlockEntityTickReply::Changed;
-            h.block_entity_sync(at);
+            let view = Tag::LongArray(render::snapshot(&w));
+            if n.get(&"View".into()) != Some(&view) {
+                n.insert("View".into(), view);
+                h.block_entity_sync(at);
+            }
         }
+    }
+    fn block_entity_client_ticks(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityClientTicksEvent<'_>,
+    ) {
+        e.ticks = true;
+    }
+    fn block_entity_client_tick(
+        &self,
+        _: &mut dyn ClientHost,
+        e: &mut BlockEntityClientTickEvent<'_>,
+    ) {
+        render::tick(e)
+    }
+    fn block_entity_submit(&self, _: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        render::submit(e)
+    }
+    fn block_entity_render_bounding_box(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        render::bounds(e)
+    }
+    fn block_entity_view_distance(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut BlockEntityViewDistanceEvent<'_>,
+    ) {
+        e.distance = 256.;
     }
     fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut tag = Compound::new();
-        for key in ["Frame", "Work"] {
+        for key in ["Frame", "View"] {
             if let Some(v) = e.entity.nbt.get(&key.into()) {
                 tag.insert(key.into(), v.clone());
             }

@@ -292,3 +292,19 @@ fn negative_chunks() {
     };
     assert_eq!(s.chunks(), vec![[-2, -1], [-2, 0], [-1, -1], [-1, 0]])
 }
+impl Work {
+    pub fn fraction(&self) -> f64 {
+        if self.target <= 0 {
+            0.
+        } else {
+            (self.power as f64 / self.target as f64).clamp(0., 1.)
+        }
+    }
+    pub fn head(&self) -> [f64; 3] {
+        if self.kind == MOVE {
+            interpolate(self.drill, self.dest, self.fraction())
+        } else {
+            self.drill.map(f64::from)
+        }
+    }
+}

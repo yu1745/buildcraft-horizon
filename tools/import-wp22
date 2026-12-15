@@ -42,3 +42,14 @@ for mask in range(64):
     shapes[','.join(str(bool(mask>>i&1)).lower() for i,key in enumerate(props[:-1]))]=boxes
 shapes={'properties':props[:-1],'values':shapes}
 write(d/'horizon/block/frame.json',dict(template='minecraft:iron_block',item=False,properties=dict(hardness=.25,explosion_resistance=3.,occludes=False,requires_tool=False),state_properties={p:{'type':'boolean'} for p in props},default_state={p:'false' for p in props},shapes=shapes,collision_shapes=shapes))
+# 预先横向平铺，长梁每 64 格只交四个侧面。
+from PIL import Image
+for dest,source in [('gantry','frame/default'),('stripes','')]:
+    srcfile=root/a/'textures/blocks'/f'{source}.png' if source else root/'assets/buildcraftcore/textures/block/lasers/stripes_write.png'
+    tile=Image.open(srcfile).convert('RGBA')
+    out=Image.new('RGBA',(tile.width*64,tile.height))
+    for i in range(64):
+        out.paste(tile,(i*tile.width,0))
+    path=root/a/f'textures/block/quarry/{dest}.png'
+    path.parent.mkdir(parents=True,exist_ok=True)
+    out.save(path)

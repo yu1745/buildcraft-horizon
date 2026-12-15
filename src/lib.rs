@@ -327,6 +327,7 @@ impl Hooks for BuildCraft {
         energy::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
+        builders::quarry::render::reset();
         builders::builder_gui::client_reset();
     }
 
@@ -354,6 +355,7 @@ impl Hooks for BuildCraft {
         robotics::client_reset();
         builders::library::client_reset();
         builders::ghost::client_reset();
+        builders::quarry::render::reset();
         builders::builder_gui::client_reset();
     }
 
@@ -463,6 +465,7 @@ impl Hooks for BuildCraft {
 
     fn client_chunk_unload(&self, _: &mut dyn ClientHost, event: &mut ClientChunkUnloadEvent<'_>) {
         builders::ghost::forget_chunk(event.chunk);
+        builders::quarry::render::forget(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
