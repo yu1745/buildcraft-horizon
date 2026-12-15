@@ -614,3 +614,39 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     power::register(r, b);
     Ok(())
 }
+
+/// 物品与方块同名、无放置方向和附加行为的原版建筑材料。
+/// 重力方块、容器、双格和模组方块仍由建造者调用物品放置逻辑。
+pub(super) fn simple_block(id: &str) -> Option<super::snapshot::schematic::SchematicBlock> {
+    use super::snapshot::schematic::{BlockKind, SchematicBlock};
+    let name = id.strip_prefix("minecraft:")?;
+    if !matches!(
+        name,
+        "stone"
+            | "dirt"
+            | "cobblestone"
+            | "granite"
+            | "diorite"
+            | "andesite"
+            | "glass"
+            | "bricks"
+            | "stone_bricks"
+            | "sandstone"
+            | "obsidian"
+            | "netherrack"
+            | "end_stone"
+            | "terracotta"
+            | "quartz_block"
+            | "smooth_stone"
+    ) && !["_planks", "_wool", "_concrete", "_stained_glass"]
+        .iter()
+        .any(|k| name.ends_with(k))
+    {
+        return None;
+    }
+    let mut b = SchematicBlock::air();
+    b.kind = BlockKind::Default;
+    b.state = id.to_owned();
+    b.place_block = id.to_owned();
+    Some(b)
+}

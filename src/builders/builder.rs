@@ -3548,7 +3548,9 @@ pub fn filler_step(
         items.insert(0, None);
         remove_correct_tasks(runtime);
         add_break_tasks(host, level, runtime);
-        add_place_tasks(host, level, runtime, items);
+        if runtime.place_tasks.len() < task::MAX_QUEUED_TASKS {
+            add_place_tasks(host, level, runtime, items);
+        }
         let max = task::max_work_power(runtime.battery.stored(), task::BATTERY_CAPACITY);
         if !runtime.break_tasks.is_empty() {
             let share = max / runtime.break_tasks.len() as i64;
@@ -3603,7 +3605,24 @@ pub fn filler_step(
             for index in done_places.into_iter().rev() {
                 let task = runtime.place_tasks.remove(index);
                 let task_pos = task.task.pos;
-                let placed = execute_place(host, level, runtime, items, task.clone());
+                let placed = if !air_at(host, level, task_pos) {
+                    false
+                } else if let Some(block) = task.items.first().and_then(|s| super::filler::simple_block(&s.item)) {
+                    // 普通方块无需模拟点击相邻方块，使用蓝图同一套事务和库存退款。
+                    if let Some(taken) = take_place_items(host, level, at, items, &task.items) {
+                        if place::place_transaction(host, level, task_pos, &block) {
+                            runtime.placed = runtime.placed.saturating_add(1);
+                            true
+                        } else {
+                            refund_item_stacks(host, level, at, items, taken);
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    execute_place(host, level, runtime, items, task.clone())
+                };
                 if placed {
                     runtime.energy_spent = runtime.energy_spent.saturating_add(task.task.reserved);
                     runtime.release_place_reservation(&task);
