@@ -289,3 +289,8 @@ pub fn gate_data(pos:Pos,side:usize,id:&str)->Option<Compound>{
  let gate=table.get(&pos)?.plugs.get(side)?.as_ref()?;
  (gate.def.id()==id).then(||gate.data.clone())
 }
+
+pub fn gate_at(pos: Pos, side: usize) -> bool {
+    CLIENT.try_lock().is_ok_and(|table| table.get(&pos).and_then(|f| f.plugs.get(side))
+        .and_then(Option::as_ref).is_some_and(|p| crate::silicon::gate::GATES.iter().any(|g| p.def.id() == g.id)))
+}

@@ -10,14 +10,19 @@ use crate::{
 };
 use std::sync::{LazyLock, Mutex};
 const PANEL: &str = "buildcraftsilicon:gui/gate_interface";
-const MENU: &str = "buildcraftsilicon:gate";
-struct Panel;
-static PANEL_MENU: Panel = Panel;
+struct Panel(&'static str, usize);
+static PANELS: [Panel; 3] = [
+    Panel("buildcraftsilicon:gate", 1),
+    Panel("buildcraftsilicon:gate_2", 2),
+    Panel("buildcraftsilicon:gate_4", 4),
+];
 pub fn screen(id: &str) -> Option<&'static dyn Menu> {
-    (id == MENU).then_some(&PANEL_MENU)
+    PANELS.iter().find(|p| p.0 == id).map(|p| p as &dyn Menu)
 }
 pub fn register(r: &mut dyn Registrar) {
-    r.menu_part(MENU, crate::transport::menu::ScreenPart::new(&PANEL_MENU));
+    for p in &PANELS {
+        r.menu_part(p.0, crate::transport::menu::ScreenPart::new(p));
+    }
 }
 #[derive(Clone)]
 struct Open {
@@ -28,6 +33,7 @@ struct Open {
     pos: Pos,
     side: usize,
     choices: Vec<st::Wrapper>,
+    v: Variant,
 }
 static OPEN: LazyLock<Mutex<(i32, Vec<Open>)>> = LazyLock::new(|| Mutex::new((0, vec![])));
 pub fn closed(e: &MenuClosedEvent) {
@@ -39,14 +45,18 @@ pub fn closed(e: &MenuClosedEvent) {
 pub fn reset() {
     OPEN.lock().unwrap().1.clear()
 }
-pub fn open(p: &mut Pipe<'_>, player: PlayerRef) -> bool {
+pub fn open(p: &mut Pipe<'_>, player: PlayerRef, v: Variant) -> bool {
     let (level, pos, side) = (p.level(), p.pos(), p.side());
     let mut ctx = Context::new(p);
     let h = p.host();
     let Some(name) = level.dimension().id(h) else {
         return false;
     };
-    let Some(key) = h.menu_keys().into_iter().find(|k| k.id(h) == MENU) else {
+    let Some(key) = h
+        .menu_keys()
+        .into_iter()
+        .find(|k| k.id(h) == PANELS[v.rows().trailing_zeros() as usize].0)
+    else {
         return false;
     };
     let mut world = host::ServerWorld {
@@ -55,8 +65,8 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef) -> bool {
         container: &mut ctx,
         cache: &mut host::Cache::default(),
     };
-    let mut choices = st::available_triggers(&mut world, 0);
-    choices.extend(st::available_actions(&mut world, 0));
+    let mut choices = st::available_triggers(&mut world, v.args().0);
+    choices.extend(st::available_actions(&mut world, v.args().1));
     let token = {
         let mut o = OPEN.lock().unwrap();
         o.0 = o.0.wrapping_sub(1);
@@ -67,6 +77,7 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef) -> bool {
         extra.extend(x.to_le_bytes())
     }
     extra.push(side as u8);
+    extra.push(v.0);
     for w in &choices {
         if let Some(i) = st::statement_index(w.statement) {
             extra.extend((i as u16).to_le_bytes());
@@ -93,6 +104,7 @@ pub fn open(p: &mut Pipe<'_>, player: PlayerRef) -> bool {
         pos,
         side,
         choices,
+        v,
     });
     true
 }
@@ -120,62 +132,115 @@ pub fn edit(h: &mut dyn ServerHost, player: PlayerRef, m: &wire::Message, n: &st
     let Some(mut f) = plug::fittings(&o.name, o.pos) else {
         return;
     };
-    let Some(g) = f.plugs[o.side].as_mut().filter(|g| g.def.id() == ID) else {
+    let Some(g) = f.plugs[o.side]
+        .as_mut()
+        .filter(|g| g.def.id() == GATES[o.v.0 as usize].id)
+    else {
         return;
     };
-    let mut rule = read(&g.data);
-    let (key, full) = match m.target {
-        1 => ("trigger[0]", &mut rule.trigger),
-        2 => ("action[0]", &mut rule.action),
-        _ => return,
-    };
-    match m.kind {
-        wire::SET_STATEMENT => {
-            let Some(w) = st::read_wrapper(n, full.class) else {
-                return;
-            };
-            if !o.choices.contains(&w) || !full.can_set(Some(w)) {
-                return;
+    let mut program = read(o.v, &g.data);
+    if let Some(i) = m.target.checked_sub(100) {
+        let Some(link) = program.links.get_mut(i as usize) else {
+            return;
+        };
+        if m.kind != wire::TOGGLE_LINK || (i as usize + 1) % o.v.rows() == 0 {
+            return;
+        }
+        *link = !*link;
+    } else {
+        let Some(i) = m.target.checked_sub(1) else {
+            return;
+        };
+        let Some(rule) = program.rules.get_mut(i as usize / 8) else {
+            return;
+        };
+        let full = if i % 8 < 4 {
+            &mut rule.trigger
+        } else {
+            &mut rule.action
+        };
+        match (m.kind, i % 4) {
+            (wire::SET_STATEMENT, 0) => {
+                let Some(w) = st::read_wrapper(n, full.class) else {
+                    return;
+                };
+                if !o.choices.contains(&w) || !full.can_set(Some(w)) || full.get() == Some(w) {
+                    return;
+                }
+                full.set(Some(w));
             }
-            full.set(Some(w));
-            host::write_full(&mut g.data, key, full);
+            (wire::CLEAR_STATEMENT, 0) => full.set(None),
+            (wire::SET_PARAM | wire::CLEAR_PARAM, 1..=3) => {
+                let index = (i % 4 - 1) as usize;
+                if index >= full.params.len()
+                    || !full
+                        .get()
+                        .is_some_and(|w| index < w.statement.max_parameters())
+                {
+                    return;
+                }
+                let value = if m.kind == wire::CLEAR_PARAM {
+                    None
+                } else {
+                    let Some(value) = n.get("param").and_then(st::read_parameter) else {
+                        return;
+                    };
+                    Some(value)
+                };
+                full.set_param(index, value);
+            }
+            _ => return,
         }
-        wire::CLEAR_STATEMENT => {
-            g.data.remove(&key.into());
-        }
-        _ => return,
     }
+    let Tag::Compound(next) = host::to_tag(&program.write()) else {
+        return;
+    };
+    if next == g.data {
+        return;
+    }
+    g.data = next;
     plug::store(&o.name, o.pos, &f);
     plug::write_one(h, level, &o.name, o.pos);
 }
 impl Menu for Panel {
     fn name(&self) -> &'static str {
-        MENU
+        self.0
     }
     fn size(&self) -> [f32; 2] {
-        [176., 135.]
+        [176., 117. + 18. * self.1 as f32]
     }
     fn inventory_y(&self) -> f32 {
-        51.
+        33. + 18. * self.1 as f32
     }
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
         vec![Some([-10000.; 2])]
     }
     fn background(&self, ui: &mut Ui<'_>) {
-        for (y, h, v) in [(0., 16., 0.), (16., 18., 23.), (34., 101., 48.)] {
+        for i in 0..self.1 {
+            ui.sprite(
+                Rect::new(0., 16. + 18. * i as f32, 176., 18.),
+                PANEL,
+                [0., 23., 176., 18.],
+            );
+        }
+        for (y, h, v) in [(0., 16., 0.), (16. + 18. * self.1 as f32, 101., 48.)] {
             ui.sprite(Rect::new(0., y, 176., h), PANEL, [0., v, 176., h])
         }
     }
     fn controls(&self, ui: &mut Ui<'_>) {
         let bytes = ui.session();
-        if bytes.len() < 17 {
+        if bytes.len() < 18 {
             return;
         }
         let pos = std::array::from_fn(|i| {
             i32::from_le_bytes(bytes[4 + 4 * i..8 + 4 * i].try_into().unwrap())
         });
-        let data = plug::render::gate_data(pos, bytes[16] as usize, ID).unwrap_or_default();
-        let choices: Vec<_> = bytes[17..]
+        let Some(v) = Variant::from_index(bytes[17] as usize) else {
+            return;
+        };
+        let data = plug::render::gate_data(pos, bytes[16] as usize, &GATES[v.0 as usize].id)
+            .unwrap_or_default();
+        let choices: Vec<_> = bytes[18..]
             .chunks_exact(3)
             .filter_map(|b| {
                 st::Wrapper::wrap(
@@ -184,62 +249,128 @@ impl Menu for Panel {
                 )
             })
             .collect();
-        let rule = read(&data);
-        let t = ui.translations(&["gate.name.basic", "gui.inventory"]);
-        let title = t.get("gate.name.basic");
+        let program = read(v, &data);
+        let title_key = if v.0 == 0 {
+            "gate.name.basic".to_owned()
+        } else {
+            format!("item.buildcraftsilicon.gate.{}", v.name())
+        };
+        let t = ui.translations(&["gui.inventory"]);
+        let title = ui.host().translate(&title_key).unwrap_or(title_key);
         ui.text(
             [88. - ui.text_width(&title) / 2., 6.],
             &title,
             0xff404040,
             false,
         );
-        ui.text([5., 38.], &t.get("gui.inventory"), 0xff404040, false);
-        for (id, x, full, left) in [(1, 61., rule.trigger, true), (2, 97., rule.action, false)] {
-            let list: Vec<_> = choices
-                .iter()
-                .copied()
-                .filter(|w| w.statement.class() == full.class)
-                .collect();
-            ui.statement_slot(
-                Id(id),
-                Rect::at(x, 16.),
-                full.get(),
-                full.class,
-                &list,
-                true,
-            );
-            let mut groups = vec![];
-            for side in [6, 0, 1, 2, 3, 4, 5] {
-                let mut group = vec![];
-                if side == 6 {
-                    group.push(Drag::Statement(None))
+        ui.text(
+            [5., 20. + 18. * self.1 as f32],
+            &t.get("gui.inventory"),
+            0xff404040,
+            false,
+        );
+        let flags = |k: &str, i: usize| (util::byte(&data, k) as u8 >> i) & 1;
+        for (index, rule) in program.rules.iter().enumerate() {
+            let (x, y) = v.origin(index);
+            let (x, y) = (x as f32, y as f32);
+            let connect = x + 18. * (1 + v.args().0) as f32;
+            for (off, x, full, left) in [
+                (0, x, &rule.trigger, true),
+                (4, connect + 18., &rule.action, false),
+            ] {
+                let id = 1 + index as u16 * 8 + off;
+                let list: Vec<_> = choices
+                    .iter()
+                    .copied()
+                    .filter(|w| w.statement.class() == full.class)
+                    .collect();
+                ui.statement_slot(Id(id), Rect::at(x, y), full.get(), full.class, &list, true);
+                for (j, p) in full.params.iter().enumerate() {
+                    ui.statement_param(
+                        Id(id + 1 + j as u16),
+                        Rect::at(x + 18. * (j + 1) as f32, y),
+                        p.clone(),
+                        full.get(),
+                        j,
+                        true,
+                    );
                 }
-                group.extend(
-                    list.iter()
-                        .filter(|w| w.part == side)
-                        .map(|w| Drag::Statement(Some(*w))),
-                );
-                if !group.is_empty() {
-                    groups.push(group)
+                if index == 0 {
+                    let mut groups = vec![];
+                    for side in [6, 0, 1, 2, 3, 4, 5] {
+                        let mut group = vec![];
+                        if side == 6 {
+                            group.push(Drag::Statement(None))
+                        }
+                        group.extend(
+                            list.iter()
+                                .filter(|w| w.part == side)
+                                .map(|w| Drag::Statement(Some(*w))),
+                        );
+                        if !group.is_empty() {
+                            groups.push(group)
+                        }
+                    }
+                    ui.statement_source(
+                        Id(if left { 300 } else { 600 }),
+                        left,
+                        Rect::new(if left { -72. } else { 176. }, 34., 72., 18.),
+                        &groups,
+                    );
                 }
             }
-            ui.statement_source(
-                Id(id * 300),
-                left,
-                Rect::new(if left { -76. } else { 180. }, 4., 72., 18.),
-                &groups,
+            let on = flags("actions", index);
+            for (dx, w, u, bit) in [
+                (0., 7., 176., flags("triggers", index)),
+                (7., 4., 180., on),
+                (11., 7., 187., on * u8::from(rule.action.get().is_some())),
+            ] {
+                ui.sprite(
+                    Rect::new(connect + dx, y, w, 18.),
+                    PANEL,
+                    [u + 18. * bit as f32, 18., w, 18.],
+                );
+            }
+        }
+        for (i, &link) in program.links.iter().enumerate() {
+            if (i + 1) % self.1 == 0 {
+                continue;
+            }
+            let (x, y) = v.origin(i);
+            let x = x as f32 + 18. * (1 + v.args().0) as f32;
+            let y = y as f32 + 9.;
+            for j in 0..2 {
+                let dy = j as f32 * 9.;
+                ui.sprite(
+                    Rect::new(x, y + dy, 18., 9.),
+                    PANEL,
+                    [
+                        176. + 18. * flags("actions", i + j) as f32,
+                        36. + 18. * u8::from(link) as f32 + dy,
+                        18.,
+                        9.,
+                    ],
+                );
+            }
+            let r = Rect::at(x, y);
+            let u = if r.contains(ui.mouse()) { 194. } else { 176. };
+            ui.button(
+                Id(100 + i as u16),
+                r,
+                crate::gui::widget::Look::Sprite {
+                    sheet: PANEL,
+                    normal: [u, 72., 18., 18.],
+                    active: None,
+                },
+                crate::gui::frame::Button::new(""),
             );
         }
-        for (x, w, u, k) in [
-            (79., 7., 176., "triggers"),
-            (86., 4., 180., "actions"),
-            (90., 7., 187., "lit"),
-        ] {
-            ui.sprite(
-                Rect::new(x, 16., w, 18.),
-                PANEL,
-                [u + 18. * util::byte(&data, k) as f32, 18., w, 18.],
-            )
+    }
+    fn press_client(&self, id: Id) -> bool {
+        if !(100..107).contains(&id.0) {
+            return false;
         }
+        wire::toggle_link(id.0);
+        true
     }
 }

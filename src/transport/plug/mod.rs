@@ -266,7 +266,11 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 }
 
 /// Every pluggable, in the order they are registered.
-static ALL: [&'static dyn Pluggable; 3] = [&blocker::BLOCKER, &crate::robotics::station::ROBOT_STATION, &crate::silicon::gate::BASIC];
+static ALL: LazyLock<Vec<&'static dyn Pluggable>> = LazyLock::new(|| {
+    let mut defs: Vec<&'static dyn Pluggable> = vec![&blocker::BLOCKER, &crate::robotics::station::ROBOT_STATION];
+    defs.extend(crate::silicon::gate::GATES.iter().map(|gate| gate as &dyn Pluggable));
+    defs
+});
 
 /// The pluggable registered under `id`.
 pub fn lookup(id: &str) -> Option<&'static dyn Pluggable> {

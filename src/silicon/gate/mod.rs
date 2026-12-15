@@ -1,5 +1,8 @@
 //! 管道门。由管道统一调度，规则交给 WP04 求值。
+mod inspect;
+pub use inspect::command;
 mod menu;
+mod program;
 use crate::{
     statement::{core as st, host},
     transport::plug::{self, Pipe, Pluggable},
@@ -7,21 +10,39 @@ use crate::{
 };
 pub use menu::{closed, edit, register, reset, screen};
 use mod_api::*;
+use program::{Program, Variant};
 use std::sync::OnceLock;
 
 pub struct Gate {
     item: OnceLock<ItemKey>,
+    pub(crate) id: String,
+    model: String,
+    variant: Variant,
 }
-pub static BASIC: Gate = Gate {
-    item: OnceLock::new(),
-};
 const ITEM: &str = "buildcraftsilicon:plug/gate";
 const ID: &str = "buildcraftsilicon:gate";
-const MODELS: [&str; 3] = [
-    "buildcraftsilicon:block/gate/clay_brick_and_no_modifier_west",
+const LED: [&str; 2] = [
     "buildcraftsilicon:block/gate_off",
     "buildcraftsilicon:block/gate_on",
 ];
+// 定义在注册时固定。每种门一个定义，拆除、拾取和放置沿用插件框架。
+pub static GATES: std::sync::LazyLock<Vec<Gate>> = std::sync::LazyLock::new(|| {
+    (0..Variant::COUNT)
+        .filter_map(Variant::from_index)
+        .map(|v| Gate {
+            item: OnceLock::new(),
+            id: if v.0 == 0 {
+                ID.to_owned()
+            } else {
+                format!("{ID}/{}", v.name())
+            },
+            model: format!("buildcraftsilicon:block/gate/{}_west", v.name()),
+            variant: v,
+        })
+        .collect()
+});
+static MODELS: std::sync::LazyLock<Vec<&'static str>> =
+    std::sync::LazyLock::new(|| GATES.iter().map(|g| g.model.as_str()).chain(LED).collect());
 
 struct Context {
     level: LevelRef,
@@ -76,21 +97,18 @@ impl host::Container for Context {
         true
     }
 }
-fn read(data: &Compound) -> st::Rule {
-    let mut rule = st::Rule::new(0, 0);
-    rule.trigger = host::read_full(data, "trigger[0]", st::StatementClass::Trigger, 0);
-    rule.action = host::read_full(data, "action[0]", st::StatementClass::Action, 0);
-    rule
+fn read(v: Variant, data: &Compound) -> Program {
+    Program::read(v, &host::from_compound(data))
 }
 impl Pluggable for Gate {
     fn id(&self) -> &'static str {
-        ID
+        &GATES[self.variant.0 as usize].id
     }
     fn item(&self) -> Option<ItemKey> {
         self.item.get().copied()
     }
     fn register(&self, r: &mut dyn Registrar) {
-        let _ = self.item.set(r.item_key(ITEM));
+        let _ = self.item.set(r.item_key(&self.id.replacen(ID, ITEM, 1)));
     }
     fn bounding_box(&self, s: usize) -> plug::geom::Box16 {
         plug::geom::side_box(s, [5; 3], [11; 3], 2, 4)
@@ -108,7 +126,7 @@ impl Pluggable for Gate {
         true
     }
     fn models(&self) -> &'static [&'static str] {
-        &MODELS
+        if self.variant.0 == 0 { &MODELS } else { &[] }
     }
     fn draw(
         &self,
@@ -117,23 +135,18 @@ impl Pluggable for Gate {
         s: usize,
         data: &Compound,
     ) {
-        plug::render::draw_model(d, h, MODELS[0], s);
-        plug::render::draw_model(
-            d,
-            h,
-            MODELS[1 + usize::from(util::byte(data, "lit") != 0)],
-            s,
-        );
+        plug::render::draw_model(d, h, &self.model, s);
+        plug::render::draw_model(d, h, LED[usize::from(util::byte(data, "lit") != 0)], s);
     }
     fn activate(&self, p: &mut Pipe<'_>, _: &mut Compound, player: PlayerRef) -> bool {
-        menu::open(p, player)
+        menu::open(p, player, self.variant)
     }
     fn tick(&self, p: &mut Pipe<'_>, data: &mut Compound) {
         if data.is_empty() {
             return;
         }
         let mut ctx = Context::new(p);
-        let mut rules = [read(data)];
+        let mut program = read(self.variant, data);
         let result = st::resolve(
             &mut host::ServerWorld {
                 level: p.level(),
@@ -141,20 +154,19 @@ impl Pluggable for Gate {
                 container: &mut ctx,
                 cache: &mut host::Cache::default(),
             },
-            &mut rules,
-            &[],
-            true,
+            &mut program.rules,
+            &program.links,
+            self.variant.and(),
         );
         for (s, v) in ctx.out.into_iter().enumerate() {
             if v > p.redstone_output(s) {
                 p.set_redstone_output(Some(s), v)
             }
         }
-        for (key, b) in [
-            ("lit", result.is_on),
-            ("triggers", result.trigger_on[0]),
-            ("actions", result.action_on[0]),
-        ] {
+        for (key, b) in ["lit", "triggers", "actions"]
+            .into_iter()
+            .zip(program.lights(&result))
+        {
             if util::byte(data, key) != b as i8 {
                 util::put(data, key, Tag::Byte(b as i8));
             }
@@ -179,8 +191,10 @@ pub fn claim(h: &dyn ClientHost, event: &mut RightClickBlockEvent<'_>) -> bool {
     {
         return false;
     }
-    if !c.stack.is_some_and(|s| Some(s.item()) == BASIC.item())
-        && !matches!(plug::render::aimed(h),Some((pos,plug::geom::Target::Plug(side),_)) if pos==c.pos && plug::render::gate_data(pos,side,ID).is_some())
+    if !c
+        .stack
+        .is_some_and(|s| GATES.iter().any(|g| Some(s.item()) == g.item()))
+        && !matches!(plug::render::aimed(h),Some((pos,plug::geom::Target::Plug(side),_)) if pos==c.pos && plug::render::gate_at(pos,side))
     {
         return false;
     }

@@ -155,3 +155,9 @@ pub fn reset() {
     OUTBOX.lock().unwrap().clear();
     INBOX.lock().unwrap().clear();
 }
+
+/// 连接按钮只传控件号，空载荷表示把这一对相邻行的连接翻转一次。
+pub const TOGGLE_LINK: u8 = 4;
+pub fn toggle_link(target: u16) {
+    push(TOGGLE_LINK, target, Vec::new());
+}
