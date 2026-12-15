@@ -20,6 +20,7 @@ pub mod silicon;
 pub mod statement;
 pub mod transport;
 pub mod util;
+pub mod worldgen;
 
 use mod_api::*;
 
@@ -43,6 +44,7 @@ impl Hooks for BuildCraft {
         gui::menu::register(r);
         let ready = ready.and_then(|()| compat::register(r));
         let ready = ready.and_then(|()| robotics::register(r));
+        worldgen::register(r);
         ready.unwrap_or_else(|error| panic!("buildcraft: {error}"));
     }
 

@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""从物化后的 BCCE 资源导入泉和油田。"""
+import json
+from pathlib import Path
+from subprocess import check_output
+import sys
+
+source = Path(check_output([sys.executable, "-B", "tools/bcce_source.py"], text=True).strip()) / "src/main/resources"
+def read(path):
+    return json.loads(path.read_text())
+
+def write(path, obj):
+    path = Path(path + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+
+def states(ns, block):
+    variants = read(source / f"assets/{ns}/blockstates/{block}.json")["variants"]
+    write(f"assets/{ns}/blockstates/{block}", {"variants":{k.split(",")[0]:v for k,v in variants.items() if k.endswith("waterlogged=false")}})
+
+states("buildcraftcore", "spring")
+write("data/buildcraftcore/horizon/block/spring", {
+    "template": "minecraft:stone", "item": False,
+    "properties": {"hardness": -1.0, "explosion_resistance": 3600000.0, "sounds": "minecraft:stone"},
+    "state_properties": {"type": {"type": "enum", "values": ["water", "oil"]}}})
+cfg = read(source / "data/buildcraftenergy/worldgen/placed_feature/oil_placed_feature.json")["feature"]["config"]
+vanilla = Path.home() / "Desktop/mc/horizon/resources/data/minecraft"
+biomes = read(vanilla / "tags/worldgen/biome/is_overworld.json")["values"]
+noise = {v["biome"]:v for v in cfg["excessiveBiomes"]}
+dry = [b if isinstance(b,str) else b["id"] for b in biomes]
+write("data/buildcraftenergy/tags/worldgen/biome/oil_normal", {"values":[b for b in dry if b not in noise and b not in cfg["excludedBiomes"]]})
+for i, biome in enumerate([None, *noise]):
+    name = "oil_v1_" + (biome.split(":")[1] if biome else "normal")
+    surface = biome in cfg["surfaceDepositBiomes"]
+    definition = {"type":"buildcraft:oil_well","step":"fluid_springs","terrain_adaptation":"none",
+                  "biomes":[biome] if biome else "#buildcraftenergy:oil_normal",
+                  "buildcraft:rate":cfg["oilWellGenerationRate"], "buildcraft:biome_bonus":3 if surface else 1,
+                  "buildcraft:lakes":surface}
+    if biome:
+        definition["buildcraft:excessive"] = {"noise_scale":noise[biome]["noiseScale"],"noise_threshold":noise[biome]["noiseThreshold"]}
+    write("data/buildcraftenergy/worldgen/structure/"+name, definition)
+    write("data/buildcraftenergy/worldgen/structure_set/"+name, {
+        "structures":[{"structure":"buildcraftenergy:"+name,"weight":1}],
+        "placement":{"type":"minecraft:random_spread","spacing":1,"separation":0,"salt":808001+i}})
