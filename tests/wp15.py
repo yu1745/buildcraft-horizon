@@ -93,6 +93,7 @@ def pump(g,c):
     c.that('高处水最后抽取',got[6:]==[(3,65,4)],got)
     c.that('水未混入油罐',api.contents(g,p)[0]['tank']==(WATER,1000,16000))
     c.that('真实引擎供能全部入账',api.engine(g,e)['pushed']==after['received']==after['energy']+after['progress']+after['paid'] and after['paid']==70_000_000,after)
+    c.that('六格油和一格水都替换为空气',after['cleared']==127,after)
     c.that('结束后收管',after['len']==0 and g.block((4,68,4))==AIR)
     # 独立熔岩经金流体管送往储罐
     p=(9,66,8)
@@ -121,6 +122,7 @@ def pump(g,c):
     g.set(r,PUMP)
     power(g,r,8)
     g.wait(60)
+    c.that('可再生池九次抽取均未清空井口',miner(g,r)['cleared']==0 and len(miner(g,r)['trace'])==9)
     c.that('超过半罐才停，水源保留',api.contents(g,r)[0]['tank']==(WATER,9000,16000) and g.block((-2,64,7)).startswith(WATER) and miner(g,r)['operations']==9,miner(g,r))
     g.set(r,AIR)
     c.that('拆机收连续管',all(g.block((-2,y,7))==AIR for y in (65,66)))
@@ -493,7 +495,13 @@ def water(g,c):
     for i,q in enumerate([(3,65,4),north,high,root]):
         c.that(f'混合深浅水池第{i+1}个源来自{q}',rows[i:i+1]==[q],rows)
     c.that('两种流体分别留在储罐与泵内',info(g,t)['amount']==1000 and info(g,t)['fluid']==oil and api.contents(g,p)[0]['tank']==(WATER,3000,16000),d)
-    c.that('抽取后四个源均已清空',all(g.block(q)==AIR for q in [(3,65,4),north,high,root]))
+    c.that('每次取液当刻四个目标都实际读回空气',d['cleared']==0b1111 and d['operations']==4 and len(rows)==4,d)
+    cells=[(3,65,4),north,high,root]
+    current=[g.block(q) for q in cells]
+    c.note('抽完后井底的流水更新 '+str(current))
+    scene(g,'water-drained',(6,72,1),(5,64,4))
+    c.that('抽取后四个源均已清空',all(g.block(q)==AIR for q in cells))
+    c.that('流水回填期间没有多扣一桶',miner(g,p)['paid']==40_000_000 and api.contents(g,p)[0]['tank']==(WATER,3000,16000))
 
 
 RUN={'smoke':smoke,'water':water,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
