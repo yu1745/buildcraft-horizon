@@ -470,6 +470,8 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "gate" => (|| { let level = level(host)?; crate::silicon::gate::command(host, level, block_pos(argument("pos"))?, word(argument("side"))?, argument("config").map(|v| word(Some(v))).transpose()?) })(),
         "stats" => Ok(format!("{} | {}", transport::stats(), tick_clock(host))),
         "sight" => crate::compat::hud::report(host),
+        "profiledrops" => PROFILING.lock().unwrap().and_then(|h| host.profiler_report(h))
+            .map(|report| report.mod_calls_dropped.to_string()).ok_or_else(|| "no profile".into()),
         "guidetrace" => host.event_trace_start(None, 4096).map(|_| "trace started".into()).map_err(|e| format!("{e:?}")),
         "guidedrain" | "guidepeak" => crate::guide::peak(host, what == "guidepeak"),
         "perf" => match argument("ticks") {
@@ -1182,6 +1184,7 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
     for usage in [
         "bc stats",
         "bc sight",
+        "bc profiledrops",
         "bc guidetrace",
         "bc guidedrain",
         "bc guidepeak",

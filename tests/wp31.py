@@ -369,8 +369,11 @@ def perf(g, peak_only=False):
     import wp17
 
     g.command("clear")
+    # 计时池每线程 4096 条、十刻轮转。保持相同渲染负载并检查计时没有漏记。
+    g.raw("options-set maxFps 120")
     g.stand(0.5, 200, 4.5)
     g.raw("look 0 -60")
+    position = g.player()["position"]
     points = [
         (x * 3 + dx, 200, z * 3 + dz)
         for x in range(-2, 2)
@@ -402,10 +405,14 @@ def perf(g, peak_only=False):
         setup(kind, full)
         n = 4096 if full else 0
         check("窗口前", g.stats()["items"], n)
+        check("窗口位置", g.player()["position"], position)
         assert g.bc("perf", 120) == "profiling 120 ticks"
         g.wait(125)
         r = wp17.profile_report(g, 120)
         assert "level_tick_post" in r["hooks"]
+        r["dropped"] = int(g.bc("profiledrops"))
+        check("计时漏记", r["dropped"], 0)
+        check("钩子解析", len(r["hooks"]), r["line"].count("total_ms="))
         check("窗口后", g.stats()["items"], n)
         r["ms"] = sum(h["total_ms"] for h in r["hooks"].values()) / r["ticks"]
         return r
