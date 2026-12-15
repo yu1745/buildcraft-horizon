@@ -165,7 +165,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
     fittings.kind = kind_of(host, state);
     for (side, plug) in fittings.plugs.iter().enumerate() {
         if let Some(plug) = plug {
-            plug.def.draw(draw, host, side, &plug.data);
+            plug.def.draw_at(draw, host, pos, side, &plug.data);
         }
     }
     if !fittings.any_wire() {

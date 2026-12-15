@@ -610,7 +610,7 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
             let uid = state.net.next_uid;
             state.net.next_uid += 1;
             if let Some(pipe) = state.net.pipes.get_mut(&pos) {
-                pipe.items.push(Item::enter(stack, open, sim::OBSIDIAN_SPEED, now, uid));
+                pipe.items.push(enter(level, pos, stack, open, sim::OBSIDIAN_SPEED, now, uid));
                 state.dirty = true;
                 woke.push(pos);
             }
@@ -858,7 +858,7 @@ fn obsidian_powered(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, micro:
                 })
                 .unwrap_or(1);
                 if let Some(part) = stack.with_count(taken) {
-                    let item = Item::enter(part, open, sim::OBSIDIAN_SPEED, now, uid);
+                    let item = enter(level, pos, part, open, sim::OBSIDIAN_SPEED, now, uid);
                     let added = with_known(&name, |_, state| {
                         let pipe = state.net.pipes.get_mut(&pos)?;
                         pipe.items.push(item.clone());
@@ -1034,7 +1034,7 @@ pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, st
         let uid = state.net.next_uid;
         match state.net.pipes.get_mut(&pos) {
             Some(pipe) => {
-                pipe.items.push(Item::enter(stack, side, speed, now, uid));
+                pipe.items.push(enter(level, pos, stack, side, speed, now, uid));
                 state.net.next_uid = uid + 1;
                 state.dirty = true;
                 Ok(count)
@@ -1066,7 +1066,7 @@ pub fn inject_item(
         let now = level.game_time(host).unwrap_or(0);
         let count = stack.count();
         let uid = level_state.net.next_uid;
-        pipe.items.push(Item::enter(stack, from % 6, 0.08, now, uid));
+        pipe.items.push(enter(level, pos, stack, from % 6, 0.08, now, uid));
         level_state.net.next_uid = uid + 1;
         level_state.dirty = true;
         wake(host, level, level_state, pos);
@@ -1419,4 +1419,10 @@ pub fn pulse(pipe: &mut plug::Pipe<'_>, single: bool) -> bool {
     let host = pipe.host();
     if single && receiver.push(host, MICRO, false, None) != MICRO { return false; }
     power_any(host, level, pos, MICRO) == 0
+}
+
+fn enter(level: LevelRef, pos: Pos, stack: ItemStack, side: u8, speed: f32, now: i64, uid: i64) -> Item<ItemStack> {
+    let mut item = Item::enter(stack, side, speed, now, uid);
+    if let Some(lens) = plug::lens(level, pos, side) { item.colour = lens.paint(None); }
+    item
 }

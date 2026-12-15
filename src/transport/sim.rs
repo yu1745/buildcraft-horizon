@@ -7,6 +7,8 @@
 
 #[path = "route.rs"]
 pub mod route;
+#[path = "../silicon/plug/lens.rs"]
+pub mod lens;
 
 use std::collections::BTreeMap;
 use route::Filters;
@@ -465,6 +467,7 @@ pub struct Net<S> {
 
 /// What the world does for an item that leaves or enters a pipe.
 pub trait Sink {
+    fn lens(&self, _pos: Pos, _side: u8) -> Option<lens::Lens> { None }
     type Stack: Stack;
     /// Offers `stack` to the inventory at `pos`, in through its `side` face. What it didn't take.
     fn insert(&mut self, pos: Pos, side: u8, stack: Self::Stack) -> Option<Self::Stack>;
@@ -720,7 +723,7 @@ impl<S: Stack> Net<S> {
             self.next_uid += 1;
             // `tryExtractItems` takes one stack of one kind; it becomes one travelling stack.
             let mut item = Item::enter(stack, side, EXTRACT_SPEED, now, uid);
-            item.colour = colour;
+            item.colour = sink.lens(pos, side).map_or(colour, |l| l.paint(colour));
             self.push(pos, item, started);
         }
         let _ = moved;
@@ -950,6 +953,9 @@ impl<S: Stack> Net<S> {
             }
             _ => {}
         }
+        candidates = lens::exits(candidates, colour, |side| {
+            (sink.lens(pos, side), sink.lens(offset(pos, side), opposite(side)))
+        });
         let (sides, shares): (Vec<u8>, Vec<u32>) = if material.router == Router::Diamond && candidates.count_ones() > 1 {
             let filters = &self.pipes[&pos].filters;
             let same = |filter: &S| filter.same_item(&stack);
@@ -1008,6 +1014,11 @@ impl<S: Stack> Net<S> {
         }
         let finishes = now + half_ticks(speed);
         let next = offset(pos, side);
+        let Some((colour, _)) = lens::crossing(colour, sink.lens(pos, side), sink.lens(next, opposite(side))) else {
+            // 在途时更换了滤镜，退回中心，保留原色并排除被拒面。
+            self.push(pos, Item { stack, uid, to_center: true, side, started: now, finishes, speed, tried: tried | (1 << side), colour }, started);
+            return;
+        };
         if self.has(next) {
             // A fresh start in the next pipe: only the side it comes in by is closed there.
             self.push(next, Item { stack, uid, to_center: true, side: opposite(side), started: now, finishes, speed, tried: 1 << opposite(side), colour }, started);

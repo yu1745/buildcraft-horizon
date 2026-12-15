@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""WP13 插件。与组装台和堵头共用物品与创造栏。"""
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from import_resources import recipe, load_json
+
+root = Path(subprocess.check_output(["python3", "-B", "tools/bcce_source.py"], text=True).strip()) / "src/main/resources"
+
+
+def write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
+
+
+def copy(path):
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / dest, dest)
+
+
+for f in ("models/plugs/power_adapter.json", "models/item/plug_power_adaptor.json", "textures/pipes/power_adapter.png"):
+    copy("assets/buildcrafttransport/" + f)
+for file in sorted((root / "assets/buildcraftsilicon/textures/triggers").glob("*.png")):
+    copy(file.relative_to(root))
+key = "buildcrafttransport:plug_power_adaptor"
+title = "item.buildcrafttransport.plug_power_adaptor"
+write("assets/buildcrafttransport/items/plug_power_adaptor.json",
+      {"model": {"type": "minecraft:model", "model": "buildcrafttransport:item/plug_power_adaptor"}})
+write("data/buildcrafttransport/horizon/item/plug_power_adaptor.json",
+      {"template": "minecraft:iron_ingot", "components": {"minecraft:item_name": {"translate": title}}})
+path = Path("data/buildcrafttransport/recipe/plug_power_adaptor.json")
+write(path, recipe(load_json((root / path).read_bytes())))
+write("data/buildcraftsilicon/recipe/special/facade_swap.json", {"type": "buildcraftsilicon:facade_swap"})
+tab = Path("data/buildcrafttransport/horizon/creative_tab/plugs.json")
+data = json.loads(tab.read_text())
+if key not in data["items"]:
+    data["items"].append(key)
+    write(tab, data)
+for code in ["en_us", "zh_cn"]:
+    path = Path(f"assets/buildcraft/lang/{code}.json")
+    table = json.loads(path.read_text())
+    table.setdefault(title, "动力适配器" if code == "zh_cn" else load_json((root / path).read_bytes())[title])
+    for n, suffix in enumerate(["short", "medium", "long"], 1):
+        table.setdefault("gate.trigger.timer." + suffix, table["gate.trigger.timer"].replace("%s", str(n * 5)))
+    write(path, table)

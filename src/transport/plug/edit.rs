@@ -325,12 +325,12 @@ fn place(
         let pipe = Pipe { host: &mut *host, level, pos: snapshot.pos, side, fittings: &mut next };
         definition.can_place(&pipe, side)
     };
-    if !allowed {
+    if !allowed || !definition.valid_stack(host, stack) {
         return false;
     }
     next.plugs[side] = Some(Plug { def: definition, data: definition.create_from(stack).into() });
     // A blocking pluggable on a joined face: the pipe lets go of it at once.
-    let join = (definition.blocking() && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
+    let join = (next.blocking() >> side & 1 != 0 && snapshot.here.joined >> side & 1 != 0).then_some((side, false));
     let edit = Edit { pos: snapshot.pos, next, join, cost: hand.map(|hand| (player.uuid(), hand)) };
     commit(host, level, name, &edit) && {
         after(host, level, name, snapshot.pos, None);
@@ -738,7 +738,7 @@ pub fn command(host: &mut dyn ServerHost, what: &str, argument: Argument<'_>) ->
             }
             next.unknown[side] = false;
             // A blocking pluggable on a joined face: the pipe lets go of it at once.
-            let join = (next.plugs[side].as_ref().is_some_and(|plug| plug.def.blocking()) && next.joined >> side & 1 != 0)
+            let join = (next.plugs[side].as_ref().is_some_and(|plug| plug.def.blocks(&plug.data)) && next.joined >> side & 1 != 0)
                 .then_some((side, false));
             saved(host, next, join, left)
         }

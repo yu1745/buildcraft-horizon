@@ -18,6 +18,9 @@ pub struct World<'a> {
 
 impl Sink for World<'_> {
     type Stack = ItemStack;
+    fn lens(&self, pos: Pos, side: u8) -> Option<sim::lens::Lens> {
+        super::plug::lens(self.level, pos, side)
+    }
 
     fn insert(&mut self, pos: Pos, side: u8, stack: ItemStack) -> Option<ItemStack> {
         let Some(handler) = self.level.capability(self.host, &ITEMS, pos, Some(Direction::ALL[side as usize])) else {

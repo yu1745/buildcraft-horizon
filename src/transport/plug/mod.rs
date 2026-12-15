@@ -13,6 +13,7 @@
 //! the host asks *during* such a call finds the table taken and answers as if it held nothing,
 //! which the call that took it makes right again.
 
+pub mod adaptor;
 pub mod blocker;
 pub mod edit;
 pub mod geom;
@@ -65,6 +66,11 @@ pub trait Pluggable: Send + Sync {
     /// `isBlocking`: the pipe does not connect on the face it stands on.
     fn blocking(&self) -> bool {
         false
+    }
+    fn blocks(&self, _data: &Compound) -> bool { self.blocking() }
+    fn valid_stack(&self, _host: &dyn Host, _stack: &ItemStack) -> bool { true }
+    fn draw_at(&self, draw: &mut dyn BlockEntityDrawContext, host: &dyn ClientHost, _pos: Pos, side: usize, data: &Compound) {
+        self.draw(draw, host, side, data);
     }
     /// Its `onTick` is asked every level tick. Its pipe's redstone output starts from nothing
     /// at each tick, as BCCE's `TilePipeHolder` fills it before its pluggables tick, so a
@@ -287,12 +293,13 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 static ALL: LazyLock<Vec<&'static dyn Pluggable>> = LazyLock::new(|| {
     let mut defs: Vec<&'static dyn Pluggable> = vec![
         &blocker::BLOCKER,
+        &adaptor::ADAPTOR,
         &crate::robotics::station::ROBOT_STATION,
-        &crate::silicon::plug::LENS,
-        &crate::silicon::plug::FACADE,
-        &crate::silicon::plug::TIMER,
+        &crate::silicon::plug::mounted::GLASS,
+        &crate::silicon::plug::mounted::PANEL,
+        &crate::silicon::plug::mounted::CLOCK,
         &crate::silicon::plug::devices::PULSE,
-        &crate::silicon::plug::LIGHT_SENSOR,
+        &crate::silicon::plug::mounted::SENSOR,
     ];
 
     defs.extend(crate::silicon::gate::GATES.iter().map(|gate| gate as &dyn Pluggable));
@@ -399,7 +406,7 @@ impl Fittings {
 
     /// The blocking faces: bit `side` when a blocking pluggable stands there.
     pub fn blocking(&self) -> u8 {
-        (0..6).filter(|side| self.plugs[*side].as_ref().is_some_and(|plug| plug.def.blocking())).fold(0, |mask, side| mask | 1 << side)
+        (0..6).filter(|side| self.plugs[*side].as_ref().is_some_and(|plug| plug.def.blocks(&plug.data))).fold(0, |mask, side| mask | 1 << side)
     }
 
     /// Whether something feeds the wire of `colour` from the face `side`.
@@ -1126,4 +1133,12 @@ pub fn pulse_trace(name: &str, pos: Pos) -> String {
         table.trace_pulse = Some((pos, Vec::new()));
         "开始逐刻记录".to_owned()
     }).unwrap_or_default()
+}
+
+/// 物品过面直接读该维度的插件快照，不复制表，也不在锁内调用宿主。
+pub fn lens(level: LevelRef, pos: Pos, side: u8) -> Option<transport::sim::lens::Lens> {
+    let server = SERVER.try_lock().ok()?;
+    let table = server.levels.iter().find(|l| l.key == Some(level.dimension()))?;
+    let plug = table.pipes.get(&pos)?.plugs.get(side as usize)?.as_ref()?;
+    (plug.def.id() == "buildcraftsilicon:lens").then(|| transport::sim::lens::Lens::from_damage(crate::util::int(&plug.data, "Damage")))
 }
