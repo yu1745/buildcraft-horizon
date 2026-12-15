@@ -548,6 +548,8 @@ pub struct Level {
     pub seeds: BTreeSet<Pos>,
     /// The pipes that hold a pluggable that ticks.
     pub tickers: BTreeSet<Pos>,
+    // 仅由单个手动脉冲器驱动时，从已有相位锚派生调度槽，不逐刻解码数据。
+    manual: [BTreeSet<Pos>; 20],
     /// The pipes that hold a pluggable that watches its neighbours.
     pub watchers: BTreeSet<Pos>,
     /// Pipes whose parts are to be written to their block entity again, and so sent again.
@@ -724,10 +726,31 @@ impl wire::WireWorld for Table<'_> {
 fn forget(level: &mut Level, pos: Pos) {
     let went = level.pipes.remove(&pos).is_some_and(|fittings| fittings.any_wire());
     level.tickers.remove(&pos);
+    for bucket in &mut level.manual { bucket.remove(&pos); }
     level.watchers.remove(&pos);
     level.seeds.remove(&pos);
     if went {
         level.wires.topology_changed();
+    }
+}
+
+fn schedule(level: &mut Level, pos: Pos, ticker: bool) {
+    level.tickers.remove(&pos);
+    for bucket in &mut level.manual {
+        bucket.remove(&pos);
+    }
+    if !ticker { return; }
+    let f = &level.pipes[&pos];
+    let mut parts = f.plugs.iter().flatten();
+    if f.redstone == [0; 6] && f.outputs == 0
+        && let Some(part) = parts.next()
+        && parts.next().is_none()
+        && part.def.id() == "buildcraftsilicon:pulsar"
+        && let Some(slot) = crate::silicon::plug::devices::slot(&part.data)
+    {
+        level.manual[slot].insert(pos);
+    } else {
+        level.tickers.insert(pos);
     }
 }
 
@@ -745,11 +768,7 @@ fn track(level: &mut Level, pos: Pos, held_wire: bool) {
         }
         level.wires.topology_changed();
     }
-    if ticker {
-        level.tickers.insert(pos);
-    } else {
-        level.tickers.remove(&pos);
-    }
+    schedule(level, pos, ticker);
     if watch {
         level.watchers.insert(pos);
     } else {
@@ -959,15 +978,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let now = level.game_time(host).unwrap_or_default();
     let batch: Vec<(Pos, Fittings)> = with_known(name, |table| {
         table.key = Some(level.dimension());
-        table.tickers.iter().filter_map(|&pos| {
-            let f = table.pipes.get(&pos)?;
-            // 只有手动脉冲器工作时，相位由时间锚推算。两个脉冲之间无需复制整根管或调用宿主。
-            if f.redstone == [0; 6] && f.outputs == 0 && f.plugs.iter().flatten().all(|p| {
-                p.def.id() == "buildcraftsilicon:pulsar"
-                    && crate::silicon::plug::devices::between_pulses(&p.data, now)
-            }) { return None; }
-            Some((pos, f.clone()))
-        }).collect()
+        table.tickers.iter().chain(&table.manual[now.rem_euclid(20) as usize])
+            .filter_map(|&pos| Some((pos, table.pipes.get(&pos)?.clone()))).collect()
     })
     .unwrap_or_default();
     let mut results: Vec<(Pos, Fittings, Fittings)> = Vec::with_capacity(batch.len());
@@ -999,8 +1011,8 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 }
                 queue_write(table, pos);
             }
-            if done {
-                table.tickers.remove(&pos);
+            if done || before.plugs != after.plugs && after.plugs.iter().flatten().all(|p| p.def.id() == "buildcraftsilicon:pulsar") {
+                schedule(table, pos, !done);
             }
             if before.redstone != after.redstone {
                 notify.push(pos);

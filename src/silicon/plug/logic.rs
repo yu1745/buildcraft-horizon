@@ -232,3 +232,19 @@ mod persistence {
         assert_eq!(phase_at(17, 0, 89), 17)
     }
 }
+
+pub fn pulse_slot(stage: i32, epoch: i64) -> usize {
+    (epoch.rem_euclid(20) - i64::from(stage.clamp(0, 19))).rem_euclid(20) as usize
+}
+
+#[test]
+fn manual_schedule_matches_phase() {
+    for epoch in [1, 21, 107, 100000] {
+        for stage in 0..20 {
+            let slot = pulse_slot(stage, epoch);
+            for now in epoch..epoch + 60 {
+                assert_eq!(phase_at(stage, epoch, now) == 0, now.rem_euclid(20) as usize == slot);
+            }
+        }
+    }
+}
