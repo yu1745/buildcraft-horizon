@@ -425,6 +425,7 @@ pub struct FluidSlotView {
 /// What the trigger and action formulas ask of the world. The host gives it the game; the tests
 /// give it a plain table. Nothing here allocates beyond the snapshots the caller asks for.
 pub trait World {
+    fn robot_station(&mut self, _op: &str) -> bool { false }
     fn plug_choices(&mut self, _class: StatementClass, _out: &mut Vec<Wrapper>) {}
     fn pulsar(&mut self, _side: u8, _single: bool) {}
     fn stripes_direction(&mut self, _side: u8) {}

@@ -59,10 +59,91 @@ def chain(g, c):
             after=base.robot_by_id(g,rid)
             c.that(board+' 停靠站充入 20 MJ',after['energy']==home['energy']+2000,after)
         else:
-            g.shot(board+'-failure')
+            g.shot(board+'-failure.png')
 
 
-PARTS={'chain':chain}
+def gate(g,c):
+    g.new_world('gate')
+    station=(3,200,4)
+    base.setup_station(g,station)
+    rid=base.spawn(g,(3,201,4),'empty')
+    g.bc('robot','dock',rid,*station,'up')
+    g.bc('robot','sleep',rid,1)
+    asleep=base.robot_by_id(g,rid)
+    c.that('门装上前机器人确实在站休眠',asleep['dock']!='none' and asleep['asleep']=='1',asleep)
+    status=g.bc('gate',*station,'south','1/buildcraft:robot.sleep=buildcraft:robot.wakeup;buildcraftcore:trigger.true=-')
+    g.wait(5)
+    after=base.robot_by_id(g,rid)
+    c.that('睡眠触发器经门唤醒机器人',after['asleep']=='0' and after['dock']==asleep['dock'],(status,after))
+
+
+def processor(g,c):
+    import subprocess
+    world=g.new_world('processor')
+    p=(4,200,3)
+    disk='buildcraftrobotics:hard_disk'
+    g.set(p,'buildcraftrobotics:robot_processor')
+    g.command('clear')
+    g.give(disk)
+    def ui():
+        return {v['id']:v for v in g.raw('ui')['widgets']}
+    def open_panel():
+        g.stand(4.5,200,5.5)
+        g.look_at((4.5,200.5,4))
+        g.wait(2)
+        c.that('准星指向处理器',g.aimed_block().get('pos')==list(p),g.aimed_block())
+        g.raw('interact',*p,'south')
+        g.wait(4)
+        return ui()['slot-300']
+    def middle(slot):
+        x,y,w,h=slot['bounds']
+        return round(x+w/2),round(y+h/2)
+    def disk_slot():
+        return next(v for k,v in ui().items() if k.startswith('slot-') and k!='slot-300' and
+                    (v.get('stack') or {}).get('item')==disk)
+    def installed():
+        s=ui()['slot-300'].get('stack') or {}
+        return s.get('item')==disk and s.get('count')==1
+    hdd=open_panel()
+    g.raw('scroll-at',8,8,0)
+    screenshot=g.shot('processor-empty.png')
+    x,y,*_=hdd['bounds']
+    ref=base.ROOT.parent/'ui-baseline/bcce/robot_processor'
+    metrics=OUT/'processor-metrics.json'
+    subprocess.run([base.sys.executable,base.ROOT/'tools/ui-compare',ref/'empty-window.png',screenshot,
+                    OUT/'processor-compare.png','--baseline-screen',ref,'--current-body',str(x-229),str(y-22),
+                    '331','272','--metrics',metrics,'--diff',OUT/'processor-diff.png'],check=True)
+    pct=json.loads(metrics.read_text())['rects'][0]['pixel_match']
+    c.that('处理器面板整窗像素一致率至少 97%',pct>=.97,pct)
+    g.raw('click-at',*middle(disk_slot()))
+    g.wait(2)
+    g.raw('click-at',*middle(hdd))
+    g.wait(3)
+    c.that('鼠标拿起并放入硬盘',installed() and count(g,p,disk)==1,ui()['slot-300'])
+    g.shot('processor-loaded.png')
+    for take in [True,False]:
+        slot=hdd if take else disk_slot()
+        g.raw('key','shift','down')
+        try:
+            g.raw('click-at',*middle(slot))
+        finally:
+            g.raw('key','shift','up')
+        g.wait(3)
+        c.that('Shift 取出' if take else 'Shift 装入',installed()!=take and count(g,p,disk)==int(not take),ui()['slot-300'])
+    g.raw('close')
+    g.wait(3)
+    loaded=open_panel()
+    c.that('关掉重开保留硬盘',installed(),loaded)
+    g.raw('close')
+    g.quit()
+    g.start()
+    g.open_world(world)
+    loaded=open_panel()
+    c.that('新进程仍可见单个硬盘',installed() and count(g,p,disk)==1,loaded)
+    g.raw('close')
+
+
+PARTS={'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

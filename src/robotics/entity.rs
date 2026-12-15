@@ -1942,3 +1942,10 @@ pub fn reset() {
         convert.clear();
     }
 }
+
+/// 门查询不复制整本注册表，也不在持锁时进入宿主。
+pub fn station_owner(dimension: &str, key: StationKey) -> Option<(i64, bool)> {
+    let books = BOOKS.lock().ok()?;
+    let station = books.get(dimension)?.station(key)?;
+    Some((station.robot_id, station.is_main))
+}

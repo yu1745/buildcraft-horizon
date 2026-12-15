@@ -396,6 +396,7 @@ pub fn creative_tab_contents(host: &mut dyn ClientHost, event: &mut BuildCreativ
             event.items.push(stack);
         }
     }
+    super::processor::creative(host,event);
     if let Some(key) = station_item_key()
         && let Some(stack) = ItemStack::new(key, 1)
     {

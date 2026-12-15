@@ -138,10 +138,15 @@ fn target(ctx: StmtCtx, level: LevelRef, pos: Pos) -> Option<(LevelRef, Pos, Opt
 }
 
 impl World for ServerWorld<'_> {
+    fn robot_station(&mut self, op: &str) -> bool {
+        let Some(dim) = self.level.dimension().id(self.host) else { return false };
+        crate::robotics::statements::evaluate(self.host, &dim, self.container.pos(), op)
+    }
     fn plug_choices(&mut self, class: StatementClass, out: &mut Vec<Wrapper>) {
         if let Some(name) = self.level.dimension().id(self.host)
             && let Some(f) = crate::transport::plug::fittings(&name, self.container.pos()) {
             crate::silicon::plug::devices::choices(&f, class, out);
+            crate::robotics::statements::choices(&f, class, out);
             crate::transport::stripes::direction::choices(&f, class, out);
         }
     }

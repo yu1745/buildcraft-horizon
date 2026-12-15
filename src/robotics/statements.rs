@@ -1,0 +1,129 @@
+use crate::statement::core::*;
+use crate::transport::plug::Fittings;
+use mod_api::ServerHost;
+struct Robot(&'static str, &'static str, &'static str);
+static ALL: [&dyn Statement; 5] = [
+    &Robot(
+        "buildcraft:robot.in.station",
+        "gate.trigger.robot.inStation",
+        "buildcraftrobotics:triggers/trigger_robot_in_station",
+    ),
+    &Robot(
+        "buildcraft:robot.sleep",
+        "gate.trigger.robot.sleep",
+        "buildcraftrobotics:triggers/trigger_robot_sleep",
+    ),
+    &Robot(
+        "buildcraft:robot.linked",
+        "gate.trigger.robot.linked",
+        "buildcraftrobotics:triggers/trigger_robot_linked",
+    ),
+    &Robot(
+        "buildcraft:robot.reserved",
+        "gate.trigger.robot.reserved",
+        "buildcraftrobotics:triggers/trigger_robot_reserved",
+    ),
+    &Robot(
+        "buildcraft:robot.wakeup",
+        "gate.action.robot.wakeUp",
+        "buildcraftrobotics:triggers/action_robot_wakeup",
+    ),
+];
+pub fn register() {
+    for s in ALL {
+        register_statement(s)
+    }
+}
+pub fn choices(f: &Fittings, class: StatementClass, out: &mut Vec<Wrapper>) {
+    if f.plugs
+        .iter()
+        .flatten()
+        .any(|p| p.def.id() == super::station::ID)
+    {
+        for s in ALL {
+            if s.class() == class {
+                out.extend(Wrapper::wrap(s, None))
+            }
+        }
+    }
+}
+impl Statement for Robot {
+    fn id(&self) -> &'static str {
+        self.0
+    }
+    fn class(&self) -> StatementClass {
+        if self.0 == "buildcraft:robot.wakeup" {
+            StatementClass::Action
+        } else {
+            StatementClass::Trigger
+        }
+    }
+    fn scope(&self) -> Scope {
+        Scope::Internal
+    }
+    fn description_key(&self) -> &'static str {
+        self.1
+    }
+    fn icon(&self) -> &'static str {
+        self.2
+    }
+    fn possible(&self) -> &'static [&'static dyn Statement] {
+        match self.0 {
+            "buildcraft:robot.in.station" => &ALL[0..1],
+            "buildcraft:robot.sleep" => &ALL[1..2],
+            "buildcraft:robot.wakeup" => &ALL[4..],
+            _ => &ALL[2..4],
+        }
+    }
+    fn create_parameter(&self, _: usize) -> Option<Parameter> {
+        None
+    }
+    fn is_active(&self, w: &mut dyn World, _: StmtCtx, _: &[Option<Parameter>]) -> bool {
+        w.robot_station(self.0)
+    }
+    fn activate(&self, w: &mut dyn World, _: StmtCtx, _: &[Option<Parameter>]) {
+        w.robot_station(self.0);
+    }
+}
+pub fn evaluate(host: &mut dyn ServerHost, dim: &str, pos: Pos, op: &str) -> bool {
+    let Some(f) = crate::transport::plug::fittings(dim, pos) else {
+        return false;
+    };
+    let Some(side) = f
+        .plugs
+        .iter()
+        .position(|v| v.as_ref().is_some_and(|p| p.def.id() == super::station::ID))
+    else {
+        return false;
+    };
+    let key = super::core::StationKey::new(pos, Some(side as u8));
+    let Some((id, main)) = super::entity::station_owner(dim, key) else {
+        return false;
+    };
+    if id <= 0 || id == super::core::NULL_ROBOT_ID {
+        return false;
+    }
+    if op == "buildcraft:robot.linked" {
+        return main;
+    }
+    if op == "buildcraft:robot.reserved" {
+        return true;
+    }
+    let Some(e) = super::robot_by_id(host, id) else {
+        return false;
+    };
+    let Some(s) = super::entity::state_of_in(host, dim, e) else {
+        return false;
+    };
+    match op {
+        "buildcraft:robot.in.station" => s.current_station == Some(key),
+        "buildcraft:robot.sleep" => s.current_station == Some(key) && s.asleep,
+        "buildcraft:robot.wakeup" => {
+            if s.asleep {
+                super::entity::with_state_in(host, dim, e, |s| s.asleep = false)
+            }
+            true
+        }
+        _ => false,
+    }
+}
