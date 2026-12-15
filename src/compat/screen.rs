@@ -277,49 +277,7 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
     );
     let _ = d.sprite(SHEET, [0., 0., 212., 88.], [x, y + 134., 212., 88.], None);
     let zh = host.client_session().client_language().as_deref() == Some("zh_cn");
-    let names = if zh {
-        [
-            "关闭",
-            "任意物品",
-            "物品",
-            "匹配样本",
-            "任意蜜蜂",
-            "任意树木",
-            "雄蜂",
-            "公主蜂",
-            "蜂后",
-            "树苗",
-            "花粉",
-            "纯种",
-            "夜行",
-            "纯夜行",
-            "耐雨",
-            "纯耐雨",
-            "穴居",
-            "纯穴居",
-        ]
-    } else {
-        [
-            "Closed",
-            "Anything",
-            "item",
-            "Target samples",
-            "Any Bees",
-            "Any Tree",
-            "Drones",
-            "Princesses",
-            "Queen",
-            "Sapling",
-            "Pollen",
-            "Pure-Bred",
-            "Nocturnal",
-            "Pure Nocturnal",
-            "Strong Flyers",
-            "Pure Flyers",
-            "Cave-Dwellers",
-            "Pure Cave-Dwellers",
-        ]
-    };
+    let names = RULES.map(|key| host.translate(key).unwrap_or_else(|| key.to_owned()));
     let q = query.to_lowercase();
     let mut visible: Vec<u16> = (0..RULE_COUNT)
         .filter(|i| names[*i as usize].to_lowercase().contains(&q))
@@ -342,7 +300,7 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
             None,
         );
         if Rect::new(at[0], at[1], 16., 16.).contains(e.screen.mouse) {
-            label = names[i as usize];
+            label = &names[i as usize];
         }
     }
     d.text(label, [x + 12., y + 138.], 0xff404040, false);

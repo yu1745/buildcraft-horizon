@@ -1419,8 +1419,8 @@ impl ItemPart for PipeItem {
 }
 
 /// 仅查询一根管的在途总数，不复制物品和组件。
-pub fn transit_count(name: &str, pos: Pos) -> u64 {
+pub fn transit_summary(name: &str, pos: Pos) -> (Option<u8>, u64) {
     with_known(name, |_, level| {
-        level.net.pipe(pos).map_or(0, |pipe| pipe.items.iter().map(|item| u64::from(item.stack.count())).sum())
-    }).unwrap_or(0)
+        level.net.pipe(pos).map(|p| (p.paint, p.items.iter().map(|i| u64::from(i.stack.count())).sum()))
+    }).flatten().unwrap_or_default()
 }

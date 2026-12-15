@@ -865,6 +865,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             }
         }
         let positions: Vec<Pos> = server.level(name).awake.iter().copied().collect();
+        let mut sample_tick = None;
         for pos in positions {
             let mut pipe = match server.level(name).pipes.remove(&pos) {
                 Some(pipe) => pipe,
@@ -916,6 +917,11 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
                 };
                 pipe.tick(&mut push)
             };
+            let flow = step.from_center.max(step.to_center).min(pipe.params.transfer);
+            if flow != 0 {
+                let t = *sample_tick.get_or_insert_with(|| level.game_time(host).unwrap_or(0));
+                pipe.moved[t.rem_euclid(10) as usize] = (t, flow);
+            }
             let moved = step.from_pipe + step.from_center + step.to_center;
             if moved > 0 {
                 // A pipe that moved has room now: its connected pipe neighbours, which may have
@@ -1570,4 +1576,13 @@ pub fn contains_for_gate(name: &str, pos: Pos, filter: Option<&str>) -> bool {
     let mut server = lock();
     let Some(pipe) = server.known(name).and_then(|t| t.pipes.get(&pos)) else { return false };
     pipe.has_fluid() && filter.is_none_or(|id| pipe.fluid.as_ref().is_some_and(|f| f.id == normalise(id)))
+}
+
+/// 未活跃的刻按零流量计，不唤醒管。
+pub fn throughput(name: &str, pos: Pos, now: i64) -> Option<u32> {
+    let mut server = lock();
+    let pipe = server.known(name)?.pipes.get(&pos)?;
+    let sum: u64 = pipe.moved.iter().filter(|(t, _)| (0..10).contains(&(now - t)))
+        .map(|&(_, v)| u64::from(v)).sum();
+    Some(((sum + 5) / 10) as u32)
 }

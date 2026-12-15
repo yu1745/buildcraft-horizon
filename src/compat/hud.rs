@@ -259,10 +259,9 @@ fn inspect(
                 .map(str::to_owned)
         });
         let arms = mask.count_ones();
-        let paint = t::state_at(name, pos)
-            .and_then(|s| s.paint)
-            .and_then(|i| t::plug::DYES.get(i as usize).copied());
-        let count = t::transit_count(name, pos);
+        let (paint, count) = t::transit_summary(name, pos);
+        let paint = paint.and_then(|i| t::plug::DYES.get(i as usize).copied());
+
         lines = text::pipe(kind, paint, arms, count, aim.zh);
         let mut plugs = 0;
         let mut covers = 0;
@@ -310,6 +309,17 @@ fn inspect(
                     }
                 }
             }
+        }
+        if let Some(params) = t::fluid::sim::params_named(kind) {
+            let rate =
+                t::fluid::throughput(name, pos, level.game_time(host).unwrap_or(0)).unwrap_or(0);
+            lines.push(format!("{rate} / {} mB/t", params.transfer));
+        } else if let Some((mj, rate, cap)) = t::power::throughput(name, pos) {
+            lines.push(if mj {
+                format!("{} / {} MJ/t", util::mj_number(rate), util::mj_number(cap))
+            } else {
+                format!("{rate} / {cap} FE/t")
+            });
         }
         let mut load = 0.;
         if let Some(params) = t::fluid::sim::params_named(kind)
@@ -364,6 +374,72 @@ fn inspect(
                     "Required: {} MJ",
                     util::mj_number(target.saturating_sub(stored))
                 ));
+            }
+        }
+        if id != "buildcraftcore:engine" {
+            let mj = energy::mj::mj_at(host, level, pos, None);
+            if let Some(ref h) = mj {
+                lines.push(format!(
+                    "{} / {} MJ",
+                    util::mj_number(h.amount(host)),
+                    util::mj_number(h.capacity(host))
+                ));
+            }
+            let dynamo = id == energy::dynamo_block::BLOCK;
+            if (mj.is_none() || dynamo)
+                && let Some(h) = energy::mj::energy_at(host, level, pos, None)
+            {
+                lines.push(format!("{} / {} FE", h.amount(host), h.capacity(host)));
+            }
+            if dynamo
+                && let Some(entity) = host.block_entity(level, pos)
+                && let Some(nbt) = entity.data(&*host)
+            {
+                let heat = util::double(&nbt, "heat").unwrap_or(energy::engine::MIN_HEAT);
+                lines.push(format!(
+                    "Stage: {:?}  Heat: {}",
+                    energy::dynamo::Dynamo::stage_of(heat),
+                    util::heat_number(heat)
+                ));
+                let out = util::long(&nbt, "Output");
+                if out > 0 {
+                    lines.push(format!("{out} FE/t"));
+                }
+                lines.push(format!(
+                    "Redstone: {}",
+                    if level.has_neighbor_signal(host, pos) {
+                        "Yes"
+                    } else {
+                        "No"
+                    }
+                ));
+            }
+        }
+        if let Some(entity) = host.block_entity(level, pos) {
+            let mut stacks: Vec<(ItemStack, u64)> = Vec::new();
+            for slot in 0..54 {
+                let Ok(stack) = entity.item_slot(&*host, slot) else {
+                    break;
+                };
+                let Some(item) = stack else { continue };
+                let n = u64::from(item.count());
+                if let Some((_, count)) =
+                    stacks.iter_mut().find(|(s, _)| s.is_stackable_with(&item))
+                {
+                    *count += n;
+                } else {
+                    stacks.push((item, n));
+                }
+            }
+            let size = if aim.details { 54 } else { 9 };
+            let pages = stacks.len().div_ceil(size);
+            let page = if pages > 1 {
+                (level.game_time(host).unwrap_or(0) as usize / 80) % pages
+            } else {
+                0
+            };
+            for (s, n) in stacks.iter().skip(page * size).take(size) {
+                lines.push(format!("{} × {n}", s.item().id(&*host)));
             }
         }
         if let Some(spec) = fluid::store::declared(state.block()) {

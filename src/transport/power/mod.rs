@@ -1624,3 +1624,15 @@ pub fn gate_state(name: &str, pos: Pos, now: i64) -> Option<(&'static str, u8, b
     };
     Some((pipe.params().name, pipe.limit_shift(), requested))
 }
+
+/// Jade 读各面最近十刻平均值的最大值，上限采用当前限流值。
+pub fn throughput(name: &str, pos: Pos) -> Option<(bool, i64, i64)> {
+    let mut server = lock();
+    let pipe = &server.known(name)?.pipes.get(&pos)?.pipe;
+    let (mj, peak) = match pipe {
+        PowerPipe::Mj(p) => (true, p.sections.iter().map(|s| s.average.average()).fold(0., f64::max)),
+        PowerPipe::Fe(p) => (false, p.sections.iter().map(|s| s.average.average()).fold(0., f64::max)),
+    };
+    let limit = pipe.max_power();
+    Some((mj, if pipe.disabled() { 0 } else { (peak.round() as i64).min(limit) }, limit))
+}
