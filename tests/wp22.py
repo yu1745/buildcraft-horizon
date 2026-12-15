@@ -373,7 +373,40 @@ def control(g,c):
     interact(g,c,AT,(.5,Y+.5,-.5),'拆下红石模块')
     c.that('扳手拆下红石模块','redstone_module=false' in g.block(*AT),g.block(*AT))
 
-PARTS={'probe':probe,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'marker':marker,'control':control,'perf':perf}
+def missing(g,c):
+    world(g,'missing')
+    distances=g.raw('options-get','renderDistance','simulationDistance')['options']
+    try:
+        # 临时由管理员取消强制，制造主机仍有电、远端区块真实卸载的状态。
+        g.command(f'fill -78 {Y-1} -3 63 {Y-1} 6 minecraft:stone')
+        g.command(f'fill 1 {Y-1} 1 62 {Y-1} 3 minecraft:bedrock')
+        g.command(f'fill 1 {Y-2} 1 62 {Y-2} 3 minecraft:bedrock')
+        ore=(61,Y-1,2)
+        g.set(*ore,'minecraft:diamond_ore')
+        mark(g,c,64,5)
+        machine(g,c)
+        g.set(*BOX,'minecraft:chest')
+        wait_state(g,lambda v:v.get('kind')==2)
+        held=g.bc('chunk','list')
+        c.that('四个矿区区块各有一个所有者',held.count('owners=1')==4 and '[3,0]' in held,held)
+        g.command('forceload remove 0 0 63 0')
+        g.raw('options-set','renderDistance',2)
+        g.raw('options-set','simulationDistance',5)
+        power(g)
+        g.stand(-65.5,Y,-1.5)
+        gone=base.wait_for(g,lambda:base.chunk_unloaded(g,ore),limit=60)
+        c.that('远端卸载，主机留在模拟距离内',gone and not base.chunk_unloaded(g,AT))
+        paused=wait_state(g,lambda v:v.get('battery')==24000000000 and v['phase']==1)
+        g.wait(20)
+        c.that('有电仍在未加载棱位暂停',paused==state(g) and paused['kind']==0 and paused['mined']==0 and base.chunk_unloaded(g,ore),paused)
+        g.stand(.5,Y,-3.5)
+        for key,option in distances.items():g.raw('options-set',key,option['value'])
+        end=wait_state(g,lambda v:v.get('phase')==3)
+        c.that('回来后远端补架，矿石只挖一次',end['mined']==1 and g.block(63,Y+4,4).startswith(F) and air(g,ore) and counts(g)=={'minecraft:diamond':1},end)
+    finally:
+        for key,option in distances.items():g.raw('options-set',key,option['value'])
+
+PARTS={'probe':probe,'missing':missing,'bounds':bounds,'order':order,'hold':hold,'drops':drops,'dimensions':dimensions,'marker':marker,'control':control,'perf':perf}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp22')
