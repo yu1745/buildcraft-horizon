@@ -25,6 +25,7 @@ export CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR="$PWD/target"
 ./scripts/build.sh wp32
 tests/host.sh
 python3 -B tools/bcce_source.py
+python3 -B tools/registry_audit.py --check
 python3 -B tools/coverage_audit.py --check
 ```
 
@@ -35,14 +36,18 @@ python3 -B tools/coverage_audit.py --check
 ```bash
 ../bc103/bc103 run --no-build -- python3 -B tests/slice1.py --task wp32
 ../bc103/bc103 run --no-build -- python3 -B tests/wp03.py --task wp32
+../bc103/bc103 run --max 75 --no-build -- python3 -B tests/wp32.py --task wp32 --only chain
+../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only awards
 ../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only multi
+../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only perf --scenes engines,item500
+python3 -B tools/wp32_perf.py
 ```
 
 [架构与检查单](ARCHITECTURE.md) · [工作包与验收标准](WORKPACKAGES.md) · [资源导入、控制与界面对照工具](tools/README.md) · [库存接口](docs/wp02.md) · [菜单接口](docs/wp03.md)
 
 ## 与 BCCE 的已知差异
 
-- 语句、填充图案和进度仍有缺项。部分菜单使用简化的所有者图标或提示，翻译和动态显示未逐态核验。
+- 静态清单尚缺 16 个管道颜色条件、4 个抽取预设和 11 个填充图案。进度 192 项均有对应，未逐项实机触发。部分菜单使用简化的所有者图标或提示，翻译和动态显示未逐态核验。
 - 机器人爆破板缺少主动任务，区域硬盘未完整接通绘制、回写与机器人读取。配置页中的部分选项仍缺运行时读取点。
 - 跨世界后服务端可能保留上一世界的快捷栏位置。首次操作前切换到另一格再切回可重新同步。
 - JEI、EMI、REI 的 Java 插件依赖各自的配方浏览器。用指南书检索物品、配方和用途，未接入外部查看器的配方树、一键转移或界面避让。
