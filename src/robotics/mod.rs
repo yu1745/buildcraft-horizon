@@ -566,8 +566,10 @@ pub fn block_changed(name: &str, pos: [i32; 3], is_pipe: bool) {
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     station::tick_level(host, level, name);
     if name=="minecraft:overworld" { profile::mark(host,"station"); }
-    entity::parked_tick(host, level, name);
-    entity::poll_external_nbt(host, name);
+    if let Some(tick) = level.game_time(&*host) {
+        entity::parked_tick(host, level, name, tick as i64);
+        entity::poll_external_nbt(host, name, tick as i64);
+    }
 }
 
 pub fn level_loaded(host: &mut dyn ServerHost, dimension: &str, now: i64) {

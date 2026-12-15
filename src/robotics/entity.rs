@@ -599,11 +599,7 @@ pub fn forget_book(dimension: &str) {
 /// level (rotating through the loaded robots). `/data merge entity` writes into entity NBT while
 /// the attachment stays the truth; any change made there is folded into the state, rebroadcast in
 /// the view and saved to the attachment, so the three layers stay consistent.
-pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
-    let tick = host
-        .level(dimension)
-        .and_then(|level| level.game_time(&*host))
-        .unwrap_or(0);
+pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str, tick:i64) {
     if tick < 0 || tick % 20 != 0 {
         return;
     }
@@ -648,6 +644,7 @@ pub fn poll_external_nbt(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn mark_touched(entity: EntityRef) {
+    PARKED_CACHE.set(None);
     if let Some(hot) = robots().lock().unwrap().get_mut(&entity.id()) {
         hot.parked = 0;
     }
@@ -904,12 +901,14 @@ fn publish_view(host: &mut dyn ServerHost, entity: EntityRef, state: &RobotState
 }
 
 fn put_hot(hot: LiveRobot) {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.insert(hot.entity.id(), hot);
     }
 }
 
 fn take_hot(entity: u32) -> Option<LiveRobot> {
+    PARKED_CACHE.set(None);
     robots().lock().ok().and_then(|mut table| table.remove(&entity))
 }
 
@@ -1481,6 +1480,7 @@ pub fn summon_centered(
 }
 
 pub fn clear_all(host: &mut dyn ServerHost) {
+    PARKED_CACHE.set(None);
     let ids: Vec<u32> = robots()
         .lock()
         .map(|table| table.keys().copied().collect())
@@ -1577,6 +1577,7 @@ pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
 }
 
 pub fn level_unloaded(dimension: &str) {
+    PARKED_CACHE.set(None);
     let mut gone = Vec::new();
     if let Ok(mut table) = robots().lock() {
         gone.extend(table.values().filter(|hot| hot.dimension == dimension).map(|hot| hot.entity.id()));
@@ -1596,8 +1597,15 @@ pub fn level_unloaded(dimension: &str) {
 /// 只有已知的整组都进入停靠休眠时，才让宿主跳过整批 Pre。
 /// 表为空仍走原来的实体发现路径（tick_pre 可以补入尚无热状态的实体）。
 pub fn all_parked() -> bool {
+    if let Some(answer)=PARKED_CACHE.get() {return answer}
     let table = robots().lock().unwrap();
-    !table.is_empty() && table.values().all(|hot| hot.parked > 0)
+    let answer=!table.is_empty() && table.values().all(|hot| hot.parked > 0);
+    PARKED_CACHE.set(Some(answer));
+    answer
+}
+
+thread_local! {
+    static PARKED_CACHE: Cell<Option<bool>> = const {Cell::new(None)};
 }
 
 /// 原版容器的正常事务提交只登记唤醒，不在通知里递归抽取。兼顾双箱远半边。
@@ -1618,7 +1626,7 @@ impl BlockPart for ToolSupply {
 }
 
 /// 静默写槽不触发 contents_changed。保持 40 刻的兜底复查，空库存不进 tick_robot。
-pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) {
+pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str, now:i64) {
     let due: Vec<_> = robots().lock().unwrap().values_mut().filter_map(|hot| {
         if hot.parked == 0 || hot.dimension != dimension { return None; }
         hot.parked -= 1;
@@ -1626,13 +1634,12 @@ pub fn parked_tick(host: &mut dyn ServerHost, level: LevelRef, dimension: &str) 
         Some((hot.entity, hot.state.current_station?, board_by_id(&hot.state.board_id).key))
     }).collect();
     if due.is_empty() {return}
-    let Some(now) = level.game_time(&*host) else {return};
+    PARKED_CACHE.set(None);
     for (entity, key, board) in due {
         let Some(center) = station_center(key) else { continue };
         if level.entity_ticking(&*host, center.map(|v| v.floor() as i32)) != Some(true) {
             continue;
         }
-        let now=now as i64;
         if super::logistics::signal(dimension,now,key.pos,super::logistics::GOTO).is_some() {
             let _ = tick_robot(host,dimension,entity.id());
             continue;
@@ -2120,6 +2127,7 @@ pub fn flush_in(host: &mut dyn ServerHost, dimension: &str) {
 }
 
 pub fn reset() {
+    PARKED_CACHE.set(None);
     if let Ok(mut table) = robots().lock() {
         table.clear();
     }

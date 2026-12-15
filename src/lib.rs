@@ -290,6 +290,7 @@ impl Hooks for BuildCraft {
     }
 
     fn chunk_unload(&self, _: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        robotics::driver::forget_sides(event.dimension);
         transport::chunk_unloaded(event.dimension, event.chunk);
         energy::chunk_unloaded(event.dimension, event.chunk);
         builders::builder::chunk_unloaded(event.dimension, event.chunk);

@@ -13,6 +13,7 @@ use std::{
 #[derive(Default)]
 struct Fleet {
     leases: Leases,
+    supply_sides: BTreeMap<Pos, u8>,
     nav: RefCell<scheduler::Navigation>,
     budget: scheduler::Budget,
     workers: BTreeMap<u32, Worker>,
@@ -22,6 +23,12 @@ static FLEETS: LazyLock<Mutex<BTreeMap<String, Fleet>>> = LazyLock::new(Default:
 pub fn block_changed(dim: &str, p: Pos) {
     if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
         f.nav.get_mut().changed(p);
+        if !f.supply_sides.is_empty() {
+            f.supply_sides.remove(&p);
+            for d in NORMAL {
+                f.supply_sides.remove(&offset(p, d));
+            }
+        }
     }
 }
 pub fn forget(h: &mut dyn ServerHost, dim: &str, id: u32) {
@@ -260,6 +267,44 @@ fn crop(item: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+// 只缓存哪些面不是空气或管道。库存类型、内容、权限仍经当次能力查询。
+pub fn forget_sides(dim: &str) {
+    if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
+        f.supply_sides.clear();
+    }
+}
+fn supply_sides(dim: &str, h: &dyn Host, l: LevelRef, base: Pos) -> u8 {
+    if let Some(mask) = FLEETS
+        .lock()
+        .unwrap()
+        .get(dim)
+        .and_then(|f| f.supply_sides.get(&base).copied())
+    {
+        return mask;
+    }
+    let mut mask = 0;
+    let mut loaded = true;
+    let air = h.block_key("minecraft:air");
+    for (i, d) in NORMAL.into_iter().enumerate() {
+        let Some(state) = l.block_state(h, offset(base, d)) else {
+            loaded = false;
+            continue;
+        };
+        if Some(state.block()) != air && state.block() != crate::transport::block_key() {
+            mask |= 1 << i;
+        }
+    }
+    if loaded {
+        let mut fleets = FLEETS.lock().unwrap();
+        let cache = &mut fleets.entry(dim.to_owned()).or_default().supply_sides;
+        if cache.len() >= 1024 {
+            cache.clear()
+        }
+        cache.insert(base, mask);
+    }
+    mask
+}
+
 pub(super) fn equip(
     dim: &str,
     now: i64,
@@ -271,16 +316,12 @@ pub(super) fn equip(
 ) -> Option<ItemStack> {
     let filters =
         super::logistics::signal(dim, now, base, super::logistics::TOOL).unwrap_or_default();
-    let air = h.block_key("minecraft:air");
+    let sides = supply_sides(dim, &*h, l, base);
     for (i, d) in NORMAL.into_iter().enumerate() {
-        let pos = offset(base, d);
-        // block_state 对未加载区返回 None。空格与纯管道均不可抽取工具。
-        let Some(state) = l.block_state(&*h, pos) else {
-            continue;
-        };
-        if Some(state.block()) == air || state.block() == crate::transport::block_key() {
+        if sides & (1 << i) == 0 {
             continue;
         }
+        let pos = offset(base, d);
         let Some(cap) = l.capability(h, &STORAGE, pos, Some(Direction::ALL[i ^ 1])) else {
             continue;
         };
