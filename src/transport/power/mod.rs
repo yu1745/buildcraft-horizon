@@ -323,11 +323,11 @@ fn ensure(host: &mut dyn ServerHost, level: LevelRef, name: &str, pos: Pos) -> O
         let fresh = server.fresh.remove(&(name.to_owned(), pos));
         (!server.level(name).pipes.contains_key(&pos), fresh)
     };
-    if !missing {
-        return Some(());
-    }
     if fresh {
         let _ = SECTIONS.remove(host, holder(pos));
+    }
+    if !missing {
+        return Some(());
     }
     let entry = make_pipe(host, level, pos, params);
     let mut server = lock();
@@ -526,16 +526,14 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
         for at in std::iter::once(pos).chain((0..6u8).map(|side| items_sim::offset(pos, side))) {
             if let Some(entry) = table.pipes.get_mut(&at) {
                 entry.neighbours_valid = false;
-            }
-            if table.pipes.contains_key(&at) {
                 table.awake.insert(at);
             }
         }
     }
     match kind.and_then(sim::params_named) {
         Some(params) => {
-            server.gone.remove(&(name.to_owned(), pos));
-            let same = server.level(name).pipes.get(&pos).is_some_and(|entry| entry.pipe.params().name == params.name);
+            let replaced = server.gone.remove(&(name.to_owned(), pos));
+            let same = !replaced && server.level(name).pipes.get(&pos).is_some_and(|entry| entry.pipe.params().name == params.name);
             if same {
                 if let Some(entry) = server.level(name).pipes.get_mut(&pos) {
                     entry.neighbours_valid = false;
@@ -547,6 +545,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
                     sim::Medium::Fe => PowerPipe::Fe(sim::FePipe::new(params)),
                 };
                 let table = server.level(name);
+                table.reload.remove(&pos);
                 let mut entry = Entry::new(pipe, 0);
                 entry.pipe.set_loss_enabled(LOSS_ENABLED.load(Ordering::Relaxed));
                 table.last_hash.insert(pos, save_hash(&entry.pipe));
@@ -556,6 +555,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
         }
         None => {
             if server.level(name).pipes.contains_key(&pos) {
+                server.fresh.remove(&(name.to_owned(), pos));
                 server.gone.insert((name.to_owned(), pos));
                 server.removed.insert((name.to_owned(), pos));
             }
@@ -565,6 +565,7 @@ pub fn block_changed(name: &str, pos: Pos, kind: Option<&'static str>) {
 
 pub fn unloaded(name: &str, pos: Pos) {
     let mut server = lock();
+    server.fresh.remove(&(name.to_owned(), pos));
     if let Some(table) = server.known(name) {
         table.pipes.remove(&pos);
         table.awake.remove(&pos);
@@ -575,6 +576,8 @@ pub fn unloaded(name: &str, pos: Pos) {
 
 pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
     let mut server = lock();
+    server.fresh.retain(|(level, pos)| level != name || [pos[0] >> 4, pos[2] >> 4] != chunk);
+    server.feeds.retain(|feed| feed.level != name || [feed.pos[0] >> 4, feed.pos[2] >> 4] != chunk);
     if let Some(table) = server.known(name) {
         table.pipes.retain(|pos, _| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
         table.awake.retain(|pos| (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1]));
@@ -586,6 +589,10 @@ pub fn chunk_unloaded(name: &str, chunk: [i32; 2]) {
 pub fn level_unload(name: &str) {
     let mut server = lock();
     server.levels.retain(|(known, _)| known != name);
+    server.fresh.retain(|(known, _)| known != name);
+    server.removed.retain(|(known, _)| known != name);
+    server.gone.retain(|(known, _)| known != name);
+    server.feeds.retain(|feed| feed.level != name);
 }
 
 pub fn flush_all(host: &mut dyn ServerHost) {
@@ -655,7 +662,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     let now = level.game_time(host).unwrap_or(0);
     {
         let mut server = lock();
-        server.feeds.retain(|feed| feed.until > now);
+        server.feeds.retain(|feed| feed.level != name || feed.until > now);
         let active: Vec<(Pos, u8, i64)> = server
             .feeds
             .iter()
@@ -1059,25 +1066,6 @@ fn propagate_power_requests(
                             pipe.receive_extracted(now, face, extracted);
                         }
                     }
-                    Neighbour::Fe if pipe.is_receiver && !pipe.disabled => {
-                        let Some(handler) = level.capability(host, &ENERGY, at_of(pos, face), Some(crate::fluid::util::direction(face ^ 1))) else { continue };
-                        let micro = pipe.extract_request(now, face, query);
-                        let fe = (micro / crate::mj::MICRO_PER_FE).clamp(0, i64::from(i32::MAX)) as i32;
-                        if fe <= 0 {
-                            continue;
-                        }
-                        let simulated = simulate_fe_extract(host, &handler, fe as u32) as i32;
-                        if simulated <= 0 {
-                            continue;
-                        }
-                        let extracted = host
-                            .transaction(|host, tx| Ok::<u32, ()>(handler.extract(host, tx, simulated as u32)))
-                            .unwrap_or(0) as i32;
-                        if extracted > 0 {
-                            let micro = i64::from(extracted).saturating_mul(crate::mj::MICRO_PER_FE);
-                            pipe.receive_extracted(now, face, micro);
-                        }
-                    }
                     _ => {}
                 }
             }
@@ -1226,7 +1214,7 @@ impl MjHandler for MjFace {
         let mut server = lock();
         fresh_pipe(host, &mut server, &name, self.at.pos)
             .and_then(|pipe| match pipe {
-                PowerPipe::Mj(pipe) => Some(pipe.get_power_requested(None, now)),
+                PowerPipe::Mj(pipe) => Some(pipe.get_power_requested(self.at.side.map(|face| face as usize), now)),
                 PowerPipe::Fe(_) => None,
             })
             .unwrap_or(0)
@@ -1301,14 +1289,14 @@ pub fn register_capability(r: &mut dyn Registrar) {
     let pipe = crate::transport::block_key();
     r.block_capability(&MJ, &pipe, |host, at, state, _| {
         let params = sim::params_named(kind_of_state(host, state))?;
-        if params.medium != sim::Medium::Mj {
+        if at.side.is_none() || params.medium != sim::Medium::Mj {
             return None;
         }
         Some(Box::new(MjFace { at, extracts: params.extracts }) as Box<dyn MjHandler>)
     });
     r.block_capability(&ENERGY, &pipe, |host, at, state, _| {
         let params = sim::params_named(kind_of_state(host, state))?;
-        if params.medium != sim::Medium::Fe || !params.extracts {
+        if at.side.is_none() || params.medium != sim::Medium::Fe || !params.extracts {
             return None;
         }
         Some(Box::new(FeFace { at }) as Box<dyn EnergyHandler>)

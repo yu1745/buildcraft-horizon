@@ -1524,7 +1524,10 @@ mod tests {
         // No request anywhere: an engine's push is refused, so it keeps its power.
         assert_eq!(pipe.external_receive(1, 4, 5 * MICRO, false), 0);
         pipe.request_power(10, 5, 3 * MICRO);
+        assert_eq!(pipe.get_power_requested(Some(5), 11), 0);
+        assert_eq!(pipe.get_power_requested(Some(4), 11), 3 * MICRO);
         pipe.step(11);
+        assert_eq!(pipe.get_power_requested(Some(5), 11), 0);
         assert_eq!(pipe.sections[5].power_query, 3 * MICRO);
         let simulated = pipe.external_receive(11, 4, 5 * MICRO, true);
         assert_eq!(simulated, 3 * MICRO);
