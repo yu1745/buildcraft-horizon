@@ -178,28 +178,30 @@ def series(g,c,large=False):
     c.that('未选图案时库存不变',sum(s['count'] for s in g.slots(AT) if s)==total)
     previous=set()
     spent=0
+    # 带电时每个按钮立即生效，包括过渡图案。每一步都验收，不能只计算首尾之差。
+    steps=[]
     for k in range(1,5 if large else 11):
-        menu(g)
-        click(g,28,48)
         a,b={7:(1,0),8:(2,0),9:(1,3),10:(1,1)}.get(k,(0,0))
-        for _ in range(a):
-            click(g,62,48)
-        for _ in range(b):
-            click(g,80,48)
+        steps.append((k,0,0,28))
+        steps.extend((k,i,0,62) for i in range(1,a+1))
+        steps.extend((k,a,i,80) for i in range(1,b+1))
+    for k,a,b,x in steps:
+        menu(g)
+        click(g,x,48)
         base.close_menu(g)
-        c.that(f'图案 {k} 与参数',tuple(number(g,key) for key in ['Pattern','ParamA','ParamB'])==(k,a,b))
+        c.that(f'图案 {k}({a},{b}) 与参数',tuple(number(g,key) for key in ['Pattern','ParamA','ParamB'])==(k,a,b))
         done(g,c)
         want=mask(size,k,a,b)
         grid(g,c,size,want)
         placed=sum(want(p)!='minecraft:air' for p in itertools.product(*map(range,size)))
         stock=sum(s['count'] for s in g.slots(AT) if s and s['item']=='minecraft:oak_planks')
-        c.that(f'图案 {k} 材料守恒，拆除回收',placed+stock==total,(placed,stock))
+        c.that(f'图案 {k}({a},{b}) 材料守恒，拆除回收',placed+stock==total,(placed,stock))
         occupied={tuple(a+b for a,b in zip(LOW,p)) for p in itertools.product(*map(range,size))
                   if want(p)!='minecraft:air'}
         # 木板硬度 2，拆除目标 32×(2+1) MJ，进度倍率 2。
         spent+=base.expected_place_spend(AT,occupied-previous)+48_000_000*len(previous-occupied)
         actual=number(g,'EnergySpent')
-        c.that(f'图案 {k} 逐格距离与拆除硬度能耗',actual==spent,(actual,spent))
+        c.that(f'图案 {k}({a},{b}) 逐格距离与拆除硬度能耗',actual==spent,(actual,spent))
         previous=occupied
     g.set(*SIGNAL,'minecraft:air')
     g.wait(20)
