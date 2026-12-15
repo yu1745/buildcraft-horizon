@@ -286,7 +286,7 @@ pub fn can_build(
     true
 }
 
-fn strip_state_ignored(mut properties: BTreeMap<String, String>, ignored: &[String]) {
+fn strip_state_ignored(properties: &mut BTreeMap<String, String>, ignored: &[String]) {
     for name in ignored {
         properties.remove(name);
     }
@@ -310,28 +310,16 @@ pub fn is_built(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, block: &Sc
         }
         return name == block.state;
     }
-    let expected = block.state.clone();
     let Some(actual) = level.block_state(&*host, pos).and_then(|state| host.block_state_string(state)) else {
         return false;
     };
-    let (want_id, mut want_props) = rules::split_state(&expected);
+    let (want_id, mut want_props) = rules::split_state(&block.state);
     let (got_id, mut got_props) = rules::split_state(&actual);
     if want_id != got_id {
         return false;
     }
-    strip_state_ignored(want_props.clone(), &block.ignored_properties);
-    strip_state_ignored(got_props.clone(), &block.ignored_properties);
-    let _ = (&mut want_props, &mut got_props);
-    let mut want_props = {
-        let (_, map) = rules::split_state(&expected);
-        strip_state_ignored(map.clone(), &block.ignored_properties);
-        map
-    };
-    let mut got_props = {
-        let (_, map) = rules::split_state(&actual);
-        strip_state_ignored(map.clone(), &block.ignored_properties);
-        map
-    };
+    strip_state_ignored(&mut want_props, &block.ignored_properties);
+    strip_state_ignored(&mut got_props, &block.ignored_properties);
     if want_id.ends_with("chest") {
         want_props.remove("type");
         got_props.remove("type");

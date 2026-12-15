@@ -749,6 +749,7 @@ def mixed(game, checks):
             "minecraft:oak_sign": 2,
             "minecraft:chest": 2,
             "buildcraftenergy:engine_stone": 2,
+            "buildcrafttransport:wood_item": 2,
             "minecraft:item_frame": 2,
             "minecraft:diamond": 4,
         }
@@ -835,6 +836,7 @@ def mixed(game, checks):
             "minecraft:oak_sign": 1,
             "minecraft:chest": 1,
             "buildcraftenergy:engine_stone": 1,
+            "buildcrafttransport:wood_item": 1,
             "minecraft:item_frame": 1,
             "minecraft:diamond": 1,
             BLUEPRINT: 1,

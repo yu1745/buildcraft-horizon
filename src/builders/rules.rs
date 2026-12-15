@@ -38,6 +38,12 @@ pub struct Resolver<'a> {
 
 impl Lookup for Resolver<'_> {
     fn item_for_block(&self, place: &str, state: &str) -> Option<String> {
+        if place == "buildcrafttransport:pipe_holder" {
+            let (_, properties) = rules::split_state(state);
+            let item = format!("buildcrafttransport:{}", properties.get("kind")?);
+            let key = self.host.item_key(&Identifier::parse(&item).ok()?)?;
+            return self.host.item_block(key).filter(|block| Some(*block) == self.host.block_key(place)).map(|_| item);
+        }
         // BCCE `RequiredExtractorItemFromBlock`: five engines share one block, and the state's
         // `type` picks the item.
         if place == "buildcraftcore:engine" {
