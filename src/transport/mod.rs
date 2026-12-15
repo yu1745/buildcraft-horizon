@@ -1379,13 +1379,17 @@ impl ItemPart for PipeItem {
                 Text::translate(tip, vec![]),
                 u32::MAX,
             ));
+            if crate::config::get().hide_power {
+                event.lines.push((Text::translate("buildcraft.value.hidden", vec![]), u32::MAX));
+                return;
+            }
             let key = match params.medium {
                 power::sim::Medium::Mj => "buildcraft.mj.flow.short",
                 power::sim::Medium::Fe => "buildcraft.fe.flow.short",
             };
             let amount = match params.medium {
                 power::sim::Medium::Mj => crate::mj::format_micro(params.base_rate),
-                power::sim::Medium::Fe => params.base_rate.to_string(),
+                power::sim::Medium::Fe => (params.base_rate / 40 * crate::config::get().fe_rate).to_string(),
             };
             event.lines.push((
                 Text::translate(key, vec![Text::literal(amount)]),
@@ -1405,12 +1409,13 @@ impl ItemPart for PipeItem {
         if params.transfer == 0 {
             return;
         }
-        event.lines.push((
-            Text::translate(
-                "buildcraft.fluid.flow.milli.long",
-                vec![Text::literal(params.transfer.to_string())],
-            ),
-            u32::MAX,
-        ));
+        let settings = crate::config::get();
+        let text = if settings.hide_fluid {
+            Text::translate("buildcraft.value.hidden", vec![])
+        } else {
+            let rate = params.transfer / 10 * settings.fluid_rate * if settings.seconds { 20 } else { 1 };
+            Text::translate(&settings.fluid_key("flow"), vec![Text::literal(settings.fluid_number(rate.into()))])
+        };
+        event.lines.push((text, u32::MAX));
     }
 }

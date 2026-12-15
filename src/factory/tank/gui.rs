@@ -67,7 +67,7 @@ impl Menu for TankMenu {
             let name = ui.tr(&table::name_key_of(&fluid));
             ui.tip(TANK, Tip::text(name));
         }
-        let amount_line = static_amount(amount, capacity, &|key| ui.tr(key));
+        let amount_line = crate::config::get().fluid_amount(amount, capacity, &|key| ui.tr(key));
         ui.tip(TANK, Tip::text(amount_line));
         ui.help(Help::new(
             TANK,
@@ -214,31 +214,6 @@ fn draw(host: &mut dyn ServerHost, pos: util::Pos, one: &ItemStack) -> Option<(O
 /// A long from the menu's slots, or 0 until all three have arrived.
 fn long_of(data: &[i32], at: usize) -> i64 {
     if data.len() < at + 3 { 0 } else { util::long_of(data, at).max(0) }
-}
-
-/// `LocaleUtil.localizeFluidStaticAmount`: the empty form when there is nothing, otherwise
-/// "`amount` of `capacity` millibuckets". BCCE groups thousands with a space.
-fn static_amount(amount: i64, capacity: i64, tr: &dyn Fn(&str) -> String) -> String {
-    let cap = group(capacity.max(0) as u64);
-    if amount <= 0 {
-        return tr("buildcraft.fluid.empty.milli.long").replacen("%s", &cap, 1);
-    }
-    let amount = group(amount as u64);
-    tr("buildcraft.fluid.static.cap.milli.long")
-        .replacen("%s", &amount, 1)
-        .replacen("%s", &cap, 1)
-}
-
-fn group(value: u64) -> String {
-    let digits = value.to_string();
-    let mut out = String::new();
-    for (index, character) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
-            out.push(' ');
-        }
-        out.push(character);
-    }
-    out
 }
 
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {

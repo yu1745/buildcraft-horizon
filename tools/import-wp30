@@ -26,7 +26,7 @@ for locale in ("en_us", "zh_cn"):
     data = json.loads(dest.read_text()) if dest.exists() else {}
     for key, value in json.loads(source_text).items():
         if key.startswith(("config.buildcraft", "gui.buildcraft.configuration.", "gui.buildcraftlib.update.",
-                           "key.buildcraft.open_configuration", "buildcraft.mj.", "buildcraft.fluid.")):
+                           "key.buildcraft.open_configuration", "buildcraft.mj.", "buildcraft.fluid.", "buildcraft.value.hidden")):
             data.setdefault(key, value)
     data["gui.buildcraft.configuration.offline"] = (
         "离线模式，未找到可显示的本地更新。" if locale == "zh_cn" else "Offline. No local update available.")

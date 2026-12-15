@@ -92,3 +92,37 @@ fn balance_switches_are_independent() {
     v.insert(MACHINE, "true".into());
     assert_eq!(effective(&v)[k], "12.0");
 }
+
+#[allow(dead_code)]
+#[path = "../src/config/runtime.rs"]
+mod runtime;
+
+#[test]
+fn units_are_presentation_only() {
+    let mut v = defaults();
+    runtime::publish(&v);
+    let r = runtime::get();
+    assert_eq!(r.fluid_number(12345), "12 345");
+    assert_eq!(r.fluid_key("flow"), "buildcraft.fluid.flow.milli.long");
+    assert_eq!(r.micro_per_fe, 100000);
+    v.insert("buildcraftcore:display/fluidVolumeUnit", "BUCKETS".into());
+    v.insert("buildcraftcore:power/mjPerFe", "0.0001".into());
+    runtime::publish(&v);
+    let r = runtime::get();
+    assert_eq!(r.fluid_number(12345), "12.345");
+    assert_eq!(
+        r.fluid_key("flow"),
+        "buildcraft.fluid.flow.bucket.ticks.long"
+    );
+    assert_eq!(r.micro_per_fe, 100);
+    v.insert("buildcraftcore:display/timeGap", "SECONDS".into());
+    v.insert("buildcraftcore:display/numberFormat", "COMPACT".into());
+    runtime::publish(&v);
+    let r = runtime::get();
+    assert_eq!(r.fluid_number(999995000), "1M");
+    assert_eq!(r.fluid_key("flow"), "buildcraft.fluid.flow.bucket.long");
+    assert_eq!(
+        r.fluid_amount(125, 8000, &|_| "%s / %s B".into()),
+        "0.125 / 8 B"
+    );
+}

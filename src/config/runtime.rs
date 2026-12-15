@@ -31,6 +31,7 @@ pub struct Runtime {
     pub tank_capacity: u32,
     pub heat_capacity: u32,
     pub distiller_tanks: [u32; 3],
+    pub numbers: u8,
     pub temperature: u8,
     pub heat_warmup: i32,
     pub throughput: [u32; 3],
@@ -70,6 +71,11 @@ impl Runtime {
             heat_capacity: heat("tank_capacity_mb") as u32,
             distiller_tanks: ["input", "gas", "liquid"]
                 .map(|k| dist(&format!("{k}_tank_capacity_mb")) as u32),
+            numbers: match s("buildcraftcore:display/numberFormat") {
+                "PLAIN" => 0,
+                "COMPACT" => 2,
+                _ => 1,
+            },
             temperature: match s("buildcraftcore:display/temperatureUnit") {
                 "KELVIN" => 1,
                 "FAHRENHEIT" => 2,
@@ -113,4 +119,79 @@ pub fn get() -> Runtime {
 }
 pub(super) fn publish(v: &Values) {
     ACTIVE.set(Runtime::from(v));
+}
+
+impl Runtime {
+    /// 仅供面板和提示使用，所有剂量用整数毫桶传入。
+    pub fn fluid_number(&self, mb: u64) -> String {
+        let mut scale: u128 = if self.buckets { 1000 } else { 1 };
+        let raw = u128::from(mb);
+        if self.numbers == 2 && raw >= 1000 * scale {
+            let suffix = ["", "K", "M", "B", "T", "P", "E"];
+            let mut i = 0;
+            while i < 6 && raw >= scale * 1000 {
+                scale *= 1000;
+                i += 1;
+            }
+            let mut cents = (raw * 100 + scale / 2) / scale;
+            if cents >= 100000 && i < 6 {
+                cents = (cents + 500) / 1000;
+                i += 1;
+            }
+            return format!("{}{}", decimal(cents, 100, false), suffix[i]);
+        }
+        decimal(raw, scale, self.numbers == 1)
+    }
+    pub fn fluid_key(&self, form: &str) -> String {
+        let unit = match (self.buckets, form == "flow", self.seconds) {
+            (true, true, false) => "bucket.ticks",
+            (true, _, _) => "bucket",
+            (false, true, true) => "milli.seconds",
+            _ => "milli",
+        };
+        let length = if self.long_names { "long" } else { "short" };
+        format!("buildcraft.fluid.{form}.{unit}.{length}")
+    }
+    pub fn fluid_amount(&self, amount: i64, capacity: i64, tr: &dyn Fn(&str) -> String) -> String {
+        if self.hide_fluid {
+            return tr("buildcraft.value.hidden");
+        }
+        let cap = self.fluid_number(capacity.max(0) as u64);
+        if amount <= 0 {
+            return if capacity > 0 {
+                tr(&self.fluid_key("empty")).replacen("%s", &cap, 1)
+            } else {
+                tr("buildcraft.fluid.empty")
+            };
+        }
+        let form = if amount == capacity {
+            "full"
+        } else if capacity > 0 {
+            "static.cap"
+        } else {
+            "static"
+        };
+        let number = self.fluid_number(amount as u64);
+        tr(&self.fluid_key(form))
+            .replace("%1$s", &number)
+            .replacen("%s", &number, 1)
+            .replacen("%s", &cap, 1)
+    }
+}
+
+fn decimal(raw: u128, scale: u128, grouped: bool) -> String {
+    let digits = (raw / scale).to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if grouped && i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if raw % scale != 0 {
+        let tail = (scale + raw % scale).to_string();
+        out.push('.');
+        out.push_str(tail[1..].trim_end_matches('0'));
+    }
+    out
 }

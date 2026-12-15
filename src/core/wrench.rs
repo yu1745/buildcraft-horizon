@@ -31,6 +31,9 @@ use super::rotate::{self, Outcome};
 pub fn is_wrench(host: &dyn Host, stack: &ItemStack) -> bool {
     let Some(key) = items::WRENCH_KEY.get() else { return false };
     stack.item() == *key || stack.item().id(host) == items::WRENCH
+        || (crate::config::get().wrench && Identifier::parse("c:tools/wrench").ok()
+            .and_then(|id| host.tags().key(&id))
+            .and_then(|tag| host.tags().is_in_tag(stack.item(), tag)) == Some(true))
 }
 
 /// The wrench's part: one right click, one turn.
