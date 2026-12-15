@@ -58,9 +58,10 @@ def basic(g, c):
     g.raw("setblock", *LAMP, "minecraft:redstone_lamp")
     g.raw("setblock", *LEVER, "minecraft:lever[face=floor,facing=north,powered=false]")
     g.raw("give", ITEM, 3)
-    g.raw("select", ITEM)
     g.stand(0.5, TOP, 2.5)
     g.mode("survival")
+    c.that("服务端发放的门已同步到背包",g.inventory().get(ITEM)==3)
+    g.raw("select", ITEM)
     before = g.holdings()
     g.look_at(face_point(P, "south"))
     g.click()
@@ -324,7 +325,16 @@ def main():
     try:
         g.start()
         for part in args.only.split(","):
-            PARTS[part](g,c)
+            try:
+                PARTS[part](g,c)
+            except Exception as exc:
+                import traceback
+                c.that(part+" 脚本执行",False,traceback.format_exc())
+                if "stopped its group" in log.read_text(errors="replace"):
+                    raise
+                g.shot(part+"-error.png")
+                if g.raw("state").get("menu"):
+                    g.raw("close")
     finally:
         g.stop()
         (E/"client.pid").unlink(missing_ok=True)
