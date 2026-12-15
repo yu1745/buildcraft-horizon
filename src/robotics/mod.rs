@@ -3,6 +3,7 @@
 //! type is in the sibling modules.
 
 mod charging;
+mod shepherd;
 pub mod logistics;
 pub mod processor;
 pub mod requests;

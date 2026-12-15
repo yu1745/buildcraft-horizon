@@ -62,6 +62,34 @@ def chain(g, c):
             g.shot(board+'-failure.png')
 
 
+def shepherd(g,c):
+    g.new_world('shepherd')
+    home=(3,200,4)
+    g.raw('fill',7,200,6,9,200,8,'minecraft:stone')
+    g.command('summon minecraft:sheep 8.5 201 7.5 {NoAI:1b,Color:0b}')
+    sheep='data get entity @e[type=minecraft:sheep,x=8,y=201,z=7,distance=..2,limit=1] Sheared'
+    c.that('羊初始未剪毛','0b' in ' '.join(g.command(sheep)))
+    rid,chest=launch(g,home,'shepherd','shears')
+    flight=near=None
+    for _ in range(90):
+        g.wait(2)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['pos'][0]>4:
+            flight=r
+        if math.dist(r['pos'],[8.5,201,7.5])<=1.5 and r['itemActive']=='1':
+            near=r
+        if flight and r['dock']!='none':
+            break
+    c.that('牧羊板取剪刀、飞行扣电并靠近羊',flight and near and flight['energy']<100000
+           and count(g,chest,'minecraft:shears')==0,(flight,near))
+    wool=g.command('execute as @e[type=minecraft:item] run data get entity @s Item')
+    c.that('羊已剪毛，白羊毛留在地面','1b' in ' '.join(g.command(sheep)) and
+           'minecraft:white_wool' in ' '.join(wool) and 'white_wool' not in base.cargo_of(g,rid),wool)
+    c.that('牧羊板返回主站',r['dock']=='3:200:4:1' and near and r['energy']<near['energy'],r)
+    g.bc('mj','push',*home,'up',20_000_000)
+    c.that('牧羊板返站补电',base.robot_by_id(g,rid)['energy']==100000)
+
+
 def charging(g,c):
     g.new_world('charging')
     home=(3,200,4)
@@ -504,7 +532,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

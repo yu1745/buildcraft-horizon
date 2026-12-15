@@ -113,7 +113,9 @@ impl World for Scene<'_> {
     }
     fn candidate(&self, p: Pos) -> Option<u16> {
         if let Some(sources) = &self.sources {
-            return sources.contains(&p).then_some(11);
+            return sources
+                .contains(&p)
+                .then_some(if self.board == "shepherd" { 12 } else { 11 });
         }
         if self.board == "picker" {
             return self.candidates(p, p)?.contains(&p).then_some(6);
@@ -205,7 +207,7 @@ impl World for Scene<'_> {
 fn tool(board: &str, item: &str) -> bool {
     match board {
         "beekeeper" => matches!(item, "minecraft:shears" | "minecraft:glass_bottle"),
-        "leave_cutter" => item == "minecraft:shears",
+        "shepherd" | "leave_cutter" => item == "minecraft:shears",
         "lumberjack" => item.ends_with("_axe"),
         "shovelman" => item.ends_with("_shovel"),
         "miner" => item.ends_with("_pickaxe"),
@@ -271,6 +273,19 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 return;
             };
             let held = state.item_in_use.as_ref();
+            if board == "shepherd" {
+                if let Some(mut shears) = state.item_in_use
+                    && tool(board, &shears.item().id(&*h))
+                    && super::shepherd::shear(h, l, e, p)
+                {
+                    let damage = shears.damage().saturating_add(1);
+                    shears.set_damage(damage);
+                    let next =
+                        (damage < h.max_damage(shears.item()).unwrap_or(238)).then_some(shears);
+                    super::entity::with_state_in(h, dim, e, |s| s.item_in_use = next);
+                }
+                return;
+            }
             let scene = Scene {
                 h: &*h,
                 l,
@@ -466,6 +481,7 @@ pub fn tick(
     if !matches!(
         board,
         "lumberjack"
+            | "shepherd"
             | "leave_cutter"
             | "shovelman"
             | "farmer"
@@ -612,6 +628,24 @@ pub fn tick(
             z.floor() as i32,
         ]
     };
+    if board == "shepherd" && !s.job.returning {
+        if let Some(p) = s.job.work {
+            if distance(at, p) <= 1 {
+                sources = Some(super::shepherd::candidates(h, l, p, p));
+            }
+        } else if FLEETS
+            .lock()
+            .unwrap()
+            .get(dim)
+            .is_none_or(|f| f.workers.get(&id).is_none_or(|w| w.ready(&f.leases)))
+        {
+            let [lo, hi] = s
+                .job
+                .area
+                .unwrap_or([home.map(|x| x - 8), home.map(|x| x + 8)]);
+            sources = Some(super::shepherd::candidates(h, l, lo, hi));
+        }
+    }
     // 宿主读取可能重入钩子，不能持有全局锁。移出维度，无需复制路径、队列或租约。
     let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
     fleet.nav.get_mut().begin(now);
@@ -635,7 +669,7 @@ pub fn tick(
     };
     if !s.job.returning
         && s.job.work.is_none()
-        && board != "picker"
+        && !matches!(board, "picker" | "shepherd")
         && fleet
             .workers
             .get(&id)
@@ -664,6 +698,8 @@ pub fn tick(
         s.battery.stored = (s.battery.stored
             - if board == "pump" {
                 5
+            } else if board == "shepherd" {
+                12
             } else if board == "picker" {
                 15
             } else if matches!(board, "harvester" | "planter") {
