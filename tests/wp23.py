@@ -85,13 +85,22 @@ def done(g,c):
 
 
 def grid(g,c,size,want):
+    # blocks 返回非空气坐标表。验收区完全位于 (0,0) 区块，先确认已加载。
+    high=tuple(a+b-1 for a,b in zip(LOW,size))
+    reply=g.raw('blocks',*LOW,*high,timeout=60)
+    with (OUT/'grids.jsonl').open('a') as f:
+        f.write(json.dumps(reply)+'\n')
+    seen={tuple(row[:3]):row[3].split('[')[0] for row in reply['blocks']}
+    valid=(tuple(reply['from'])==LOW and tuple(reply['to'])==high
+           and len(seen)==len(reply['blocks'])==sum(reply['counts'].values())
+           and not base.chunk_unloaded(g,AT) and g.block(*AT).startswith('buildcraftbuilders:'))
     bad=[]
     for p in itertools.product(*map(range,size)):
         at=tuple(a+b for a,b in zip(LOW,p))
-        got=g.block(*at).split('[')[0]
+        got=seen.pop(at,'minecraft:air')
         if got!=want(p):
             bad.append((at,got,want(p)))
-    c.that(f'{size} 逐格核对',not bad,bad[:10])
+    c.that(f'{size} 逐格核对',valid and not bad and not seen,(valid,bad[:10],list(seen)[:3]))
 
 
 def probe(g,c):
@@ -583,6 +592,7 @@ if __name__=='__main__':
     base.EVIDENCE=OUT
     OUT.mkdir(exist_ok=True,parents=True)
     (OUT/'client.log').unlink(missing_ok=True)
+    (OUT/'grids.jsonl').unlink(missing_ok=True)
     with (OUT/'commands.log').open('w') as log:
         game=base.Game(args.task,log)
         checks=base.Checks(game)
