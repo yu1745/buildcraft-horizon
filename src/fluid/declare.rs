@@ -40,6 +40,9 @@ pub fn register_blocks(r: &mut dyn Registrar) {
     for fluid in table::FLUIDS {
         let key = r.block_key(&fluid.id());
         let (ignite, burn) = fluid.fire();
+        // BCLiquidBlock 把第 8 列交给 getFlammability，第 9 列交给 getFireSpreadSpeed。
+        // Horizon 元组顺序相反。103 整池首轮实际烧掉比例约为 burn/250 的一半。
+        let (ignite, burn) = (burn, 2 * ignite);
         r.block_part(key, FluidBlock { fire: (ignite > 0 || burn > 0).then_some((ignite, burn)) });
     }
 }

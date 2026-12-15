@@ -471,8 +471,20 @@ def fire(g):
             g.say(f"{name} {samples[-1]}")
             if t == 40:
                 picture(g, name + "燃烧", 18, 18, 180)
-        result[name] = samples
+        # 第一次火刻在 30–39 刻，第二次最早在 60 刻。每轮点火前清场。
+        lost = [256 - samples[1][1]]
+        for _ in range(3):
+            g.raw("fill", 10, 180, 10, 25, 181, 25, "minecraft:air")
+            g.raw("fill", 10, 180, 10, 25, 180, 25, fluid)
+            g.raw("fill", 10, 181, 10, 25, 181, 25, "minecraft:fire")
+            g.wait(40)
+            cells = g.scan(10, 180, 10, 25, 180, 25)
+            lost.append(256 - sum(v == fluid + "[level=0]" for v in cells.values()))
+        target = (10 if name == "oil" else 60) / 250
+        g.say(f"{name} 首刻烧掉 {lost} 比例 {sum(lost)/1024} 目标 {target}")
+        result[name] = {"过程": samples, "首刻烧掉": lost, "目标": target}
         dump("燃烧", result)
+        assert abs(sum(lost) - 1024 * target) <= 4 * (1024 * target * (1 - target)) ** 0.5, lost
         assert samples[0][1:] == [256, 256] and samples[-1][1] < 256
         g.raw("fill", 10, 180, 10, 25, 181, 25, "minecraft:air")
         g.raw("fill", 10, 180, 10, 25, 180, 25, fluid)
