@@ -262,3 +262,16 @@ pub fn ease(now: f32, wanted: f32) -> f32 {
         now + (wanted - now) / 7.
     }
 }
+
+/// 井管不进入目标格。换长度只增减两个区间的差集，不重复破坏已有管段。
+pub fn tubes(old: i32, len: i32) -> (std::ops::Range<i32>, std::ops::Range<i32>) {
+    (len.max(1)..old, old.max(1)..len)
+}
+/// 本次只处理独立源，实际世界写入成功后才能记一桶。
+pub fn replacement(c: Cell, found_renewable: bool, still_renewable: bool) -> Option<Cell> {
+    match c {
+        Cell::Source(WATER) if found_renewable && still_renewable => Some(c),
+        Cell::Source(_) => Some(Cell::Air),
+        _ => None,
+    }
+}

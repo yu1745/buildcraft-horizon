@@ -143,3 +143,45 @@ fn flood() {
     assert_eq!(trace, cells);
     assert_eq!(g.next(at, WATER, OPEN, false, &|_| Air), None);
 }
+#[test]
+fn occupancy_and_pickup() {
+    assert_eq!(tubes(0, 5).1.collect::<Vec<_>>(), [1, 2, 3, 4]);
+    assert_eq!(tubes(5, 2).0.collect::<Vec<_>>(), [2, 3, 4]);
+    assert_eq!(tubes(2, 0).0.collect::<Vec<_>>(), [1]);
+    assert_eq!(replacement(Source(WATER), true, true), Some(Source(WATER)));
+    assert_eq!(replacement(Source(WATER), true, false), Some(Air));
+    assert_eq!(replacement(Source(WATER), false, true), Some(Air));
+    assert_eq!(replacement(Source(OIL), true, true), Some(Air));
+    assert_eq!(replacement(Flow(OIL), false, false), None);
+}
+#[test]
+fn isolated_flow_falls_back_to_water() {
+    let mut g = Graph::default();
+    g.begin([0, 5, 0], "");
+    let read = |p: P| match p {
+        [0, 4, 0] => Source(WATER),
+        [1, 3, 0] => Flow(OIL),
+        _ => Air,
+    };
+    g.advance(0, &read, |_| false);
+    assert!(!g.ready);
+    g.advance(0, &read, |_| false);
+    assert_eq!(g.sources, [[0, 4, 0]]);
+}
+#[test]
+fn sliced_pool() {
+    let mut g = Graph::default();
+    g.begin([0, 2, 0], "");
+    let read = |[x, y, z]: P| {
+        if y == 0 && (-12..=12).contains(&x) && (-12..=12).contains(&z) {
+            Source(OIL)
+        } else {
+            Air
+        }
+    };
+    g.advance(0, &read, |_| false);
+    assert!(!g.ready);
+    g.advance(0, &read, |_| false);
+    assert!(g.ready);
+    assert_eq!(g.sources.len(), 625);
+}

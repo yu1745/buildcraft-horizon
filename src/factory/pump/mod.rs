@@ -345,14 +345,14 @@ fn cell(h: &dyn ServerHost, l: LevelRef, p: Pos) -> Cell {
     }
 }
 fn resize(h: &mut dyn ServerHost, l: LevelRef, p: Pos, s: &mut State, len: i32) -> bool {
-    let old = s.len;
-    for depth in len.max(1)..old {
+    let (remove, add) = logic::tubes(s.len, len);
+    for depth in remove {
         let q = [p[0], p[1] - depth, p[2]];
         if cell(h, l, q) == Cell::Tube {
             set(h, l, q, AIR);
         }
     }
-    for depth in old.max(1)..len {
+    for depth in add {
         let q = [p[0], p[1] - depth, p[2]];
         let c = cell(h, l, q);
         if !c.pass() || (c != Cell::Tube && !set(h, l, q, TUBE)) {
@@ -415,7 +415,11 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
             if read(q) != Cell::Source(g.fluid) || !g.connected(q, &read) {
                 g.sources.pop();
             } else if held.as_ref().is_none_or(|v| v.fluid.0 == g.fluid) {
-                let keep = g.infinite && g.fluid == WATER && renewable(q, &read);
+                let keep = logic::replacement(
+                    Cell::Source(g.fluid),
+                    g.infinite,
+                    g.infinite && renewable(q, &read),
+                ) == Some(Cell::Source(WATER));
                 if keep || set(h, l, q, AIR) {
                     let liquid = GameStack {
                         fluid: store::FluidId::new(g.fluid),

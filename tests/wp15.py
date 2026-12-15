@@ -401,7 +401,40 @@ def perf(g,c):
     g.camera_off()
 
 
-RUN={'smoke':smoke,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
+def water(g,c):
+    """浅水分成两支，均经流水进入深水井口。混入井侧单格油源。"""
+    g.new_world('wp15-water')
+    p=(4,70,4)
+    t=(5,70,4)
+    oil='buildcraftenergy:oil'
+    g.raw('fill',2,64,0,9,65,6,'minecraft:stone')
+    # 深处为独立水源，水在井心东侧落下。北支长三步，东支长两步。
+    root=(4,64,4)
+    high=(7,65,4)
+    north=(5,65,1)
+    g.raw('fill',5,65,1,5,65,4,AIR)
+    g.raw('fill',5,65,4,7,65,4,AIR)
+    g.set((4,65,4),AIR)
+    g.set((5,64,4),AIR)
+    for q in (root,high,north):
+        g.set(q,WATER)
+    g.set((3,65,4),oil)
+    g.set(t,TANK)
+    g.set(p,PUMP)
+    g.wait(24)
+    scene(g,'water-pool',(6,72,1),(5,64,4))
+    c.that('井心和两支仍为源',all(g.block(q) in (WATER,WATER+'[level=0]') for q in (root,high,north)))
+    power(g,p,8)
+    g.wait(75)
+    d=miner(g,p)
+    rows=[row[1:] for row in d['trace']]
+    for i,q in enumerate([(3,65,4),north,high,root]):
+        c.that(f'混合深浅水池第{i+1}个源来自{q}',rows[i:i+1]==[q],rows)
+    c.that('两种流体分别留在储罐与泵内',info(g,t)['amount']==1000 and info(g,t)['fluid']==oil and api.contents(g,p)[0]['tank']==(WATER,3000,16000),d)
+    c.that('抽取后四个源均已清空',all(g.block(q)==AIR for q in [(3,65,4),north,high,root]))
+
+
+RUN={'smoke':smoke,'water':water,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')
