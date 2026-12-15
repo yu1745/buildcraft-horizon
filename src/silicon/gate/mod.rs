@@ -150,6 +150,7 @@ fn read(v: Variant, data: &Compound) -> Program {
 // 淘汰前不能被复用，快照相同才可复用解码结果。调用宿主时不持有缓存借用。
 type Programs = std::collections::HashMap<usize, (std::sync::Weak<Compound>, Program)>;
 thread_local! {
+    static MISSES: std::cell::Cell<u8> = const {std::cell::Cell::new(0)};
     static DECODED: std::cell::RefCell<Programs> = std::cell::RefCell::new(Programs::new());
 }
 fn take_program(v: Variant, data: &Arc<Compound>) -> Program {
@@ -157,14 +158,22 @@ fn take_program(v: Variant, data: &Arc<Compound>) -> Program {
     DECODED
         .with(|cache| cache.borrow_mut().remove(&key))
         .map(|(_, program)| program)
-        .unwrap_or_else(|| read(v, data))
+        .unwrap_or_else(|| {
+            // 仅按新快照的次数清理，避免活跃门数量恰为 257 时每次都扫表。
+            MISSES.set(MISSES.get().wrapping_add(1));
+            if MISSES.get() == 0 {
+                DECODED.with(|cache| {
+                    cache
+                        .borrow_mut()
+                        .retain(|_, (weak, _)| weak.strong_count() != 0)
+                });
+            }
+            read(v, data)
+        })
 }
 fn remember(data: &Arc<Compound>, program: Program) {
     DECODED.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if cache.len() >= 256 && cache.len() % 256 == 0 {
-            cache.retain(|_, (weak, _)| weak.strong_count() != 0);
-        }
         cache.insert(Arc::as_ptr(data) as usize, (Arc::downgrade(data), program));
     });
 }
@@ -231,7 +240,7 @@ impl Pluggable for Gate {
         publish(p, 0)
     }
     fn tick_snapshot(&self, p: &mut Pipe<'_>, data: &mut Arc<Compound>) {
-        if data.is_empty() {
+        if !self.needs_tick(data) {
             publish(p, 0);
             return;
         }
