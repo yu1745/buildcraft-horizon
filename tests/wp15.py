@@ -219,6 +219,31 @@ def gate(g,c):
     g.wait(4)
     c.that('扳手重新打开南面',miner(g,p)['open']==61)
 
+    # 独立水源经泵、金管送入闸门，再由闸门从底面放回世界。
+    import wp10
+    source=(8,64,9)
+    pump=(8,67,9)
+    pipe=(9,67,9)
+    gate=(10,67,9)
+    outlet=(10,66,9)
+    g.raw('fill',7,64,8,11,64,10,'minecraft:stone')
+    g.set(source,WATER)
+    g.set((11,67,9),'minecraft:redstone_block')
+    g.set(pipe,wp10.pipe('gold_fluid'))
+    g.set(gate,GATE)
+    g.set(pump,PUMP)
+    power(g,pump,8)
+    g.wait(65)
+    left=wp10.probe(g,pipe)
+    c.that('泵经流体管注入红石暂停的闸门',g.block(source)==AIR and miner(g,pump)['paid']==10_000_000
+           and api.contents(g,pump)[0]['tank'][1]==0 and left.get('total')==0 and left.get('conn')=='0b110000'
+           and api.contents(g,gate)[0]['tank']==(WATER,1000,2000) and g.block(outlet)==AIR,left)
+    g.set((11,67,9),AIR)
+    g.wait(38)
+    d=miner(g,gate)
+    c.that('解除红石后原桶水从底面落下', [r[1:] for r in d['trace']]==[outlet]
+           and g.block(outlet) in (WATER,WATER+'[level=0]') and api.contents(g,gate)[0]['tank'][1]==0,d)
+
 
 class Game(api.Game):
     def raw(self,*words,timeout=90):
@@ -391,13 +416,13 @@ def perf(g,c):
                 'ms':api.tick_ms(report)[0]}
     raw=[]
     for i in range(3):
-        layer(69,AIR)
+        # 同期空场只移除机器，水面、红石层和视角均与空闲测量一致。
+        layer(69,'minecraft:redstone_block')
         layer(68,AIR)
         g.wait(40)
         empty=sample(60)
         empty_frame=api.bench(g)
         layer(68,PUMP+'[redstone_module=true]')
-        layer(69,'minecraft:redstone_block')
         g.wait(48)
         idle=sample(60)
         frame=api.bench(g)
