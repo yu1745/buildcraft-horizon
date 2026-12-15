@@ -353,6 +353,10 @@ fn update_visible(host: &mut dyn ServerHost, pos: Pos, want: Visible) {
     let old = VISIBLE.get_existing(host, holder(pos)).ok().flatten().unwrap_or_default();
     if old != want {
         let _ = VISIBLE.set(host, holder(pos), want);
+        let dimension = host.dimension();
+        if let Some(level) = host.level(&dimension) {
+            crate::factory::bump_visual(host, level, pos);
+        }
     }
 }
 
@@ -449,6 +453,7 @@ static LOADED: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(
 static PENDING: LazyLock<Mutex<BTreeMap<String, BTreeSet<Pos>>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static UNLOADS: LazyLock<Mutex<BTreeMap<(String, [i32; 2]), u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 static LAST_CLICK: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+static LAST_TOLD: LazyLock<Mutex<BTreeMap<(String, Pos), Stored>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -460,6 +465,7 @@ fn loaded_add(dimension: &str, pos: Pos) {
 
 fn loaded_remove(dimension: &str, pos: Pos) {
     lock(&LOADED).entry(dimension.to_owned()).or_default().remove(&pos);
+    lock(&LAST_TOLD).remove(&(dimension.to_owned(), pos));
 }
 
 pub fn enqueue(dimension: &str, pos: Pos) {
@@ -845,6 +851,9 @@ pub fn chunk_unloaded(dimension: &str, chunk: [i32; 2]) {
     if let Some(set) = lock(&PENDING).get_mut(dimension) {
         set.retain(|pos| !inside(pos));
     }
+    lock(&LAST_TOLD).retain(|(name, pos), _| {
+        name != dimension || (pos[0] >> 4, pos[2] >> 4) != (chunk[0], chunk[1])
+    });
     *lock(&UNLOADS).entry((dimension.to_owned(), chunk)).or_default() += 1;
     render::forget_chunk(chunk);
 }
@@ -856,10 +865,12 @@ pub fn unloaded(dimension: Option<&str>) {
         Some(name) => {
             loaded.remove(name);
             pending.remove(name);
+            lock(&LAST_TOLD).retain(|(known, _), _| known != name);
         }
         None => {
             loaded.clear();
             pending.clear();
+            lock(&LAST_TOLD).clear();
         }
     }
     drop(loaded);
@@ -1322,6 +1333,24 @@ fn tick_start(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, mut state: T
     }
     push_outputs(host, level, pos, end, facing);
     process_container_slots(host, level, pos, end);
+    let mut touched = vec![pos];
+    if let Some(end) = end {
+        touched.push(end);
+    }
+    let dimension = host.dimension().to_owned();
+    for at in touched {
+        let told = store::TOLD.get_existing(host, holder(at)).ok().flatten().unwrap_or_default();
+        let changed = {
+            let mut last = lock(&LAST_TOLD);
+            let key = (dimension.clone(), at);
+            let changed = last.get(&key).is_some_and(|old| *old != told);
+            last.insert(key, told);
+            changed
+        };
+        if changed {
+            crate::factory::bump_visual(host, level, at);
+        }
+    }
 }
 
 /// The controller Start of the chain containing `pos`, as `TileHeatExchange.findStart`.
@@ -1598,6 +1627,14 @@ impl BlockEntityPart for Entity {
 
     fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         render::submit(host, event);
+    }
+
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut tag = Compound::new();
+        if let Some(value) = event.entity.nbt.get(&"BcVisual".into()) {
+            tag.insert("BcVisual".into(), value.clone());
+        }
+        (!tag.is_empty()).then_some(tag)
     }
 
     fn pre_remove_side_effects(&self, level: &mut dyn LevelRandomHost, event: &mut PreRemoveSideEffectsEvent<'_>) {

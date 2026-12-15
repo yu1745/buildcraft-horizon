@@ -149,11 +149,11 @@ class Game:
         self.raw("open", name, 0, "creative", timeout=120)
         self.hdb.loaded(300)
         self.worlds.append(name)
-        self.command("gamerule doMobSpawning false")
+        self.command("gamerule spawn_mobs false")
         self.command("time set day")
         self.command("weather clear")
-        self.command("gamerule doWeatherCycle false")
-        self.command("gamerule doDaylightCycle false")
+        self.command("gamerule advance_weather false")
+        self.command("gamerule advance_time false")
         self.raw("fill", -4, TOP - 1, -4, 12, TOP - 1, 12, "minecraft:stone", timeout=60)
         self.raw("fill", -4, TOP, -4, 12, TOP + 10, 12, "minecraft:air", timeout=60)
         self.stand(0, TOP, 0)
@@ -546,6 +546,35 @@ def crop_match(first, second, box, tolerance=24):
     return same / total, total
 
 
+def pure_red_mask(image, box=(500, 240, 780, 500)):
+    """Pixels of BCCE's distiller texture (127,0,0 shaded), excluding the tinted capture frame."""
+    crop = image.crop(box)
+    mask = Image.new("L", crop.size)
+    for y in range(crop.height):
+        for x in range(crop.width):
+            r, g, b = crop.getpixel((x, y))
+            if r > 40 and g < 8 and b < 8:
+                mask.putpixel((x, y), 255)
+    return mask
+
+
+def inner_pattern(mask, margin=0.2, size=96):
+    bbox = mask.getbbox()
+    if bbox is None:
+        return None, None
+    cropped = mask.crop(bbox)
+    width, height = cropped.size
+    dx, dy = int(width * margin), int(height * margin)
+    inner = cropped.crop((dx, dy, width - dx, height - dy)).resize((size, size), Image.NEAREST)
+    return inner, bbox
+
+
+def mask_iou(first, second):
+    inter = sum(1 for a, b in zip(first.getdata(), second.getdata()) if a and b)
+    union = sum(1 for a, b in zip(first.getdata(), second.getdata()) if a or b)
+    return inter / union if union else 0.0
+
+
 def wait_heat_state(game, pos, state, limit=200):
     for _ in range(limit):
         info = heat_info(game, pos)
@@ -565,6 +594,11 @@ def world_render(game, checks):
     game.new_world("render")
     game.command("clear @s")
     game.raw("command", "gamemode creative", timeout=30)
+    try:
+        game.raw("options-set", "fov", 70, timeout=20)
+        game.raw("key", "f1", "tap", timeout=20)
+    except SOCKET_ERRORS:
+        pass
     game.raw("fill", -40, TOP - 1, -40, 40, TOP - 1, 40, "minecraft:stone", timeout=60)
     game.raw("fill", -40, TOP, -40, 40, TOP + 14, 40, "minecraft:air", timeout=60)
     game.wait(10)
@@ -578,10 +612,34 @@ def world_render(game, checks):
     game.look_at([0.5, TOP + 0.5, 0.5])
     game.wait(10)
     baseline = game.shot("distiller-baseline.png")
-    match, total = crop_match(ROOT.parent / "ui-baseline" / "bcce" / "world" / "distiller.png",
-                              baseline, (557, 282, 723, 447))
-    checks.that(f"render: the empty distiller matches BCCE's world baseline in the block box ({match:.4f})",
-                match >= 0.85, {"match": match, "pixels": total, "box": (557, 282, 723, 447)})
+    # BCCE's world capture loop shot each block before its update arrived, so the image named
+    # distiller.png holds the pump and the distiller is in laser.png. The distiller texture
+    # (127,0,0) is the only pure-red content, while the capture's targeting frame is tinted
+    # (g,b about 24), so the pure-red mask isolates the block itself.
+    world_dir = ROOT.parent / "ui-baseline" / "bcce" / "world"
+    labeled_distiller = picture(world_dir / "distiller.png")
+    actual_distiller = picture(world_dir / "laser.png")
+    labeled_mask = pure_red_mask(labeled_distiller)
+    actual_mask = pure_red_mask(actual_distiller)
+    labeled_red = sum(1 for value in labeled_mask.getdata() if value)
+    actual_red = sum(1 for value in actual_mask.getdata() if value)
+    checks.that("render: BCCE's world baseline images lag one block; laser.png is the distiller",
+                labeled_red == 0 and actual_red > 4000,
+                {"distiller_png_pure_red": labeled_red, "laser_png_pure_red": actual_red})
+    ours_mask = pure_red_mask(picture(baseline))
+    ours_red = sum(1 for value in ours_mask.getdata() if value)
+    ours_inner, ours_box = inner_pattern(ours_mask)
+    base_inner, base_box = inner_pattern(actual_mask)
+    inner_iou = mask_iou(ours_inner, base_inner) if ours_inner and base_inner else 0.0
+    if ours_inner and base_inner:
+        compare = Image.new("L", (192, 96))
+        compare.paste(ours_inner, (0, 0))
+        compare.paste(base_inner, (96, 0))
+        compare.resize((576, 288), Image.NEAREST).save(EVIDENCE / "distiller-baseline-mask-compare.png")
+    checks.that(f"render: the empty distiller's inner shell matches BCCE's distiller (IoU {inner_iou:.3f})",
+                ours_red > 4000 and inner_iou >= 0.55,
+                {"ours_red": ours_red, "ours_box": ours_box, "baseline_box": base_box,
+                 "inner_iou": inner_iou, "baseline_file": "ui-baseline/bcce/world/laser.png"})
 
     # Four facings from one fixed camera, and the three tank levels.
     game.camera((3.5, TOP + 2.0, 5.5), (0.5, TOP + 0.7, 0.5))
@@ -629,16 +687,17 @@ def world_render(game, checks):
 
     # Working: powered with oil, the power bars move between frames and active is reported.
     clear_distiller(game, distiller)
-    set_energy(game, distiller, 500_000_000)
+    set_energy(game, distiller, 1_024_000_000)
     set_tank(game, distiller, "in", "oil", 2000)
-    game.wait(12)
+    game.wait(45)
     state = machine_state(game, distiller)
     active_a = game.shot("distiller-active-a.png")
-    game.wait(4)
+    game.wait(5)
     active_b = game.shot("distiller-active-b.png")
     active_diff = changed_pixels(active_a, active_b, (520, 240, 760, 480))[0]
     checks.that("render: a powered distiller is active and its power bars move between frames",
-                state["active"] and state["battery"] < 500_000_000 and active_diff > 20,
+                state["active"] and state["average"] >= 1_000_000
+                and state["battery"] < 1_024_000_000 and active_diff > 20,
                 {"state": state, "changed": active_diff})
 
     # --- Heat exchanger: one north/south and one east/west chain, from a fixed camera ---
@@ -759,13 +818,12 @@ def world_render(game, checks):
 
     # The distiller baseline's red frame came from the two tank sprites; the glass and flow
     # colours are the ones the textures carry.
-    base = picture(ROOT.parent / "ui-baseline" / "bcce" / "world" / "distiller.png").crop((557, 282, 723, 447))
-    ours = picture(baseline).crop((557, 282, 723, 447))
     def red_pixels(image):
-        return sum(1 for r, g, b in image.getdata() if r > 90 and r > g * 1.8 and r > b * 1.8)
+        return sum(1 for r, g, b in image.getdata() if r > 40 and g < 8 and b < 8)
     checks.that("render: the distiller draws BCCE's red shell palette in the block box",
-                red_pixels(ours) > 1000 and red_pixels(base) > 1000,
-                {"ours": red_pixels(ours), "baseline": red_pixels(base)})
+                red_pixels(picture(baseline)) > 4000 and red_pixels(actual_distiller) > 4000,
+                {"ours": red_pixels(picture(baseline)), "baseline_laser": red_pixels(actual_distiller),
+                 "baseline_distiller_png": red_pixels(labeled_distiller)})
     return game.worlds[-1]
 
 
@@ -869,7 +927,8 @@ def perf(game, checks):
             set_tank(game, pos, "gasOut", "empty", 0)
             set_tank(game, pos, "liquidOut", "empty", 0)
         game.wait(2)
-        distiller_windows.append(profile(game, 200))
+        # 80 ticks x 6 MJ/t leaves 53% of the 1024 MJ battery, so every tick runs at full power.
+        distiller_windows.append(profile(game, 80))
     distiller_ms = [tick_ms(window)[0] for window in distiller_windows]
     checks.that("perf: 32 full-load distillers stay under 1 ms/tick (median of 3 windows)",
                 median(distiller_ms) <= 1.0,
