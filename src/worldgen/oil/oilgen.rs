@@ -627,6 +627,8 @@ pub fn is_natural_decoration(path: &str) -> bool {
         path,
         "grass"
             | "short_grass"
+            | "short_dry_grass"
+            | "tall_dry_grass"
             | "tall_grass"
             | "fern"
             | "large_fern"

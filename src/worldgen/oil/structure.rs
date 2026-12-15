@@ -105,7 +105,7 @@ fn replaceable(
         .ok();
     let verdict = match name.as_deref().and_then(|name| name.split_once(':')) {
         // Air is `minecraft:air`, `cave_air` or `void_air`: BCCE takes it.
-        Some(("minecraft", path)) if path.ends_with("air") => true,
+        Some(("minecraft", "air" | "cave_air" | "void_air")) => true,
         Some((namespace, path)) => generator::can_replace(namespace, path),
         None => context.is_air(state),
     };
@@ -290,14 +290,20 @@ impl StructurePiece for Piece {
                         if !pattern[(px * *size as i32 + pz) as usize] {
                             continue;
                         }
-                        // `getHeightmapPos(WORLD_SURFACE).below()`: the top block, of a column that
-                        // must not reach more than four over the well's own ground.
-                        let Some(h) = context
-                            .height(HeightmapType::WorldSurface, x, z)
+                        // 相邻区块先装饰时 WORLD_SURFACE 会落在枯灌木上，油源高一格。
+                        // 只以地形或水面为基准，仙人掌是会阻挡移动的装饰，另向下找。
+                        let Some(mut h) = context
+                            .height(HeightmapType::MotionBlocking, x, z)
                             .map(|top| top - 1)
                         else {
                             continue;
                         };
+                        for _ in 0..5 {
+                            if !named(context, [x, h, z], "minecraft:cactus") {
+                                break;
+                            }
+                            h -= 1;
+                        }
                         if h > spot + generator::MAX_SURFACE_RISE
                             || !(0..5).all(|dy| replaceable(cache, context, [x, h + dy, z]))
                         {

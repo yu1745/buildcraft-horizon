@@ -8241,6 +8241,7 @@
    "buildcrafttransport:pipe_holder"
   ],
   "tags": [
+   "buildcraftenergy:biome/is_oil_biome",
    "buildcraftenergy:biome/oil_normal",
    "buildcrafttransport:pipe_connects/fluids",
    "buildcrafttransport:pipe_connects/items",
