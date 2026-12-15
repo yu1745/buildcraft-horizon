@@ -508,7 +508,7 @@
    "id": "buildcraftfactory:chute",
    "owner": "16",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:flood_gate",
@@ -538,7 +538,7 @@
    "id": "buildcraftfactory:autoworkbench_item",
    "owner": "16",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:water_gel",
@@ -1404,7 +1404,7 @@
    "id": "buildcraftfactory:chute",
    "owner": "16",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:flood_gate",
@@ -1446,7 +1446,7 @@
    "id": "buildcraftfactory:autoworkbench_item",
    "owner": "16",
    "note": "",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftrobotics:zone_planner",
@@ -2335,7 +2335,7 @@
    ],
    "variants": {},
    "port_id": "buildcraftcore:main",
-   "now": "不一致（图标 buildcraftcore:wrench，条目 58）",
+   "now": "不一致（图标 buildcraftcore:wrench，条目 60）",
    "expected": [
     "buildcraftcore:wrench",
     "buildcraftcore:marker_connector",
@@ -2375,7 +2375,9 @@
     "buildcraftbuilders:builder",
     "buildcraftbuilders:architect",
     "buildcraftbuilders:library",
+    "buildcraftfactory:autoworkbench_item",
     "buildcraftfactory:tank",
+    "buildcraftfactory:chute",
     "buildcraftfactory:distiller",
     "buildcraftfactory:heat_exchange",
     "buildcrafttransport:filtered_buffer",
@@ -3389,7 +3391,7 @@
     "minecraft:crafting_table"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -3403,7 +3405,7 @@
     "minecraft:crafting_table"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -3418,7 +3420,7 @@
     "minecraft:iron_ingot"
    ],
    "missing": [],
-   "now": "等",
+   "now": "已有",
    "simple": true
   },
   {
@@ -7299,12 +7301,12 @@
   {
    "id": "buildcraftfactory:blocks/autoworkbench_item",
    "owner": "16",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/chute",
    "owner": "16",
-   "now": "无"
+   "now": "已有"
   },
   {
    "id": "buildcraftfactory:blocks/distiller",
@@ -7740,6 +7742,8 @@
    "buildcraftenergy:engine_iron",
    "buildcraftenergy:engine_stone",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:autoworkbench_item",
+   "buildcraftfactory:chute",
    "buildcraftfactory:distiller",
    "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
@@ -7875,6 +7879,8 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:autoworkbench_item",
+   "buildcraftfactory:chute",
    "buildcraftfactory:distiller",
    "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
@@ -7957,7 +7963,9 @@
      "buildcraftsilicon:redstone_chipset/quartz",
      "buildcraftsilicon:redstone_chipset/diamond",
      "buildcraftsilicon:redstone_crystal",
-     "buildcraftsilicon:gate_copier"
+     "buildcraftsilicon:gate_copier",
+     "buildcraftfactory:autoworkbench_item",
+     "buildcraftfactory:chute"
     ]
    },
    "buildcraftcore:pipes": {
@@ -8120,6 +8128,9 @@
    "buildcraftenergy:",
    "buildcraftenergy:",
    "buildcraftenergy:",
+   "buildcraftfactory:",
+   "buildcraftfactory:",
+   "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftfactory:",
    "buildcraftfactory:",
@@ -8318,6 +8329,8 @@
    "buildcraftcore:marker_path",
    "buildcraftcore:marker_volume",
    "buildcraftenergy:mj_dynamo",
+   "buildcraftfactory:autoworkbench_item",
+   "buildcraftfactory:chute",
    "buildcraftfactory:distiller",
    "buildcraftfactory:heat_exchange",
    "buildcraftfactory:tank",
