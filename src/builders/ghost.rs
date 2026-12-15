@@ -178,6 +178,10 @@ pub struct SceneEntry {
 }
 
 static MACHINES: LazyLock<Mutex<BTreeMap<Pos, Machine>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub fn machine_hashes() -> Vec<[u8; 32]> {
+    MACHINES.lock().unwrap().values().filter_map(|machine| machine.hash).collect()
+}
 #[derive(Default)]
 struct View {
     key: Option<(Pos, usize)>,
@@ -349,8 +353,9 @@ pub fn ensure_scene(host: &dyn ClientHost, snapshot: &Arc<Snapshot>, turns: u8) 
     }
     let stride = task::preview_stride(snapshot.size, SCENE_BLOCKS);
     let glass = (snapshot.kind == snap::Kind::Template)
-        .then(|| host.block_state_id("minecraft:lime_stained_glass[level=15]"))
+        .then(|| host.block_state_id("minecraft:lime_stained_glass"))
         .flatten();
+    let mut states = BTreeMap::new();
     let shown = snapshot.size.map(|side| (side + stride - 1) / stride);
     let mut blocks = Vec::new();
     let step = stride.max(1) as usize;
@@ -363,10 +368,13 @@ pub fn ensure_scene(host: &dyn ClientHost, snapshot: &Arc<Snapshot>, turns: u8) 
                         for dx in 0..stride {
                             let local = [x + dx, y + dy, z + dz];
                             let state = match snapshot.kind {
-                                snap::Kind::Blueprint => snapshot.entry(local).and_then(|block| {
-                                    (block.kind != BlockKind::Air)
-                                        .then(|| block.rotated(turns).state)
-                                        .and_then(|state| host.block_state_id(&state))
+                                snap::Kind::Blueprint => snapshot.palette_index(local).and_then(|index| {
+                                    *states.entry(index).or_insert_with(|| {
+                                        let block = snapshot.palette.get(usize::from(index))?;
+                                        (block.kind != BlockKind::Air)
+                                            .then(|| block.rotated(turns).state)
+                                            .and_then(|state| host.block_state_id(&state))
+                                    })
                                 }),
                                 snap::Kind::Template => snapshot
                                     .filled(local)
@@ -391,7 +399,7 @@ pub fn ensure_scene(host: &dyn ClientHost, snapshot: &Arc<Snapshot>, turns: u8) 
     let entry = Arc::new(SceneEntry {
         blocks: blocks.len(),
         scene: Scene::new(blocks),
-        shown,
+        shown: rotate::turned_size(shown, turns),
         snapshot: snapshot.clone(),
     });
     if let Ok(mut scenes) = SCENES.lock() {

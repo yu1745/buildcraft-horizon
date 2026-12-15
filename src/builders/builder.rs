@@ -56,10 +56,8 @@ const REDSTONE_MODULE: &str = "RedstoneModule";
 const BATTERY: &str = "battery";
 const BUILDER_STATE: &str = "BuilderState";
 const PENDING_POWER_REFUND: &str = "pendingPowerRefund";
-const CHECK_RESULTS: &str = "checkResults";
 const BREAK_TASKS: &str = "breakTasks";
 const PLACE_TASKS: &str = "placeTasks";
-const CURRENT_CHECK_INDEX: &str = "currentCheckIndex";
 const PENDING_MASK: &str = "Pending";
 const DONE: &str = "Done";
 const PAUSED: &str = "Paused";
@@ -2366,7 +2364,6 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
     if runtime.pending_power_refund > 0 {
         put_long(&mut state, PENDING_POWER_REFUND, runtime.pending_power_refund);
     }
-    state.insert(CHECK_RESULTS.into(), Tag::ByteArray(runtime.check_results.clone()));
     let mut breaks = Vec::new();
     for task in &runtime.break_tasks {
         let mut item = Compound::new();
@@ -2385,8 +2382,12 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
         places.push(Tag::Compound(item));
     }
     state.insert(PLACE_TASKS.into(), Tag::List(places));
-    put_int(&mut state, CURRENT_CHECK_INDEX, runtime.check_cursor as i32);
-    nbt.insert(BUILDER_STATE.into(), Tag::Compound(state));
+    if runtime.done {
+        store_pending_refund(nbt, runtime.pending_power_refund);
+        put_int(nbt, "CompletedCells", runtime.correct as i32);
+    } else {
+        nbt.insert(BUILDER_STATE.into(), Tag::Compound(state));
+    }
     put_int(nbt, BASE_INDEX, runtime.base_index as i32);
     put_positions(nbt, BASE_POSES, &runtime.base_poses);
     put_position(nbt, BASE, runtime.base);
@@ -2412,7 +2413,9 @@ fn write_builder_state(nbt: &mut Compound, runtime: &Runtime) {
         SNAPSHOT_TYPE,
         if runtime.done { "none" } else { snapshot_type_name(Some(runtime.kind)) },
     );
-    put_hash(nbt, runtime.hash);
+    if !runtime.done {
+        put_hash(nbt, runtime.hash);
+    }
     put_text(nbt, "OwnerName", "");
 }
 
@@ -2540,8 +2543,16 @@ fn finish_snapshot(
         award_path_builder(host, owner);
     }
     put_text(nbt, SNAPSHOT_TYPE, "none");
-    nbt.remove(&SNAP_KEY.into());
     put_flag(nbt, DONE, true);
+}
+
+fn clear_preview(nbt: &mut Compound) {
+    for key in [SNAP_KEY, PENDING_MASK] {
+        nbt.insert(key.into(), Tag::ByteArray(Vec::new()));
+    }
+    for key in ["ClientBreak", "ClientPlace"] {
+        nbt.insert(key.into(), Tag::List(Vec::new()));
+    }
 }
 
 fn award_path_builder(host: &mut dyn ServerHost, owner: u128) {
@@ -2621,7 +2632,7 @@ fn tick_builder(
         }
         if snapshot_type_of(nbt).is_some() {
             put_text(nbt, SNAPSHOT_TYPE, "none");
-            nbt.remove(&SNAP_KEY.into());
+            clear_preview(nbt);
             changed = true;
         }
         if had_runtime || was_active {
@@ -2863,7 +2874,12 @@ fn tick_builder(
         }
     }
     write_builder_state(nbt, runtime);
-    maybe_sync_client(host, at, runtime, nbt);
+    if runtime.done {
+        clear_preview(nbt);
+        host.block_entity_sync(at);
+    } else {
+        maybe_sync_client(host, at, runtime, nbt);
+    }
     if menu_open {
         refresh_display(host, level, runtime, false);
     }
@@ -3367,6 +3383,7 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
     let kind = text(&data, SNAPSHOT_TYPE).unwrap_or_else(|| "none".into());
     let status = int(&data, STATUS);
     let done = flag(&data, DONE, false);
+    let completed = if done { int(&data, "CompletedCells") } else { 0 };
     let paused = flag(&data, PAUSED, false);
     let base_index = int(&data, BASE_INDEX);
     let placed = long(&data, PLACED_COUNT);
@@ -3374,7 +3391,7 @@ pub fn debug_report(host: &mut dyn ServerHost, at: Pos) -> String {
     let received = long(&data, "EnergyReceived").max(0);
     let spent = long(&data, "EnergySpent").max(0);
     format!(
-        "kind={kind} status={status} paused={paused} done={done} battery={} capacity={} received={received} spent={spent} reserved=0 pending_refund=0 base_index={base_index} bases=0 placed={placed} broken={broken} break_tasks=0 place_tasks=0 deferred=0 unknown=0 correct=0 cells=0 to_break=0 to_place=0 need_material=false can_rotate=false can_excavate=false low=[{},{},{}] high=[{},{},{}] skip=",
+        "kind={kind} status={status} paused={paused} done={done} battery={} capacity={} received={received} spent={spent} reserved=0 pending_refund=0 base_index={base_index} bases=0 placed={placed} broken={broken} break_tasks=0 place_tasks=0 deferred=0 unknown=0 correct={completed} cells={completed} to_break=0 to_place=0 need_material=false can_rotate=false can_excavate=false low=[{},{},{}] high=[{},{},{}] skip=",
         battery.stored(),
         battery.capacity(),
         low[0], low[1], low[2], high[0], high[1], high[2]

@@ -354,11 +354,11 @@ impl Menu for BuilderMenu {
         let t = ui.translations(&TRANSLATION_KEYS);
 
         // The 3D preview in the panel's blank upper-left area.
-        let pos: Pos = [
+        let pos: Pos = ui.host().screen_pos().unwrap_or([
             data.get(D_POS).copied().unwrap_or(0),
             data.get(D_POS + 1).copied().unwrap_or(0),
             data.get(D_POS + 2).copied().unwrap_or(0),
-        ];
+        ]);
         if let Some(entry) = ghost::machine_scene(pos) {
             let (yaw, pitch) = DRAG.lock().map(|drag| (drag.yaw, drag.pitch)).unwrap_or((35.0, 20.0));
             ui.fill(PREVIEW, 0xff_10_17_20);

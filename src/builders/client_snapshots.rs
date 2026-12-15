@@ -318,8 +318,9 @@ pub fn client_tick(host: &mut dyn ClientHost) {
     // A client's own inventory is the readable side; its slot numbers are server-only.
     let Some(stacks) = player.inventory(host) else { return };
     let held: BTreeSet<[u8; 32]> = stacks.iter().filter_map(|stack| items::key_of(host, stack)).map(|(_, key)| key.hash).collect();
+    let machines = super::ghost::machine_hashes();
     if let Ok(mut client) = CLIENT.lock() {
-        client.refused.retain(|hash| held.contains(hash));
+        client.refused.retain(|hash| held.contains(hash) || machines.contains(hash));
     }
     for hash in held {
         request(host, hash);
