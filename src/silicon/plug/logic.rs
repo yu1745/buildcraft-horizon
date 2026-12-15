@@ -184,3 +184,51 @@ mod panels {
         }
     }
 }
+
+impl Pulse {
+    /// 与原存盘四字段同序，损坏的倒计时和相位不参与运算。
+    pub fn decode([manual, ticks, singles, stage]: [i32; 4]) -> Self {
+        Self {
+            manual: manual != 0,
+            ticks: ticks.clamp(0, 10),
+            singles: singles.max(0),
+            stage: stage.clamp(0, 19),
+        }
+    }
+    pub fn encode(self) -> [i32; 4] {
+        [i32::from(self.manual), self.ticks, self.singles, self.stage]
+    }
+}
+pub fn phase_at(stage: i32, epoch: i64, now: i64) -> i32 {
+    let stage = stage.clamp(0, 19);
+    if epoch == 0 {
+        stage
+    } else {
+        ((now.saturating_sub(epoch).rem_euclid(20) + stage as i64) % 20) as i32
+    }
+}
+#[cfg(test)]
+mod persistence {
+    use super::*;
+    #[test]
+    fn pulse_roundtrip() {
+        for m in [0, 1] {
+            for t in 0..=10 {
+                for s in [0, 1, 7, i32::MAX] {
+                    for phase in 0..20 {
+                        let fields = [m, t, s, phase];
+                        assert_eq!(Pulse::decode(fields).encode(), fields);
+                    }
+                }
+            }
+        }
+        assert_eq!(Pulse::decode([-1, 11, -89, 40]).encode(), [1, 10, 0, 19]);
+    }
+    #[test]
+    fn anchored_phase() {
+        for t in 0..=99 {
+            assert_eq!(phase_at(18, 30, 30 + t), ((18 + t) % 20) as i32);
+        }
+        assert_eq!(phase_at(17, 0, 89), 17)
+    }
+}

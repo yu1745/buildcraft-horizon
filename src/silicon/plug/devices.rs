@@ -22,29 +22,24 @@ pub fn accepts(kind: &str) -> bool {
     )
 }
 fn read(d: &Compound) -> Pulse {
-    Pulse {
-        manual: util::byte(d, "manuallyEnabled") != 0,
-        ticks: util::int(d, "gateEnabledTicks").clamp(0, 10),
-        singles: util::int(d, "gateSinglePulses").max(0),
-        stage: util::int(d, "pulseStage").clamp(0, 19),
-    }
+    Pulse::decode([
+        i32::from(util::byte(d, "manuallyEnabled")),
+        util::int(d, "gateEnabledTicks"),
+        util::int(d, "gateSinglePulses"),
+        util::int(d, "pulseStage"),
+    ])
 }
-/// pulseStage 记录相位基准，随后按世界刻推算，活动期间不逐刻同步。
+/// 只在控制状态变化时写回相位基准。
 pub fn stage(d: &Compound, now: i64) -> i32 {
-    let base = util::long(d, "pulseEpoch");
-    let phase = util::int(d, "pulseStage").clamp(0, 19);
-    if base == 0 {
-        phase
-    } else {
-        ((now.saturating_sub(base).rem_euclid(20) + phase as i64) % 20) as i32
-    }
+    logic::phase_at(util::int(d, "pulseStage"), util::long(d, "pulseEpoch"), now)
 }
 fn save(d: &mut Compound, p: Pulse) {
-    util::put(d, "manuallyEnabled", Tag::Byte(p.manual as i8));
+    let [manual, ticks, singles, phase] = p.encode();
+    util::put(d, "manuallyEnabled", Tag::Byte(manual as i8));
     for (k, v) in [
-        ("gateEnabledTicks", p.ticks),
-        ("gateSinglePulses", p.singles),
-        ("pulseStage", p.stage),
+        ("gateEnabledTicks", ticks),
+        ("gateSinglePulses", singles),
+        ("pulseStage", phase),
     ] {
         util::put(d, k, Tag::Int(v))
     }
@@ -82,7 +77,8 @@ impl Pluggable for Pulsar {
     ) {
         use crate::transport::plug::render::draw_model;
         draw_model(draw, h, self.models()[0], side);
-        let on = read(d).active();
+        let control = read(d);
+        let on = control.active();
         let now = h
             .local_player()
             .and_then(|p| p.level(h))
@@ -101,6 +97,34 @@ impl Pluggable for Pulsar {
         draw.push();
         draw.translate(util::NORMAL[side].map(|n| -(n as f32) * distance));
         draw_model(draw, h, self.models()[1 + usize::from(on)], side);
+        draw.pop();
+        draw.push();
+        match side {
+            0 => draw.rotate_about([0., 0., 1.], 90., [0.5; 3]),
+            1 => draw.rotate_about([0., 0., 1.], -90., [0.5; 3]),
+            2 => draw.rotate_about([0., 1., 0.], -90., [0.5; 3]),
+            3 => draw.rotate_about([0., 1., 0.], 90., [0.5; 3]),
+            5 => draw.rotate_about([0., 1., 0.], 180., [0.5; 3]),
+            _ => {}
+        }
+        // pulsar_dynamic 的八个 led_auto / led_manual，只有外向的一面可见。
+        let auto = control.ticks > 0 || control.singles > 0;
+        for (face, first, second) in [(2, 6.5, 8.5), (3, 8.5, 6.5), (0, 8.5, 6.5), (1, 6.5, 8.5)] {
+            for (shift, lit, colour) in
+                [(first, auto, 0xff9999), (second, control.manual, 0x99ff99)]
+            {
+                let edge = if face % 2 == 0 { 4.9 } else { 11. };
+                let (lo, hi) = if face < 2 {
+                    ([2.5, edge, shift], [3.5, edge + 0.1, shift + 1.])
+                } else {
+                    ([2.5, shift, edge], [3.5, shift + 1., edge + 0.1])
+                };
+                draw.set_light(if lit { light | 0xf000 } else { light });
+                let mut faces = [None; 6];
+                faces[face] = Some(CubeFace::new("minecraft:block/white_concrete"));
+                let _ = draw.cube(lo, hi, faces, if lit { colour } else { 0x222222 });
+            }
+        }
         draw.pop();
         draw.set_light(light);
     }
