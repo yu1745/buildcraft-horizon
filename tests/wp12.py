@@ -100,7 +100,53 @@ def basic(g, c):
            and gained(before,g.holdings())=={ITEM:1},g.holdings())
 
 
-PARTS={"basic":basic}
+def variants():
+    yield "",1,0,0
+    for material,n in (("iron",2),("nether_brick",4),("gold",8)):
+        for logic in ("and","or"):
+            for modifier,div,t,a in (("no_modifier",1,0,0),("lapis",1,1,0),("quartz",2,1,1),("diamond",2,3,3)):
+                yield f"/{material}_{logic}_{modifier}",n//div,t,a
+
+
+def layout(index,n,t,a):
+    rows=min(n,4)
+    cols=n//rows
+    width=18*(3+t+a)
+    x=(176-cols*width-(cols-1)*18)//2+(index//rows)*(width+18)
+    return 232+x,(360-117-rows*18)//2+16+index%rows*18
+
+
+def panels(g,c):
+    g.new_world("variants")
+    g.raw("setblock",*P,STONE_PIPE)
+    g.stand(0.5,TOP,2.5)
+    sheet=Image.open(pipes.ROOT/"assets/buildcraftlib/textures/gui/misc_slots.png").convert("RGBA")
+    blocked=Image.alpha_composite(sheet.crop((0,0,18,18)),sheet.crop((18,0,36,18))).convert("RGB").resize((36,36),Image.Resampling.NEAREST)
+    empty=sheet.crop((0,0,18,18)).convert("RGB").resize((36,36),Image.Resampling.NEAREST)
+    def match(im,x,y,expected=empty):
+        crop=im.crop((2*x,2*y,2*x+36,2*y+36))
+        return sum(max(v)<=8 for v in ImageChops.difference(expected,crop).getdata())/(36*36)
+    for suffix,n,t,a in variants():
+        g.bc("plug",*P,"south",ID+suffix)
+        g.look_at(plug_face_point(P,"south"))
+        g.click()
+        g.raw("scroll-at",100,80,0)
+        shot=g.shot("panel-"+(suffix[1:] or "basic")+".png")
+        im=Image.open(shot).convert("RGB")
+        scores=[]
+        for i in range(n):
+            x,y=layout(i,n,t,a)
+            for cell in [0,t+2]:
+                scores.append(match(im,x+18*cell,y))
+            # 空语句的参数槽有禁用蒙层，按整格对照。
+            for cell in [*range(1,t+1),*range(t+3,t+3+a)]:
+                scores.append(match(im,x+18*cell,y,blocked))
+        c.that("变体槽位 "+(suffix or "基础门"),min(scores)>=0.97,{"行":n,"触发参数":t,"动作参数":a,"各格":scores})
+        g.raw("close")
+        g.bc("plug",*P,"south","none")
+
+
+PARTS={"basic":basic,"panels":panels}
 
 def main():
     parser=argparse.ArgumentParser()

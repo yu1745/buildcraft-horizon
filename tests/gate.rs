@@ -95,3 +95,24 @@ fn recipes_match_logic_flip() {
         )));
     }
 }
+
+#[test]
+fn geometry() {
+    assert_eq!(Variant(0).origin(0), (61, 16));
+    assert_eq!(Variant(17).origin(3), (25, 70));
+    assert_eq!(Variant(17).origin(4), (97, 16));
+    assert_eq!(Variant(18).origin(7), (97, 70));
+    assert_eq!(Variant(24).origin(3), (7, 70));
+    for v in (0..25).map(Variant) {
+        let (t, a) = v.args();
+        let mut cells = std::collections::BTreeSet::new();
+        for row in 0..v.slots() {
+            let (x, y) = v.origin(row);
+            for i in 0..3 + t + a {
+                assert!(x + i * 18 >= 7 && x + (i + 1) * 18 <= 169);
+                assert!(cells.insert((x + i * 18, y)));
+            }
+        }
+        assert_eq!(cells.len(), v.slots() * (3 + t + a));
+    }
+}

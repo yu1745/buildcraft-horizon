@@ -91,3 +91,17 @@ impl Program {
         [lit as u8, mask(&result.trigger_on), mask(&result.action_on)]
     }
 }
+
+impl Variant {
+    /// GuiGate 与 gate.json 按列编号。每列中间的连接按钮只连接本列相邻行。
+    pub fn origin(self, index: usize) -> (usize, usize) {
+        let (t, a) = self.args();
+        let width = 18 * (3 + t + a);
+        let columns = self.slots() / self.rows();
+        let start = (176 - (columns * width + (columns - 1) * 18)) / 2;
+        (
+            start + index / self.rows() * (width + 18),
+            16 + 18 * (index % self.rows()),
+        )
+    }
+}
