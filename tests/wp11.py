@@ -1079,6 +1079,7 @@ def part_render(game, checks):
     game.new_world("render")
     y = TOP
     pipes = []
+    consumers = []
     for row, medium in enumerate(("mj", "fe")):
         height = y + 2 + row * 4
         for index in range(9):
@@ -1090,12 +1091,18 @@ def part_render(game, checks):
             for cell in ((x, height + 1, 0), (x, height - 1, 0), (x, height, -1),
                          (x - 1, height, 0), (x + 1, height, 0)):
                 game.setblock(cell, f"{ENGINE}[type=fe,facing=north]")
+                consumers.append(cell)
             pipes.append((kind, medium, base, pos))
     game.wait(12)
     camera(game, (12.5, y + 4.5, 13.5), (12.5, y + 4.5, 0.5))
     game.raw("time", 6000, timeout=30)
     game.wait(6)
     for label in (0, 25, 100):
+        if label == 100:
+            for x, height, depth in consumers:
+                game.raw("command", f"data merge block {x} {height} {depth} {{CurrentFE:0}}")
+            amounts = [converter(game, pos)["fe"] for pos in consumers]
+            checks.that("render.empty_before_full_load", amounts == [0] * 90, {"stored": amounts})
         if label:
             load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 14)
             checks.that(f"render.load_{label}_sources", "count=18 " in load, load)

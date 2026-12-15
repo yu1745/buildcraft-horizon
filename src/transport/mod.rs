@@ -625,6 +625,22 @@ fn collisions(host: &mut dyn ServerHost, level: LevelRef, name: &str, now: i64) 
 /// new crossings are sent, and what moved is saved every few ticks.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     plug::tick(host, level, name);
+    let power_only = with_known(name, |server, state| {
+        if !server.gone.is_empty() || !server.sync.is_empty() || state.dirty
+            || !state.wake_pending.is_empty() || !state.state_pending.is_empty() || !state.reconnect.is_empty()
+            || !state.net.pipes.values().all(|pipe| pipe.kind == sim::OTHER && pipe.items.is_empty() && !pipe.state_dirty)
+        {
+            return false;
+        }
+        state.starts_last = 0;
+        state.idle = state.idle.saturating_add(1);
+        true
+    }).unwrap_or(false);
+    if power_only {
+        fluid::tick(host, level, name);
+        power::tick(host, level, name);
+        return;
+    }
     let now = level.game_time(host).unwrap_or(0);
     let mut starts: Vec<Start> = Vec::new();
     let mut wake_these: Vec<Pos> = Vec::new();
