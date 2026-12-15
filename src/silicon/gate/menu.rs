@@ -20,6 +20,7 @@ pub fn screen(id: &str) -> Option<&'static dyn Menu> {
     PANELS.iter().find(|p| p.0 == id).map(|p| p as &dyn Menu)
 }
 pub fn register(r: &mut dyn Registrar) {
+    copier::register(r);
     for p in &PANELS {
         r.menu_part(p.0, crate::transport::menu::ScreenPart::new(p));
     }

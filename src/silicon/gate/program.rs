@@ -105,3 +105,27 @@ impl Variant {
         )
     }
 }
+
+impl Program {
+    /// 复制器只保留配置。先检查所有下标，再按目标的参数容量读入。
+    pub fn paste(v: Variant, n: &Nbt) -> Option<Self> {
+        for key in n.as_compound()?.keys() {
+            if let Some(rest) = key
+                .strip_prefix("trigger[")
+                .or_else(|| key.strip_prefix("action["))
+            {
+                if rest.strip_suffix(']')?.parse::<usize>().ok()? >= v.slots() {
+                    return None;
+                }
+            }
+        }
+        let candidate = Self::read(v, n);
+        for pair in &candidate.rules {
+            if !pair.trigger.can_set(pair.trigger.get()) || !pair.action.can_set(pair.action.get())
+            {
+                return None;
+            }
+        }
+        Some(candidate)
+    }
+}

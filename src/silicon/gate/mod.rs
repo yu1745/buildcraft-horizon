@@ -1,4 +1,5 @@
 //! 管道门。由管道统一调度，规则交给 WP04 求值。
+mod copier;
 mod inspect;
 pub use inspect::command;
 mod menu;
@@ -163,8 +164,9 @@ impl Pluggable for Gate {
         plug::render::draw_model(d, h, &self.model, s);
         plug::render::draw_model(d, h, LED[usize::from(util::byte(data, "lit") != 0)], s);
     }
-    fn activate(&self, p: &mut Pipe<'_>, _: &mut Compound, player: PlayerRef) -> bool {
-        menu::open(p, player, self.variant)
+    fn activate(&self, p: &mut Pipe<'_>, data: &mut Compound, player: PlayerRef) -> bool {
+        copier::interact(p.host(), player, self.variant, data)
+            || menu::open(p, player, self.variant)
     }
     fn removed(&self, p: &mut Pipe<'_>, _: &Compound) {
         publish(p, 0)

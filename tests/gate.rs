@@ -117,5 +117,27 @@ fn geometry() {
     }
 }
 
-#[path="../src/silicon/gate/signals.rs"]
+#[path = "../src/silicon/gate/signals.rs"]
 mod signals;
+
+#[test]
+fn copier() {
+    st::register_core();
+    let mut source = Program::read(Variant(1), &Nbt::End);
+    source.rules[0]
+        .trigger
+        .set(Wrapper::wrap(&st::TRIGGER_REDSTONE_ACTIVE, None));
+    source.rules[1]
+        .action
+        .set(Wrapper::wrap(&st::ACTION_REDSTONE, None));
+    source.links[0] = true;
+    let mut n = source.write();
+    n.put("lit", Nbt::Byte(1));
+    n.put("wireBroadcasts", Nbt::Short(1));
+    for v in [Variant(1), Variant(5), Variant(24)] {
+        assert_eq!(Program::paste(v, &n).unwrap().write(), source.write());
+    }
+    assert!(Program::paste(Variant(0), &n).is_none());
+    n.put("action[-1]", Nbt::compound());
+    assert!(Program::paste(Variant(24), &n).is_none());
+}

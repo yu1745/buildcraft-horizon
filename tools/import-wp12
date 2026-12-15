@@ -12,6 +12,10 @@ def copy(p,q):
     q.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(p,q)
 subprocess.run(['tools/bake_bcmodels','.build-gate','buildcraftsilicon','gate'],check=True)
+gates=sorted((Path('.build-gate')/a/'models/block/gate').glob('*.json'))
+assert len(gates)==240
+for model in gates:
+    copy(model,a/'models/block/gate'/model.name)
 base='block/gate/clay_brick_and_no_modifier_west'
 copy(Path('.build-gate')/a/'models'/(base+'.json'),a/'models'/(base+'.json'))
 copy(src/'textures/gui/gate_interface.png',a/'textures/gui/gate_interface.png')
@@ -79,6 +83,18 @@ for chip in ['red','iron','gold','quartz','diamond']:
     write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+'item/'+key}})
     write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':16,
         'components':{'minecraft:item_name':{'translate':label}}})
+key='gate_copier'
+items.append(ns+key)
+for name in ['empty','full']:
+    for path in [f'textures/items/gatecopier/{name}.png',f'models/item/gatecopier_{name}.json']:
+        copy(src/path,a/path)
+write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+'item/gatecopier_empty'}})
+write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':1,
+      'components':{'minecraft:item_name':{'translate':'item.buildcraftsilicon.gate_copier'}}})
+for code,table in tables.items():
+    for k in lang['en_us']:
+        if k.startswith('chat.gateCopier.') or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
+            table.setdefault(k,lang[code].get(k,lang['en_us'][k]))
 for rows in (2,4):
     write(d/f'menu/gate_{rows}.json',{'slots':1,'data_slots':8})
 for code,table in tables.items():
