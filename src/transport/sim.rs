@@ -839,7 +839,10 @@ impl<S: Stack> Net<S> {
     /// An item that got to the end of its half: the centre of `pos`, or the pipe's side.
     /// Advances every pipe in the world to `now`, for one level tick instead of a ticker a pipe.
     pub fn tick(&mut self, now: i64, sink: &mut impl Sink<Stack = S>, started: &mut impl Observer<S>) {
-        let positions: Vec<Pos> = self.pipes.keys().copied().collect();
+        let positions: Vec<Pos> = self.pipes.iter()
+            .filter(|(_, pipe)| pipe.kind != OTHER || !pipe.items.is_empty())
+            .map(|(&pos, _)| pos)
+            .collect();
         for pos in positions {
             self.tick_pipe(pos, now, sink, started);
         }

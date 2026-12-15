@@ -659,6 +659,15 @@ fn simulate_mj_extract(host: &mut dyn ServerHost, handler: &Capability<dyn MjHan
 /// sent on this tick), then every pipe distributes, updates its display, polls its neighbours and
 /// propagates its requests. See `docs/wp11.md` 1.7.
 pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
+    {
+        let mut server = lock();
+        if server.feeds.is_empty() && server.gone.is_empty() && server.removed.is_empty()
+            && LAST_LOSS_SENT.load(Ordering::Relaxed) == loss_enabled()
+            && server.known(name).is_none_or(|table| table.awake.is_empty() && !table.save_dirty)
+        {
+            return;
+        }
+    }
     let now = level.game_time(host).unwrap_or(0);
     {
         let mut server = lock();
@@ -689,7 +698,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         }
     }
     let mut entries: Vec<wire::Entry> = Vec::new();
-    let mut spill: Vec<Pos> = Vec::new();
     {
         let mut server = lock();
         let removed: Vec<Pos> = {
@@ -713,15 +721,7 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
         };
         for pos in gone {
             server.level(name).awake.remove(&pos);
-            if let Some(entry) = server.level(name).pipes.remove(&pos) {
-                let held = match &entry.pipe {
-                    PowerPipe::Mj(pipe) => pipe.sections.iter().map(|s| s.internal_power + s.internal_next_power).sum::<i64>(),
-                    PowerPipe::Fe(pipe) => pipe.sections.iter().map(|s| i64::from(s.internal_power + s.internal_next_power)).sum::<i64>(),
-                };
-                if held > 0 {
-                    spill.push(pos);
-                }
-            }
+            server.level(name).pipes.remove(&pos);
             server.level(name).reload.remove(&pos);
             server.level(name).last_hash.remove(&pos);
         }
@@ -886,7 +886,6 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
             }
         }
     }
-    let _ = spill;
     let loss = LOSS_ENABLED.load(Ordering::Relaxed);
     if LAST_LOSS_SENT.swap(loss, Ordering::Relaxed) != loss && entries.is_empty() {
         // Tell the clients the setting changed: an empty (non-snapshot) message carries the flag.

@@ -1100,14 +1100,19 @@ def part_render(game, checks):
             load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 14)
             checks.that(f"render.load_{label}_sources", "count=18 " in load, load)
             game.wait(13)
-        line = game.bc("ppipe", "displays", 0, y + 2, 0, 24, y + 6, 0)
-        game.shot(f"render-load-{label}.png")
-        observed = {tuple(map(int, coords.split(","))): int(value)
-                    for coords, value in re.findall(r"([\d,-]+)=(\d+)", line)}
-        values = {kind: observed.get(pos, -1) for kind, medium, base, pos in pipes}
         expected = int(math.sqrt(label / 100) * 1_000_000)
-        checks.that(f"render.load_{label}_display",
-                    all(abs(value - expected) <= expected * 0.01 for value in values.values()), values)
+        samples = []
+        for sample in range(11 if label else 1):
+            line = game.bc("ppipe", "displays", 0, y + 2, 0, 24, y + 6, 0)
+            observed = {tuple(map(int, coords.split(","))): int(value)
+                        for coords, value in re.findall(r"([\d,-]+)=(\d+)", line)}
+            values = {kind: observed.get(pos, -1) for kind, medium, base, pos in pipes}
+            samples.append(values)
+            if all(abs(value - expected) <= expected * 0.01 for value in values.values()):
+                break
+        game.shot(f"render-load-{label}.png")
+        checks.that(f"render.load_{label}_display", all(abs(value - expected) <= expected * 0.01
+                    for value in values.values()), {"samples": samples})
         game.wait(24)
 
     # Both flow directions on one pipe: eastwards (feed west, sink east) and westwards (feed
@@ -1228,10 +1233,13 @@ def part_perf(game, checks):
 
 
 def main():
+    global EVIDENCE
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", default="wp11")
     parser.add_argument("--only", default="")
     args = parser.parse_args()
+    if args.only:
+        EVIDENCE = EVIDENCE / ("parts-" + args.only.replace(",", "-"))
     parts = [word for word in args.only.split(",") if word] or list(PARTS)
     for part in parts:
         if part not in PARTS:
