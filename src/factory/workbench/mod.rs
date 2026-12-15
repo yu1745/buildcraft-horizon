@@ -522,8 +522,14 @@ pub fn inspect(h: &mut dyn ServerHost, l: LevelRef, p: Pos, mode: &str) -> Resul
         .map(|plan| plan.recipe.recipe.clone())
         .unwrap_or_default();
 
+    let saved = power::STATE
+        .get_existing(h, Holder::BlockEntity(p))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let time = l.game_time(h).unwrap_or_default();
     Ok(format!(
-        "power={} progress={} off={} recipe={} unloaded={unloaded}",
-        state.power, state.progress, state.off, id
+        "power={} progress={} off={} recipe={} unloaded={unloaded} time={time} saved_power={} saved_progress={} dimension={d}",
+        state.power, state.progress, state.off, id, saved.power, saved.progress
     ))
 }

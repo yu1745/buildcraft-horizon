@@ -98,7 +98,7 @@ def pause(g):
 
 def persist(g):
     setup(g,{PLANK:[1,4]})
-    g.command('reload')
+    assert any('reload' in line.lower() for line in g.command('reload'))
     g.wait(15)
     g.raw('container',*WEST,PLANK,2)
     g.wait(210)
@@ -106,28 +106,39 @@ def persist(g):
     open_menu(g,P)
     g.shot('reopened.png')
     g.raw('close')
+    other=(6,64,3)
+    g.set(other,C+'[facing=up]')
+    g.set((6,63,3),'minecraft:barrel')
+    open_menu(g,other)
+    set_filter(g)
+    g.raw('close')
+    g.raw('container',*other,PLANK,5)
+    assert stacks(g,other)==[(PLANK,5)]
     g.raw('save')
     world=g.worlds[-1]
     g.quit()
     g.start()
     g.open_world(world)
     open_menu(g,P)
+    assert info(g,P)['recipe']=='minecraft:stick'
     g.shot('reloaded.png')
     g.raw('close')
     g.raw('container',*WEST,PLANK,2)
     g.wait(210)
     assert stacks(g,EAST)==[(STICK,8)] and stacks(g,WEST)==[]
+    open_menu(g,other)
+    g.shot('filter-reloaded.png')
+    g.raw('close')
+    assert stacks(g,other)==[(PLANK,5)] and stacks(g,(6,63,3))==[]
+    g.raw('container',*other,STICK,3)
+    g.wait(5)
+    assert stacks(g,(6,63,3))==[(STICK,3)] and stacks(g,other)==[(PLANK,5)]
 
 C='buildcraftfactory:chute'
 LOCK=(2,64,1)
 BELOW=(2,63,2)
 
-def chute(g):
-    g.set(LOCK,'minecraft:redstone_block')
-    g.set(P,C+'[facing=up]')
-    g.set(BELOW,'minecraft:chest')
-    g.set(EAST,'minecraft:barrel')
-    open_menu(g,P)
+def set_filter(g):
     g.give(STICK,1,False)
     slot=base.slot_of(g,STICK)
     g.raw('click-slot',slot)
@@ -135,6 +146,15 @@ def chute(g):
     g.raw('click-at',365,136)
     g.wait(3)
     g.raw('click-slot',slot)
+    g.wait(2)
+
+def chute(g):
+    g.set(LOCK,'minecraft:redstone_block')
+    g.set(P,C+'[facing=up]')
+    g.set(BELOW,'minecraft:chest')
+    g.set(EAST,'minecraft:barrel')
+    open_menu(g,P)
+    set_filter(g)
     g.shot('filter.png')
     g.raw('close')
     for item,n in [(PLANK,2),(STICK,7),('minecraft:coal',3)]:
@@ -187,10 +207,22 @@ def gui(g):
             g.raw('key','shift','up')
         g.wait(3)
         assert stacks(g,P)==[(PLANK,5)]
+        g.give(STICK,6,False)
+        g.raw('click-slot',base.slot_of(g,STICK))
+        g.wait(2)
+        assert base.carried_item(g)==(STICK,6)
+        points=[]
+        for i in ([2,3] if block==B else [1,2]):
+            x0,y0,*_=widgets[f'slot-{300+i}']['bounds']
+            points.extend([round(x0+8),round(y0+8)])
+        g.raw('drag-at',*points)
+        g.wait(3)
+        assert not base.carried_item(g)
+        assert stacks(g,P)==[(PLANK,5),(STICK,3),(STICK,3)]
         g.shot(tag+'-loaded.png')
         g.raw('close')
         open_menu(g,P)
-        assert stacks(g,P)==[(PLANK,5)]
+        assert stacks(g,P)==[(PLANK,5),(STICK,3),(STICK,3)]
         g.raw('close')
         g.command('clear')
 

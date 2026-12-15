@@ -144,40 +144,80 @@ fn distribute(
     e: BlockEntityRef,
     seed: u64,
 ) -> bool {
-    if m.mask == 0 {
-        return false;
-    }
-    let Ok(mut slots) = (0..4)
-        .map(|i| e.item_slot(h, i))
-        .collect::<Result<Vec<_>, _>>()
-    else {
-        return false;
-    };
+    // 同一刻先尝试所有方块，再按同样的顺序尝试实体。只读到首个可出货的槽。
+    let order = logic::order(63 ^ (1 << m.face), seed);
+    let mut slot = 0;
+    let mut held = None;
     let mut work = false;
-    for i in logic::order(m.mask, seed) {
-        let Some(slot) = logic::next(&slots, m.filter.as_ref()) else {
-            break;
-        };
-        let Some(stack) = slots[slot].as_ref() else {
-            continue;
-        };
-        let a = side(l, p, i);
-        let Some(cap) = l.capability(h, &ITEMS, a.pos, a.side) else {
-            continue;
-        };
-        let rest = stack.with_count(stack.count() - 1);
-        if h.transaction(|h, t| {
-            if cap.insert_any(h, t, &ItemResource::of(stack), 1) != 1 {
-                return Err(());
-            }
-            e.set_item_slot(h, t, slot as u32, rest.clone())
-                .map_err(|_| ())?;
-            Ok(())
-        })
-        .is_ok()
+    let mut visited = Vec::new();
+    for entities in [false, true] {
+        if entities
+            && l.entities_in(
+                h,
+                p.map(|x| f64::from(x) - 1.),
+                p.map(|x| f64::from(x) + 2.),
+            )
+            .is_none_or(|v| v.is_empty())
         {
-            slots[slot] = rest;
-            work = true
+            break;
+        }
+        for &i in &order {
+            if !entities && m.mask & (1 << i) == 0 {
+                continue;
+            }
+            let a = side(l, p, i);
+            let low = a.pos.map(f64::from);
+            let targets = if entities {
+                l.entities_in(h, low, low.map(|v| v + 1.))
+                    .unwrap_or_default()
+            } else {
+                vec![]
+            };
+            for index in 0..if entities { targets.len() } else { 1 } {
+                while held.is_none() {
+                    if slot >= 4 {
+                        return work;
+                    }
+                    let Ok(stack) = e.item_slot(h, slot) else {
+                        return work;
+                    };
+                    if logic::next(std::slice::from_ref(&stack), m.filter.as_ref()).is_some() {
+                        held = stack;
+                    } else {
+                        slot += 1;
+                    }
+                }
+                let Some(stack) = held.as_ref() else {
+                    return work;
+                };
+                let cap = if entities {
+                    let entity = targets[index];
+                    if visited.contains(&entity.id()) || h.living(entity).is_some() {
+                        continue;
+                    }
+                    visited.push(entity.id());
+                    entity.capability(h, &ENTITY_AUTOMATION, a.side)
+                } else {
+                    l.capability(h, &ITEMS, a.pos, a.side)
+                };
+                let Some(cap) = cap else { continue };
+                let rest = stack.with_count(stack.count() - 1);
+                if h.transaction(|h, t| {
+                    if cap.insert_any(h, t, &ItemResource::of(stack), 1) != 1 {
+                        return Err(());
+                    }
+                    e.set_item_slot(h, t, slot, rest.clone()).map_err(|_| ())?;
+                    Ok(())
+                })
+                .is_ok()
+                {
+                    held = rest;
+                    if held.is_none() {
+                        slot += 1;
+                    }
+                    work = true
+                }
+            }
         }
     }
     work
@@ -229,9 +269,7 @@ pub fn tick(h: &mut dyn ServerHost, l: LevelRef, d: &str) {
         if s != *initial {
             CRAFT.put(h.dimension(), p, s);
         }
-        if (pickup || m.mask != 0)
-            && let Some(e) = h.block_entity(l, p)
-        {
+        if let Some(e) = h.block_entity(l, p) {
             if pickup {
                 collect(h, l, p, m, e);
             }
