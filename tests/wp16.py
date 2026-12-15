@@ -401,7 +401,7 @@ def measure(g,kind):
     g.say(f'{kind} 中位数 {value} ms/t')
     assert value<=(0.1 if kind=='idle' else 1)
 
-PARTS={fn.__name__:fn for fn in (sticks,cake,pause,chute,gui,breaks,unload,dimensions,persist)}
+PARTS={fn.__name__:fn for fn in (sticks,cake,pause,chute,gui,unload,persist,breaks,dimensions)}
 PARTS.update({kind:lambda g,k=kind:measure(g,k) for kind in ('idle','busy','flow')})
 
 def main():
@@ -411,14 +411,21 @@ def main():
     args=a.parse_args()
     E.mkdir(parents=True,exist_ok=True)
     (E/'client.log').unlink(missing_ok=True)
-    with (E/('run-'+args.only+'.log')).open('w') as log:
+    label='full' if args.only==','.join(PARTS) else args.only
+    with (E/('run-'+label+'.log')).open('w') as log:
         g=base.Game(args.task,log)
-        g.window=(1280,720)
+        small=('idle','busy','flow','breaks','dimensions')
+        g.window=(960,540) if args.only.split(',')[0] in small else (1280,720)
         g.scale=2
         try:
             g.start()
             failed=[]
             for name in args.only.split(','):
+                size=(960,540) if name in small else (1280,720)
+                if size!=g.window:
+                    g.quit()
+                    g.window=size
+                    g.start()
                 g.new_world('wp16-'+name)
                 try:
                     PARTS[name](g)
