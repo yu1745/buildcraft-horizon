@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -453,8 +454,10 @@ def run_rate_case(game, checks, kind, medium, base, ppm, name, loss=False):
     game.wait(4)
     game.bc("ppipe", "loss", "on" if loss else "off")
     set_converter(game, sink, 0)
-    amount = base
-    game.bc("ppipe", "seed", *pos, "west", amount)
+    if loss:
+        game.bc("ppipe", "seed", *pos, "west", base)
+    else:
+        game.bc("ppipe", "feed", *pos, "west", base * 2, 3)
     game.wait(6)
     got = converter(game, sink)
     if medium == "mj":
@@ -475,6 +478,8 @@ def run_rate_case(game, checks, kind, medium, base, ppm, name, loss=False):
             expected = base - lost
         else:
             expected = base
+    if not loss:
+        delivered /= 3
     ok = expected > 0 and abs(delivered - expected) <= expected * 0.01
     if loss:
         state = probe(game, pos)
@@ -588,6 +593,25 @@ def part_account(game, checks):
     resumed = engine_line(game, engine)
     checks.that("account.reenabled_limiter_resumes", resumed["pushed"] > after["pushed"],
                 {"after": after["line"], "resumed": resumed["line"]})
+    source = (0, y, 5)
+    single = (1, y, 5)
+    destination = (2, y, 5)
+    game.bc("ppipe", "loss", "on")
+    game.setblock(source, f"{ENGINE}[type=creative,facing=east]")
+    game.setblock(single, pipe("wood_power"))
+    setup_converter(game, destination)
+    game.setblock((0, y - 1, 5), "minecraft:redstone_block")
+    wait_until(game, lambda: engine_line(game, source)["pushed"] > 0, tries=60)
+    game.bc("freeze", *source)
+    game.wait(5)
+    paid = engine_line(game, source)["pushed"]
+    stored = held(probe(game, single))
+    received = converter(game, destination)["fe"] * 100_000
+    gross = (received * 1_000_000 + 994_999) // 995_000
+    checks.that("account.engine_loss_matches_partial_acceptance", paid > 0 and received > 0
+                and gross > received and paid == stored + gross,
+                {"paid": paid, "stored": stored, "received": received, "loss": gross - received})
+    game.bc("ppipe", "loss", "off")
 
 
 def part_engines(game, checks):
@@ -854,6 +878,16 @@ def part_txn(game, checks):
     checks.that("txn.committed_insert_is_kept_or_delivered",
                 held(committed) + converter(game, sink)["fe"] * 100_000 == 500_000,
                 {"probe": committed["line"], "sink": converter(game, sink)["line"]})
+    fe_pipe = (0, y, 4)
+    fe_sink = (1, y, 4)
+    game.setblock(fe_pipe, pipe("wood_fe"))
+    setup_converter(game, fe_sink)
+    game.wait(5)
+    reply = game.bc("ppipe", "abort", *fe_pipe, "west", 123)
+    game.wait(4)
+    state = probe(game, fe_pipe)
+    checks.that("txn.fe_abort_rolls_back", "inserted=123" in reply and held(state) == 0
+                and converter(game, fe_sink)["fe"] == 0, {"reply": reply, "state": state["line"]})
 
 
 def part_wrench(game, checks):
@@ -887,11 +921,13 @@ def part_wrench(game, checks):
     game.setblock(fe_pos, pipe("iron_fe"))
     game.wait(4)
     game.stand(4.5, y, 3.5)
-    game.click(fe_pos)
-    game.wait(3)
-    text = json.dumps(game.raw("messages", 6, timeout=30), ensure_ascii=False)
-    checks.that("wrench.fe_limit_message", "Set FE limit to 160 FE/t" in text and probe(game, fe_pos).get("shift") == 1,
-                {"msg": text[:400], "probe": probe(game, fe_pos)["line"]})
+    for shift, mj in expected:
+        game.click(fe_pos)
+        game.wait(3)
+        text = json.dumps(game.raw("messages", 6, timeout=30), ensure_ascii=False)
+        state = probe(game, fe_pos)
+        checks.that(f"wrench.fe_limit_{shift}", f"Set FE limit to {mj * 10} FE/t" in text
+                    and state.get("shift") == shift, {"msg": text[:400], "probe": state["line"]})
 
 
 def part_recipes(game, checks):
@@ -961,6 +997,8 @@ def part_unload(game, checks):
     buffered = (0, y, 0)
     fe_pipe = (3, y, 0)
     fe_sink = (4, y, 0)
+    limited = (6, y, 0)
+    game.setblock(limited, pipe("diamond_fe"))
     game.setblock(buffered, pipe("gold_power"))
     game.setblock(fe_pipe, pipe("cobblestone_fe"))
     setup_converter(game, fe_sink)
@@ -971,6 +1009,7 @@ def part_unload(game, checks):
     game.bc("ppipe", "seed", *fe_pipe, "west", 25)
     game.wait(8)
     game.setblock(fe_sink, "minecraft:air")
+    game.bc("ppipe", "shift", *limited, 4)
     game.wait(30)
     before = (probe(game, buffered), probe(game, fe_pipe))
     # Walk far enough away that the server drops the origin chunk.
@@ -985,6 +1024,8 @@ def part_unload(game, checks):
                 {"before": before[0]["line"], "after": after[0]["line"]})
     checks.that("unload.remainder_survives_unload", after[1].get("rem") == 500_000,
                 {"before": before[1]["line"], "after": after[1]["line"]})
+    limit = probe(game, limited)
+    checks.that("unload.limit_survives_unload", limit.get("shift") == 4 and limit["max"] == 160, limit["line"])
     game.bc("ppipe", "loss", "off")
 
 
@@ -1080,13 +1121,19 @@ def part_render(game, checks):
     game.wait(6)
     camera(game, (20.5, y + 1.5, 12.5), (20.5, y + 0.5, 9.5))
     texts = []
+    textures = []
     for shift in range(7):
         game.bc("ppipe", "shift", *iron, shift)
         game.wait(8)
-        game.shot(f"render-iron-shift{shift}.png")
+        path = game.shot(f"render-iron-shift{shift}.png")
+        with Image.open(path) as image:
+            textures.append(list(image.convert("RGB").crop((440, 230, 520, 310)).getdata()))
         texts.append(game.raw("command", f"bc ppipe client {iron[0]} {iron[1]} {iron[2]}", timeout=30)["chat"][-1])
     checks.that("render.shift_textures_set", probe(game, iron).get("shift") == 6
                 and all(f"limit={shift}" in text for shift, text in enumerate(texts)), {"client": texts})
+    differences = [sum(first != second for first, second in zip(left, right))
+                   for index, left in enumerate(textures) for right in textures[index + 1:]]
+    checks.that("render.seven_distinct_iron_textures", min(differences) > 100, {"different_pixels": differences})
     game.raw("camera", "off", timeout=30)
     game.wait(2)
 
@@ -1178,6 +1225,10 @@ def main():
         for part in parts:
             game.say(f"===== {part} =====")
             run_part(game, checks, part)
+            if "stopped its group" in (EVIDENCE / "client.log").read_text():
+                checks.that("runtime.group_active", False, part)
+                (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
+                raise SystemExit("模组回调停组")
             (EVIDENCE / "summary.json").write_text(json.dumps(checks.results, indent=2, ensure_ascii=False))
         game.delete_worlds()
         game.quit()
