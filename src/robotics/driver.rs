@@ -16,6 +16,7 @@ struct Fleet {
     nav: RefCell<scheduler::Navigation>,
     budget: scheduler::Budget,
     workers: BTreeMap<u32, Worker>,
+    casts: BTreeMap<u32, u16>,
 }
 static FLEETS: LazyLock<Mutex<BTreeMap<String, Fleet>>> = LazyLock::new(Default::default);
 pub fn block_changed(dim: &str, p: Pos) {
@@ -23,11 +24,16 @@ pub fn block_changed(dim: &str, p: Pos) {
         f.nav.get_mut().changed(p);
     }
 }
-pub fn forget(dim: &str, id: u32) {
+pub fn forget(h: &mut dyn ServerHost, dim: &str, id: u32) {
+    let mut cast = false;
     if let Some(f) = FLEETS.lock().unwrap().get_mut(dim) {
         f.workers.remove(&id);
+        cast = f.casts.remove(&id).is_some();
         f.budget.remove(id);
         f.leases.release(id)
+    }
+    if cast && let Some(e) = h.entity(id) {
+        let _ = e.reel_in_fishing_hook(h);
     }
 }
 pub fn clear(dim: Option<&str>) {
@@ -53,6 +59,7 @@ struct Scene<'a> {
     board: &'static str,
     held: Option<&'a ItemStack>,
     scan_limit: usize,
+    bite: Option<u16>,
     nav: Option<&'a RefCell<scheduler::Navigation>>,
     sources: Option<Vec<Pos>>,
     filter: super::logistics::Filters,
@@ -170,6 +177,21 @@ impl World for Scene<'_> {
                 }
                 return None;
             }
+            "fisher" if name == "water" => {
+                if state
+                    .property(&self.h.block_states(), "level")
+                    .ok()
+                    .flatten()
+                    != Some("0")
+                    || !self.open(offset(p, NORMAL[1]))
+                    || !NORMAL[2..]
+                        .iter()
+                        .any(|&d| self.block(offset(p, d)).as_deref() == Some("minecraft:water"))
+                {
+                    return None;
+                }
+                return Some(self.bite.unwrap_or(u16::MAX));
+            }
             "pump" if matches!(name, "water" | "lava") => {
                 return (state
                     .property(&self.h.block_states(), "level")
@@ -217,6 +239,7 @@ impl World for Scene<'_> {
 fn tool(board: &str, item: &str) -> bool {
     match board {
         "stripes" => true,
+        "fisher" => item == "minecraft:fishing_rod",
         "beekeeper" => matches!(item, "minecraft:shears" | "minecraft:glass_bottle"),
         "knight" | "butcher" => item.ends_with("_sword"),
         "shepherd" | "leave_cutter" => item == "minecraft:shears",
@@ -312,7 +335,7 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                     let next =
                         (damage < h.max_damage(shears.item()).unwrap_or(238)).then_some(shears);
                     if next.is_none() {
-                        forget(dim, e.id());
+                        forget(h, dim, e.id());
                     }
                     super::entity::with_state_in(h, dim, e, |s| {
                         if next.is_none() {
@@ -333,8 +356,15 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 sources: None,
                 filter: Default::default(),
                 nav: None,
+                bite: None,
             };
             if scene.candidate(p).is_none() {
+                return;
+            }
+            if board == "fisher" {
+                if let Some(rod) = state.item_in_use {
+                    super::fishing::reel(h, l, dim, e, p, rod);
+                }
                 return;
             }
             if board == "stripes" {
@@ -535,6 +565,7 @@ pub fn tick(
     if !matches!(
         board,
         "lumberjack"
+            | "fisher"
             | "stripes"
             | "shepherd"
             | "butcher"
@@ -602,14 +633,14 @@ pub fn tick(
             s.asleep = false;
             station = key;
             docked = false;
-            forget(dim, id);
+            forget(h, dim, id);
             *dirty = true;
         }
         if docked {
             return None;
         }
         if !s.job.returning {
-            forget(dim, id);
+            forget(h, dim, id);
             s.job.abort();
             s.target = None;
             s.item_active = false;
@@ -750,6 +781,7 @@ pub fn tick(
     fleet.nav.get_mut().begin(now);
     let mut scene = Scene {
         nav: Some(&fleet.nav),
+        bite: fleet.casts.get(&id).copied(),
         filter: super::logistics::signal(&dim, now, station.pos, super::logistics::WORK)
             .unwrap_or_default(),
         sources,
@@ -759,6 +791,11 @@ pub fn tick(
         board,
         held: s.item_in_use.as_ref(),
     };
+    // 鱼漂不随区块存盘。重载后从抛竿准备阶段开始。
+    if board == "fisher" && scene.bite.is_none() && s.job.progress >= 12 {
+        s.job.progress = 0;
+        *dirty = true;
+    }
     let prior = s.job;
     if let Some(area) = super::logistics::area(&*h, dim, now, station.pos, carrier) {
         s.job.area = Some(area);
@@ -796,12 +833,32 @@ pub fn tick(
             .entry(id)
             .or_default()
             .tick(&scene, &mut fleet.leases, &mut s.job, input);
+    if board == "fisher" {
+        if let Some(p) = s.job.work
+            && s.job.progress == 12
+        {
+            if let Some(duration) = super::fishing::cast(h, l, e, p) {
+                fleet.casts.insert(id, duration);
+            } else {
+                fleet.leases.release(id);
+                s.job.abort();
+            }
+        }
+        if s.job.progress == 0
+            && fleet.casts.remove(&id).is_some()
+            && !matches!(action, Action::Harvest(_))
+        {
+            let _ = e.reel_in_fishing_hook(h);
+        }
+    }
     FLEETS.lock().unwrap().insert(dim.to_owned(), fleet);
     s.job.area = prior.area;
     *dirty |= prior != s.job;
     if prior.progress != s.job.progress || matches!(action, Action::Harvest(_)) {
         s.battery.stored = (s.battery.stored
-            - if board == "pump" {
+            - if board == "fisher" {
+                2
+            } else if board == "pump" {
                 5
             } else if matches!(board, "knight" | "butcher") {
                 16

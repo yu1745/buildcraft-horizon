@@ -142,6 +142,41 @@ def pump(g,c):
     c.that('泵板回站补电',base.robot_by_id(g,rid)['energy']==100000)
 
 
+def fisher(g,c):
+    g.new_world('fisher')
+    home=(3,200,4)
+    p=(9,201,7)
+    g.raw('fill',8,200,6,11,201,8,'minecraft:stone')
+    g.raw('fill',9,201,7,10,201,7,'minecraft:water')
+    def catch():
+        return ' '.join(g.command('execute as @e[type=minecraft:item,x=9,y=201,z=7,distance=..3] run data get entity @s Item'))
+    c.that('鱼池内初始没有掉落物','minecraft:' not in catch())
+    rid,chest=launch(g,home,'fisher','fishing_rod')
+    g.bc('robot','area',rid,*p,*p)
+    flight=cast=returned=None
+    for _ in range(220):
+        g.wait(1 if cast and ai(g,rid)['returning']=='true' else 5)
+        r=base.robot_by_id(g,rid)
+        if r['dock']=='none' and r['pos'][0]>4:
+            flight=r
+        if not cast and r['itemActive']=='1' and int(ai(g,rid)['progress'])>12:
+            cast=r
+            g.shot('fishing.png')
+        if cast and r['dock']=='3:200:4:1':
+            returned=r
+            break
+    c.that('钓鱼板取竿并飞到水面抛竿',flight and cast and cast['energy']<100000
+           and math.dist(cast['pos'],[9.5,201.5,7.5])<=1.5
+           and count(g,chest,'minecraft:fishing_rod')==0,(flight,cast))
+    loot=catch()
+    c.that('收竿产生世界掉落且不占用货舱','minecraft:' in loot and base.cargo_of(g,rid)=={'id':str(rid)}
+           and g.block(p).startswith('minecraft:water'),loot)
+    c.that('收竿后结束动作并扣电返站',returned and returned['itemActive']=='0'
+           and returned['energy']<cast['energy'],returned)
+    g.bc('mj','push',*home,'up',20_000_000)
+    c.that('钓鱼板回站后补电',returned and base.robot_by_id(g,rid)['energy']==100000)
+
+
 def animals(g,c):
     g.new_world('animals')
     g.command('difficulty normal')
@@ -169,7 +204,7 @@ def animals(g,c):
         c.that(board+' 取工具、飞行扣电并进入目标范围',flight and near and flight['energy']<100000
                and count(g,chest,'minecraft:iron_sword')==0,(flight,near))
         remaining=g.command('data get entity '+target+' Health')
-        c.that(board+' 目标死亡，机器人回到主站',not any('Health' in line or '2.0f' in line for line in remaining)
+        c.that(board+' 目标死亡，机器人回到主站',remaining==['No entity was found']
                and r['dock']==f'{x}:200:4:1' and near and r['energy']<near['energy'],(r,remaining))
         g.bc('mj','push',*home,'up',20_000_000)
         c.that(board+' 回站后补电',base.robot_by_id(g,rid)['energy']==100000)
@@ -708,7 +743,7 @@ def dimension(g,c):
     g.command('execute in minecraft:the_nether run forceload remove 0 0')
 
 
-PARTS={'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
+PARTS={'fisher':fisher,'animals':animals,'delivery':delivery,'agriculture':agriculture,'pump':pump,'shepherd':shepherd,'charging':charging,'logistics':logistics,'dimension':dimension,'perf':perf,'route':route,'compete':compete,'unload':unload,'chain':chain,'gate':gate,'processor':processor}
 
 
 def main():

@@ -3,6 +3,7 @@
 //! type is in the sibling modules.
 
 mod charging;
+mod fishing;
 mod living;
 pub mod logistics;
 pub mod processor;
@@ -505,7 +506,7 @@ pub fn joined(host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -
 }
 
 pub fn left(host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
-    if event.kind == entity::KIND { driver::forget(event.dimension, event.entity); }
+    if event.kind == entity::KIND { driver::forget(host, event.dimension, event.entity); }
     entity::left(host, event);
 }
 
@@ -632,7 +633,8 @@ pub fn set_work_area(host: &mut dyn ServerHost, entity: EntityRef, area: Option<
     }
     let Some(state)=robot_state(host,entity) else{return false};
     if state.job.area==area{return true}
-    driver::forget(&host.dimension(),entity.id());
+    let dim = host.dimension().to_owned();
+    driver::forget(host,&dim,entity.id());
     with_robot(host,entity,|s|{
         s.job=ai::Job{area,returning:s.current_station.is_none() && s.linked_station.is_some(),..Default::default()};
         s.target=None;

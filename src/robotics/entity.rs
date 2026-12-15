@@ -1155,7 +1155,7 @@ pub fn with_state_in<R>(
     if prior_home.is_some() && (prior_home != hot.state.linked_station
         || before_view.board_index != view_of(&hot.state).board_index)
     {
-        super::driver::forget(dimension, entity.id());
+        super::driver::forget(host, dimension, entity.id());
         if let Some(key)=hot.state.charger.take() {
             with_book_in(host,dimension,|b|b.release_dock(key,hot.state.robot_id));
             if hot.state.current_station==Some(key) { hot.state.current_station=None; }
