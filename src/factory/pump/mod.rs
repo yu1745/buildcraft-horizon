@@ -64,6 +64,7 @@ impl MjHandler for Receiver {
 }
 #[derive(Default)]
 struct Job {
+    awarded: u8,
     well: bool,
     gate: bool,
     fill: fill::Fill,
@@ -83,6 +84,8 @@ impl Job {
 }
 type Jobs = BTreeMap<Pos, Job>;
 static CLEANUP: LazyLock<Mutex<BTreeMap<String, Vec<Pos>>>> = LazyLock::new(Default::default);
+static UNLOADS: LazyLock<Mutex<BTreeMap<String, ([i32; 2], u64)>>> =
+    LazyLock::new(Default::default);
 static JOBS: LazyLock<Mutex<BTreeMap<String, Jobs>>> = LazyLock::new(Default::default);
 fn add(name: &str, p: Pos, b: BlockKey) {
     let mut jobs = JOBS.lock().unwrap();
@@ -135,6 +138,16 @@ impl BlockEntityPart for Entity {
 }
 pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     let b = r.block_key(PUMP);
+    for id in [PUMP, WELL, GATE] {
+        let item = r.item_key(id);
+        r.item_part(item, Placed);
+    }
+    for id in [PUMP, WELL] {
+        let key = r.block_key(id);
+        r.block_capability(&crate::statement::HAS_WORK, &key, |_, at, _, _| {
+            Some(Box::new(Work(at.pos)) as Box<dyn crate::statement::Work>)
+        });
+    }
     let _ = KEYS.set([
         b,
         r.block_key(TUBE),
@@ -208,6 +221,14 @@ pub fn changed(name: &str, p: Pos, old: BlockState, new: BlockState) {
 }
 pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
     hot::miner_forget(name, c);
+    if c.is_none() {
+        let mut m = UNLOADS.lock().unwrap();
+        if let Some(n) = name {
+            m.remove(n);
+        } else {
+            m.clear()
+        }
+    }
     let mut cleanup = CLEANUP.lock().unwrap();
     match name {
         None => cleanup.clear(),
@@ -227,7 +248,14 @@ pub fn forget(name: Option<&str>, c: Option<[i32; 2]>) {
         return;
     };
     if let Some(m) = all.get_mut(n) {
+        let before = m.len();
         m.retain(|p, _| [p[0] >> 4, p[2] >> 4] != c);
+        if m.len() < before {
+            let mut map = UNLOADS.lock().unwrap();
+            let e = map.entry(n.into()).or_default();
+            e.0 = c;
+            e.1 += 1;
+        }
     }
 }
 fn set(h: &mut dyn ServerHost, l: LevelRef, p: Pos, id: &str) -> bool {
@@ -365,6 +393,17 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
                             tanks: vec![("tank".into(), Some(liquid))],
                         },
                     );
+                    grant(
+                        h,
+                        l,
+                        p,
+                        &mut j.awarded,
+                        1,
+                        "buildcraftfactory:draining_the_world",
+                    );
+                    if g.fluid == "buildcraftenergy:oil" {
+                        grant(h, l, p, &mut j.awarded, 2, "buildcraftfactory:oil_platform");
+                    }
                     produced = true;
                     s.finish();
                     if j.trace.len() == 16 {
@@ -384,7 +423,14 @@ fn step(h: &mut dyn ServerHost, l: LevelRef, p: Pos, j: &mut Job, s: &mut State,
             }
         }
     }
-    if produced || held.is_some() {
+    if (produced || held.is_some())
+        && (0..6).any(|i| {
+            l.block(h, near(p, i)).is_some_and(|b| {
+                let k = KEYS.get().unwrap();
+                b != k[2] && b != k[1] && b != k[0] && b != k[3]
+            })
+        })
+    {
         crate::fluid::util::push_around(h, l, p, 16000);
     }
 }
@@ -486,8 +532,20 @@ pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
                 .join("/")
         })
         .unwrap_or_default();
+    let saved = STATE
+        .get_existing(h, Holder::BlockEntity(p))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let unloaded = UNLOADS
+        .lock()
+        .unwrap()
+        .get(h.dimension())
+        .filter(|v| v.0 == [p[0] >> 4, p[2] >> 4])
+        .map_or(0, |v| v.1);
     Ok(format!(
-        "energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} open={} trace={trace}",
+        "saved={} unloads={unloaded} energy={} progress={} paid={} received={} operations={} len={} target={x},{y},{z} time={} open={} trace={trace}",
+        saved.progress,
         s.energy,
         s.progress,
         s.paid,
@@ -497,4 +555,63 @@ pub fn debug(h: &mut dyn ServerHost, p: Pos) -> Result<String, String> {
         l.game_time(h).unwrap_or(0),
         fill::OPEN ^ s.closed
     ))
+}
+struct Placed;
+#[mod_api::horizon_part]
+impl ItemPart for Placed {
+    fn on_block_placed_by(&self, h: &mut dyn ServerHost, e: &mut OnBlockPlacedByEvent<'_>) {
+        if let Some(owner) = e.placer.and_then(|pl| pl.name(h))
+            && let Some(l) = h.level(h.dimension())
+            && let Some(be) = h.block_entity(l, e.pos)
+        {
+            let _ = be.merge_data(
+                h,
+                Compound::from([("Owner".into(), Tag::String(owner.as_str().into()))]),
+            );
+        }
+    }
+}
+struct Work(Pos);
+impl crate::statement::Work for Work {
+    fn has_work(&self, h: &mut dyn ServerHost) -> bool {
+        MINERS.read(h, self.0).target.is_some()
+    }
+}
+pub fn protect(h: &dyn ServerHost, mut p: Pos) -> Flow {
+    let Some(l) = h.level(h.dimension()) else {
+        return Flow::Continue;
+    };
+    let Some(&[b, tube, _, well, _]) = KEYS.get() else {
+        return Flow::Continue;
+    };
+    if l.block(h, p) != Some(tube) {
+        return Flow::Continue;
+    }
+    for _ in 0..384 {
+        p[1] += 1;
+        let Some(key) = l.block(h, p) else { break };
+        if key == b || key == well {
+            return Flow::Cancel;
+        }
+        if key != tube {
+            break;
+        }
+    }
+    Flow::Continue
+}
+fn grant(h: &mut dyn ServerHost, l: LevelRef, p: Pos, done: &mut u8, bit: u8, id: &str) {
+    if *done & bit != 0 {
+        return;
+    }
+    let Some(owner) = h
+        .block_entity(l, p)
+        .and_then(|e| e.data(h))
+        .and_then(|n| crate::util::text(&n, "Owner"))
+    else {
+        *done |= bit;
+        return;
+    };
+    if crate::energy::advance::grant(h, &owner, id) {
+        *done |= bit;
+    }
 }

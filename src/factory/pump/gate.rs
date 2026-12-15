@@ -33,6 +33,14 @@ pub(super) fn step(
         now.tanks.push(("tank".into(), Some(held)));
     }
     store::produced(h, p, now);
+    grant(
+        h,
+        l,
+        p,
+        &mut j.awarded,
+        4,
+        "buildcraftfactory:flooding_the_world",
+    );
     s.finish();
     j.record(time, q);
     j.fill.reset();

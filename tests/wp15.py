@@ -217,7 +217,128 @@ def gate(g,c):
     c.that('扳手重新打开南面',miner(g,p)['open']==61)
 
 
-RUN={'smoke':smoke,'gate':gate,'well':well,'pump':pump}
+class Game(api.Game):
+    def raw(self,*words,timeout=90):
+        path=E/'client.log'
+        if words[0]!='quit' and path.exists() and 'stopped its group' in path.read_text(errors='replace'):
+            raise RuntimeError('模组已停组')
+        return super().raw(*words,timeout=timeout)
+
+
+def clicks(g,c):
+    g.new_world('wp15-clicks')
+    for x,block in [(1,PUMP),(5,WELL),(9,GATE)]:
+        p=(x,64,4)
+        g.stand(x,64,7)
+        g.command('clear')
+        g.give(block)
+        c.aimed('放置前对准支撑面 '+block,(x,63,4))
+        g.raw('mouse','right','click')
+        g.wait(6)
+        c.that('真实放置 '+block,g.block(p).split('[')[0]==block)
+        if block!=GATE:
+            g.give('buildcraftcore:redstone_control_module')
+            c.aimed('安装红石模块 '+block,p)
+            g.raw('mouse','right','click')
+            g.wait(4)
+            c.that('控制模块已安装','redstone_module=true' in g.block(p),g.block(p))
+            g.give('buildcraftcore:wrench')
+            c.aimed('扳手移除模块 '+block,p)
+            g.raw('mouse','right','click')
+            g.wait(4)
+            c.that('控制模块已移除','redstone_module=false' in g.block(p),g.block(p))
+        g.command('kill @e[type=minecraft:item]')
+        g.command('gamemode survival')
+        g.give('minecraft:diamond_pickaxe')
+        c.aimed('拆机前对准 '+block,p)
+        g.raw('mouse','left','down')
+        try:
+            for _ in range(25):
+                g.wait(2)
+                if g.block(p)==AIR:
+                    break
+        finally:
+            g.raw('mouse','left','up')
+        g.wait(3)
+        drops=api.item_drops(g)
+        c.that('生存拆机恰好掉落一个 '+block,g.block(p)==AIR and drops.count((block,1))==1,drops)
+        g.command('gamemode creative')
+
+
+def persist(g,c):
+    world=g.new_world('wp15-persist')
+    p=(4,69,4)
+    q=(4,64,4)
+    g.raw('fill',3,64,3,6,64,5,'minecraft:stone')
+    g.set(q,WATER)
+    g.set((5,64,4),WATER)
+    g.set(p,PUMP)
+    g.bc('mj','txn',*p,'up',17_000_000)
+    c.that('回滚不留下能量和计数',miner(g,p)['received']==0 and miner(g,p)['energy']==0)
+    g.bc('mj','push',*p,'up',13_456_789)
+    g.wait(23)
+    def state():
+        d=miner(g,p)
+        return [d[k] for k in ('energy','progress','received','paid','operations','len','target')]+[api.contents(g,p)[0]['tank']]
+    expected=[0,3_456_789,13_456_789,10_000_000,1,5,q,(WATER,1000,16000)]
+    c.that('一桶加部分进度',state()==expected,state())
+    g.command('tp @s 20000 100 20000')
+    g.wait(120)
+    g.stand(0,64,0)
+    g.wait(20)
+    c.that('区块卸载钩子实际执行',miner(g,p)['unloads']>=1,miner(g,p))
+    c.that('区块回来后精确保留',state()==expected,state())
+    g.title()
+    g.stop()
+    g.start()
+    g.open_world(world)
+    c.that('新进程还原余功、目标、管长和流体',state()==expected,state())
+    g.bc('mj','push',*p,'up',6_543_211)
+    g.wait(3)
+    c.that('补足余款完成第二桶',miner(g,p)['paid']==20_000_000 and api.contents(g,p)[0]['tank'][1]==2000 and g.block(q)==AIR,miner(g,p))
+
+
+def dimensions(g,c):
+    import re
+    world=g.new_world('wp15-dim')
+    pos='5 68 7'
+    doses={'minecraft:overworld':12_123_456,'minecraft:the_nether':15_654_321}
+    def run(dim,cmd):
+        return g.command(f'execute in {dim} run {cmd}')[-1]
+    def view(dim):
+        row=run(dim,'bc miner '+pos)
+        return {k:int(v) for k,v in re.findall(r'(\w+)=(\d+)',row)}
+    for dim in doses:
+        run(dim,'forceload add 0 0 15 15')
+        g.wait(10)
+        run(dim,'fill 4 63 6 7 68 8 minecraft:stone')
+        run(dim,'fill 5 65 7 5 68 7 minecraft:air')
+        run(dim,'fill 5 64 7 6 64 7 buildcraftenergy:oil')
+        run(dim,'setblock '+pos+' '+PUMP)
+    g.wait(24)
+    g.wait(20-view('minecraft:overworld')['time']%20)
+    for dim,n in doses.items():
+        run(dim,f'bc mj push {pos} up {n}')
+    g.wait(3)
+    before={dim:view(dim) for dim in doses}
+    g.title()
+    g.stop()
+    for dim,n in doses.items():
+        d=before[dim]
+        c.that(dim+' 停服前尚未周期写回',d['received']==n and d['progress']==n-10_000_000 and d['saved']==0 and d['paid']==10_000_000,d)
+    g.start()
+    g.open_world(world)
+    run('minecraft:the_nether','forceload add 0 0 15 15')
+    g.wait(10)
+    for dim,n in doses.items():
+        d=view(dim)
+        tank=run(dim,'bc fluid contents '+pos)
+        c.that(dim+' 同坐标进度与罐量独立恢复',d['saved']==d['progress']==n-10_000_000 and d['received']==n and d['paid']==10_000_000 and 'buildcraftenergy:oil:1000/16000' in tank,(d,tank))
+    marker=run('minecraft:the_nether','data get block '+pos+' BcMinerStop')
+    c.that('下界写回标记已消费',marker.endswith(' 0b'),marker)
+
+
+RUN={'smoke':smoke,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')
@@ -226,7 +347,7 @@ if __name__=='__main__':
     E.mkdir(parents=True,exist_ok=True)
     (E/'client.log').unlink(missing_ok=True)
     with (E/'run.log').open('w') as log:
-        g=api.Game(args.task,log)
+        g=Game(args.task,log)
         c=api.Checks(g)
         try:
             g.start()

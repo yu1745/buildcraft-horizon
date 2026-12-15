@@ -164,6 +164,8 @@ impl Hooks for BuildCraft {
     }
 
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
+    fn break_block(&self,h:&mut dyn ServerHost,e:&mut BreakBlockEvent<'_>)->Flow{factory::pump::protect(h,e.pos)}
+
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         // Package 01's brush, then package 05's buckets.
         match host {
