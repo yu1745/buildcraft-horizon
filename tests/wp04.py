@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The statement system in a real client (work package 04).
 
-  registry  the 61 registered statements, their icons, both language files and parameter counts
+  registry  the 30 core statements, their icons, both language files and parameter counts
   triggers  every core trigger on real blocks: chests, the debug tank, a dynamo, engines and
             redstone; each flips with a real world change
   actions   a redstone lamp lights and goes dark from `redstone.output`; a second statement
@@ -57,13 +57,7 @@ SCREEN_ERRORS = (ControlError, OSError, ValueError)
 
 PARTS = ("registry", "triggers", "actions", "params", "variants", "persist", "unknown", "ui", "perf")
 
-# 按模块注册顺序逐项核对。WP13 的 TriggerTimer、TriggerLightSensor、
-# ActionPowerPulsar、ActionPipeDirection 共 13 条，其后为 WP04 的 30 条。
 EXPECTED = {
-    **{f"buildcraft:timer_{v}": ("T", 0, 0) for v in ("short", "medium", "long")},
-    **{f"buildcraft:light_{v}": ("T", 0, 0) for v in ("dark", "bright")},
-    **{f"buildcraft:pulsar.{v}": ("A", 0, 0) for v in ("constant", "single")},
-    **{f"buildcraft:pipe.dir.{v}": ("A", 0, 0) for v in ("down", "up", "north", "south", "west", "east")},
     "buildcraftcore:trigger.true": ("T", 0, 0),
     "buildcraft:work.scheduled": ("T", 0, 0),
     "buildcraft:work.done": ("T", 0, 0),
@@ -94,25 +88,6 @@ EXPECTED = {
     "buildcraft:engine.stage.yellow": ("T", 0, 0),
     "buildcraft:engine.stage.red": ("T", 0, 0),
     "buildcraft:engine.stage.overheat": ("T", 0, 0),
-    # WP27 的 BCCE robotics/statements。物品动作继承 ActionStationInputItems。
-    "buildcraft:robot.in.station": ("T", 0, 0),  # TriggerRobotInStation
-    "buildcraft:robot.sleep": ("T", 0, 0),  # TriggerRobotSleep
-    "buildcraft:robot.linked": ("T", 0, 0),  # TriggerRobotLinked(false)
-    "buildcraft:robot.reserved": ("T", 0, 0),  # TriggerRobotLinked(true)
-    "buildcraft:robot.wakeup": ("A", 0, 0),  # ActionRobotWakeUp
-    "buildcraft:station.provide_items": ("A", 1, 3),  # ActionStationProvideItems
-    "buildcraft:station.accept_items": ("A", 1, 3),  # ActionStationAcceptItems
-    "buildcraft:station.provide_fluids": ("A", 1, 3),  # ActionStationProvideFluids
-    "buildcraft:station.accept_fluids": ("A", 1, 3),  # ActionStationAcceptFluids
-    "buildcraft:station.request_items": ("A", 1, 3),  # ActionStationRequestItems
-    "buildcraft:robot.work_filter_tool": ("A", 1, 1),  # ActionRobotFilterTool
-    "buildcraft:station.forbid_robot": ("A", 1, 3),  # ActionStationForbidRobot(false)
-    "buildcraft:station.force_robot": ("A", 1, 3),  # ActionStationForbidRobot(true)
-    "buildcraft:robot.work_filter": ("A", 1, 3),  # ActionRobotFilter
-    "buildcraft:robot.work_in_area": ("A", 1, 1),  # ActionRobotWorkInArea(false)
-    "buildcraft:robot.load_unload_area": ("A", 1, 1),  # ActionRobotWorkInArea(true)
-    "buildcraft:robot.goto_station": ("A", 0, 1),  # ActionRobotGotoStation
-    "buildcraft:station.provide_machine_request": ("A", 0, 0),  # ActionStationRequestItemsMachine
 }
 
 
@@ -427,15 +402,53 @@ class Checks:
         self.that(name, state["on"] == int(expected), detail or state)
 
 
+# WP13's pluggable statements (PluggableTimer, PluggableLightSensor, PluggablePulsar, the stripes
+# pipe's ActionPipeDirection).
+LATER_STATEMENTS = [
+    "buildcraft:timer_short", "buildcraft:timer_medium", "buildcraft:timer_long",
+    "buildcraft:light_dark", "buildcraft:light_bright",
+    "buildcraft:pulsar.constant", "buildcraft:pulsar.single",
+    "buildcraft:pipe.dir.down", "buildcraft:pipe.dir.up", "buildcraft:pipe.dir.north",
+    "buildcraft:pipe.dir.south", "buildcraft:pipe.dir.west", "buildcraft:pipe.dir.east",
+    # WP27，BCRoboticsStatements 注册的 18 条机器人与停靠站语句。
+    "buildcraft:robot.in.station",  # TriggerRobotInStation
+    "buildcraft:robot.sleep",  # TriggerRobotSleep
+    "buildcraft:robot.linked",  # TriggerRobotLinked(false)
+    "buildcraft:robot.reserved",  # TriggerRobotLinked(true)
+    "buildcraft:robot.wakeup",  # ActionRobotWakeUp
+    "buildcraft:station.provide_items",  # ActionStationProvideItems
+    "buildcraft:station.accept_items",  # ActionStationAcceptItems
+    "buildcraft:station.provide_fluids",  # ActionStationProvideFluids
+    "buildcraft:station.accept_fluids",  # ActionStationAcceptFluids
+    "buildcraft:station.request_items",  # ActionStationRequestItems
+    "buildcraft:robot.work_filter_tool",  # ActionRobotFilterTool
+    "buildcraft:station.forbid_robot",  # ActionStationForbidRobot(false)
+    "buildcraft:station.force_robot",  # ActionStationForbidRobot(true)
+    "buildcraft:robot.work_filter",  # ActionRobotFilter
+    "buildcraft:robot.work_in_area",  # ActionRobotWorkInArea(false)
+    "buildcraft:robot.load_unload_area",  # ActionRobotWorkInArea(true)
+    "buildcraft:robot.goto_station",  # ActionRobotGotoStation
+    "buildcraft:station.provide_machine_request",  # ActionStationRequestItemsMachine
+]
+
+
 def registry(game, checks):
     line = game.bc("statement", "list")
     found = {}
     for body in re.findall(r"(\S+?)\[([TA]);(\d+)-(\d+)\]", line):
         found[body[0]] = (body[1], int(body[2]), int(body[3]))
-    checks.that("registry: 61 BCCE statements in registration order",
-                line.startswith("61 statements:") and list(found) == list(EXPECTED), {"found": len(found), "line": line})
+    # Later packages register their own statements into the same registry (each checked by its own
+    # suite); they must be exactly the ones listed here, and the 30 core ones keep BCCE's order.
+    core = [key for key in found if key in EXPECTED]
+    extra = sorted(set(found) - set(EXPECTED))
+    checks.that("registry: the core set is the 30 BCCE statements in BCCE order",
+                core == list(EXPECTED), {"found": len(found), "line": line[:500]})
+    checks.that("registry: statements beyond the core are exactly the later packages' own",
+                extra == sorted(LATER_STATEMENTS), {"unexpected": sorted(set(extra) - set(LATER_STATEMENTS)),
+                                                    "missing": sorted(set(LATER_STATEMENTS) - set(extra))})
     checks.that("registry: every class, minimum and maximum parameter count matches",
-                found == EXPECTED, {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
+                all(found.get(key) == want for key, want in EXPECTED.items()),
+                {key: (found.get(key), want) for key, want in EXPECTED.items() if found.get(key) != want})
     english = json.loads((ROOT / "assets/buildcraft/lang/en_us.json").read_text())
     chinese = json.loads((ROOT / "assets/buildcraft/lang/zh_cn.json").read_text())
     icons = {
@@ -478,6 +491,7 @@ def registry(game, checks):
     checks.that("registry: every statement has its imported BCCE icon", not missing, missing)
     # The registry's description keys are checked against the files by the host test; here the
     # import's own count and a sample are what the game sees.
+    # 109 from this package's import, 9 more from WP13 (three timers, six pipe-direction actions).
     checks.that("registry: gate names exist in English and Chinese (118 keys, both files)",
                 sum(key.startswith("gate.") for key in english) == 118
                 and sum(key.startswith("gate.") for key in chinese) == 118
