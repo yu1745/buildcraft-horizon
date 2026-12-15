@@ -673,6 +673,15 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
             })(),
             _ => snapshots(host),
         },
+        "builder" => match event.command.literals.get(2).map(String::as_str) {
+            Some("display") => block_pos(argument("pos")).map(|pos| crate::builders::builder::debug_display(host, pos)),
+            Some("charge") => (|| -> Answer {
+                let pos = block_pos(argument("pos"))?;
+                let mj = i64::from(integer(argument("mj"))?);
+                crate::builders::builder::debug_charge(host, pos, mj)
+            })(),
+            _ => block_pos(argument("pos")).map(|pos| crate::builders::builder::debug_report(host, pos)),
+        },
         "fpipe" => match event.command.literals.get(2).map(String::as_str) {
             None => block_pos(argument("pos")).and_then(|pos| {
                 let name = host.dimension();
@@ -1043,6 +1052,7 @@ pub fn run(host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flo
         "fluid" => return crate::fluid::commands::run(host, event),
         "tank" => return crate::factory::tank::commands::run(host, event),
         "statement" => return crate::statement::commands::run(host, event),
+        "silicon" => return crate::silicon::command(host, event),
         "robot" => return crate::robotics::commands::run(host, event),
         _ => return Flow::Continue,
     };
@@ -1111,6 +1121,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc mj txn <pos:block_pos> <side:word> <amount:integer>",
         "bc mj push-fe <pos:block_pos> <side:word> <amount:integer>",
         "bc mj pull-fe <pos:block_pos> <side:word> <amount:integer>",
+        "bc silicon state <pos:block_pos>",
+        "bc silicon save <pos:block_pos> <recipe:text>",
+        "bc silicon laser <pos:block_pos>",
         "bc dynamo <pos:block_pos>",
         "bc freeze <pos:block_pos>",
         "bc gate <pos:block_pos> <side:word>",
@@ -1146,6 +1159,9 @@ pub fn register(event: &mut RegisterCommandsEvent<'_>) {
         "bc snapshot timing off",
         "bc snapshot timing reset",
         "bc snapshot access <hash:word>",
+        "bc builder <pos:block_pos>",
+        "bc builder display <pos:block_pos>",
+        "bc builder charge <pos:block_pos> <mj:integer>",
         "bc advancement",
         "bc map",
         "bc chunk <pos:block_pos>",

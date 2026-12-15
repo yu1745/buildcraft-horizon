@@ -18,7 +18,7 @@ pub fn command(
         .iter()
         .find(|g| g.id == gate.def.id())
         .ok_or("没有门")?
-        .variant;
+        .variant_for(&gate.data);
     if let Some(preview) = config.and_then(|s| s.strip_prefix("model/")) {
         if v.0 != 0 || !gate.data.is_empty() {
             return Err("模型预览需要空白基础门".into());
@@ -67,7 +67,7 @@ pub fn command(
         let Tag::Compound(n) = host::to_tag(&program.write()) else {
             return Err("配置编码失败".into());
         };
-        gate.data = n.into();
+        gate.data = keep_variant(&gate.data, n).into();
         plug::store(&name, pos, &f);
         plug::write_one(h, level, &name, pos);
         return Ok("已设置".into());

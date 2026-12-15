@@ -26,8 +26,6 @@ led.pop('light')
 for face in led['faces'].values(): face['texture']='#light'
 for name in ['gate_on','gate_off']:
     write(a/f'models/block/{name}.json',{'textures':{'light':'buildcraftsilicon:block/'+name},'elements':[led]})
-write(d/'item/plug/gate.json',{'template':'minecraft:iron_ingot','components':{'minecraft:item_name':{'translate':'gate.name.basic'}}})
-write(a/'items/plug/gate.json',{'model':{'type':'minecraft:model','model':'buildcraftsilicon:'+base}})
 write(d/'menu/gate.json',{'slots':1,'data_slots':8})
 
 # 静态物品键代替 gate 组件，合成、插件和物品模型共用同一变体名。
@@ -71,26 +69,10 @@ for path in sorted((src.parents[1]/'data/buildcraftsilicon/recipe/plug_gate_crea
         doc['key']['g']=ns+'plug/gate/iron_and_no_modifier'
     doc['result']={'id':result}
     write(d.parent/'recipe/plug_gate_create'/path.name,recipe(doc))
-chips=[]
-for chip in ['red','iron','gold','quartz','diamond']:
-    key='redstone_chipset/'+chip
-    chips.append(ns+key)
-    label=f'item.buildcraftsilicon.redstone_{chip}_chipset'
-    for code,table in tables.items():
-        table.setdefault(label,lang[code][label])
-    copy(src/f'textures/items/{key}.png',a/f'textures/items/{key}.png')
-    copy(src/f'models/item/{key}.json',a/f'models/item/{key}.json')
-    write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+'item/'+key}})
-    write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':16,
-        'components':{'minecraft:item_name':{'translate':label}}})
-key='gate_copier'
-items.append(ns+key)
-for name in ['empty','full']:
-    for path in [f'textures/items/gatecopier/{name}.png',f'models/item/gatecopier_{name}.json']:
-        copy(src/path,a/path)
-write(a/f'items/{key}.json',{'model':{'type':'minecraft:model','model':ns+'item/gatecopier_empty'}})
-write(d/f'item/{key}.json',{'template':'minecraft:iron_ingot','max_stack_size':1,
-      'components':{'minecraft:item_name':{'translate':'item.buildcraftsilicon.gate_copier'}}})
+# WP24 统一导入芯片组、基础门与复制器的物品、模型和组装台配方。
+for key in ['gate_copier','plug/gate']+['redstone_chipset/'+i for i in ['red','iron','gold','quartz','diamond']]:
+    assert (d/f'item/{key}.json').exists()
+    assert (a/f'items/{key}.json').exists()
 for code,table in tables.items():
     for k in lang['en_us']:
         if k.startswith(('chat.gateCopier.','buildcraft.help.gate.')) or k in ('item.buildcraftsilicon.gate_copier','buildcraft.item.nonclean.usage'):
@@ -110,7 +92,7 @@ for rows in (2,4):
 for code,table in tables.items():
     table.setdefault('item.buildcraftsilicon.plug.gate',lang[code].get('item.buildcraftsilicon.plug.gate', '门' if code=='zh_cn' else 'Gate'))
     write(Path('assets/buildcraft/lang',code+'.json'),table)
-write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items+chips})
+write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items})
 for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob('trigger_pipesignal_*.png')):
     copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
 for pattern in ('trigger_pipecontents_containsitems','trigger_pipecontents_containsfluids','trigger_pipecontents_requestsenergy','trigger_limiter_m*','trigger_fe_limiter_m*'):

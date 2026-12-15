@@ -143,7 +143,7 @@ pub fn edit(h: &mut dyn ServerHost, player: PlayerRef, m: &wire::Message, n: &st
     };
     let Some(g) = f.plugs[o.side]
         .as_mut()
-        .filter(|g| g.def.id() == GATES[o.v.0 as usize].id)
+        .filter(|g| matches_variant(g.def.id(), &g.data, o.v.0))
     else {
         return;
     };
@@ -204,6 +204,7 @@ pub fn edit(h: &mut dyn ServerHost, player: PlayerRef, m: &wire::Message, n: &st
     let Tag::Compound(next) = host::to_tag(&program.write()) else {
         return;
     };
+    let next = keep_variant(&g.data, next);
     if next == *g.data {
         return;
     }
@@ -249,8 +250,7 @@ impl Menu for Panel {
         let Some(v) = Variant::from_index(bytes[17] as usize) else {
             return;
         };
-        let data = plug::render::gate_data(pos, bytes[16] as usize, &GATES[v.0 as usize].id)
-            .unwrap_or_default();
+        let data = plug::render::gate_data(pos, bytes[16] as usize, v.0).unwrap_or_default();
         let choices: Vec<_> = bytes[18..]
             .chunks_exact(3)
             .filter_map(|b| {

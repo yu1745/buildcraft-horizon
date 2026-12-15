@@ -129,3 +129,18 @@ impl Program {
         Some(candidate)
     }
 }
+
+impl Variant {
+    /// 组装台产物使用 gate.material、logic、modifier 的 byte 序号。
+    pub fn from_item(material: i8, logic: i8, modifier: i8) -> Self {
+        if !(1..=3).contains(&material) {
+            return Self(0);
+        }
+        let m = if (0..=3).contains(&modifier) {
+            modifier as u8
+        } else {
+            0
+        };
+        Self(1 + (material as u8 - 1) * 8 + 4 * u8::from(logic == 1) + m)
+    }
+}

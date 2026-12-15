@@ -99,12 +99,18 @@ pub trait Pluggable: Send + Sync {
     fn create(&self) -> Compound {
         Compound::new()
     }
+    /// The data a pluggable just placed from `stack` starts with (`IItemPluggable.onPlace`).
+    /// The default is [`Pluggable::create`]; a pluggable whose item carries data overrides it
+    /// and keeps that data in its saved compound, so [`Pluggable::pick`] can put it back.
+    fn create_from(&self, _stack: &ItemStack) -> Compound {
+        self.create()
+    }
     /// `IPlacementPredicate`: whether it may be placed on the face `side` of `pipe`.
     fn can_place(&self, _pipe: &Pipe<'_>, _side: usize) -> bool {
         true
     }
     /// 仅在玩家放置事务提交后发放成就。
-    fn placed(&self, _host: &mut dyn ServerHost, _player: PlayerRef, _joined: bool) {}
+    fn placed(&self, _host: &mut dyn ServerHost, _player: PlayerRef, _joined: bool, _data: &Compound) {}
 
     /// A player right-clicks it (`onPluggableActivate`): true when the click was used.
     fn activate(&self, _pipe: &mut Pipe<'_>, _data: &mut Compound, _player: PlayerRef) -> bool {
@@ -279,7 +285,16 @@ pub fn all() -> &'static [&'static dyn Pluggable] {
 
 /// Every pluggable, in the order they are registered.
 static ALL: LazyLock<Vec<&'static dyn Pluggable>> = LazyLock::new(|| {
-    let mut defs: Vec<&'static dyn Pluggable> = vec![&blocker::BLOCKER, &crate::robotics::station::ROBOT_STATION];
+    let mut defs: Vec<&'static dyn Pluggable> = vec![
+        &blocker::BLOCKER,
+        &crate::robotics::station::ROBOT_STATION,
+        &crate::silicon::plug::LENS,
+        &crate::silicon::plug::FACADE,
+        &crate::silicon::plug::TIMER,
+        &crate::silicon::plug::PULSAR,
+        &crate::silicon::plug::LIGHT_SENSOR,
+    ];
+
     defs.extend(crate::silicon::gate::GATES.iter().map(|gate| gate as &dyn Pluggable));
     defs
 });

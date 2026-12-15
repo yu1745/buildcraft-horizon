@@ -65,6 +65,43 @@ def recipe(doc):
     if any(not isinstance(term, dict) or term.get("type") != "neoforge:false" for term in conditions):
         raise ValueError("recipe load conditions need a translation")
     doc = {key: value for key, value in doc.items() if key != "neoforge:conditions"}
+    if kind == "buildcraftsilicon:assembly":
+        # Assembly recipes are read by the mod's own raw serializer. Normal ingredients use
+        # Horizon's id / `#tag` spelling; `buildcraftlib:strict_nbt` stays a custom ingredient
+        # carrying its original SNBT string, because converting SNBT through JSON would lose
+        # byte/int tag widths (gate logic/material/modifier are bytes).
+        counts = doc.get("ingredient_counts", [])
+        ingredients = []
+        for index, value in enumerate(doc["ingredients"]):
+            if isinstance(value, dict) and value.get("type") == "buildcraftlib:strict_nbt":
+                entry = {
+                    "type": "buildcraftlib:strict_nbt",
+                    "item": value["item"],
+                    "count": value.get("count", counts[index] if index < len(counts) else 1),
+                }
+                if value.get("nbt"):
+                    entry["nbt"] = value["nbt"]
+                ingredients.append(entry)
+            else:
+                ingredients.append(ingredient(value))
+        result = doc["result"]
+        converted = {"id": result["item"]}
+        if "count" in result:
+            converted["count"] = result["count"]
+        if result.get("nbt"):
+            # Keep the legacy SNBT text verbatim so the runtime can parse it with the game's
+            # typed NBT reader.
+            converted["nbt"] = result["nbt"]
+        out = {
+            "type": "buildcraftsilicon:assembly",
+            "MJ": doc["MJ"],
+            "ingredient_counts": doc["ingredient_counts"],
+            "ingredients": ingredients,
+            "result": converted,
+        }
+        if "group" in doc:
+            out["group"] = doc["group"]
+        return out
     if kind == "buildcrafttransport:pipe":
         if doc.get("mode") != "base":
             raise ValueError("pipe recipe mode needs the pipe colour/waterproof recipe")

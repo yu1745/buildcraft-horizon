@@ -1045,6 +1045,36 @@ pub fn inject(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, side: u8, st
     .unwrap_or_else(|| Err("no such level".to_owned()))
 }
 
+/// BCCE's `IInjectable` on an item pipe: a machine next to a pipe injects its output from the
+/// pipe side facing the machine (`BCCE InventoryUtil.addToRandomInjectable`, speed 0.08). Returns
+/// how many items the pipe accepted; `None` where the neighbour is not a loaded item pipe.
+pub fn inject_item(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: Pos,
+    from: u8,
+    stack: ItemStack,
+) -> Option<u32> {
+    let name = level_name(host, level)?;
+    let state = level.block_state(&*host, pos)?;
+    let kind = kind_of_state(&*host, state);
+    if sim::flow(kind) != sim::Flow::Item {
+        return None;
+    }
+    with_level(host, &name, |host, _, level_state| {
+        let pipe = level_state.net.pipes.get_mut(&pos)?;
+        let now = level.game_time(host).unwrap_or(0);
+        let count = stack.count();
+        let uid = level_state.net.next_uid;
+        pipe.items.push(Item::enter(stack, from % 6, 0.08, now, uid));
+        level_state.net.next_uid = uid + 1;
+        level_state.dirty = true;
+        wake(host, level, level_state, pos);
+        Some(count)
+    })
+    .flatten()
+}
+
 /// Every level's pipes and items, and what the last tick sent: the `bc stats` line.
 pub fn stats() -> String {
     let server = SERVER.lock().unwrap();

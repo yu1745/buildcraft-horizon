@@ -58,7 +58,7 @@ pub fn interact(
             if let Some(candidate) = Program::paste(v, &host::from_compound(stored))
                 && let Tag::Compound(next) = host::to_tag(&candidate.write())
             {
-                *data = next;
+                *data = keep_variant(data, next);
                 let _ = player.tell(h, Text::translate("chat.gateCopier.gatePasted", vec![]));
             } else {
                 let _ = player.tell(h, Text::translate("chat.gateCopier.warning.load", vec![]));

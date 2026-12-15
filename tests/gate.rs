@@ -141,3 +141,16 @@ fn copier() {
     n.put("action[-1]", Nbt::compound());
     assert!(Program::paste(Variant(24), &n).is_none());
 }
+
+#[test]
+fn assembled_gate() {
+    for i in 0..25 {
+        let v = Variant(i);
+        assert_eq!(
+            Variant::from_item(v.material() as i8, (!v.and()) as i8, v.modifier() as i8),
+            v
+        );
+    }
+    assert_eq!(Variant::from_item(-1, 1, 1), Variant(0));
+    assert_eq!(Variant::from_item(2, 7, -1), Variant(9));
+}

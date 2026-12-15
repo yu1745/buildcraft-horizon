@@ -9,11 +9,11 @@
 
 | 注册表 | BCCE 的项数 | 本移植已有 |
 |---|---|---|
-| 物品 | 186 | 114 |
-| 方块 | 66 | 9 |
+| 物品 | 186 | 128 |
+| 方块 | 66 | 16 |
 | 创造栏 | 6 | 4 |
-| 配方 | 325 | 110 |
-| 战利品表 | 32 | 8 |
+| 配方 | 325 | 201 |
+| 战利品表 | 32 | 15 |
 | 方块/物品标签 | 16 | 9 |
 
 - `block_entity_type`：BCCE 36 项（方块实体类型、菜单等，见文末）。
@@ -52,7 +52,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 10 | 12/12 | — |
 | 11 | 18/18 | — |
 | 12 | 7/7 | — |
-| 13 | — | — |
+| 13 | 6/5 | — |
 | 14 | 1/1 | 1/1 |
 | 15 | — | — |
 | 16 | — | — |
@@ -60,13 +60,13 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 18 | — | — |
 | 19 | 4/2 | 2/2 |
 | 20 | 5/5 | 2/2 |
-| 21 | — | — |
+| 21 | 1/1 | 1/1 |
 | 22 | — | — |
 | 23 | — | — |
-| 24 | — | — |
-| 25 | — | — |
+| 24 | 3/3 | 2/2 |
+| 25 | 4/4 | 4/4 |
 | 26 | 2/2 | — |
-| 27 | — | — |
+| 27 | 4/1 | — |
 | 28 | — | — |
 | 29 | — | — |
 | 31 | — | — |
@@ -80,7 +80,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:schematic_single` | 20 | 已有（模型断链） |  |
 | `buildcraftbuilders:filler_planner` | 23 | 无 |  |
 | `buildcraftbuilders:filler` | 23 | 无 |  |
-| `buildcraftbuilders:builder` | 21 | 无 |  |
+| `buildcraftbuilders:builder` | 21 | 已有（模型断链） |  |
 | `buildcraftbuilders:architect` | 20 | 已有（模型断链） |  |
 | `buildcraftbuilders:library` | 20 | 已有（模型断链） |  |
 | `buildcraftbuilders:replacer` | 23 | 无 |  |
@@ -175,21 +175,21 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:requester` | 28 | 无 |  |
 | `buildcraftrobotics:controller` | 27 | 无 |  |
 | `buildcraftrobotics:robot_processor` | 27 | 无 |  |
-| `buildcraftrobotics:hard_disk` | 27 | 无 |  |
-| `buildcraftsilicon:redstone_crystal` | 24 | 无 |  |
-| `buildcraftsilicon:plug/gate` | 12 | 已有（缺贴图） |  |
-| `buildcraftsilicon:plug/facade` | 13 | 无 |  |
-| `buildcraftsilicon:plug/lens` | 13 | 无 |  |
-| `buildcraftsilicon:plug/light_sensor` | 13 | 无 |  |
-| `buildcraftsilicon:plug/timer` | 13 | 无 |  |
-| `buildcraftsilicon:plug/pulsar` | 13 | 无 |  |
+| `buildcraftrobotics:hard_disk` | 27 | 已有（模型断链） |  |
+| `buildcraftsilicon:redstone_crystal` | 24 | 已有（模型断链） |  |
+| `buildcraftsilicon:plug/gate` | 12 | 已有（模型断链） |  |
+| `buildcraftsilicon:plug/facade` | 13 | 已有（缺贴图、模型断链） |  |
+| `buildcraftsilicon:plug/lens` | 13 | 已有（模型断链） |  |
+| `buildcraftsilicon:plug/light_sensor` | 13 | 已有 |  |
+| `buildcraftsilicon:plug/timer` | 13 | 已有 |  |
+| `buildcraftsilicon:plug/pulsar` | 13 | 已有 |  |
 | `buildcraftsilicon:gate_copier` | 12 | 已有（模型断链） |  |
-| `buildcraftsilicon:laser` | 24 | 无 |  |
-| `buildcraftsilicon:assembly_table` | 24 | 无 |  |
-| `buildcraftsilicon:charging_table` | 25 | 无 |  |
-| `buildcraftsilicon:integration_table` | 25 | 无 |  |
-| `buildcraftsilicon:advanced_crafting_table` | 25 | 无 |  |
-| `buildcraftsilicon:programming_table` | 25 | 无 |  |
+| `buildcraftsilicon:laser` | 24 | 已有（模型断链） |  |
+| `buildcraftsilicon:assembly_table` | 24 | 已有（模型断链） |  |
+| `buildcraftsilicon:charging_table` | 25 | 已有（模型断链） |  |
+| `buildcraftsilicon:integration_table` | 25 | 已有（模型断链） |  |
+| `buildcraftsilicon:advanced_crafting_table` | 25 | 已有（模型断链） |  |
+| `buildcraftsilicon:programming_table` | 25 | 已有（缺贴图、模型断链） |  |
 | `buildcraftsilicon:redstone_chipset/red` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
 | `buildcraftsilicon:redstone_chipset/iron` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
 | `buildcraftsilicon:redstone_chipset/gold` | 12/24 | 已有（模型断链） | 物品归 12，组装配方归 24 |
@@ -267,7 +267,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | id | 归属 | 现在 | 备注 |
 |---|---|---|---|
 | `buildcraftbuilders:filler` | 23 | 无 |  |
-| `buildcraftbuilders:builder` | 21 | 无 |  |
+| `buildcraftbuilders:builder` | 21 | 已有 |  |
 | `buildcraftbuilders:architect` | 20 | 已有 |  |
 | `buildcraftbuilders:library` | 20 | 已有 |  |
 | `buildcraftbuilders:replacer` | 23 | 无 |  |
@@ -324,12 +324,12 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:zone_planner` | 28 | 无 |  |
 | `buildcraftrobotics:requester` | 28 | 无 |  |
 | `buildcraftrobotics:robot_processor` | 27 | 无 |  |
-| `buildcraftsilicon:laser` | 24 | 无 |  |
-| `buildcraftsilicon:assembly_table` | 24 | 无 |  |
-| `buildcraftsilicon:charging_table` | 25 | 无 |  |
-| `buildcraftsilicon:integration_table` | 25 | 无 |  |
-| `buildcraftsilicon:advanced_crafting_table` | 25 | 无 |  |
-| `buildcraftsilicon:programming_table` | 25 | 无 |  |
+| `buildcraftsilicon:laser` | 24 | 已有 |  |
+| `buildcraftsilicon:assembly_table` | 24 | 已有 |  |
+| `buildcraftsilicon:charging_table` | 25 | 已有 |  |
+| `buildcraftsilicon:integration_table` | 25 | 已有 |  |
+| `buildcraftsilicon:advanced_crafting_table` | 25 | 已有 |  |
+| `buildcraftsilicon:programming_table` | 25 | 已有 |  |
 | `buildcrafttransport:filtered_buffer` | 09 | 已有 |  |
 | `buildcrafttransport:pipe_holder` | R0 | 已有 |  |
 
@@ -340,7 +340,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:main`（itemGroup.buildcraft.main）
 
-- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 42）（本移植的栏是 `buildcraftcore:main`）
+- 图标：`buildcraftcore:wrench`；条目 75 个物品；现在：不一致（图标 buildcraftcore:wrench，条目 56）（本移植的栏是 `buildcraftcore:main`）
 
 - 1. `buildcraftlib:guide`，2. `buildcraftcore:wrench`，3. `buildcraftcore:marker_connector`，4. `buildcraftsilicon:gate_copier`，5. `buildcraftcore:marker_volume`，6. `buildcraftcore:marker_path`
 - 7. `buildcraftbuilders:marker_construction`，8. `buildcraftcore:engine_redstone`，9. `buildcraftenergy:engine_stone`，10. `buildcraftenergy:engine_iron`，11. `buildcraftcore:engine_creative`，12. `buildcraftenergy:engine_fe`
@@ -371,7 +371,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:plugs`（itemGroup.buildcraft.plugs）
 
-- 图标：`buildcrafttransport:plug_blocker`；条目 23 个物品；现在：不一致（图标 buildcrafttransport:plug_blocker，条目 17）（本移植的栏是 `buildcrafttransport:plugs`）
+- 图标：`buildcrafttransport:plug_blocker`；条目 23 个物品；现在：不一致（图标 buildcrafttransport:plug_blocker，条目 22）（本移植的栏是 `buildcrafttransport:plugs`）
 
 - 1. `buildcrafttransport:plug_blocker`，2. `buildcrafttransport:plug_power_adaptor`，3. `buildcrafttransport:wire/black`，4. `buildcrafttransport:wire/red`，5. `buildcrafttransport:wire/green`，6. `buildcrafttransport:wire/brown`
 - 7. `buildcrafttransport:wire/blue`，8. `buildcrafttransport:wire/purple`，9. `buildcrafttransport:wire/cyan`，10. `buildcrafttransport:wire/light_gray`，11. `buildcrafttransport:wire/gray`，12. `buildcrafttransport:wire/pink`
@@ -390,7 +390,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 
 ### `buildcraft:boards`（itemGroup.buildcraft.boards）
 
-- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：一致（本移植的栏是 `buildcraftrobotics:boards`）
+- 图标：`buildcraftrobotics:robot`；条目 6 个物品；现在：不一致（图标 buildcraftrobotics:robot，条目 2）（本移植的栏是 `buildcraftrobotics:boards`）
 
 - 1. `buildcraftrobotics:robot`（41 个变体），2. `buildcraftrobotics:redstone_board`（21 个变体），3. `buildcraftrobotics:robot_station`，4. `buildcraftrobotics:robot_processor`，5. `buildcraftrobotics:controller`，6. `buildcraftrobotics:hard_disk`
 
@@ -605,99 +605,99 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftbuilders:library` | `minecraft:crafting_shaped` | `buildcraftbuilders:library` | 20 | 已有 | — |
 | `buildcraftbuilders:schematic_single` | `minecraft:crafting_shaped` | `buildcraftbuilders:schematic_single` | 20 | 已有 | — |
 | `buildcraftbuilders:template` | `minecraft:crafting_shaped` | `buildcraftbuilders:template` | 20 | 已有 | — |
-| `buildcraftbuilders:builder` | `minecraft:crafting_shaped` | `buildcraftbuilders:builder` | 21 | 等 21 | `buildcraftcore:marker_volume` |
+| `buildcraftbuilders:builder` | `minecraft:crafting_shaped` | `buildcraftbuilders:builder` | 21 | 已有 | `buildcraftcore:marker_volume` |
 | `buildcraftbuilders:marker_construction` | `minecraft:crafting_shaped` | `buildcraftbuilders:marker_construction` | 22 | 等 22 | — |
 | `buildcraftbuilders:quarry` | `minecraft:crafting_shaped` | `buildcraftbuilders:quarry` | 22 | 等 22 | — |
 | `buildcraftbuilders:filler` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler` | 23 | 等 23 | `buildcraftcore:marker_volume` |
 | `buildcraftbuilders:filler_planner` | `minecraft:crafting_shaped` | `buildcraftbuilders:filler_planner` | 23 | 等 23 | — |
 | `buildcraftbuilders:replacer` | `minecraft:crafting_shaped` | `buildcraftbuilders:replacer` | 23 | 等 23 | — |
-| `buildcraftrobotics:assembly/hard_disk` | `buildcraftsilicon:assembly` | `buildcraftrobotics:hard_disk` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/diamond_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/diamond` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/and_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/and_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/and_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/or_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/or_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate/or_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/gold_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/gold` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/iron_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/iron` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/brown` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/cyan` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/green` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/light_blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/light_gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/lime` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/magenta` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/orange` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/pink` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/purple` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/red` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/white` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/filter/yellow` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/lens_filter` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/lens_regular` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/brown` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/cyan` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/green` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/light_blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/light_gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/lime` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/magenta` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/orange` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/pink` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/purple` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/red` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/white` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/lens/regular/yellow` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/light_sensor` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/light_sensor` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/plug_pulsar` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/pulsar` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/plug_timer` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/timer` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/quartz_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/quartz` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/redstone_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/red` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/redstone_crystal` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_crystal` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/black` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/black` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/blue` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/blue` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/brown` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/brown` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/cyan` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/cyan` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/gray` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/gray` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/green` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/green` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/light_blue` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/light_blue` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/light_gray` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/light_gray` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/lime` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/lime` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/magenta` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/magenta` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/orange` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/orange` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/pink` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/pink` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/purple` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/purple` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/red` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/red` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/white` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/white` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly/wire/yellow` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/yellow` | 24 | 自定义（buildcraftsilicon:assembly） | — |
-| `buildcraftsilicon:assembly_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:assembly_table` | 24 | 等 24 | — |
-| `buildcraftsilicon:laser` | `minecraft:crafting_shaped` | `buildcraftsilicon:laser` | 24 | 等 24 | — |
+| `buildcraftrobotics:assembly/hard_disk` | `buildcraftsilicon:assembly` | `buildcraftrobotics:hard_disk` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/diamond_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/diamond` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/and_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/and_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/and_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/and_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_gold_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_gold_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_gold_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_iron_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_iron_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_iron_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_diamond` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_lapis` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/modifier/or_nether_brick_quartz` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/or_gold_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/or_iron_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate/or_nether_brick_no_modifier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/gate` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gate_copier` | `buildcraftsilicon:assembly` | `buildcraftsilicon:gate_copier` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/gold_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/gold` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/iron_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/iron` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/brown` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/cyan` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/green` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/light_blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/light_gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/lime` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/magenta` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/orange` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/pink` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/purple` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/red` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/white` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/filter/yellow` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/lens_filter` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/lens_regular` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/black` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/brown` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/cyan` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/green` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/light_blue` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/light_gray` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/lime` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/magenta` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/orange` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/pink` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/purple` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/red` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/white` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/lens/regular/yellow` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/lens` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/light_sensor` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/light_sensor` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/plug_pulsar` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/pulsar` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/plug_timer` | `buildcraftsilicon:assembly` | `buildcraftsilicon:plug/timer` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/quartz_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/quartz` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/redstone_chipset` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_chipset/red` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/redstone_crystal` | `buildcraftsilicon:assembly` | `buildcraftsilicon:redstone_crystal` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/black` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/black` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/blue` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/blue` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/brown` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/brown` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/cyan` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/cyan` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/gray` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/gray` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/green` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/green` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/light_blue` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/light_blue` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/light_gray` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/light_gray` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/lime` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/lime` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/magenta` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/magenta` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/orange` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/orange` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/pink` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/pink` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/purple` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/purple` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/red` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/red` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/white` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/white` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly/wire/yellow` | `buildcraftsilicon:assembly` | `buildcrafttransport:wire/yellow` | 24 | 已有 | — |
+| `buildcraftsilicon:assembly_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:assembly_table` | 24 | 已有 | — |
+| `buildcraftsilicon:laser` | `minecraft:crafting_shaped` | `buildcraftsilicon:laser` | 24 | 已有 | — |
 | `buildcraftrobotics:programming_table/beekeeper` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/bomber` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/builder` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
@@ -718,16 +718,16 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:programming_table/shepherd` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/shovelman` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
 | `buildcraftrobotics:programming_table/stripes` | `buildcraftsilicon:programming` | `None` | 25 | 自定义（buildcraftsilicon:programming） | — |
-| `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 等 25 | — |
-| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 等 25 | — |
-| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 等 25 | — |
+| `buildcraftsilicon:advanced_crafting_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:advanced_crafting_table` | 25 | 已有 | — |
+| `buildcraftsilicon:charging_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:charging_table` | 25 | 已有 | — |
+| `buildcraftsilicon:integration_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:integration_table` | 25 | 已有 | — |
 | `buildcraftsilicon:programming_table` | `minecraft:crafting_shaped` | `buildcraftsilicon:programming_table` | 25 | 等 25 | `buildcraftrobotics:redstone_board` |
-| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | `buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot` | 26 | 已有 | — |
 | `buildcraftrobotics:robot_station` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_station` | 26 | 已有 | — |
 | `buildcraftrobotics:controller` | `minecraft:crafting_shaped` | `buildcraftrobotics:controller` | 27 | 等 27 | `buildcraftrobotics:redstone_board` |
 | `buildcraftrobotics:integration_table/robot_board_integration` | `buildcraftsilicon:robot_board_integration` | `None` | 27 | 自定义（buildcraftsilicon:robot_board_integration） | — |
 | `buildcraftrobotics:redstone_board` | `minecraft:crafting_shaped` | `buildcraftrobotics:redstone_board` | 27 | 等 27 | — |
-| `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner`、`buildcraftsilicon:programming_table`、`buildcraftsilicon:redstone_crystal` |
+| `buildcraftrobotics:robot_processor` | `minecraft:crafting_shaped` | `buildcraftrobotics:robot_processor` | 27 | 等 27 | `buildcraftrobotics:zone_planner` |
 | `buildcraftcore:list` | `minecraft:crafting_shaped` | `buildcraftcore:list` | 28 | 等 28 | — |
 | `buildcraftrobotics:requester` | `minecraft:crafting_shaped` | `buildcraftrobotics:requester` | 28 | 等 28 | — |
 | `buildcraftrobotics:zone_planner` | `minecraft:crafting_shaped` | `buildcraftrobotics:zone_planner` | 28 | 等 28 | — |
@@ -759,7 +759,7 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | 表 | 归属 | 现在 |
 |---|---|---|
 | `buildcraftbuilders:blocks/architect` | 20 | 已有 |
-| `buildcraftbuilders:blocks/builder` | 21 | 无 |
+| `buildcraftbuilders:blocks/builder` | 21 | 已有 |
 | `buildcraftbuilders:blocks/filler` | 23 | 无 |
 | `buildcraftbuilders:blocks/frame` | 22 | 无 |
 | `buildcraftbuilders:blocks/library` | 20 | 已有 |
@@ -783,12 +783,12 @@ BCCE 登记 46 种管型（`BCTransportPipes.preInit` 的顺序），本移植�
 | `buildcraftrobotics:blocks/requester` | 28 | 无 |
 | `buildcraftrobotics:blocks/robot_processor` | 27 | 无 |
 | `buildcraftrobotics:blocks/zone_planner` | 28 | 无 |
-| `buildcraftsilicon:blocks/advanced_crafting_table` | 25 | 无 |
-| `buildcraftsilicon:blocks/assembly_table` | 24 | 无 |
-| `buildcraftsilicon:blocks/charging_table` | 25 | 无 |
-| `buildcraftsilicon:blocks/integration_table` | 25 | 无 |
-| `buildcraftsilicon:blocks/laser` | 24 | 无 |
-| `buildcraftsilicon:blocks/programming_table` | 25 | 无 |
+| `buildcraftsilicon:blocks/advanced_crafting_table` | 25 | 已有 |
+| `buildcraftsilicon:blocks/assembly_table` | 24 | 已有 |
+| `buildcraftsilicon:blocks/charging_table` | 25 | 已有 |
+| `buildcraftsilicon:blocks/integration_table` | 25 | 已有 |
+| `buildcraftsilicon:blocks/laser` | 24 | 已有 |
+| `buildcraftsilicon:blocks/programming_table` | 25 | 已有 |
 | `buildcrafttransport:blocks/filtered_buffer` | 09 | 已有 |
 
 ## 标签

@@ -177,7 +177,58 @@ fn remember(data: &Arc<Compound>, program: Program) {
         cache.insert(Arc::as_ptr(data) as usize, (Arc::downgrade(data), program));
     });
 }
+fn item_gate(data: &Compound) -> Option<&Compound> {
+    match data.get(&"gate".into()) {
+        Some(Tag::Compound(n)) => Some(n),
+        _ => None,
+    }
+}
+fn keep_variant(data: &Compound, mut next: Compound) -> Compound {
+    if let Some(n) = item_gate(data) {
+        next.insert("gate".into(), Tag::Compound(n.clone()));
+    }
+    next
+}
+impl Gate {
+    fn variant_for(&self, data: &Compound) -> Variant {
+        if self.variant.0 == 0
+            && let Some(n) = item_gate(data)
+        {
+            return Variant::from_item(
+                util::byte(n, "material"),
+                util::byte(n, "logic"),
+                util::byte(n, "modifier"),
+            );
+        }
+        self.variant
+    }
+}
+pub fn matches_variant(id: &str, data: &Compound, index: u8) -> bool {
+    GATES
+        .iter()
+        .any(|g| g.id == id && g.variant_for(data).0 == index)
+}
 impl Pluggable for Gate {
+    fn create_from(&self, stack: &ItemStack) -> Compound {
+        if self.variant.0 != 0 {
+            return Compound::new();
+        }
+        let custom = crate::core::data::custom_data(stack);
+        keep_variant(&custom, Compound::new())
+    }
+    fn pick(&self, data: &Compound) -> Option<ItemStack> {
+        let mut stack = ItemStack::of(self.item()?);
+        if item_gate(data).is_some() {
+            let mut patch = Compound::new();
+            patch.insert(
+                "minecraft:custom_data".into(),
+                Tag::Compound(keep_variant(data, Compound::new())),
+            );
+            stack.set_components(patch).ok()?;
+        }
+        Some(stack)
+    }
+
     fn id(&self) -> &'static str {
         &GATES[self.variant.0 as usize].id
     }
@@ -197,7 +248,9 @@ impl Pluggable for Gate {
         true
     }
     fn needs_tick(&self, data: &Compound) -> bool {
-        !data.is_empty() && !(data.len() == 1 && data.contains_key(&"preview".into()))
+        !data.is_empty()
+            && !(data.len() == 1
+                && (data.contains_key(&"preview".into()) || item_gate(data).is_some()))
     }
     fn connects_redstone(&self, _: Option<usize>) -> bool {
         true
@@ -222,19 +275,19 @@ impl Pluggable for Gate {
         let model = util::byte(data, "preview")
             .checked_sub(1)
             .and_then(|i| EXTRA.get(i as usize))
-            .unwrap_or(&self.model);
+            .unwrap_or(&GATES[self.variant_for(data).0 as usize].model);
         plug::render::draw_model(d, h, model, s);
         plug::render::draw_model(d, h, LED[usize::from(util::byte(data, "lit") != 0)], s);
     }
-    fn placed(&self, h: &mut dyn ServerHost, player: PlayerRef, _: bool) {
+    fn placed(&self, h: &mut dyn ServerHost, player: PlayerRef, _: bool, data: &Compound) {
         crate::energy::advance::grant_player(h, player, "buildcrafttransport:pipe_logic");
-        if self.variant.args().1 > 0 {
+        if self.variant_for(data).args().1 > 0 {
             crate::energy::advance::grant_player(h, player, "buildcrafttransport:extended_logic");
         }
     }
     fn activate(&self, p: &mut Pipe<'_>, data: &mut Compound, player: PlayerRef) -> bool {
-        copier::interact(p.host(), player, self.variant, data)
-            || menu::open(p, player, self.variant)
+        let v = self.variant_for(data);
+        copier::interact(p.host(), player, v, data) || menu::open(p, player, v)
     }
     fn removed(&self, p: &mut Pipe<'_>, _: &Compound) {
         publish(p, 0)
@@ -245,7 +298,8 @@ impl Pluggable for Gate {
             return;
         }
         let mut ctx = Context::new(p);
-        let mut program = take_program(self.variant, data);
+        let v = self.variant_for(data);
+        let mut program = take_program(v, data);
         let result = st::resolve(
             &mut host::ServerWorld {
                 level: p.level(),
@@ -255,7 +309,7 @@ impl Pluggable for Gate {
             },
             &mut program.rules,
             &program.links,
-            self.variant.and(),
+            v.and(),
         );
         publish(p, ctx.broadcast);
         for (s, v) in ctx.out.into_iter().enumerate() {
