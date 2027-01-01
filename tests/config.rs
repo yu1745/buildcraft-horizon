@@ -216,3 +216,29 @@ fn robot_costs_and_oil_generation_follow_their_switches() {
     assert!(!o.spouts && o.multiplier == 2.0);
     assert_eq!(o.small, (12, 30));
 }
+
+#[test]
+fn administrator_drafts_are_validated_as_a_batch() {
+    let slots = "buildcraft:balance/robot/general/cargo_slots";
+    let burns = "buildcraftenergy:worldgen/oil/can_burn";
+    let index = |key| DEFS.iter().position(|d| d.key == key).unwrap() as u16;
+    let saved = parse("", false);
+    let overrides = world_entries(&format!("{burns}=false"));
+    let edits = [(index(ROBOT), "false", "true"), (index(slots), "4", "16")];
+    let updated = checked_edits(&saved, &overrides, edits).unwrap();
+    let reloaded = parse(&serialize(&updated, false), false);
+    runtime::publish(&effective(&overlay(&reloaded, &format!("{burns}=false\nbuildcraftenergy:worldgen/oil/oilIsDense=true"))));
+    assert_eq!(runtime::get().robot_slots, 16);
+    assert!(!runtime::get().oil_burns);
+    assert!(runtime::get().oil_is_dense);
+    for invalid in [
+        (index(slots), "4", "17"),
+        (index(slots), "1", "16"),
+        (index(burns), "true", "false"),
+        (index(AUTO), "true", "false"),
+        (index(ROBOT), "false", "true"),
+    ] {
+        assert!(checked_edits(&saved, &overrides, [edits[0], invalid]).is_none());
+    }
+    assert_eq!(saved[ROBOT], "false");
+}

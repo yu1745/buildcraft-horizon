@@ -23,7 +23,7 @@ pub mod station;
 use mod_api::*;
 
 use self::core::{
-    Battery, StationKey, StationState, BOARDS, CARGO_SLOTS, MAX_WEARABLES, NULL_ROBOT_ID,
+    Battery, StationKey, StationState, BOARDS, MAX_CARGO_SLOTS, MAX_WEARABLES, NULL_ROBOT_ID,
     ROBOT_HALF_SIZE,
 };
 
@@ -169,7 +169,7 @@ pub fn movement_state(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Mo
 }
 
 /// The four cargo slots, by slot index.
-pub fn cargo(host: &mut dyn ServerHost, entity: EntityRef) -> Option<[Option<ItemStack>; CARGO_SLOTS]> {
+pub fn cargo(host: &mut dyn ServerHost, entity: EntityRef) -> Option<[Option<ItemStack>; MAX_CARGO_SLOTS]> {
     robot_state(host, entity).map(|state| state.cargo)
 }
 
@@ -629,14 +629,24 @@ pub fn right_click_block(host: HostSide<'_>, event: &mut RightClickBlockEvent<'_
 
 /// 规划器提交闭区间。改区后作废上次搜索前沿和旧租约，飞行中的机器人先返航。
 pub fn set_work_area(host: &mut dyn ServerHost, entity: EntityRef, area: Option<[[i32;3];2]>) -> bool {
+    set_work_zone(host, entity, area, None)
+}
+
+pub fn set_work_zone(
+    host: &mut dyn ServerHost,
+    entity: EntityRef,
+    area: Option<[[i32; 3]; 2]>,
+    zone: Option<std::sync::Arc<zone::map::Area>>,
+) -> bool {
     if area.is_some_and(|[lo,hi]| (0..3).any(|i| lo[i]>hi[i] || lo[i].abs_diff(hi[i])>=256)) {
         return false;
     }
     let Some(state)=robot_state(host,entity) else{return false};
-    if state.job.area==area{return true}
+    if state.job.area == area && state.zone == zone { return true; }
     let dim = host.dimension().to_owned();
     driver::forget(host,&dim,entity.id());
     with_robot(host,entity,|s|{
+        s.zone = zone;
         s.job=ai::Job{area,returning:s.current_station.is_none() && s.linked_station.is_some(),..Default::default()};
         s.target=None;
         s.item_active=false;

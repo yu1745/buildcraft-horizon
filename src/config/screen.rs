@@ -37,6 +37,8 @@ thread_local! {
  static CLOSE:Cell<bool>=const{Cell::new(false)};
  static UI:Cell<Option<Editor>>=const{Cell::new(None)};
  static ENTERED:Cell<bool>=const{Cell::new(false)};
+ static SEQUENCE:Cell<i32>=const{Cell::new(0)};
+ static REQUEST_SAVE:Cell<bool>=const{Cell::new(false)};
  static SHOWN:Cell<bool>=const{Cell::new(false)};
 }
 pub fn command(msg: &str) -> bool {
@@ -85,6 +87,8 @@ fn release(host: &dyn ClientHost) -> Option<[String; 3]> {
     Some(info)
 }
 pub fn entering() {
+    REQUEST_SAVE.set(false);
+    UI.set(None);
     ENTERED.set(!SHOWN.get());
 }
 /// 加载画面有遮罩，宿主不允许打开模组屏幕。只在第一帧世界内容出现后请求一次。
@@ -102,6 +106,13 @@ pub fn tick(host: &mut dyn ClientHost) {
         host.mod_screen_close(MOD);
         UI.set(None)
     }
+    if REQUEST_SAVE.replace(false) && let Some(mut editor) = UI.take() {
+        editor.saving = network::request(host, editor.session, Some((&editor.original, &editor.draft)));
+        if !editor.saving {
+            editor.notice = tr(host, "server_unavailable");
+        }
+        UI.set(Some(editor));
+    }
     let Some(page) = OPEN.take() else { return };
     if page == Page::Warning && !automatic() {
         return;
@@ -113,9 +124,18 @@ pub fn tick(host: &mut dyn ClientHost) {
     if page == Page::Warning {
         SHOWN.set(true)
     }
-    let original = saved(host);
+    let connected = host.local_player().is_some();
+    let mut original = defaults();
+    original.extend(if connected { client_file(host) } else { saved(host) });
+    let session = SEQUENCE.get().wrapping_add(1);
+    SEQUENCE.set(session);
+    let requested = page == Page::Config && connected && network::request(host, session, None);
     let mut e = Editor {
         page,
+        session,
+        connected,
+        server: None,
+        saving: false,
         info,
         original: original.clone(),
         draft: original,
@@ -126,7 +146,9 @@ pub fn tick(host: &mut dyn ClientHost) {
         focus: None,
         replace: false,
         hits: vec![],
-        notice: String::new(),
+        notice: if page == Page::Config && connected {
+            tr(host, if requested { "server_loading" } else { "server_unavailable" })
+        } else { String::new() },
         confirm: None,
         tree: vec![],
         rows: vec![],
@@ -140,8 +162,52 @@ pub fn tick(host: &mut dyn ClientHost) {
     e.rebuild();
     UI.set(Some(e));
 }
+struct ServerValues {
+    editable: bool,
+    active: Values,
+    overrides: BTreeSet<String>,
+}
+pub(super) fn server_reply(reply: network::Reply) {
+    let Some(mut editor) = UI.take() else { return };
+    if editor.session != reply.session {
+        UI.set(Some(editor));
+        return;
+    }
+    let was_saving = editor.saving;
+    editor.saving = false;
+    let active = parse(&reply.active, false);
+    let overrides: BTreeSet<_> = reply.overrides.lines().map(str::to_owned).collect();
+    if !was_saving || reply.status == 2 {
+        let saved = parse(&reply.saved, false);
+        for d in DEFS.iter().filter(|d| !d.client()) {
+            let value = if !reply.editable || overrides.contains(d.key) {
+                &active[d.key]
+            } else {
+                &saved[d.key]
+            };
+            editor.original.insert(d.key, value.clone());
+            editor.draft.insert(d.key, value.clone());
+        }
+    }
+    editor.server = Some(ServerValues { editable: reply.editable, active, overrides });
+    editor.notice = match reply.status {
+        1 => "server_denied",
+        3 => "server_conflict",
+        _ => "",
+    }.into();
+    if was_saving && reply.status == 2 {
+        CLOSE.set(true);
+    }
+    editor.rebuild();
+    UI.set(Some(editor));
+}
+
 struct Editor {
     page: Page,
+    session: i32,
+    connected: bool,
+    server: Option<ServerValues>,
+    saving: bool,
     info: Option<[String; 3]>,
     original: Values,
     draft: Values,
@@ -200,6 +266,11 @@ fn name(host: &dyn ClientHost, k: &str) -> String {
     .unwrap_or_else(|| k.into())
 }
 impl Editor {
+    fn editable(&self, d: &Def) -> bool {
+        !self.saving && (d.client() || !self.connected || self.server.as_ref()
+            .is_some_and(|server| server.editable && !server.overrides.contains(d.key)))
+    }
+
     fn rebuild(&mut self) {
         self.rows.clear();
         self.tree.clear();
@@ -212,7 +283,8 @@ impl Editor {
             {
                 self.invalid.insert(i);
             }
-            if self.tab == 3 || d.switch().is_some_and(|k| self.draft[k] != "true") {
+            if self.tab == 3 || (!d.client() && self.connected && self.server.is_none())
+                || d.switch().is_some_and(|k| self.draft[k] != "true") {
                 continue;
             }
             if d.tab() == self.tab {
@@ -260,6 +332,9 @@ impl Editor {
         self.dirty = self.original != self.draft;
     }
     fn change(&mut self, host: &dyn ClientHost, a: Action) {
+        if self.saving {
+            return;
+        }
         self.focus = None;
         self.notice.clear();
         match a {
@@ -285,6 +360,7 @@ impl Editor {
             }
             Action::Edit(i) => {
                 let d = &DEFS[i];
+                if !self.editable(d) { return; }
                 let val = &self.draft[d.key];
                 match d.kind {
                     Kind::Bool => {
@@ -308,7 +384,9 @@ impl Editor {
             }
             Action::Reset(i) => {
                 let d = &DEFS[i];
-                self.draft.insert(d.key, d.default.into());
+                if self.editable(d) {
+                    self.draft.insert(d.key, d.default.into());
+                }
             }
             Action::ResetAll(all) => self.confirm = Some(Action::ResetAll(all)),
             Action::Cancel => self.confirm = None,
@@ -316,9 +394,9 @@ impl Editor {
                 Some(Action::Save) => self.save(host),
                 Some(Action::ResetAll(all)) => {
                     for d in DEFS {
-                        if all
+                        if self.editable(d) && (all
                             || (d.tab() == self.tab
-                                && (self.cat.is_empty() || d.category == self.cat))
+                                && (self.cat.is_empty() || d.category == self.cat)))
                         {
                             self.draft.insert(d.key, d.default.into());
                         }
@@ -332,7 +410,8 @@ impl Editor {
                 } else if DEFS.iter().any(|d| {
                     d.policy != Policy::Live
                         && self.draft[d.key] != self.original[d.key]
-                        && self.draft[d.key] != snapshot()[d.key]
+                        && self.draft[d.key] != *self.server.as_ref().and_then(|s| s.active.get(d.key))
+                            .unwrap_or(&snapshot()[d.key])
                 }) {
                     self.confirm = Some(Action::Save)
                 } else {
@@ -379,7 +458,7 @@ impl Editor {
             Action::Auto => {
                 let mut next = self.original.clone();
                 next.insert(AUTO, (next[AUTO] != "true").to_string());
-                match commit(host, &self.original, &next) {
+                match commit(host, &self.original, &next, false) {
                     Ok(()) => {
                         self.draft.insert(AUTO, next[AUTO].clone());
                         self.original = next
@@ -399,9 +478,17 @@ impl Editor {
         self.rebuild()
     }
     fn save(&mut self, host: &dyn ClientHost) {
-        match commit(host, &self.original, &self.draft) {
-            Ok(()) => CLOSE.set(true),
-            Err(e) => self.notice = e,
+        if let Err(e) = commit(host, &self.original, &self.draft, !self.connected) {
+            self.notice = e;
+            return;
+        }
+        if self.connected && DEFS.iter().any(|d| !d.client() && self.original[d.key] != self.draft[d.key]) {
+            for d in DEFS.iter().filter(|d| d.client()) {
+                self.original.insert(d.key, self.draft[d.key].clone());
+            }
+            REQUEST_SAVE.set(true);
+        } else {
+            CLOSE.set(true);
         }
     }
     fn edit(&mut self, c: Option<char>) {
@@ -801,10 +888,28 @@ impl Editor {
             let lang = def.lang();
             let title = host
                 .translate(&format!("{lang}.name"))
-                .unwrap_or_else(|| def.key.rsplit('/').next().unwrap_or(def.key).into());
-            let desc = host
-                .translate(&format!("{lang}.description"))
-                .unwrap_or_else(|| def.key.into());
+                .unwrap_or_else(|| {
+                    let suffix = def.key.rsplit('/').next().unwrap_or(def.key);
+                    if def.key.starts_with("buildcraft:balance/") {
+                        tr(host, &format!("balance.{suffix}"))
+                    } else {
+                        suffix.into()
+                    }
+                });
+            let desc = if let Some(server) = self.server.as_ref().filter(|_| !def.client()) {
+                if server.overrides.contains(def.key) {
+                    tr(host, "server_world_override")
+                } else if let Some(active) = server.active.get(def.key).filter(|v| *v != val) {
+                    tr(host, "server_active").replace("%s", active)
+                } else {
+                    host.translate(&format!("{lang}.description")).unwrap_or_else(||
+                        tr(host, "balance_default").replace("%s", def.default))
+                }
+            } else {
+                host.translate(&format!("{lang}.description")).unwrap_or_else(||
+                        tr(host, "balance_default").replace("%s", def.default))
+            };
+            let editable = self.editable(def);
             d.fill(r.array(), 0x702f302e);
             let color = if self.invalid.contains(&i) {
                 0xffff7777
@@ -819,10 +924,10 @@ impl Editor {
             let _ = d.widget_button(
                 reset.array(),
                 &Text::literal("↺"),
-                val != def.default,
+                editable && val != def.default,
                 reset.contains(m),
             );
-            self.hits.push((reset, Action::Reset(i)));
+            if editable { self.hits.push((reset, Action::Reset(i))); }
             let box_r = Rect::new(vx, y + 4., vw, 20.);
             match def.kind {
                 Kind::Bool | Kind::Choice(_) => {
@@ -835,7 +940,7 @@ impl Editor {
                     let _ = d.widget_button(
                         box_r.array(),
                         &Text::literal(text),
-                        true,
+                        editable,
                         box_r.contains(m),
                     );
                 }
@@ -849,7 +954,7 @@ impl Editor {
                     label(d, val, vx + 4., y + 10., vw - 8., color)
                 }
             }
-            self.hits.push((box_r, Action::Edit(i)));
+            if editable { self.hits.push((box_r, Action::Edit(i))); }
             if r.contains(m) {
                 hover = Some((i, title, desc))
             }
@@ -857,7 +962,7 @@ impl Editor {
         let hint = if self.notice.is_empty() {
             tr(host, "dialog.editor_hint")
         } else {
-            self.notice.clone()
+            tr(host, &self.notice)
         };
         label(
             d,

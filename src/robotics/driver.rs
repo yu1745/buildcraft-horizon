@@ -69,6 +69,7 @@ struct Scene<'a> {
     bite: Option<u16>,
     nav: Option<&'a RefCell<scheduler::Navigation>>,
     sources: Option<Vec<Pos>>,
+    zone: Option<&'a super::zone::map::Area>,
     filter: super::logistics::Filters,
 }
 impl Scene<'_> {
@@ -80,6 +81,9 @@ impl Scene<'_> {
     }
 }
 impl World for Scene<'_> {
+    fn work_cell(&self, p: Pos) -> bool {
+        self.zone.is_none_or(|area| super::zone::map::get(area, [p[0], p[2]]))
+    }
     fn repeated_action(&self) -> bool {
         matches!(self.board, "knight" | "butcher")
     }
@@ -421,11 +425,12 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 held,
                 scan_limit: 0,
                 sources: None,
+                zone: state.zone.as_deref(),
                 filter: Default::default(),
                 nav: None,
                 bite: None,
             };
-            if scene.candidate(p).is_none() {
+            if !scene.work_cell(p) || scene.candidate(p).is_none() {
                 return;
             }
             if board == "fisher" {
@@ -667,6 +672,7 @@ pub fn tick(
                     .threshold(distance(home, p) + 64, s.battery.capacity);
                 s.battery.stored > reserve
                     && s.job.contains(home, p)
+                    && s.work_cell(p)
                     && FLEETS
                         .lock()
                         .unwrap()
@@ -839,14 +845,14 @@ pub fn tick(
                 scope.area = Some(area)
             }
             let plan =
-                construction::plan(h, l, dim, station.pos, None, |p| scope.contains(home, p));
+                construction::plan(h, l, dim, station.pos, None, |p| scope.contains(home, p) && s.work_cell(p));
             let Some(plan) = plan.filter(|plan| {
                 s.battery.stored - plan.cost > crate::config::robot_costs().safety
                     && s.item_in_use
                         .as_ref()
                         .is_none_or(|item| plan.accepts(&*h, item))
             }) else {
-                if let Some(slot) = s.cargo.iter_mut().find(|c| c.is_none())
+                if let Some(slot) = s.cargo.iter_mut().take(crate::config::get().robot_slots).find(|c| c.is_none())
                     && s.item_in_use.is_some()
                 {
                     *slot = s.item_in_use.take();
@@ -903,6 +909,7 @@ pub fn tick(
         filter: super::logistics::signal(&dim, now, station.pos, super::logistics::WORK)
             .unwrap_or_default(),
         sources,
+        zone: s.zone.as_deref(),
         scan_limit: 0,
         h: &*h,
         l,

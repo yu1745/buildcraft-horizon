@@ -72,10 +72,12 @@ impl Hooks for BuildCraft {
     }
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut EntityJoinLevelEvent<'_>) -> Flow {
+        fluid::boat::joined(event);
         robotics::joined(host, event)
     }
 
     fn entity_leave_level(&self, host: &mut dyn ServerHost, event: &mut EntityLeaveLevelEvent<'_>) {
+        fluid::boat::left(event);
         robotics::left(host, event);
     }
 
@@ -275,6 +277,10 @@ impl Hooks for BuildCraft {
         builders::quarry::world::changed(name,pos,event.old,event.new);
     }
 
+    fn block_spread(&self, level: &dyn LevelHost, event: &mut BlockSpreadEvent<'_>) -> Flow {
+        fluid::declare::spread(level, event)
+    }
+
     /// A pipe broken whole drops its parts with itself (`transport::plug`).
     fn block_drops(&self, level: &dyn LevelHost, event: &mut BlockDropsEvent<'_>) -> Flow {
         builders::quarry::items::drops(level,event);
@@ -292,6 +298,7 @@ impl Hooks for BuildCraft {
         energy::tick(host, level, &name);
         compat::hud::tick(host, level, &name);
         fluid::level_tick_post(host, level);
+        fluid::boat::tick(host, level, &name);
         worldgen::oil_spot::tick(host, level, &name);
         factory::tick(host, level, &name);
         factory::pump::tick(host, level, &name);
@@ -394,6 +401,7 @@ impl Hooks for BuildCraft {
     }
 
     fn server_about_to_start(&self, host: &mut dyn ServerHost, _: &mut ServerAboutToStartEvent) {
+        fluid::boat::reset();
         config::start(host);
     }
 

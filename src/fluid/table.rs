@@ -226,8 +226,7 @@ impl Fluid {
         ((8 + spread / 2) / spread).clamp(1, 7)
     }
 
-    /// The spout's oil runs no further from its source than this; Horizon has no such limit, so it
-    /// is kept here for whoever asks (the world fluid cannot be told).
+    /// The spout's oil cannot spread beyond this distance from a source.
     pub fn source_spread_limit(&self) -> Option<i32> {
         self.spout.then_some(SPOUT_OIL_SPREAD_LIMIT)
     }

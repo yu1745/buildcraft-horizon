@@ -149,21 +149,27 @@ pub fn click(side: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> bool {
     {
         if let HostSide::Server(h) = side {
             let dim = h.dimension();
-            if let Some(words) = read_map(s, &dim) {
-                let area = map::unpack(&words);
-                if let Some([a, b]) = map::rectangle(&area) {
-                    for robot in super::super::robots_in(h, &dim) {
-                        if robot.docked.is_some_and(|k| k.pos == c.pos) {
-                            let y = c.pos[1] + 1;
-                            super::super::set_work_area(
-                                h,
-                                robot.entity,
-                                Some([[a[0], y - 8, a[1]], [b[0], y + 8, b[1]]]),
-                            );
-                        }
-                    }
+            let Some(words) = read_map(s, dim) else { return false; };
+            let zone = map::unpack(&words);
+            let Some([a, b]) = map::bounds(&zone) else { return false; };
+            let zone = std::sync::Arc::new(zone);
+            let Some(player) = h.player(c.player) else { return false; };
+            let mut applied = false;
+            for robot in super::super::robots_in(h, dim) {
+                if robot.docked.is_some_and(|k| k.pos == c.pos)
+                    && super::super::robot_state(h, robot.entity)
+                        .is_some_and(|state| super::super::entity::can_manage(&state, h, player))
+                {
+                    let y = c.pos[1] + 1;
+                    applied |= super::super::set_work_zone(
+                        h,
+                        robot.entity,
+                        Some([[a[0], y - 8, a[1]], [b[0], y + 8, b[1]]]),
+                        Some(zone.clone()),
+                    );
                 }
             }
+            if !applied { return false; }
         }
     } else {
         return false;

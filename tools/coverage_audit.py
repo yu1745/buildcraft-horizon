@@ -92,8 +92,13 @@ def statements(source):
             gate(f'pipe.power_limit.{kind}_s{shift}', f'"{kind}"' in pipes and
                  'pipe.power_limit.{suffix}_s{shift}' in pipes and shift < 7)
     for name in re.findall(r'\bPATTERN_(\w+)\s*=\s*new ', source.text['builders/BCBuildersStatements']):
+        names = {'HEMI_SPHERE': 'sphere_half', 'QUARTER_SPHERE': 'sphere_quarter',
+                 'EIGHTH_SPHERE': 'sphere_eighth'}
+        pattern = names.get(name, name.lower())
+        if name in ('TRIANGLE', 'SQUARE', 'PENTAGON', 'HEXAGON', 'OCTAGON', 'ARC', 'SEMI_CIRCLE', 'CIRCLE'):
+            pattern = '2d_' + pattern
         rows['BCBuildersStatements.PATTERN_' + name] = ('填充器图案表' if
-            f'"{name.lower()}"' in rust('builders/filler/pattern').split('];')[0] else '')
+            f'"{pattern}"' in rust('builders/filler/pattern').split('];')[0] else '')
     return rows
 
 

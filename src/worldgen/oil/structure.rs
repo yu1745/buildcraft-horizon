@@ -161,6 +161,7 @@ fn place_shape(
 #[derive(Clone, Copy, Debug)]
 struct States {
     oil: BlockState,
+    spout: BlockState,
     air: BlockState,
     spring: BlockState,
 }
@@ -324,7 +325,7 @@ impl StructurePiece for Piece {
             }
             spout @ Shape::Spout { .. } => {
                 for tube in generator::spout_tubes(spout) {
-                    place_shape(cache, context, &tube, self.states.oil);
+                    place_shape(cache, context, &tube, self.states.spout);
                 }
             }
             Shape::Spring { pos } => {
@@ -406,6 +407,7 @@ impl StructurePiece for Piece {
 /// `buildcraft:oil_well`: every structure definition of the data pack shares this one type.
 pub struct OilWell {
     pub oil: BlockKey,
+    pub spout: BlockKey,
     pub air: BlockKey,
     pub spring: BlockKey,
 }
@@ -416,6 +418,9 @@ impl OilWell {
         let oil = BlockState::of(metadata, keys.oil, &[StateConstraint::new("level", "0")])
             .or_else(|_| BlockState::of(metadata, keys.oil, &[]))
             .ok()?;
+        let spout = BlockState::of(metadata, keys.spout, &[StateConstraint::new("level", "0")])
+            .or_else(|_| BlockState::of(metadata, keys.spout, &[]))
+            .ok()?;
         let air = BlockState::of(metadata, keys.air, &[]).ok()?;
         let spring = BlockState::of(
             metadata,
@@ -423,7 +428,7 @@ impl OilWell {
             &[StateConstraint::new("type", "oil")],
         )
         .ok()?;
-        Some(States { oil, air, spring })
+        Some(States { oil, spout, air, spring })
     }
 }
 

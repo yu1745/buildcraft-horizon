@@ -209,10 +209,18 @@ pub fn effective(saved: &Values) -> Values {
 /// 只有显式给出的服务端项覆盖安装默认值。BalanceIni 的平衡配置始终跟随安装。
 pub fn overlay(installed: &Values, world: &str) -> Values {
     let mut next = installed.clone();
+    next.extend(world_entries(world));
+    next
+}
+pub fn world_entries(world: &str) -> Values {
+    let mut entries = Values::new();
     if world.len() > 512 * 1024 {
-        return next;
+        return entries;
     }
     for line in world.lines().take(2048) {
+        if line.starts_with(['#', '!']) {
+            continue;
+        }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
@@ -221,8 +229,28 @@ pub fn overlay(installed: &Values, world: &str) -> Values {
             .iter()
             .find(|d| d.key == key && !d.client() && !d.key.starts_with("buildcraft:balance/"))
         {
-            next.insert(d.key, d.validate(value).unwrap_or_else(|| d.default.into()));
+            entries.insert(d.key, d.validate(value).unwrap_or_else(|| d.default.into()));
         }
     }
-    next
+    entries
+}
+
+/// Revalidate edits against the server's current file. A rejected row rejects the whole batch.
+pub fn checked_edits<'a>(
+    saved: &Values,
+    overrides: &Values,
+    edits: impl IntoIterator<Item = (u16, &'a str, &'a str)>,
+) -> Option<Values> {
+    let mut changed = std::collections::BTreeSet::new();
+    let mut next = saved.clone();
+    for (index, before, after) in edits {
+        let d = DEFS.get(usize::from(index))?;
+        if d.client() || overrides.contains_key(d.key) || !changed.insert(d.key)
+            || saved[d.key] != before
+        {
+            return None;
+        }
+        next.insert(d.key, d.validate(after)?);
+    }
+    Some(next)
 }

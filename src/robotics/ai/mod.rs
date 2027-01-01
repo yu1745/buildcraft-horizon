@@ -7,6 +7,9 @@ use std::{
 };
 pub type Pos = [i32; 3];
 pub trait World {
+    fn work_cell(&self, _pos: Pos) -> bool {
+        true
+    }
     fn candidates(&self, _lo: Pos, _hi: Pos) -> Option<Vec<Pos>> {
         None
     }
@@ -205,7 +208,7 @@ impl Worker {
         if !j.returning
             && (energy <= return_threshold
                 || j.work
-                    .is_some_and(|p| !j.contains(home, p) || !leases.acquire(id, p)))
+                    .is_some_and(|p| !j.contains(home, p) || !w.work_cell(p) || !leases.acquire(id, p)))
         {
             leases.release(id);
             self.reset_path();
@@ -228,7 +231,7 @@ impl Worker {
             if let Some(mut found) = w.candidates(lo, hi) {
                 found.sort_unstable_by_key(|&p| (distance(at, p), p));
                 if let Some(p) = found.into_iter().find(|&p| {
-                    j.contains(home, p) && !self.rejected.contains(&p) && leases.acquire(id, p)
+                    j.contains(home, p) && w.work_cell(p) && !self.rejected.contains(&p) && leases.acquire(id, p)
                 }) {
                     j.work = Some(p);
                 } else {
@@ -248,7 +251,7 @@ impl Worker {
                         lo[2] + (k / size[0] % size[2]) as i32,
                     ];
                     self.cursor = k + 1;
-                    if !self.rejected.contains(&p) && w.candidate(p).is_some() {
+                    if w.work_cell(p) && !self.rejected.contains(&p) && w.candidate(p).is_some() {
                         if leases.acquire(id, p) {
                             self.blocked = None;
                             j.work = Some(p);

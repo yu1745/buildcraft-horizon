@@ -298,3 +298,29 @@ fn repeated_action_stops_when_target_disappears() {
     assert!(job.returning && job.work.is_none() && job.progress == 0);
     assert!(leases.acquire(2, target));
 }
+
+#[test]
+fn work_never_claims_an_unpainted_column_inside_its_bounds() {
+    struct Zone;
+    const HOLE: Pos = [1, 0, 0];
+    const PAINTED: Pos = [2, 0, 0];
+
+    impl World for Zone {
+        fn work_cell(&self, p: Pos) -> bool { p[0] != HOLE[0] }
+        fn candidate(&self, p: Pos) -> Option<u16> {
+            [HOLE, PAINTED].contains(&p).then_some(1)
+        }
+        fn open(&self, _: Pos) -> bool { true }
+    }
+    let mut worker = Worker::default();
+    let mut leases = Leases::default();
+    let mut job = Job { area: Some([[0, 0, 0], [3, 0, 2]]), ..Default::default() };
+    worker.tick(&Zone, &mut leases, &mut job, input(1, [0; 3]));
+    assert_eq!(job.work, Some(PAINTED));
+    assert!(!leases.owns(1, HOLE));
+
+    // Restoring work chosen before the player erased the column must release it.
+    job.work = Some(HOLE);
+    assert_eq!(worker.tick(&Zone, &mut leases, &mut job, input(1, [0; 3])), Action::Wait);
+    assert_eq!(job.work, None);
+}

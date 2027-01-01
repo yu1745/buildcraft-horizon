@@ -5,7 +5,7 @@ pub mod spring;
 use mod_api::*;
 
 pub fn register(r: &mut dyn Registrar) {
-    crate::fluid::declare::register_contact(r, false);
+    crate::fluid::declare::register_contact(r);
     let block = r.block_key(gel::ID);
     r.block_part(block, gel::Gel);
     let item = r.item_key(gel::ID);
@@ -15,9 +15,10 @@ pub fn register(r: &mut dyn Registrar) {
         r.item_part(item, spring::Item(variant));
     }
     let oil = r.block_key("buildcraftenergy:oil");
+    let spout = r.block_key("buildcraftenergy:spout_oil");
     let air = r.block_key("minecraft:air");
     let spring = r.block_key("buildcraftcore:spring");
-    r.register_structure_type("oil_well", oil::structure::OilWell { oil, air, spring });
+    r.register_structure_type("oil_well", oil::structure::OilWell { oil, spout, air, spring });
     let entity = r
         .block_entity_type(spring::ENTITY)
         .blocks(&[spring::BLOCK])

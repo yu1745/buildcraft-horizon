@@ -19,6 +19,8 @@ OUT = Path(__file__).resolve().parents[1] / "evidence/wp18"
 wp05.EVIDENCE = OUT
 OIL = "buildcraftenergy:oil"
 SOURCE = OIL + "[level=0]"
+SPOUT = "buildcraftenergy:spout_oil"
+SPOUT_SOURCE = SPOUT + "[level=0]"
 SEED = 25890
 X, Z = 368, 287
 
@@ -88,9 +90,9 @@ def chain(g):
     g.world("Wp18Chain")
     g.visit(X, Z)
     column = g.scan(X, -64, Z, X, 200, Z)
-    g.say(str([(pos, state) for pos, state in column.items() if state != SOURCE][:12]))
+    g.say(str([(pos, state) for pos, state in column.items() if state not in (SOURCE, SPOUT_SOURCE)][:12]))
     assert column.get((X, -41, Z)) == SOURCE
-    top = max(y for (_, y, _), state in column.items() if state == SOURCE)
+    top = max(y for (_, y, _), state in column.items() if state in (SOURCE, SPOUT_SOURCE))
     assert top >= 62 + 32
     g.put((X + 1, top, Z), "minecraft:glass")
     g.stand(X + 1, top + 1, Z)
@@ -102,7 +104,7 @@ def chain(g):
     assert g.held() == "minecraft:bucket"
     g.raw("use-item")
     g.wait(6)
-    assert g.held() == OIL + "_bucket" and g.block_at((X, top, Z)) != SOURCE
+    assert g.held() == OIL + "_bucket" and g.block_at((X, top, Z)) not in (SOURCE, SPOUT_SOURCE)
     tank = X + 1, top + 1, Z - 2
     g.put(tank, "buildcraftfactory:tank")
     g.raw("interact", *tank, "south")
@@ -188,7 +190,7 @@ def snapshot(g, name):
     g.visit(X, Z)
     blocks = g.scan(X - 12, -64, Z - 11, X + 11, 159, Z + 13)
     # 只比较生成的源和泉，流动等级取决于实际经过的流体刻。
-    sources = {p for p, v in blocks.items() if v == SOURCE}
+    sources = {p for p, v in blocks.items() if v in (SOURCE, SPOUT_SOURCE)}
     springs = {p for p, v in blocks.items() if v.startswith("buildcraftcore:spring[type=oil")}
     assert len(springs) == 1, springs
     sphere = {
@@ -203,7 +205,7 @@ def snapshot(g, name):
     assert all((X, y, Z) in sources for y in range(-41, top + 1))
     # 覆盖最远地表枝条，用非对称边界检查各区块。
     surface = g.scan(X - 45, 40, Z - 46, X + 46, top + 2, Z + 45)
-    sources.update(p for p, v in surface.items() if v == SOURCE)
+    sources.update(p for p, v in surface.items() if v in (SOURCE, SPOUT_SOURCE))
     g.say(str({(x, z): [surface.get((x, y, z)) for y in range(69, 75)] for x, z in [(372, 273), (370, 286)]}))
     g.say(f"{name} 油源 {len(sources)}，泉 {springs}，柱顶 {top}")
     with gzip.GzipFile(OUT / (name + ".json.gz"), "wb", mtime=0) as f:
@@ -553,9 +555,25 @@ def fluids(g):
         g.raw("fill", 1, 180, 1, 16, 180, 16, "minecraft:air")
 
 
+def spout(g):
+    g.world("Wp18Spout")
+    g.raw("fill", 0, 179, 0, 14, 179, 2, "minecraft:stone")
+    for z in (0, 2):
+        g.raw("fill", 0, 180, z, 14, 180, z, "minecraft:stone")
+    g.raw("fill", 1, 180, 1, 13, 184, 1, "minecraft:air")
+    g.raw("setblock", 3, 180, 1, SPOUT_SOURCE)
+    g.wait(360)
+    channel = [g.block_at((x, 180, 1)) for x in range(3, 12)]
+    assert channel[0] == SPOUT_SOURCE, channel
+    assert all(v.startswith(SPOUT) for v in channel[1:6]), channel
+    assert channel[6:] == ["minecraft:air"] * 3, channel
+    g.say("喷柱油水平方向流到第五格，第六格保持空气")
+
+
 PARTS = {
     "persist": persist,
     "fire": fire,
+    "spout": spout,
     "fluids": fluids,
     "gel": gel,
     "spring": springs,

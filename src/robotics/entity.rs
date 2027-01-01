@@ -14,7 +14,7 @@ use mod_api::*;
 
 use super::core::{
     board_by_id, board_by_key, damage_units, step_toward, Battery, RobotView, StationBook, StationKey,
-    StationState, CARGO_SLOTS, MAX_WEARABLES, NULL_ROBOT_ID,
+    StationState, MAX_CARGO_SLOTS, MAX_WEARABLES, NULL_ROBOT_ID,
     RESTORED_LEASE_GRACE_TICKS, ROBOT_HALF_SIZE, Wearable,
 };
 
@@ -79,6 +79,7 @@ pub struct FluidStack {
 #[derive(Clone, Debug)]
 pub struct RobotState {
     pub job: super::ai::Job,
+    pub zone: Option<std::sync::Arc<super::zone::map::Area>>,
     pub charger: Option<StationKey>,
     pub robot_id: i64,
     pub board_id: String,
@@ -92,7 +93,7 @@ pub struct RobotState {
     pub aim_yaw: f32,
     pub aim_pitch: f32,
     pub item_in_use: Option<ItemStack>,
-    pub cargo: [Option<ItemStack>; CARGO_SLOTS],
+    pub cargo: [Option<ItemStack>; MAX_CARGO_SLOTS],
     pub wearables: Vec<ItemStack>,
     pub fluid: Option<FluidStack>,
     pub linked_station: Option<StationKey>,
@@ -103,10 +104,17 @@ pub struct RobotState {
     pub stalled_ticks: u32,
 }
 
+impl RobotState {
+    pub fn work_cell(&self, p: [i32; 3]) -> bool {
+        self.zone.as_ref().is_none_or(|area| super::zone::map::get(area, [p[0], p[2]]))
+    }
+}
+
 impl Default for RobotState {
     fn default() -> Self {
         Self {
             job: Default::default(),
+            zone: None,
             charger: None,
             robot_id: NULL_ROBOT_ID,
             board_id: String::new(),
@@ -258,6 +266,11 @@ fn encode_state(host: &dyn Host, state: &RobotState) -> Compound {
     }
     if state.job.returning { root.insert("bcReturn".into(), Tag::Byte(1)); }
     if let Some(area) = state.job.area { root.insert("bcArea".into(), Tag::IntArray(area.concat())); }
+    if let Some(zone) = &state.zone
+        && let Some(bytes) = super::zone::codec::encode(zone)
+    {
+        root.insert("bcZone".into(), Tag::ByteArray(bytes.into()));
+    }
     root.insert("boardId".into(), Tag::String(board_by_id(&state.board_id).id.into()));
     root.insert("robotId".into(), Tag::Long(state.robot_id));
     let mut battery = Compound::new();
@@ -342,6 +355,9 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
     if let Some(Tag::IntArray(p)) = data.get(&"bcArea".into()) && p.len()==6 && (0..3).all(|i|p[i]<=p[i+3]) {
         state.job.area = Some([[p[0],p[1],p[2]],[p[3],p[4],p[5]]]);
     }
+    if state.job.area.is_some() && let Some(Tag::ByteArray(bytes)) = data.get(&"bcZone".into()) {
+        state.zone = super::zone::codec::decode(bytes).map(std::sync::Arc::new);
+    }
     state.board_id = text(data, "boardId").unwrap_or_default();
     state.robot_id = match data.get(&"robotId".into()) {
         Some(_) => long(data, "robotId"),
@@ -376,7 +392,7 @@ fn decode_state(host: &dyn Host, data: &Compound) -> RobotState {
         for item in items {
             let Tag::Compound(tag) = item else { continue };
             let slot = byte(tag, "Slot", -1);
-            if !(0..CARGO_SLOTS as i8).contains(&slot) {
+            if !(0..MAX_CARGO_SLOTS as i8).contains(&slot) {
                 continue;
             }
             state.cargo[slot as usize] = decode_item(host, tag);
@@ -1959,7 +1975,7 @@ fn patch_saved_battery(level: &mut dyn LevelRandomHost, entity: u32, state: &Rob
     }
 }
 
-fn can_manage(state: &RobotState, host: &dyn Host, player: PlayerRef) -> bool {
+pub(super) fn can_manage(state: &RobotState, host: &dyn Host, player: PlayerRef) -> bool {
     if state.owner_id.is_empty() || state.owner_id == super::item::uuid_string(player.uuid()) {
         return true;
     }

@@ -1,4 +1,4 @@
-//! The robot's entity capabilities: its four cargo slots, its one 4000 mB fluid tank, its
+//! The robot's entity capabilities: its configured cargo slots, its one 4000 mB fluid tank, its
 //! Forge-Energy view and its own `buildcraftrobotics:robot_mj` view for package 27.
 //!
 //! Handlers never touch the per-tick table: they read and write the `buildcraftrobotics:robot`
@@ -7,7 +7,7 @@
 
 use mod_api::*;
 
-use super::core::{robot_energy_to_micro_mj, CARGO_SLOTS};
+use super::core::{robot_energy_to_micro_mj, MAX_CARGO_SLOTS};
 use super::entity::{self, RobotState};
 use crate::energy::MjHandler;
 
@@ -34,8 +34,11 @@ pub struct RobotItems {
 }
 
 impl ResourceHandler<ItemResource> for RobotItems {
-    fn size(&self, _host: &mut dyn ServerHost) -> usize {
-        CARGO_SLOTS
+    fn size(&self, host: &mut dyn ServerHost) -> usize {
+        let state = read(host, self.entity);
+        // Keep old cargo accessible when a server owner lowers the insertion limit.
+        let occupied = state.cargo.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+        crate::config::get().robot_slots.max(occupied)
     }
 
     fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
@@ -49,7 +52,7 @@ impl ResourceHandler<ItemResource> for RobotItems {
     }
 
     fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> u32 {
-        if index >= CARGO_SLOTS {
+        if index >= crate::config::get().robot_slots {
             return 0;
         }
         stack_limit(host, resource.as_stack())
@@ -63,7 +66,7 @@ impl ResourceHandler<ItemResource> for RobotItems {
         resource: &ItemResource,
         amount: u32,
     ) -> u32 {
-        if index >= CARGO_SLOTS || amount == 0 {
+        if index >= crate::config::get().robot_slots || amount == 0 {
             return 0;
         }
         let mut state = read(host, self.entity);
@@ -101,7 +104,7 @@ impl ResourceHandler<ItemResource> for RobotItems {
         resource: &ItemResource,
         amount: u32,
     ) -> u32 {
-        if index >= CARGO_SLOTS || amount == 0 {
+        if index >= MAX_CARGO_SLOTS || amount == 0 {
             return 0;
         }
         let mut state = read(host, self.entity);

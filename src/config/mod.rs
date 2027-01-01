@@ -1,6 +1,7 @@
 //! WP30。客户端设置由 Horizon 持有，安装级服务端配置在开世界时发布。
 mod model;
 mod runtime;
+mod network;
 mod screen;
 use mod_api::*;
 use model::*;
@@ -13,6 +14,7 @@ thread_local! {
  static RUNNING:RefCell<Arc<Values>>=RefCell::new(Arc::new(defaults()));
  static INTEGRATED:Cell<bool>=const{Cell::new(false)};
  static WORLD:RefCell<Option<String>>=const{RefCell::new(None)};
+ static ACTIVE_OVERRIDES:RefCell<Values>=RefCell::new(Values::new());
  static INITIALIZED:Cell<bool>=const{Cell::new(false)};
 }
 pub fn snapshot() -> Arc<Values> {
@@ -48,10 +50,15 @@ pub fn register(r: &mut dyn Registrar) {
             ),
             _ => continue,
         };
-        if let Err(e) = r.register_setting(spec.tooltip(format!("{lang}.tooltip"))) {
+        if let Err(e) = r.register_setting(spec.tooltip(format!("{lang}.description"))) {
             panic!("{}: {e:?}", d.key)
         }
+        let category = d.category.split('/').next().unwrap_or(d.category);
+        let category = category.to_lowercase().replace(' ', "_");
+        r.categorize_setting(&d.host_key(), &format!("gui.buildcraft.configuration.category.{category}"))
+            .expect("BuildCraft settings category");
     }
+    network::register(r);
     r.register_key_mapping(
         KeyRegistration::new("open_configuration", "key.keyboard.unknown")
             .label("key.buildcraft.open_configuration"),
@@ -107,9 +114,12 @@ pub fn start(host: &mut dyn ServerHost) {
     }
     let world = WORLD.take().unwrap_or_default();
     let saved = if INTEGRATED.get() {
+        ACTIVE_OVERRIDES.set(Values::new());
         saved
     } else {
-        overlay(&saved, &world)
+        let combined = overlay(&saved, &world);
+        ACTIVE_OVERRIDES.set(world_entries(&world));
+        combined
     };
     next.extend(effective(&saved));
     crate::transport::power::set_loss(
@@ -193,11 +203,11 @@ fn saved(host: &dyn ClientHost) -> Values {
     v.extend(client_file(host));
     v
 }
-fn commit(host: &dyn ClientHost, original: &Values, draft: &Values) -> Result<(), String> {
+fn commit(host: &dyn ClientHost, original: &Values, draft: &Values, local_server: bool) -> Result<(), String> {
     let mut changed = Vec::new();
     let mut next = original.clone();
     for d in DEFS {
-        if draft[d.key] == original[d.key] {
+        if (!d.client() && !local_server) || draft[d.key] == original[d.key] {
             continue;
         }
         let v = d
@@ -211,7 +221,8 @@ fn commit(host: &dyn ClientHost, original: &Values, draft: &Values) -> Result<()
     if changed.is_empty() {
         return Ok(());
     }
-    if &saved(host) != original {
+    let current = if local_server { saved(host) } else { client_file(host) };
+    if changed.iter().any(|d| current[d.key] != original[d.key]) {
         return Err("Configuration changed".into());
     }
     let server = changed.iter().any(|d| !d.client());

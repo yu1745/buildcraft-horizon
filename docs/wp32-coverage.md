@@ -10,42 +10,11 @@
 |菜单|29|29|0|0|
 |配方|325|325|0|0|
 |进度|192|192|0|0|
-|语句与图案|182|151|0|31|
+|语句与图案|182|182|0|0|
 |实体|1|1|0|0|
 
 ## 缺失清单
 
-- 语句与图案 `BCBuildersStatements.PATTERN_ARC`
-- 语句与图案 `BCBuildersStatements.PATTERN_CIRCLE`
-- 语句与图案 `BCBuildersStatements.PATTERN_EIGHTH_SPHERE`
-- 语句与图案 `BCBuildersStatements.PATTERN_HEMI_SPHERE`
-- 语句与图案 `BCBuildersStatements.PATTERN_HEXAGON`
-- 语句与图案 `BCBuildersStatements.PATTERN_OCTAGON`
-- 语句与图案 `BCBuildersStatements.PATTERN_PENTAGON`
-- 语句与图案 `BCBuildersStatements.PATTERN_QUARTER_SPHERE`
-- 语句与图案 `BCBuildersStatements.PATTERN_SEMI_CIRCLE`
-- 语句与图案 `BCBuildersStatements.PATTERN_SQUARE`
-- 语句与图案 `BCBuildersStatements.PATTERN_TRIANGLE`
-- 语句与图案 `buildcraft:extraction.preset.blue`
-- 语句与图案 `buildcraft:extraction.preset.green`
-- 语句与图案 `buildcraft:extraction.preset.red`
-- 语句与图案 `buildcraft:extraction.preset.yellow`
-- 语句与图案 `buildcraft:pipe.color.black`
-- 语句与图案 `buildcraft:pipe.color.blue`
-- 语句与图案 `buildcraft:pipe.color.brown`
-- 语句与图案 `buildcraft:pipe.color.cyan`
-- 语句与图案 `buildcraft:pipe.color.gray`
-- 语句与图案 `buildcraft:pipe.color.green`
-- 语句与图案 `buildcraft:pipe.color.light_blue`
-- 语句与图案 `buildcraft:pipe.color.light_gray`
-- 语句与图案 `buildcraft:pipe.color.lime`
-- 语句与图案 `buildcraft:pipe.color.magenta`
-- 语句与图案 `buildcraft:pipe.color.orange`
-- 语句与图案 `buildcraft:pipe.color.pink`
-- 语句与图案 `buildcraft:pipe.color.purple`
-- 语句与图案 `buildcraft:pipe.color.red`
-- 语句与图案 `buildcraft:pipe.color.white`
-- 语句与图案 `buildcraft:pipe.color.yellow`
 
 ## 方块
 
@@ -915,28 +884,28 @@
 
 |BCCE|结论|本地对应|
 |---|---|---|
-|`BCBuildersStatements.PATTERN_ARC`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_ARC`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_BOX`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_CIRCLE`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_CIRCLE`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_CLEAR`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_CYLINDER`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_EIGHTH_SPHERE`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_EIGHTH_SPHERE`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_FILL`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_FLATTEN`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_FRAME`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_HEMI_SPHERE`|缺失|未找到对应注册|
-|`BCBuildersStatements.PATTERN_HEXAGON`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_HEMI_SPHERE`|已移植|填充器图案表|
+|`BCBuildersStatements.PATTERN_HEXAGON`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_HORIZON`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_NONE`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_OCTAGON`|缺失|未找到对应注册|
-|`BCBuildersStatements.PATTERN_PENTAGON`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_OCTAGON`|已移植|填充器图案表|
+|`BCBuildersStatements.PATTERN_PENTAGON`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_PYRAMID`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_QUARTER_SPHERE`|缺失|未找到对应注册|
-|`BCBuildersStatements.PATTERN_SEMI_CIRCLE`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_QUARTER_SPHERE`|已移植|填充器图案表|
+|`BCBuildersStatements.PATTERN_SEMI_CIRCLE`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_SPHERE`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_SQUARE`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_SQUARE`|已移植|填充器图案表|
 |`BCBuildersStatements.PATTERN_STAIRS`|已移植|填充器图案表|
-|`BCBuildersStatements.PATTERN_TRIANGLE`|缺失|未找到对应注册|
+|`BCBuildersStatements.PATTERN_TRIANGLE`|已移植|填充器图案表|
 |`buildcraft:energyStoredhigh`|已移植|BCCoreStatements.TRIGGER_POWER_HIGH，见 WP04 registry|
 |`buildcraft:energyStoredlow`|已移植|BCCoreStatements.TRIGGER_POWER_LOW，见 WP04 registry|
 |`buildcraft:engine.stage.blue`|已移植|BCCoreStatements.TRIGGER_POWER_BLUE，见 WP04 registry|
@@ -944,10 +913,10 @@
 |`buildcraft:engine.stage.overheat`|已移植|BCCoreStatements.TRIGGER_POWER_OVERHEAT，见 WP04 registry|
 |`buildcraft:engine.stage.red`|已移植|BCCoreStatements.TRIGGER_POWER_RED，见 WP04 registry|
 |`buildcraft:engine.stage.yellow`|已移植|BCCoreStatements.TRIGGER_POWER_YELLOW，见 WP04 registry|
-|`buildcraft:extraction.preset.blue`|缺失|未找到对应注册|
-|`buildcraft:extraction.preset.green`|缺失|未找到对应注册|
-|`buildcraft:extraction.preset.red`|缺失|未找到对应注册|
-|`buildcraft:extraction.preset.yellow`|缺失|未找到对应注册|
+|`buildcraft:extraction.preset.blue`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:extraction.preset.green`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:extraction.preset.red`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:extraction.preset.yellow`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:fluid.below25`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_25，见 WP04 registry|
 |`buildcraft:fluid.below50`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_50，见 WP04 registry|
 |`buildcraft:fluid.below75`|已移植|BCCoreStatements.TRIGGER_FLUID_BELOW_75，见 WP04 registry|
@@ -967,22 +936,22 @@
 |`buildcraft:machine.loop`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_LOOP，见 WP04 registry|
 |`buildcraft:machine.off`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_OFF，见 WP04 registry|
 |`buildcraft:machine.on`|已移植|BCCoreStatements.ACTION_MACHINE_CONTROL_ON，见 WP04 registry|
-|`buildcraft:pipe.color.black`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.blue`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.brown`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.cyan`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.gray`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.green`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.light_blue`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.light_gray`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.lime`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.magenta`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.orange`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.pink`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.purple`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.red`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.white`|缺失|未找到对应注册|
-|`buildcraft:pipe.color.yellow`|缺失|未找到对应注册|
+|`buildcraft:pipe.color.black`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.blue`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.brown`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.cyan`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.gray`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.green`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.light_blue`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.light_gray`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.lime`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.magenta`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.orange`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.pink`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.purple`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.red`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.white`|已移植|门首次使用时注册，见 silicon/gate|
+|`buildcraft:pipe.color.yellow`|已移植|门首次使用时注册，见 silicon/gate|
 |`buildcraft:pipe.dir.down`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
 |`buildcraft:pipe.dir.east`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|
 |`buildcraft:pipe.dir.north`|已移植|BCTransportStatements.ACTION_PIPE_DIRECTION，见 WP04 registry|

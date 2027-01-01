@@ -1,30 +1,5 @@
 [
   {
-    "entries": ["buildcrafttransport:action/pipe_colour"],
-    "zh_cn": "逻辑门动作列表里还没有这组动作。请用扳手设置青金石运输管道和靛金刚运输管道的颜色。",
-    "en_us": "This group of actions is not available in Gates yet. Set the colour of Lapis and Daizuli Transport Pipes with a Wrench."
-  },
-  {
-    "entries": ["buildcrafttransport:action/extraction_preset"],
-    "zh_cn": "逻辑门动作列表里还没有提取预设。需要过滤提取时，请改用木质钻石运输管道。",
-    "en_us": "Extraction presets are not available in Gates yet. Use a Wooden Diamond Transport Pipe when extraction needs a filter."
-  },
-  {
-    "entries": ["buildcrafttransport:pipe/emzuli_item"],
-    "zh_cn": "启用预设的逻辑门动作尚未提供，所以界面里的四个预设还不能投入使用。需要过滤提取时，请改用木质钻石运输管道。",
-    "en_us": "The Gate actions that enable a preset are not available yet, so the four presets cannot be put to work. Use a Wooden Diamond Transport Pipe for filtered extraction."
-  },
-  {
-    "entries": ["buildcrafttransport:pipe/lapis_item", "buildcrafttransport:pipe/daizuli_item"],
-    "zh_cn": "颜色目前只能用扳手设置，逻辑门的颜色动作尚未提供。",
-    "en_us": "The colour can only be set with a Wrench for now. The Gate colour actions are not available yet."
-  },
-  {
-    "entries": ["buildcraftbuilders:block/filler", "buildcraftbuilders:item/filler_planner"],
-    "zh_cn": "可用图案有：无、填充、清除、立方体、框架、展平、水平、圆柱体、球体、金字塔和楼梯。平面多边形、弧形、圆形、半圆和部分球体尚未提供。",
-    "en_us": "Available patterns: None, Fill, Clear, Box, Frame, Flatten, Horizon, Cylinder, Sphere, Pyramid and Stairs. Flat polygons, arcs, circles, semicircles and partial spheres are not available yet."
-  },
-  {
     "entries": ["buildcraftbuilders:block/quarry", "buildcraftfactory:block/pump"],
     "zh_cn": "液泵还不能替采石场排液，装在采石场顶部时仍只抽取自身下方的流体。遇到熔岩或原油时，请先把采石场范围内的流体抽干。",
     "en_us": "A Pump cannot drain fluid for a Quarry yet. On top of a Quarry it still only draws fluid from below itself. Pump Lava or Crude Oil out of the area before quarrying."

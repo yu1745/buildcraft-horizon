@@ -469,7 +469,7 @@ mod tests {
         );
     }
 }
-pub fn rectangle(area: &Area) -> Option<[[i32; 2]; 2]> {
+pub fn bounds(area: &Area) -> Option<[[i32; 2]; 2]> {
     let mut lo = [i32::MAX; 2];
     let mut hi = [i32::MIN; 2];
     for (&[cx, cz], chunk) in area {
@@ -490,6 +490,11 @@ pub fn rectangle(area: &Area) -> Option<[[i32; 2]; 2]> {
     if (0..2).any(|i| lo[i].abs_diff(hi[i]) >= 256 || lo[i] > hi[i]) {
         return None;
     }
+    Some([lo, hi])
+}
+
+pub fn rectangle(area: &Area) -> Option<[[i32; 2]; 2]> {
+    let [lo, hi] = bounds(area)?;
     (count(area) == ((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1)) as usize).then_some([lo, hi])
 }
 

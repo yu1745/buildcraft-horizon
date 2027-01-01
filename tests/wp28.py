@@ -77,6 +77,12 @@ def chain(g,c):
     wanted={(x,z) for x in range(5,10) for z in range(4,7)}
     actual=zones(g,1)
     c.that('矩形逐格',actual=={0:wanted},str(actual))
+    # Erase an interior column without changing the rectangle's bounds.
+    tap(g,192+26+7,201)
+    drag(g,(7,5),(7,5))
+    wanted.remove((7,5))
+    painted=zones(g,2)
+    c.that('内洞逐格',painted=={0:wanted},str(painted))
     click(g,find(g,MAP))
     click(g,ui['slot-300'])
     c.that('制图输入槽收到一张地图',count(g,P,MAP)==1,widgets(g)['slot-300'])
@@ -117,15 +123,17 @@ def chain(g,c):
     c.that('地图写入机器人工作范围',job.get('area')=='5,193,4:9,209,6',job)
     outside=(3,201,3)
     inside=(8,201,5)
+    hole=(7,201,5)
     item='minecraft:oak_log'
-    for pos in (outside,inside):
+    for pos in (outside,inside,hole):
         g.set(pos,item)
     for _ in range(80):
         g.wait(4)
         if count(g,chest,item)==1:
             break
-    c.that('仅砍区域内原木，交货一件',g.block(inside)=='minecraft:air' and
-           g.block(outside).startswith(item) and count(g,chest,item)==1,ai(g,rid))
+    c.that('仅砍上色格，洞中原木与范围外原木保留',g.block(inside)=='minecraft:air' and
+           g.block(hole).startswith(item) and g.block(outside).startswith(item)
+           and count(g,chest,item)==1,ai(g,rid))
     g.shot('chain-delivered.png')
 
 

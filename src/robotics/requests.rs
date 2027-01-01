@@ -33,7 +33,7 @@ impl Destination for Receiver<'_> {
         let Some(src) = e.capability(self.host, &ENTITY_ITEMS, ()) else {
             return 0;
         };
-        for slot in 0..super::core::CARGO_SLOTS {
+        for slot in 0..src.size(self.host) {
             let Some(r) = src.resource(self.host, slot) else {
                 continue;
             };
