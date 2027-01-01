@@ -60,13 +60,13 @@ pub fn register_blocks(r: &mut dyn Registrar) {
     }
 }
 
-/// How a client draws each fluid: its still and flowing sprites, BCCE's own files.
+/// How a client draws each fluid: its still and flowing sprites, taken from the installed game.
 pub fn register_models(event: &mut RegisterFluidModelsEvent<'_>) {
     for fluid in table::FLUIDS {
         let mut model = FluidModel::default();
         model.fluid = fluid.id();
-        model.still = Some(format!("{}:block/fluid/{}_still", table::NS, fluid.path()));
-        model.flowing = Some(format!("{}:block/fluid/{}_flow", table::NS, fluid.path()));
+        model.still = Some("minecraft:block/water_still".to_owned());
+        model.flowing = Some("minecraft:block/water_flow".to_owned());
         event.models.push(model);
     }
 }

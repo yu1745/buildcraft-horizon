@@ -1,3 +1,4 @@
 {
-  "sprite": "buildcraftenergy:block/fluid/spout_oil_still"
+  "sprite": "minecraft:block/water_still",
+  "tint": 4279703319
 }

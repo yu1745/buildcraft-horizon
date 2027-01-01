@@ -26,7 +26,7 @@ use crate::gui::help::Help;
 use crate::gui::ledger::Ledger;
 use crate::gui::pos::Rect;
 use crate::gui::scroll::{Scroll, Thumb};
-use crate::gui::widget::{Click, Id, Look, Sheet, SHEET};
+use crate::gui::widget::{Click, Id, Look, Sheet};
 use crate::util;
 
 /// The block and its menu type.
@@ -280,7 +280,7 @@ fn draw_list(ui: &mut Ui<'_>, list: usize, scroll: i32) {
 }
 
 /// A sprite thumb: the TINY button's two states off the button sheet stand in for BCCE's own.
-const THUMB_SPRITE: Thumb = Thumb::Sprite { sheet: SHEET, enabled: [236.0, 48.0, 10.0, 10.0], disabled: [226.0, 48.0, 10.0, 10.0], size: 8.0 };
+const THUMB_SPRITE: Thumb = Thumb::Button { size: 8.0 };
 
 fn button(text: impl Into<String>) -> crate::gui::frame::Button {
     crate::gui::frame::Button::new(text)

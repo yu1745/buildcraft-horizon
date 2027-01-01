@@ -4,6 +4,7 @@
 //! of opening them (`menu.rs`). `docs/wp03.md` has "how to write a new menu";
 //! `docs/architecture.md` 3.11 the rules.
 
+pub(crate) mod art;
 pub mod data;
 pub mod demo;
 pub mod dynamo;

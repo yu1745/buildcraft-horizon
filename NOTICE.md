@@ -18,7 +18,10 @@ The Horizon port is distributed under the Mozilla Public License 2.0. See
   [LGPL-3.0-only](LICENSES/Forestry.txt). The sapling glyph and propolis item
   icon are original to this port, as is the inactive redstone input icon.
 
-The game supplies Minecraft assets referenced by namespace at runtime.
+The game supplies the water animations used by world fluids and filled
+buckets, the moon, the redstone torch, and standard GUI widgets referenced
+at runtime. Tank and pipe fluid strips, the three rebuilt machine panels,
+and the button glyphs drawn by the port are original to this port.
 
 The first release is based on the Horizon port's gameplay-tested revision
 `1751792` and includes new or reworked icons and masks for redistribution.

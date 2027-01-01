@@ -63,8 +63,7 @@ pub fn decode(button: i32) -> Option<(Id, Click)> {
     (button > 0 && (1..=i32::from(Id::MAX)).contains(&id) && flags <= 7).then_some((Id(id as u16), Click::from_flags(flags as u8)))
 }
 
-/// BCCE's `StandardSpriteButtons`: what kind of button, by the sheet `buildcraftlib:gui/buttons`
-/// (256 by 256) it cuts its states from.
+/// The sizes and glyphs of BCCE's standard buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sheet {
     /// 200 by 20: a row's own button (`LARGE_BUTTON_DRAWABLE`).
@@ -86,9 +85,6 @@ pub enum Sheet {
     /// 10 by 10 (`TINY_BUTTON_DRAWABLE`).
     Tiny,
 }
-
-/// The sheet every `Sheet` button draws from.
-pub const SHEET: &str = "buildcraftlib:gui/buttons";
 
 impl Sheet {
     /// Every sheet button, in `StandardSpriteButtons`'s order.
@@ -118,84 +114,30 @@ impl Sheet {
         }
     }
 
-    /// The rectangle at the sheet's top left of the button's disabled state; its other states
-    /// lie below or beside it (`source`).
-    const fn base(self) -> [f32; 2] {
-        match self {
-            Self::Large => [0.0, 0.0],
-            Self::Small => [0.0, 100.0],
-            Self::Half => [0.0, 175.0],
-            Self::Quarter => [100.0, 175.0],
-            Self::Eighth => [150.0, 175.0],
-            Self::Left => [204.0, 0.0],
-            Self::Right => [214.0, 0.0],
-            Self::Lock => [224.0, 0.0],
-            Self::Tiny => [226.0, 48.0],
+    pub fn background(enabled: bool, hovered: bool) -> &'static str {
+        match (enabled, hovered) {
+            (false, _) => "gui/sprites/widget/button_disabled",
+            (true, true) => "gui/sprites/widget/button_highlighted",
+            (true, false) => "gui/sprites/widget/button",
         }
     }
 
-    /// Where in the sheet the state a `GuiButtonDrawable` draws is: `[x, y, w, h]` in the
-    /// sheet's pixels. An enabled button is hovered or not and active or not; one that is not
-    /// shows its disabled look, another one again when active (`getFirstNonnull` of the states
-    /// the sheet has).
-    pub fn source(self, enabled: bool, active: bool, hovered: bool) -> [f32; 4] {
-        let [x, y] = self.base();
-        let [w, h] = self.size();
-        let (px, py) = match self {
-            // Five rows of one button: disabled, plain, hovered, active, active and hovered.
-            Self::Large | Self::Small | Self::Half | Self::Quarter | Self::Eighth => {
-                let row = match (enabled, active, hovered) {
-                    (false, false, _) => 0,
-                    (true, false, false) => 1,
-                    (true, false, true) => 2,
-                    (true, true, false) => 3,
-                    (true, true, true) => 4,
-                    (false, true, _) => 0,
-                };
-                (x, y + row as f32 * h)
-            }
-            // Three rows: disabled, plain, hovered; active falls back to plain, active and
-            // hovered to hovered.
-            Self::Left | Self::Right => {
-                let row = match (enabled, hovered) {
-                    (false, _) => 0,
-                    (true, false) => 1,
-                    (true, true) => 2,
-                };
-                (x, y + row as f32 * h)
-            }
-            // Two columns (plain, active) by three rows (disabled, plain, hovered).
-            Self::Lock => {
-                let column = match (enabled, active) {
-                    (false, true) | (true, true) => 16.0,
-                    _ => 0.0,
-                };
-                let row = match (enabled, hovered) {
-                    (false, _) => 0,
-                    (true, false) => 1,
-                    (true, true) => 2,
-                };
-                (x + column, y + row as f32 * h)
-            }
-            // Three of a row: disabled, plain, hovered.
-            Self::Tiny => {
-                let column = match (enabled, hovered) {
-                    (false, _) => 0.0,
-                    (true, false) => 10.0,
-                    (true, true) => 20.0,
-                };
-                (x + column, y)
-            }
-        };
-        [px, py, w, h]
+    pub const fn face_tint(self, enabled: bool, active: bool) -> u32 {
+        match self {
+            Self::Left | Self::Right | Self::Lock | Self::Tiny => u32::MAX,
+            _ if active && enabled => 0xffc7cfef,
+            _ => u32::MAX,
+        }
     }
 }
 
 /// What a button looks like.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
-    /// A button off BCCE's button sheet.
+    /// A standard button with the game's background and optional BuildCraft glyph.
     Sheet(Sheet),
+    /// The game's button face with a mod glyph drawn above it.
+    Icon { sprite: &'static str, src: [f32; 4] },
     /// `GuiImageButton`: a frame of `size` square from `sheet`, the plain one at `frame` and
     /// its other states to the right of it in the same row, with the `size - 2` square at
     /// `icon` of the same sheet drawn inside it.
@@ -296,34 +238,14 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_has_every_state_where_bcce_cut_it() {
+    fn runtime_button_background_and_active_tint_follow_state() {
         assert_eq!(Sheet::Large.size(), [200.0, 20.0]);
-        // Large: five rows of 20 from (0, 0); the disabled and the plain one, hovered, active.
-        assert_eq!(Sheet::Large.source(false, false, false), [0.0, 0.0, 200.0, 20.0]);
-        assert_eq!(Sheet::Large.source(true, false, false), [0.0, 20.0, 200.0, 20.0]);
-        assert_eq!(Sheet::Large.source(true, false, true), [0.0, 40.0, 200.0, 20.0]);
-        assert_eq!(Sheet::Large.source(true, true, false), [0.0, 60.0, 200.0, 20.0]);
-        assert_eq!(Sheet::Large.source(true, true, true), [0.0, 80.0, 200.0, 20.0]);
-        assert_eq!(Sheet::Large.source(false, true, true), [0.0, 0.0, 200.0, 20.0]);
-        // Small: rows of 15 from (0, 100).
-        assert_eq!(Sheet::Small.source(true, true, true), [0.0, 160.0, 200.0, 15.0]);
-        assert_eq!(Sheet::Half.source(true, false, true), [0.0, 205.0, 100.0, 15.0]);
-        assert_eq!(Sheet::Quarter.source(true, true, false), [100.0, 220.0, 50.0, 15.0]);
-        assert_eq!(Sheet::Eighth.source(false, false, false), [150.0, 175.0, 25.0, 15.0]);
-        // The arrows have no active state of their own.
-        assert_eq!(Sheet::Left.source(true, true, false), [204.0, 16.0, 10.0, 16.0]);
-        assert_eq!(Sheet::Right.source(true, true, true), [214.0, 32.0, 10.0, 16.0]);
-        assert_eq!(Sheet::Right.source(false, false, false), [214.0, 0.0, 10.0, 16.0]);
-        // The padlock: two columns and three rows.
-        assert_eq!(Sheet::Lock.source(true, false, false), [224.0, 16.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Lock.source(true, true, false), [240.0, 16.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Lock.source(true, true, true), [240.0, 32.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Lock.source(true, false, true), [224.0, 32.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Lock.source(false, true, false), [240.0, 0.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Lock.source(false, false, false), [224.0, 0.0, 16.0, 16.0]);
-        assert_eq!(Sheet::Tiny.source(true, true, true), [246.0, 48.0, 10.0, 10.0]);
-        assert_eq!(Sheet::Tiny.source(false, false, false), [226.0, 48.0, 10.0, 10.0]);
-        assert_eq!(Sheet::ALL.len(), 9);
+        assert_eq!(Sheet::background(false, true), "gui/sprites/widget/button_disabled");
+        assert_eq!(Sheet::background(true, false), "gui/sprites/widget/button");
+        assert_eq!(Sheet::background(true, true), "gui/sprites/widget/button_highlighted");
+        assert_ne!(Sheet::Large.face_tint(true, true), Sheet::Large.face_tint(true, false));
+        assert_eq!(Sheet::Large.face_tint(false, true), u32::MAX);
+        assert_eq!(Sheet::Lock.face_tint(true, true), u32::MAX);
     }
 
     #[test]

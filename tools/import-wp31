@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 import slice1_assets as s
-from import_resources import json_bytes, recipe
+from import_resources import json_bytes, recipe, write
 
 root = Path(__file__).resolve().parents[1]
 src = (
@@ -55,7 +55,7 @@ def load(path):
 def put(path, obj):
     path = root / path
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(obj if isinstance(obj, bytes) else json_bytes(obj))
+    write(path, obj if isinstance(obj, bytes) else json_bytes(obj))
 
 
 icons = [
@@ -70,13 +70,13 @@ icons = [
     "queen",
     "pollen",
     "pure_breed",
-    "nocturnal",
-    "pure_nocturnal",
     "flyer",
     "pure_flyer",
     "cave",
     "pure_cave",
 ]
+for name in ("nocturnal", "pure_nocturnal"):
+    (root / a / f"textures/gui/{name}.png").unlink(missing_ok=True)
 with zipfile.ZipFile(jar) as f:
     for name in ("filter", "filter_selection"):
         put(

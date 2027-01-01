@@ -100,7 +100,6 @@ tools/hdb wait-log <日志> <正则>
 B=../ui-baseline/bcce/engine_stone
 tools/ui-compare $B/empty-window.png 截图.png 对比图.png \
     --baseline-screen $B --current-body 232 97 176 166 --extents 22 5 24 0 \
-    --mask assets/buildcraftenergy/textures/gui/steam_engine_gui.png \
     --rect 0 0 175 166 --metrics 数字.json --diff 差异图.png
 ```
 
@@ -155,8 +154,8 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
   四边形算法算出的中心与臂，含镜像贴图副本）、管道物品、战利品表、斯特林菜单、创造栏、标签，
   以及把 `textures/blocks`、`textures/pipes` 加进原版方块图集的 `assets/minecraft/atlases/blocks.json`。
   生成的文件记在 `tools/manifests/bc-generated.json`，下次导入会删掉不再生成的文件。
-- `tools/import-wp03` 是工作包 03 的导入步骤，先物化源码树再跑 `tools/wp03_assets.py`：拷贝 BCCE 的两张图
-  `buildcraftlib:gui/buttons`（按钮图集）和 `buildcraftcore:gui/list_new`（列表的图像按钮），并生成调试方块
+- `tools/import-wp03` 是工作包 03 的导入步骤，先物化源码树再跑 `tools/wp03_assets.py`：导入 BCCE 的
+  `buildcraftcore:gui/list_new`（列表的图像按钮），并生成调试方块
   `buildcraftlib:gui_demo`（面板贴图、blockstate、模型、方块/物品/菜单声明、战利品表；不在任何创造栏、没有配方）。
   它不加语言键、不写创造栏。生成的文件记在 `tools/manifests/bc-generated-wp03.json`。
 
@@ -166,3 +165,13 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
 以及把 `pipe_holder` 加进 `data/minecraft/tags/block/mineable/pickaxe.json`（BCCE 把它列在里面；不在 mineable 标签里的
 内容方块不掉落）。管道方块的声明（`plug`、`wire` 两个属性和形状表、`blocks.json` 里的 `wires/` 目录）是
 `tools/slice1_assets.py` 的。**顺序**：`tools/import-slice1`，然后各包的导入器——语言文件是追加写的，顺序反了会缺键。
+
+## Registry 素材检查
+
+`audit_registry_art.py` 读取本机安装的 Minecraft 资源，核对最终包的完整图片、GUI 图集子区域和流体动画帧。它需要 Pillow 和 NumPy。
+
+```bash
+python3 tools/audit_registry_art.py buildcraft-0.1.0.hmod ~/Desktop/mc/horizon/resources
+```
+
+导入器依照 `src/gui/panel_slots.txt` 清除标准插槽区域，游戏在这些位置绘制原版插槽。筛查只使用本地参考文件，检查程序和发布包都不携带这些文件。

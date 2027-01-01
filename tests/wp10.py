@@ -1462,11 +1462,6 @@ def render(game, checks):
         game.camera_off()
         return np.asarray(Image.open(path).convert("RGB").crop(rect)).astype(int)
 
-    def client_now(pos):
-        line = game.bc("fpipe", "client", *pos)
-        match = re.search(r"now=(-?\d+)", line)
-        return int(match[1]) if match else None
-
     def client_this(pos):
         line = game.bc("fpipe", "client", *pos)
         match = re.search(r"this=\[([\d, ]+)\]", line)
@@ -1482,30 +1477,6 @@ def render(game, checks):
                 return walked
             game.wait(5)
         return walked
-
-    def capture_pair(tag_a, tag_b, pos, at, look, rect=crop):
-        # The water still sprite is animated (32 frames, frametime 2 = 64 client ticks). Two
-        # screenshots a whole cycle apart are in the same animation phase, so the only difference
-        # left is the texture offset actually walking. `now` is the client's own tick.
-        game.camera(at, look)
-        first = game.shot(f"wp10-render-{tag_a}.png")
-        before = client_now(pos)
-        # A screenshot costs a few client ticks, so waiting a plain 64 lands on a different
-        # animation phase. Subtract the measured cost and verify the two frames' `now` agree.
-        cost = 5
-        for attempt in range(8):
-            here = client_now(pos)
-            game.wait(max(0, (before - cost - here) % 64))
-            second = game.shot(f"wp10-render-{tag_b}-{attempt}.png")
-            after = client_now(pos)
-            overshoot = (after - before) % 64
-            if overshoot == 0:
-                break
-            cost = (cost + overshoot) % 64
-        game.camera_off()
-        frames = (np.asarray(Image.open(first).convert("RGB").crop(rect)).astype(int),
-                  np.asarray(Image.open(second).convert("RGB").crop(rect)).astype(int))
-        return frames + (None if before is None or after is None else (after - before) % 64,)
 
     def settle():
         # A chunk that loads again is sent in full: this is how the client is guaranteed the
@@ -1595,20 +1566,20 @@ def render(game, checks):
     still_empty = capture("horizontal-still-empty", still_camera, still_point, still_crop)
     game.bc("fpipe", "seed", *still_pos, "water", 1000)
     still_this = settle_client(still_pos, 1000)
-    still_a, still_b, still_phase = capture_pair("horizontal-still-a", "horizontal-still-b",
-                                                 still_pos, still_camera, still_point, still_crop)
-    still_mask = emitted(still_a, still_empty) | emitted(still_b, still_empty)
-    still_diff = float(np.abs(still_a - still_b)[still_mask].mean()) if still_mask.any() else 0.0
-    still_client = game.bc("fpipe", "client", *still_pos)
-    still_offset = float(re.search(r"offset_max=([\d.]+)", still_client)[1]) if "offset_max=" in still_client else 1.0
-    checks.that("render: a still full pipe's water texture does not scroll",
-                int(still_mask.sum()) >= 100 and still_diff < 0.05 and still_offset == 0.0
-                and still_phase == 0,
-                {"water_pixels": int(still_mask.sum()), "mean_abs_diff": still_diff,
-                 "phase_delta_64": still_phase, "this": still_this, "client": still_client})
+    # The installed water sprite animates even at zero flow. Read the actual flow
+    # offset on both sides of the delay and use the images to verify fluid is drawn.
+    still_a = capture("horizontal-still-a", still_camera, still_point, still_crop)
+    before = game.bc("fpipe", "client", *still_pos)
+    game.wait(40)
+    still_b = capture("horizontal-still-b", still_camera, still_point, still_crop)
+    after = game.bc("fpipe", "client", *still_pos)
+    offsets = [float(re.search(r"offset_max=([\d.]+)", line)[1])
+               for line in (before, after) if "offset_max=" in line]
+    water_pixels = [int(emitted(frame, still_empty).sum()) for frame in (still_a, still_b)]
+    checks.that("render: a still full pipe's flow offset stays at zero",
+                offsets == [0.0, 0.0], {"before": before, "after": after, "this": still_this})
     checks.that("render: a stable full pipe is still drawn after 40 ticks",
-                int(emitted(still_a, still_empty).sum()) >= 100,
-                int(emitted(still_a, still_empty).sum()))
+                min(water_pixels) >= 100, water_pixels)
     drain(game, still_pos)
     game.wait(20)
     game.bc("fpipe", "seed", *still_pos, "water", 500)
@@ -1740,34 +1711,29 @@ def render(game, checks):
                 (game.block(*half_pos), probe(game, half_pos), game.bc("fpipe", "stats")))
     game.setblock(half_pos, "minecraft:air")
 
-    # Translucent water: the client-only alpha command is reached by the control socket's
-    # `command` (not `chat`, which never runs the client command hook; wp05 measured this).
+    # The mod's fluid has dedicated full- and half-alpha tiles. Compare the same pipe
+    # against the wall, before and after the client alpha command switches the tile.
     alpha_pipes = [(0, TOP, 4), (1, TOP, 4), (2, TOP, 4)]
     for pos in alpha_pipes:
         game.setblock(pos, pipe("gold_fluid"))
     game.wait(10)
+    empty_alpha = capture("fuel-empty")
     for pos in alpha_pipes:
-        game.bc("fpipe", "seed", *pos, "water", 1000)
+        game.bc("fpipe", "seed", *pos, "fuel_light", 1000)
     game.wait(20)
-    opaque = capture("water-full")
+    opaque = capture("fuel-full")
     game.raw("command", "bc fluid alpha half", timeout=30)
     game.wait(25)
-    translucent = capture("water-half")
+    translucent = capture("fuel-half")
     game.raw("command", "bc fluid alpha full", timeout=30)
     game.wait(25)
-    water = blue_mask(opaque)
-    full_sat = float((opaque[..., 2] - opaque[..., 0])[water].mean()) if water.any() else 0.0
-    half_sat = float((translucent[..., 2] - translucent[..., 0])[water].mean()) if water.any() else 0.0
-    alpha_diff = float(np.abs(opaque - translucent)[water].mean()) if water.any() else 0.0
-    (EVIDENCE / "alpha.json").write_text(json.dumps({
-        "water_pixels": int(water.sum()),
-        "full_saturation": full_sat,
-        "half_saturation": half_sat,
-        "mean_abs_diff": alpha_diff,
-    }, indent=2) + "\n")
-    checks.that("render: half-alpha water is visibly paler over the wall than full-alpha water",
-                int(water.sum()) >= 300 and half_sat < full_sat * 0.95 and alpha_diff > 1.0,
-                {"water_pixels": int(water.sum()), "full": full_sat, "half": half_sat, "diff": alpha_diff})
+    pixels = emitted(opaque, empty_alpha)
+    full_diff = float(np.abs(opaque - empty_alpha)[pixels].mean()) if pixels.any() else 0.0
+    half_diff = float(np.abs(translucent - empty_alpha)[pixels].mean()) if pixels.any() else 0.0
+    evidence = {"fuel_pixels": int(pixels.sum()), "full": full_diff, "half": half_diff}
+    (EVIDENCE / "alpha.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    checks.that("render: half-alpha fuel blends toward the wall",
+                int(pixels.sum()) >= 300 and half_diff < full_diff * 0.85, evidence)
 
 
 def perf(game, checks):

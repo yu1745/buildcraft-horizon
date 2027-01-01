@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Generates the GUI framework's debug block (`buildcraftlib:gui_demo`, `src/gui/demo.rs`) and
-copies the two GUI sheets its buttons draw from:
+copies the list's image-button sheet:
 
  - the panel texture `buildcraftlib:gui/gui_demo` (268 by 236, drawn here: a plain panel, a gauge
    bar and an arrow in the strip right of it), its blockstate, block and item models, the block, item and
   menu declarations and a loot table. No `mineable` tag: it is a file of the game's own namespace
   that the other work packages' imports fill too, and this tool writes its files unconditionally;
- - `buildcraftlib:gui/buttons` (BCCE's `StandardSpriteButtons`) and `buildcraftcore:gui/list_new`
-   (the list's image buttons), copied from BCCE as they are: they already lie under `textures/gui/`.
+ - `buildcraftcore:gui/list_new`, the list's image buttons.
 
 The block is in no creative tab and has no recipe: `/give buildcraftlib:gui_demo` makes one.
 Run it through tools/import-wp03. The files are recorded in `tools/manifests/bc-generated-wp03.json` of their
@@ -26,7 +25,7 @@ from import_resources import json_bytes, load_json, sprite_path, write, read_man
 
 GENERATED = "tools/manifests/bc-generated-wp03.json"
 BLOCK = "buildcraftlib:gui_demo"
-COPIED = ("buildcraftlib:gui/buttons", "buildcraftcore:gui/list_new")
+COPIED = ("buildcraftcore:gui/list_new",)
 PANEL_SIZE = (268, 236)
 BODY = (198, 198, 198, 255)
 LIGHT = (255, 255, 255, 255)

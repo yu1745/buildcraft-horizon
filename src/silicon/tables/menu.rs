@@ -10,7 +10,7 @@ use crate::gui::{
 };
 use crate::robotics::{core::BOARDS, item::board_named};
 const TEXTURES: [&str; 4] = [
-    "buildcraftsilicon:gui/charging_table",
+    "",
     "buildcraftsilicon:gui/integration_table",
     "buildcraftsilicon:gui/advanced_crafting_table",
     "buildcraftsilicon:gui/programming_table",
@@ -90,10 +90,25 @@ impl Menu for Panel {
     }
     fn background(&self, ui: &mut Ui<'_>) {
         let [w, h] = self.size();
+        if self.0 == 0 {
+            ui.machine_panel(w, h, self.inventory_y());
+            ui.slot(Rect::at(79.0, 17.0), 0xff_8b_8b_8b);
+            for (start, width, end, direction) in [(14.0, 60.0, 74.0, -1.0), (102.0, 60.0, 102.0, 1.0)] {
+                ui.fill(Rect::new(start, 25.0, width, 3.0), 0xff_a9_4a_3a);
+                ui.fill(Rect::new(start, 25.0, width, 1.0), 0xff_fb_9d_70);
+                for step in 1..5 {
+                    let step = step as f32;
+                    for y in [26.0 - step * 2.0, 26.0 + step * 2.0] {
+                        ui.fill(Rect::new(end + step * direction, y, 2.0, 1.0), 0xff_c6_61_4b);
+                    }
+                }
+            }
+            return;
+        }
         let texture = TEXTURES[self.0];
         ui.sprite(Rect::new(0., 0., w, h), texture, [0., 0., w, h]);
         let d = ui.data();
-        if self.0 != 0 && d.len() >= 9 && util::long_of(d, 3) > 0 {
+        if d.len() >= 9 && util::long_of(d, 3) > 0 {
             let amount = (util::long_of(d, 0) as f32 / util::long_of(d, 3) as f32).clamp(0., 1.);
             ui.gauge(
                 Rect::new(164., [0., 22., 7., 36.][self.0], 4., 70.),

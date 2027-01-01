@@ -163,7 +163,7 @@ impl Menu for Wood {
             ui.button(
                 id,
                 rect,
-                Look::Image { sheet: WOOD_BUTTONS, frame: [0.0, 0.0], icon: [icon, 19.0], size: 18.0 },
+                Look::Icon { sprite: WOOD_BUTTONS, src: [icon, 19.0, 16.0, 16.0] },
                 Button::new("").active(state.mode.index() as usize == mode),
             );
             ui.tip(rect, crate::gui::frame::Tip::key(["tip.PipeItemsEmerald.whitelist", "tip.PipeItemsEmerald.blacklist", "tip.PipeItemsEmerald.roundrobin", "tip.PipeItemsEmerald.blocking"][mode]));

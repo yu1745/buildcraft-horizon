@@ -33,7 +33,7 @@ BLOCK = "buildcraftlib:statement_demo"
 DATA_SLOTS = 256
 ICONS = (
     "action_machinecontrol_loop", "action_machinecontrol_off", "action_machinecontrol_on",
-    "action_redstoneoutput", "redstone_gate_side_only", "trigger_energy_storage_high",
+    "redstone_gate_side_only", "trigger_energy_storage_high",
     "trigger_energy_storage_low", "trigger_engineheat_blue", "trigger_engineheat_green",
     "trigger_engineheat_overheat", "trigger_engineheat_red", "trigger_engineheat_yellow",
     "trigger_inventory_below25", "trigger_inventory_below50", "trigger_inventory_below75",
@@ -41,7 +41,7 @@ ICONS = (
     "trigger_inventory_space", "trigger_liquidcontainer_below25", "trigger_liquidcontainer_below50",
     "trigger_liquidcontainer_below75", "trigger_liquidcontainer_contains",
     "trigger_liquidcontainer_empty", "trigger_liquidcontainer_full", "trigger_liquidcontainer_space",
-    "trigger_machine_active", "trigger_machine_inactive", "trigger_redstoneinput_active",
+    "trigger_machine_active", "trigger_machine_inactive",
     "trigger_redstoneinput_inactive", "trigger_true",
 )
 

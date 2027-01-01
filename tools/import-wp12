@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """从物化的 BCCE 资源烘焙管道门。"""
-import json, shutil, subprocess
+import json, subprocess
 from pathlib import Path
+from import_resources import write as write_bytes
 src=Path(subprocess.check_output(['python3','-B','tools/bcce_source.py'],text=True).strip())/'src/main/resources/assets/buildcraftsilicon'
 a=Path('assets/buildcraftsilicon')
 d=Path('data/buildcraftsilicon/horizon')
@@ -10,7 +11,7 @@ def write(path,obj):
     path.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+'\n')
 def copy(p,q):
     q.parent.mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(p,q)
+    write_bytes(q, p.read_bytes())
 subprocess.run(['tools/bake_bcmodels','.build-gate','buildcraftsilicon','gate'],check=True)
 gates=sorted((Path('.build-gate')/a/'models/block/gate').glob('*.json'))
 assert len(gates)==240

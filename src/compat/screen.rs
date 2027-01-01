@@ -43,7 +43,16 @@ impl Menu for Propolis {
                 .as_ref()
                 .map_or(0, |(_, s)| s.rules[face].min(RULE_COUNT as u8 - 1));
             let rect = Rect::new(44., y, 16., 16.);
-            ui.icon(rect, ICONS[rule as usize]);
+            let icon = ICONS[rule as usize];
+            if icon == NOCTURNAL {
+                ui.sprite(rect, icon, MOON_CROP);
+                if RULES[rule as usize] == "bc.filter.pure_nocturnal" {
+                    ui.fill(Rect::new(rect.x + 12., rect.y + 9., 1., 5.), 0xffffb452);
+                    ui.fill(Rect::new(rect.x + 10., rect.y + 11., 5., 1.), 0xffffb452);
+                }
+            } else {
+                ui.icon(rect, icon);
+            }
             ui.tip(rect, Tip::key(RULES[rule as usize]));
             for col in 0..6 {
                 let i = face * 9 + col;
@@ -135,6 +144,14 @@ pub fn individual(stack: &ItemStack) -> Option<Individual> {
         active_at_15000: flag("active_at_15000"),
     })
 }
+const NOCTURNAL: &str = "environment/celestial/moon/waxing_crescent";
+const MOON_CROP: [f32; 4] = [8., 8., 16., 16.];
+
+fn pure_mark(d: &mut dyn DrawContext, [x, y]: [f32; 2]) {
+    d.fill([x + 12., y + 9., 1., 5.], 0xffffb452);
+    d.fill([x + 10., y + 11., 5., 1.], 0xffffb452);
+}
+
 const ICONS: [&str; RULE_COUNT as usize] = [
     "buildcraftcompat:gui/closed",
     "buildcraftcompat:gui/anything",
@@ -148,8 +165,8 @@ const ICONS: [&str; RULE_COUNT as usize] = [
     "buildcraftcompat:gui/tree_sapling",
     "buildcraftcompat:gui/pollen",
     "buildcraftcompat:gui/pure_breed",
-    "buildcraftcompat:gui/nocturnal",
-    "buildcraftcompat:gui/pure_nocturnal",
+    NOCTURNAL,
+    NOCTURNAL,
     "buildcraftcompat:gui/flyer",
     "buildcraftcompat:gui/pure_flyer",
     "buildcraftcompat:gui/cave",
@@ -289,12 +306,12 @@ pub fn overlay(host: &dyn ClientHost, e: &mut ScreenRenderPostEvent<'_>) {
             x + 12. + 16. * (col % 11) as f32,
             y + 150. + 16. * (col / 11) as f32,
         ];
-        let _ = d.sprite(
-            ICONS[i as usize],
-            [0., 0., 16., 16.],
-            [at[0], at[1], 16., 16.],
-            None,
-        );
+        let icon = ICONS[i as usize];
+        let src = if icon == NOCTURNAL { MOON_CROP } else { [0., 0., 16., 16.] };
+        let _ = d.sprite(icon, src, [at[0], at[1], 16., 16.], None);
+        if RULES[i as usize] == "bc.filter.pure_nocturnal" {
+            pure_mark(&mut **d, at);
+        }
         if Rect::new(at[0], at[1], 16., 16.).contains(e.screen.mouse) {
             label = &names[i as usize];
         }

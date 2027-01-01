@@ -1,3 +1,4 @@
 {
-  "sprite": "buildcraftenergy:block/fluid/fuel_gaseous_heat_2_still"
+  "sprite": "minecraft:block/water_still",
+  "tint": 4294965256
 }

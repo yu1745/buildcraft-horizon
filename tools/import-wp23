@@ -2,6 +2,7 @@
 """从物化的 BCCE 资源导入填充器系列。"""
 import json, shutil, subprocess
 from pathlib import Path
+from import_resources import write as write_bytes
 root = Path(__file__).resolve().parents[1]
 src = Path(subprocess.check_output(['python3','-B',root/'tools/bcce_source.py'],text=True).strip())/'src/main/resources'
 ns='buildcraftbuilders'
@@ -12,7 +13,7 @@ def write(p,o):
 def copy(p):
     dest=root/p
     dest.parent.mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(src/p,dest)
+    write_bytes(dest, (src/p).read_bytes())
 def machine(name,slots):
     for sub in ('horizon/block','horizon/item','loot_table/blocks'):
         f=f'data/{ns}/{sub}/builder.json'

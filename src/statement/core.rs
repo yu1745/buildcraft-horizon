@@ -1137,7 +1137,7 @@ impl Statement for TriggerRedstoneInput {
     }
     fn icon(&self) -> &'static str {
         if self.active {
-            "buildcraftcore:gui/triggers/trigger_redstoneinput_active"
+            "block/redstone_torch"
         } else {
             "buildcraftcore:gui/triggers/trigger_redstoneinput_inactive"
         }
@@ -1162,6 +1162,8 @@ impl Statement for TriggerRedstoneInput {
     }
 }
 
+pub const REDSTONE_OUTPUT_ICON: &str = "buildcraftcore:gui/triggers/action_redstoneoutput";
+
 /// `ActionRedstoneOutput`.
 pub struct ActionRedstoneOutput;
 pub static ACTION_REDSTONE: ActionRedstoneOutput = ActionRedstoneOutput;
@@ -1183,7 +1185,7 @@ impl Statement for ActionRedstoneOutput {
         "gate.action.redstone.signal"
     }
     fn icon(&self) -> &'static str {
-        "buildcraftcore:gui/triggers/action_redstoneoutput"
+        REDSTONE_OUTPUT_ICON
     }
     fn possible(&self) -> &'static [&'static dyn Statement] {
         ACTION_REDSTONE_POSSIBLE

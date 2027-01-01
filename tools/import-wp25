@@ -20,7 +20,8 @@ def copy(path):
 
 for name,slots in zip(("charging_table","integration_table","advanced_crafting_table","programming_table"),(1,10,24,2)):
     put(f"data/{NS}/horizon/menu/{name}.json",{"slots":slots,"data_slots":64})
-    copy(f"assets/{NS}/textures/gui/{name}.png")
+    if name != "charging_table":
+        copy(f"assets/{NS}/textures/gui/{name}.png")
 for ns,name in [(NS,"programming_table"),(ROBO,"redstone_board")]:
     path=f"data/{ns}/recipe/{name}.json"
     put(path,recipe(read(path)))

@@ -773,7 +773,8 @@ pub fn draw(host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
     let legacy = client.legacy;
     let base = if legacy { OLD } else { BACKGROUND };
     let rect = |[x, y, width, height]: [f32; 4]| [ox + x, oy + y, width, height];
-    if !draw.sprite(
+    if !crate::gui::art::sprite(
+        draw,
         base,
         [0.0, 0.0, WIDTH, HEIGHT],
         rect([0.0, 0.0, WIDTH, HEIGHT]),

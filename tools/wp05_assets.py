@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Generates work package 05 assets: BCCE fluid sprites, the look of every fluid, the bucket of
-each, and the four debug blocks the acceptance script drives the fluid code with.
+"""Generates work package 05 assets: fluid looks, buckets, and the debug blocks
+the acceptance script drives the fluid code with.
 
- - For each of BCCE fluids (BCEnergyFluids: ten products at three heats, and the spout oil) the
-   still and flowing sprites are copied to assets/buildcraftenergy/textures/block/fluid/
-   <path>_still.png and _flow.png, animation metadata and all, and a half-alpha copy of the still
-   sprite is drawn beside it (_still_half): the host forces a quad vertex alpha to 255, so the
-   sprite alpha is the only transparency a fluid surface has, and the half copy is what
-   /bc fluid alpha half draws and the acceptance screenshot measures.
- - data/buildcraftenergy/horizon/fluid/<path>.json names the still sprite as the fluid look.
-   The world fluid itself is declared in code (fluid::declare), which is where its flow
-   parameters are.
+ - The world and bucket resolve the game's water sprites at runtime with a fixed product tint.
+ - Tank and pipe drawing needs opaque and half-alpha sprites. The game's water already has
+   alpha 180 and quad vertex alpha is forced to 255. Generate original animated strips for
+   those surfaces and share the strips across the three heats of each product.
  - The filled bucket of each fluid is the item the world fluid brings (<fluid>_bucket): an item
    definition and a neoforge:fluid_container model, BCCE own model with the fluid key.
  - Four debug blocks (buildcraftlib:fluid_tank, _small, _port, _partial) with a texture each,
@@ -29,13 +24,14 @@ tools/slice1_assets.py deletes what tools/manifests/bc-generated.json lists and 
 import argparse
 import io
 import json
+import math
 from pathlib import Path
 import sys
 
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, read_manifest, write  # noqa: E402
 
 GENERATED = "tools/manifests/bc-generated-wp05.json"
 
@@ -83,12 +79,43 @@ def fluids():
     return out
 
 
-def halve_alpha(data):
-    image = Image.open(io.BytesIO(data)).convert("RGBA")
-    alpha = image.getchannel("A").point(lambda value: value // 2)
-    image.putalpha(alpha)
+# Approximate the legacy visible product colours. At most one tint channel can reach white,
+# so a bright fuel keeps its hue when the water texture darkens it in world and item rendering.
+PRODUCT_RGB = {
+    "oil": (16, 16, 16),
+    "oil_residue": (57, 15, 57),
+    "oil_heavy": (80, 67, 31),
+    "oil_dense": (76, 47, 49),
+    "oil_distilled": (187, 134, 19),
+    "fuel_dense": (228, 134, 9),
+    "fuel_mixed_heavy": (203, 139, 0),
+    "fuel_light": (232, 214, 7),
+    "fuel_mixed_light": (203, 187, 0),
+    "fuel_gaseous": (227, 221, 7),
+}
+
+
+def water_tint(rgb):
+    divisor = max(177, max(rgb))
+    r, g, b = (round(c * 255 / divisor) for c in rgb)
+    return 0xFF000000 | r << 16 | g << 8 | b
+
+
+def machine_strip(rgb, alpha):
+    """Tileable, looping oil ripples drawn from two travelling waves and a narrow highlight."""
+    image = Image.new("RGBA", (16, 16 * 32))
+    for frame in range(32):
+        time = math.tau * frame / 32
+        for y in range(16):
+            for x in range(16):
+                u, v = math.tau * x / 16, math.tau * y / 16
+                wave = math.sin(2 * v + math.cos(u - time) - time)
+                glint = math.cos(2 * u + v + time)**8
+                delta = round(5 * wave + 7 * glint - 2)
+                color = tuple(min(255, max(0, c + delta)) for c in rgb)
+                image.putpixel((x, frame * 16 + y), (*color, alpha))
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -247,23 +274,17 @@ def language(lang, zh, report):
     return en, cn
 
 
-def generate(source, report):
+def generate():
     """Every generated or copied file, by path from the project root."""
     files = {}
+    for name, rgb in PRODUCT_RGB.items():
+        for suffix, alpha in (("still", 255), ("still_half", 127)):
+            path = Path("assets", NS, "textures/block/fluid", f"{name}_{suffix}.png")
+            files[path] = machine_strip(rgb, alpha)
+            files[Path(str(path) + ".mcmeta")] = json_bytes({"animation": {"frametime": 2}})
     for path, name, heat, spout in fluids():
-        folder = source / "assets" / NS / "textures/blocks/fluids" / name
-        for kind in ("still", "flow"):
-            files[Path("assets", NS, "textures/block/fluid", f"{path}_{kind}.png")] = (folder / f"{HEATS[heat]}_{kind}.png").read_bytes()
-            meta = folder / f"{HEATS[heat]}_{kind}.png.mcmeta"
-            if meta.exists():
-                files[Path("assets", NS, "textures/block/fluid", f"{path}_{kind}.png.mcmeta")] = meta.read_bytes()
-        half = Path("assets", NS, "textures/block/fluid", f"{path}_still_half.png")
-        files[half] = halve_alpha((folder / f"{HEATS[heat]}_still.png").read_bytes())
-        meta = folder / f"{HEATS[heat]}_still.png.mcmeta"
-        if meta.exists():
-            files[Path(str(half) + ".mcmeta")] = meta.read_bytes()
         files[Path("data", NS, "horizon/fluid", f"{path}.json")] = json_bytes(
-            {"sprite": f"{NS}:block/fluid/{path}_still"})
+            {"sprite": "minecraft:block/water_still", "tint": water_tint(PRODUCT_RGB[name])})
     for path, name, heat, spout in fluids():
         if spout:
             continue
@@ -372,7 +393,10 @@ def main():
     zh = load_json(zh_file.read_bytes()) if zh_file.exists() else {}
     if not zh:
         report.append(f"no Chinese names: {zh_file} is absent, the fallback names are used")
-    files = generate(args.source, report)
+    files = generate()
+    previous = set(read_manifest(root / GENERATED))
+    for path in previous - set(files):
+        (root / path).unlink(missing_ok=True)
     for relative, content in files.items():
         write(root / relative, content)
     en, cn = language(lang, zh, report)

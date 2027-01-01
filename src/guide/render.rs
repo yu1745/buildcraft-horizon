@@ -90,6 +90,16 @@ impl Canvas<'_> {
         self.hits.push((rect, a));
         rect.contains(self.mouse)
     }
+    fn page_arrow(&mut self, x: i32, y: i32, dir: i32, hover: bool) {
+        let sprite = match (dir < 0, hover) {
+            (true, false) => "widget/page_backward",
+            (true, true) => "widget/page_backward_highlighted",
+            (false, false) => "widget/page_forward",
+            (false, true) => "widget/page_forward_highlighted",
+        };
+        self.d.sprite(sprite, [3., 2., 18., 10.], self.area(x, y, 18, 10).array(), None);
+    }
+
     fn icon(&mut self, x: i32, y: i32, u: i32, v: i32, w: i32, h: i32) {
         self.d.sprite(
             ICONS,
@@ -331,8 +341,7 @@ impl Canvas<'_> {
                         self.d
                             .sprite(e.statement, [0., 0., 16., 16.], rect.array(), None);
                     } else if let Some(st) = crate::statement::core::find_statement(e.statement) {
-                        self.d
-                            .sprite(st.icon(), [0., 0., 16., 16.], rect.array(), None);
+                        crate::gui::statement::draw_icon(self.d, st.icon(), rect.array(), None);
                     } else {
                         self.item(base + 14, y - 5, e.item, 1, e.nbt, false);
                     }
@@ -555,10 +564,10 @@ pub(super) fn paint(
         c.bar(-w - ext - 1, y - 4, w + 12 + ext, color, true, 16);
         c.text(-w - ext + 5, y, w, label, INK, true);
     }
-    for (x, u, dir, enabled) in [(23, 23, -1, first > 0), (347, 0, 1, first + 2 < count)] {
+    for (x, dir, enabled) in [(23, -1, first > 0), (347, 1, first + 2 < count)] {
         if enabled {
             let hover = c.hit(x - 3, 211, 24, 18, Action::Turn(dir));
-            c.icon(x, 215, u, if hover { 152 } else { 139 }, 18, 10);
+            c.page_arrow(x, 215, dir, hover);
         }
     }
     if doc {
@@ -567,7 +576,7 @@ pub(super) fn paint(
     }
     if r.can_forward() {
         let hover = c.hit(205, 235, 21, 13, Action::Forward);
-        c.icon(206, 236, 0, if hover { 152 } else { 139 }, 18, 10);
+        c.page_arrow(206, 236, 1, hover);
     }
     if let Some(tip) = c.tip {
         let lines: Vec<_> = tip.into_iter().filter(|s| !s.is_empty()).map(Text::literal).collect();

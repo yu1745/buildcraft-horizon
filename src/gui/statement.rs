@@ -22,6 +22,18 @@ pub enum Value {
     Param(Option<Parameter>),
 }
 
+pub fn draw_icon(draw: &mut dyn mod_api::DrawContext, name: &str, rect: [f32; 4], tint: Option<u32>) {
+    if name == crate::statement::core::REDSTONE_OUTPUT_ICON {
+        draw.sprite("block/redstone_torch", [0.0, 0.0, 16.0, 16.0], rect, tint);
+        let [x, y, _, _] = rect;
+        let color = tint.unwrap_or(u32::MAX) & 0xff_ff_d1_68;
+        draw.fill([x + 9.0, y + 9.0, 5.0, 1.0], color);
+        draw.fill([x + 12.0, y + 8.0, 1.0, 3.0], color);
+    } else {
+        draw.sprite(name, [0.0, 0.0, 16.0, 16.0], rect, tint);
+    }
+}
+
 /// One choice of a popup.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
@@ -76,7 +88,7 @@ pub fn draw_statement(ui: &mut Ui<'_>, rect: Rect, statement: Option<Wrapper>) {
     };
     ui.sprite(rect, SHEET, [0.0, row, 18.0, 18.0]);
     if let Some(wrapper) = statement {
-        ui.icon(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), wrapper.statement.icon());
+        ui.statement_icon(Rect::new(rect.x + 1.0, rect.y + 1.0, 16.0, 16.0), wrapper.statement.icon());
     }
 }
 

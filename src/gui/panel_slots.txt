@@ -1,0 +1,31 @@
+# Each line names a panel and its source-pixel rows of vanilla slots (x,y,count).
+buildcraftbuilders:gui/architect 134,34,1 87,83,9 87,101,9 87,119,9 87,141,9
+buildcraftbuilders:gui/builder 79,26,1 7,71,9 7,89,9 7,107,9 7,139,9 7,157,9 7,175,9 7,197,9
+buildcraftbuilders:gui/builder_blueprint 178,17,4 178,35,4 178,53,4 178,71,4 178,89,4 178,107,4
+buildcraftbuilders:gui/electronic_library 174,66,1 218,66,1 174,88,1 218,88,1 7,147,9 7,165,9 7,183,9 7,205,9
+buildcraftbuilders:gui/electronic_library_legacy 174,56,1 218,56,1 174,78,1 218,78,1 7,137,9 7,155,9 7,173,9 7,195,9
+buildcraftbuilders:gui/filler 53,39,4 7,84,9 7,102,9 7,120,9 7,152,9 7,170,9 7,188,9 7,210,9
+buildcraftbuilders:gui/filler_planner 53,39,4
+buildcraftbuilders:gui/replacer 7,114,1 7,136,1 55,136,1 7,158,9 7,176,9 7,194,9 7,216,9
+buildcraftcompat:gui/filter 7,17,1 43,17,1 79,17,2 124,17,2 169,17,2 7,35,1 43,35,1 79,35,2 124,35,2 169,35,2 7,53,1 43,53,1 79,53,2 124,53,2 169,53,2 7,71,1 43,71,1 79,71,2 124,71,2 169,71,2 7,89,1 43,89,1 79,89,2 124,89,2 169,89,2 7,107,1 43,107,1 79,107,2 124,107,2 169,107,2 25,139,9 25,157,9 25,175,9 25,197,9
+buildcraftcore:gui/list_new 7,31,1 43,31,7 7,65,1 43,65,7 7,102,9 7,120,9 7,138,9 7,160,9
+buildcraftenergy:gui/combustion_engine_gui 7,94,9 7,112,9 7,130,9 7,152,9
+buildcraftenergy:gui/fe_engine_gui 61,43,4 7,94,9 7,112,9 7,130,9 7,152,9
+buildcraftenergy:gui/mj_dynamo_gui 43,43,4 7,94,9 7,112,9 7,130,9 7,152,9
+buildcraftfactory:gui/chute 7,70,9 7,88,9 7,106,9 7,128,9
+buildcraftfactory:gui/heat_exchanger 151,11,1 7,22,1 151,53,1 7,63,1 7,88,9 7,106,9 7,124,9 7,146,9
+buildcraftfactory:gui/tank 7,98,9 7,116,9 7,134,9 7,156,9
+buildcraftlib:gui/misc_slots 0,0,1
+buildcraftrobotics:gui/requester_gui 8,6,4 116,6,4 8,24,4 116,24,4 8,42,4 116,42,4 8,60,4 116,60,4 8,78,4 116,78,4 18,100,9 18,118,9 18,136,9 18,158,9
+buildcraftrobotics:gui/robot_processor 228,21,1 245,176,4 7,190,9 245,194,4 7,208,9 245,212,4 7,226,9 245,230,4 7,248,9 245,248,4
+buildcraftrobotics:gui/zone_planner 232,7,1 232,55,1 7,127,4 87,127,1 7,145,4 87,145,9 7,163,4 87,163,9 7,181,4 87,181,9 7,199,4 87,203,9
+buildcraftrobotics:gui/zone_planner_legacy 232,8,1 232,56,1 7,124,1 7,145,4 87,145,9 7,163,4 87,163,9 7,181,4 87,181,9 7,199,4 87,203,9
+buildcraftsilicon:gui/advanced_crafting_table 32,15,3 32,33,3 32,51,3 14,84,5 108,84,3 14,102,5 108,102,3 14,120,5 108,120,3 7,152,9 7,170,9 7,188,9 7,210,9
+buildcraftsilicon:gui/assembly_table 7,35,3 115,35,3 7,53,3 115,53,3 7,71,3 115,71,3 7,89,3 115,89,3 7,122,9 7,140,9 7,158,9 7,180,9
+buildcraftsilicon:gui/gate_interface 7,64,9 7,82,9 7,100,9 7,122,9
+buildcraftsilicon:gui/integration_table 18,23,1 43,23,1 68,23,1 100,35,1 18,48,1 68,48,1 18,73,1 43,73,1 68,73,1 7,108,9 7,126,9 7,144,9 7,166,9
+buildcraftsilicon:gui/programming_table 7,35,1 42,35,6 42,53,6 42,71,6 7,89,1 42,89,6 7,122,9 7,140,9 7,158,9 7,180,9
+buildcrafttransport:gui/filter 7,139,9 7,157,9 7,175,9 7,197,9
+buildcrafttransport:gui/filtered_buffer 7,26,9 7,60,9 7,85,9 7,103,9 7,121,9 7,143,9
+buildcrafttransport:gui/pipe_emerald 7,17,9 7,78,9 7,96,9 7,114,9 7,136,9
+buildcrafttransport:gui/pipe_emzuli 7,83,9 7,101,9 7,119,9 7,141,9

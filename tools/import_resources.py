@@ -14,7 +14,23 @@ from pathlib import Path
 import re
 import tempfile
 
+from gui_art import imported_gui_art
+
 ASSET_FOLDERS = {"blockstates", "models", "textures", "lang", "items", "gui", "atlases"}
+RUNTIME_GUI = {
+    "assets/buildcraftcompat/textures/gui/nocturnal.png",
+    "assets/buildcraftcompat/textures/gui/pure_nocturnal.png",
+    "assets/buildcraftcore/textures/triggers/action_redstoneoutput.png",
+    "assets/buildcraftcore/textures/triggers/trigger_redstoneinput_active.png",
+    "assets/buildcraftcore/textures/gui/triggers/action_redstoneoutput.png",
+    "assets/buildcraftcore/textures/gui/triggers/trigger_redstoneinput_active.png",
+    "assets/buildcraftenergy/textures/gui/steam_engine_gui.png",
+    "assets/buildcraftfactory/textures/gui/autobench_item.png",
+    "assets/buildcraftlib/textures/gui/buttons.png",
+    "assets/buildcraftlib/textures/gui/guide/icons.png",
+    "assets/buildcraftsilicon/textures/gui/charging_table.png",
+}
+
 LOCALES = ("en_us", "zh_cn")
 DYES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
         "purple", "blue", "brown", "green", "red", "black")
@@ -186,6 +202,10 @@ def plan(roots, languages, report):
             if folder == "textures":
                 if Path(relative).suffix not in {".png", ".mcmeta"}:
                     counts[folder]["not_pack_content"] += 1
+                    continue
+                if (relative.removesuffix(".mcmeta") in RUNTIME_GUI
+                        or relative.startswith("assets/buildcraftenergy/textures/blocks/fluids/")):
+                    counts[folder]["runtime_or_generated"] += 1
                     continue
                 files[Path(relative)] = source.read_bytes()
                 counts[folder]["automatic"] += 1
@@ -396,6 +416,7 @@ def publish(output, files, report, force):
 
 
 def write(target, content):
+    content = imported_gui_art(target, content)
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists() and target.read_bytes() == content:
         return

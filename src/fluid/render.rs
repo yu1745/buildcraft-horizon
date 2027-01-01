@@ -7,7 +7,7 @@
 //! the level's game time is at (a still sprite is a strip of 16×16 frames, 32 of them for BCCE's
 //! fluids). The sprite's own alpha is the only transparency a quad has: the host forces the
 //! vertices' alpha to 255, so a fluid whose sprite is opaque is drawn opaque, as BCCE draws it. The
-//! `_half` sprite of the same fluid (alpha halved, by the import tool) is drawn instead while
+//! `_half` sprite of the same fluid (alpha halved, by the asset generator) is drawn instead while
 //! `/bc fluid alpha half` is in force, which is how the acceptance script shows the blending.
 #![allow(dead_code)]
 
@@ -46,7 +46,7 @@ pub struct Look {
 /// How the fluid registered as `id` is drawn; none for a fluid nobody registered a look for.
 pub fn look(id: &str) -> Option<Look> {
     if let Some(fluid) = table::by_id(id) {
-        let sprite = format!("{}:block/fluid/{}_still", table::NS, fluid.path());
+        let sprite = format!("{}:block/fluid/{}_still", table::NS, fluid.name());
         return Some(Look { half: format!("{sprite}_half"), sprite, rgb: 0xFFFFFF });
     }
     // Vanilla's sprites are packed into the client's atlas without their namespace

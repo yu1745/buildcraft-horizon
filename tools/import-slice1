@@ -35,8 +35,7 @@ for model in ("buildcraftlib:item/engine_base", "buildcraftcore:item/engine_reds
               "buildcraftenergy:item/engine_iron", "buildcraftenergy:item/engine_fe"):
     print("--model", model)
 textures = ["buildcraftcore:blocks/engine/trunk", "buildcraftcore:blocks/engine/trunk_light",
-            "buildcraftlib:blocks/engine/chamber_base", "buildcraftlib:blocks/engine/trunk_blue",
-            "buildcraftenergy:gui/steam_engine_gui"]
+            "buildcraftlib:blocks/engine/chamber_base", "buildcraftlib:blocks/engine/trunk_blue"]
 for back, side, _ in slice1_assets.ENGINE_TEXTURES.values():
     textures += [back, side]
 textures += list(slice1_assets.GUI_SPRITES)

@@ -29,7 +29,7 @@ fi
 if [[ -n ${BC_CLIENT_CPUS:-} ]]; then
     bind=(taskset -c "$BC_CLIENT_CPUS")
 fi
-exec env DISPLAY=:0 WINIT_X11_SCALE_FACTOR=1 XDG_RUNTIME_DIR="$game/control" \
+exec env DISPLAY="${BC_DISPLAY:-:0}" WINIT_X11_SCALE_FACTOR=1 XDG_RUNTIME_DIR="$game/control" \
     "${bind[@]}" "$client" --resources "$horizon/resources" \
     --game-dir "$game" --home "$game/home" \
     --control --control-socket "$game/control/bc-$task.sock" \

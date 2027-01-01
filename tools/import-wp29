@@ -6,6 +6,7 @@ import os
 import json
 import re
 import shutil
+from gui_art import write_icons
 import subprocess
 from pathlib import Path
 from import_resources import recipe
@@ -72,7 +73,6 @@ lib = root / "assets/buildcraftlib"
 for name in ["textures/items/guide_book.png", "models/item/guide.json"]:
     copy(src / "assets/buildcraftlib" / name, lib / name)
 for name in [
-    "icons",
     "left_page",
     "left_page_first",
     "right_page",
@@ -80,6 +80,9 @@ for name in [
     "right_page_back",
 ]:
     copy(guide / f"gui/{name}.png", lib / f"textures/gui/guide/{name}.png")
+# The page-turn arrows use Minecraft's GUI sprites at runtime.
+write_icons(guide / "gui/icons.png", lib / "textures/gui/guide/icons.png")
+
 write(
     lib / "items/guide.json",
     {"model": {"type": "minecraft:model", "model": "buildcraftlib:item/guide"}},

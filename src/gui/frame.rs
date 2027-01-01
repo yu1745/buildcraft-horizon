@@ -25,7 +25,7 @@ use crate::gui::ledger::{ICONS, Ledger, Ledgers, CLOSED_HEIGHT, CLOSED_WIDTH, Li
 use crate::gui::pos::{Rect, Side, available_width, text_width};
 use crate::gui::scroll::{Scroll, Thumb};
 use crate::gui::statement::{self, Choice, Drag, Popup};
-use crate::gui::widget::{self, SHEET, Click, Id, Look};
+use crate::gui::widget::{self, Click, Id, Look, Sheet};
 
 /// The player's choice of the help ledger (`GuiConfigManager.getOrAddBoolean("buildcraftlib:base",
 /// "ledger.help.is_open")`).
@@ -468,7 +468,7 @@ impl<'a> Ui<'a> {
     }
 
     pub fn sprite_tinted(&mut self, rect: Rect, name: &str, src: [f32; 4], tint: Option<u32>) {
-        let _ = self.draw.sprite(name, src, rect.on_screen(self.client.panel_origin()), tint);
+        let _ = super::art::sprite(self.draw, name, src, rect.on_screen(self.client.panel_origin()), tint);
     }
 
     /// A flat rectangle, 0xAARRGGBB.
@@ -487,11 +487,30 @@ impl<'a> Ui<'a> {
         self.text([rect.x, rect.y], text, colour, shadow);
     }
 
+    /// The machine's metal case and its shared player inventory.
+    pub fn machine_panel(&mut self, w: f32, h: f32, inventory_y: f32) {
+        let case = Rect::size(w, h);
+        self.fill(Rect::new(3.0, 1.0, w - 6.0, h - 2.0), 0xff_3c_47_4d);
+        self.fill(Rect::new(1.0, 3.0, w - 2.0, h - 6.0), 0xff_3c_47_4d);
+        self.fill(case.grow(-3.0), 0xff_d1_d7_d7);
+        self.fill(Rect::new(3.0, 2.0, w - 6.0, 1.0), 0xff_ec_f0_ec);
+        self.fill(Rect::new(3.0, h - 3.0, w - 6.0, 1.0), 0xff_80_90_94);
+        for (dy, rows) in [(0.0, 3), (58.0, 1)] {
+            for rect in crate::gui::pos::slots((w - 162.0) / 2.0, inventory_y + dy - 1.0, 9, rows * 9) {
+                self.slot(rect, 0xff_8b_8b_8b);
+            }
+        }
+    }
+
     /// A slot's frame as the game's panels draw one: a dark edge above and to the left, a light
     /// one below and to the right (`#373737` and `#FFFFFF`), round an inside of `fill` (0xAARRGGBB;
     /// `0xff_8b_8b_8b` is the game's own grey). `rect` is the 18 by 18 of the slot, its item at
     /// its top left.
     pub fn slot(&mut self, rect: Rect, fill: u32) {
+        if rect.w == 18.0 && rect.h == 18.0 && fill == 0xff_8b_8b_8b {
+            self.sprite(rect, "container/slot", [0.0, 0.0, 18.0, 18.0]);
+            return;
+        }
         self.fill(Rect::new(rect.x, rect.y, rect.w, 1.0), 0xff_37_37_37);
         self.fill(Rect::new(rect.x, rect.y, 1.0, rect.h), 0xff_37_37_37);
         self.fill(Rect::new(rect.x, rect.bottom() - 1.0, rect.w, 1.0), 0xff_ff_ff_ff);
@@ -526,12 +545,42 @@ impl<'a> Ui<'a> {
         let active = button.active || self.client.state.held == Some(id);
         match look {
             Look::Sheet(sheet) => {
-                self.sprite(rect, SHEET, sheet.source(button.enabled, active, hovered));
+                let screen = rect.on_screen(self.origin());
+                self.draw.gui_nine_slice(
+                    Sheet::background(button.enabled, hovered), screen, sheet.face_tint(button.enabled, active),
+                );
+                let [x, y] = rect.center().map(f32::floor);
+                let ink = 0xff_00_00_00 | widget::button_text_colour(button.enabled, hovered);
+                match sheet {
+                    Sheet::Left | Sheet::Right => {
+                        let direction = if sheet == Sheet::Left { 1.0 } else { -1.0 };
+                        for step in 0..3 {
+                            let d = step as f32;
+                            self.fill(Rect::new(x + (d - 1.0) * direction, y - d, 1.0, 2.0 * d + 1.0), ink);
+                        }
+                    }
+                    Sheet::Lock => {
+                        let shackle = if active { x - 2.0 } else { x };
+                        self.fill(Rect::new(shackle, y - 4.0, 4.0, 1.0), ink);
+                        self.fill(Rect::new(shackle + 3.0, y - 3.0, 1.0, 3.0), ink);
+                        if active {
+                            self.fill(Rect::new(shackle, y - 3.0, 1.0, 3.0), ink);
+                        }
+                        self.fill(Rect::new(x - 3.0, y, 6.0, 4.0), ink);
+                    }
+                    _ => {}
+                }
                 if !button.text.is_empty() {
                     let width = self.text_width(&button.text);
                     let at = widget::label_at(rect, width);
                     self.text(at, &button.text, widget::button_text_colour(button.enabled, hovered) | 0xff_00_00_00, false);
                 }
+            }
+            Look::Icon { sprite, src } => {
+                let screen = rect.on_screen(self.origin());
+                let tint = Sheet::Small.face_tint(button.enabled, active);
+                self.draw.gui_nine_slice(Sheet::background(button.enabled, hovered), screen, tint);
+                self.sprite(rect.grow(-1.0), sprite, src);
             }
             Look::Image { .. } => {
                 let frame = look.image_frame(button.enabled, active, hovered).expect("an image button has a frame");
@@ -621,6 +670,11 @@ impl<'a> Ui<'a> {
     /// A 16×16 texture at `rect`.
     pub fn icon(&mut self, rect: Rect, name: &str) {
         self.sprite(rect, name, [0.0, 0.0, rect.w, rect.h]);
+    }
+
+    pub fn statement_icon(&mut self, rect: Rect, name: &str) {
+        let screen = rect.on_screen(self.origin());
+        statement::draw_icon(self.draw, name, screen, None);
     }
 
     /// An item stack drawn at `rect`, its count as the game draws it.
@@ -768,6 +822,11 @@ impl<'a> Ui<'a> {
                     self.fill(track, track_colour);
                     self.fill(scroll.thumb_rect(track, offset), thumb_colour);
                 }
+            }
+            Thumb::Button { size } => {
+                let rect = Rect::new(track.x, track.y + scroll.thumb_top(offset), size, size);
+                let screen = rect.on_screen(self.origin());
+                self.draw.gui_nine_slice(Sheet::background(scroll.scrollable(), false), screen, u32::MAX);
             }
             Thumb::Sprite { sheet, enabled, disabled, size } => {
                 // The thumb when there is something to scroll, the other sprite when there is not.
@@ -1056,10 +1115,10 @@ pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
             Drag::Statement(Some(wrapper)) if wrapper.part < crate::statement::core::CENTER => (1.0 + f32::from(wrapper.part)) * 18.0,
             _ => 0.0,
         };
-        draw.sprite(statement::SHEET, [0.0, row, 18.0, 18.0], [rect.x, rect.y, 18.0, 18.0], tint);
+        super::art::sprite(draw, statement::SHEET, [0.0, row, 18.0, 18.0], [rect.x, rect.y, 18.0, 18.0], tint);
         match drag {
             Drag::Statement(Some(wrapper)) => {
-                draw.sprite(wrapper.statement.icon(), [0.0, 0.0, 16.0, 16.0], [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], tint);
+                statement::draw_icon(draw, wrapper.statement.icon(), [rect.x + 1.0, rect.y + 1.0, 16.0, 16.0], tint);
             }
             Drag::Param(Some(param)) => {
                 if let Some(stack) = param.item_stack().and_then(|stack| crate::statement::host::stack_of_shared(host, &stack)) {

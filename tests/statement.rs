@@ -216,7 +216,7 @@ fn the_old_filtered_buffer_tags_read_as_the_inventory_level_trigger() {
 }
 
 #[test]
-fn every_statement_has_its_imported_icon_and_keys_in_both_languages() {
+fn every_statement_has_an_icon_and_keys_in_both_languages() {
     register_core();
     // `file!()` is the absolute path tests/host.sh passes to rustc, so its parent's parent is
     // the module root.
@@ -225,9 +225,15 @@ fn every_statement_has_its_imported_icon_and_keys_in_both_languages() {
     let chinese = std::fs::read_to_string(root.join("assets/buildcraft/lang/zh_cn.json")).unwrap();
     for statement in statements() {
         let icon = statement.icon();
-        let path = icon.split_once(':').map(|(_, path)| path).unwrap_or(icon);
-        let texture = root.join("assets/buildcraftcore/textures").join(format!("{path}.png"));
-        assert!(texture.is_file(), "{} has no icon at {}", statement.id(), texture.display());
+        match statement.id() {
+            "buildcraft:redstone.input.active" => assert_eq!(icon, "block/redstone_torch"),
+            "buildcraft:redstone.output" => assert_eq!(icon, REDSTONE_OUTPUT_ICON),
+            _ => {
+                let (namespace, path) = icon.split_once(':').expect("packaged icon ID");
+                let texture = root.join("assets").join(namespace).join("textures").join(format!("{path}.png"));
+                assert!(texture.is_file(), "{} has no icon at {}", statement.id(), texture.display());
+            }
+        }
         let key = format!("\"{}\"", statement.description_key());
         assert!(english.contains(&key), "{} has no English key {}", statement.id(), statement.description_key());
         assert!(chinese.contains(&key), "{} has no Chinese key {}", statement.id(), statement.description_key());

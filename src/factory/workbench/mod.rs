@@ -278,10 +278,19 @@ impl Menu for Bench {
             .collect()
     }
     fn background(&self, u: &mut Ui<'_>) {
+        let [w, h] = self.size();
+        u.machine_panel(w, h, self.inventory_y());
+        for rect in crate::gui::pos::slots(29., 16., 3, 9)
+            .chain(crate::gui::pos::slots(7., 83., 9, 9))
+            .chain([Rect::at(92., 26.)])
+        {
+            u.slot(rect, 0xff_8b_8b_8b);
+        }
+        u.slot(Rect::new(119., 30., 26., 26.), 0xff_8b_8b_8b);
         u.sprite(
-            Rect::new(0., 0., 176., 197.),
-            "buildcraftfactory:gui/autobench_item",
-            [0., 0., 176., 197.],
+            Rect::new(90., 47., 23., 10.),
+            "container/furnace/burn_progress",
+            [0., 0., 24., 16.],
         );
     }
     fn controls(&self, u: &mut Ui<'_>) {
@@ -298,10 +307,12 @@ impl Menu for Bench {
         );
         let progress = u.data().get(38).copied().unwrap_or(0) as f32;
         if progress > 0. {
-            u.sprite(
-                Rect::new(90., 47., progress, 10.),
-                "buildcraftfactory:gui/autobench_item",
-                [176., 0., progress, 10.],
+            let width = progress.clamp(0., 23.);
+            u.sprite_tinted(
+                Rect::new(90., 47., width, 10.),
+                "container/furnace/burn_progress",
+                [0., 0., width * (24. / 23.), 16.],
+                Some(0xff_f2_ae_60),
             );
         }
         for (r, field, color) in [

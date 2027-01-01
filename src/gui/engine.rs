@@ -1,5 +1,4 @@
-//! The Stirling engine's menu (`GuiEngineStone_BC8`), on the framework of `frame.rs`: BCCE's panel
-//! texture, the flame over the fuel slot, and three ledgers: the owner's tab and the power ledger
+//! The Stirling engine's menu (`GuiEngineStone_BC8`), on the framework of `frame.rs`: the machine panel, the flame over the fuel slot, and three ledgers: the owner's tab and the power ledger
 //! on the right, help on the left. There is no title: BCCE's menus label nothing.
 //!
 //! This is the smallest complete menu on the framework, and the one `docs/wp03.md` explains.
@@ -85,7 +84,6 @@ impl Menu for Dispatcher {
 
 pub struct Stone;
 
-const PANEL: &str = "buildcraftenergy:gui/steam_engine_gui";
 const PANEL_SIZE: [f32; 2] = [176.0, 166.0];
 /// `GuiEngineStone_BC8`: the fuel slot (`Slot` at 80, 41), the flame above it (`flameRect`), and
 /// its two help entries (`ElementHelpInfo`): the flame's rectangle grown by two, and the slot's.
@@ -126,17 +124,23 @@ impl Menu for Stone {
     /// `renderBg`: the panel and the flame (`drawBackgroundLayer`). The world behind it is dimmed
     /// once the menu opens (`gui::background`), not here.
     fn background(&self, ui: &mut Ui<'_>) {
-        ui.sprite(Rect::new(0.0, 0.0, PANEL_SIZE[0], PANEL_SIZE[1]), PANEL, [0.0, 0.0, PANEL_SIZE[0], PANEL_SIZE[1]]);
-        // `deltaFuelLeft`, 0 to 100, is the flame's height; its bottom two rows lie over the slot's
-        // rim. Nothing burning shows the smoke the panel texture paints there.
+        ui.machine_panel(PANEL_SIZE[0], PANEL_SIZE[1], self.inventory_y());
+        ui.slot(Rect::at(79.0, 40.0), 0xff_8b_8b_8b);
         let left = crate::energy::Menu::read(ui.data()).map_or(0, |menu| menu.fuel_left);
         if left > 0 {
-            let height = ((left as f32 / 100.0) * FLAME.h).ceil().max(1.0);
+            let height = ((left as f32 / 100.0) * FLAME.h).ceil().clamp(1.0, FLAME.h);
+            let top = FLAME.h - height;
             ui.sprite(
-                Rect::new(FLAME.x, FLAME.y + FLAME.h - height, FLAME.w, height + 2.0),
-                PANEL,
-                [176.0, FLAME.h - height, FLAME.w, height + 2.0],
+                Rect::new(FLAME.x, FLAME.y + top, FLAME.w, height),
+                "container/smoker/lit_progress",
+                [0.0, top, FLAME.w, height],
             );
+        } else {
+            for x in [83.0, 87.0, 91.0] {
+                ui.fill(Rect::new(x, 32.0, 1.0, 6.0), 0xff_7f_91_96);
+                ui.fill(Rect::new(x + 1.0, 28.0, 1.0, 4.0), 0xff_9f_ad_b0);
+                ui.fill(Rect::new(x, 25.0, 1.0, 3.0), 0xff_b3_be_c1);
+            }
         }
     }
 
