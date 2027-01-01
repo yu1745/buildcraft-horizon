@@ -1,4 +1,4 @@
-"""WP30 实机，限 bc103 的隔离游戏目录。"""
+"""WP30 实机，使用独立任务目录。"""
 import argparse
 from pathlib import Path
 import wp03

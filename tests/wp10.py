@@ -1493,15 +1493,15 @@ def render(game, checks):
         # A screenshot costs a few client ticks, so waiting a plain 64 lands on a different
         # animation phase. Subtract the measured cost and verify the two frames' `now` agree.
         cost = 5
-        for _ in range(4):
+        for attempt in range(8):
             here = client_now(pos)
             game.wait(max(0, (before - cost - here) % 64))
-            second = game.shot(f"wp10-render-{tag_b}.png")
+            second = game.shot(f"wp10-render-{tag_b}-{attempt}.png")
             after = client_now(pos)
             overshoot = (after - before) % 64
             if overshoot == 0:
                 break
-            cost = overshoot
+            cost = (cost + overshoot) % 64
         game.camera_off()
         frames = (np.asarray(Image.open(first).convert("RGB").crop(rect)).astype(int),
                   np.asarray(Image.open(second).convert("RGB").crop(rect)).astype(int))

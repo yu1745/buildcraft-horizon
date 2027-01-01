@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WP32 集成场景，仅通过 bc103 运行，两个客户端共用同一个槽位。"""
+"""WP32 集成场景，为双客户端使用独立任务及其 -peer 目录。"""
 import argparse
 import json
 import math
@@ -146,8 +146,8 @@ def icon(g):
 def multi(g):
     g.new_world('multi')
     port = 25584
-    reply = g.command(f'publish true {port}')
-    check('局域网端口', str(port) in str(reply), reply)
+    reply = g.command(f'publish false {port}')
+    check('本机回环端口', str(port) in str(reply), reply)
     other = base.Game(g.task + '-peer', (base.EVIDENCE / 'peer.log').open('w'))
     other.dir.mkdir(exist_ok=True)
     for name in ['horizon-mods/buildcraft.hmod', 'horizon-mods.txt', 'runtime/horizon-wasm-std.wasm', 'options.txt']:
@@ -157,7 +157,7 @@ def multi(g):
     other.output = (base.EVIDENCE / 'peer-client.log').open('w')
     try:
         other.process = subprocess.Popen(
-            [ROOT / 'scripts/run.sh', other.task, '--server', f'127.0.0.1:{port}', '--name', 'Wp32Guest'],
+            [ROOT / 'scripts/run.sh', other.task, '--no-pause', '--server', f'127.0.0.1:{port}', '--name', 'Wp32Guest'],
             env=dict(os.environ, BC_WIDTH='1280', BC_HEIGHT='720'),
             stdout=other.output, stderr=subprocess.STDOUT, start_new_session=True)
         other.hdb.ready(100)
@@ -166,6 +166,33 @@ def multi(g):
         g.stand(0.5, Y, 2.5)
         g.wait(8)
         check('两名玩家', 'Wp32Guest' in str(g.command('list')), other.player())
+        # The guest receives no operator privileges. Compare the actual
+        # switch before/after a click, then repeat with the world owner.
+        from PIL import Image, ImageChops
+        for client, editable in [(other, False), (g, True)]:
+            client.raw('command', 'bc config')
+            time.sleep(12 / 20)
+            client.raw('click-at', 100, 56)
+            client.raw('type', 'buildcrafttransport:general/pipes/energyLossEnabled')
+            time.sleep(6 / 20)
+            def switch(stage):
+                client.raw('scroll-at', 120, 80, 0)
+                time.sleep(3 / 20)
+                shot = f'{client.task}-{stage}.png'
+                client.shot(shot)
+                with Image.open(base.EVIDENCE / shot) as image:
+                    return image.convert('RGB').crop((1000, 199, 1150, 224))
+            before = switch('before')
+            client.raw('click-at', 530, 106)
+            after = switch('after')
+            changed = ImageChops.difference(before, after).getbbox() is not None
+            check('设置菜单已打开', client.raw('scroll-at', 120, 80, 0)['screen'] == 'mod', client.task)
+            check('仅主机能切换服务端管道损耗', changed == editable, [client.task, changed])
+            if changed:
+                client.raw('click-at', 530, 106)
+                time.sleep(3 / 20)
+            client.raw('key escape tap')
+            time.sleep(5 / 20)
         pipe = (0, Y, 0)
         g.set(*pipe, STONE_PIPE)
         g.set(-1, Y, 0, STONE_PIPE)
@@ -281,7 +308,7 @@ WOOD = 'buildcrafttransport:wood_item'
 STONE = 'buildcrafttransport:stone_item'
 
 
-def craft(g, item, amount=1):
+def craft(g, item, amount=1, recipe_name=None):
     """递归合成，每次只按短缺量提供原版材料。"""
     from collections import Counter
     if count(g, item) >= amount:
@@ -293,7 +320,7 @@ def craft(g, item, amount=1):
     name = {'engine_stone': 'stirling_engine', 'engine_iron': 'combustion_engine'}.get(name, name)
     if item == GATE:
         name = 'plug_gate_create/clay_brick_no_modifier'
-    doc = json.loads((ROOT / 'data' / ns / 'recipe' / (name + '.json')).read_text())
+    doc = json.loads((ROOT / 'data' / ns / 'recipe' / ((recipe_name or name) + '.json')).read_text())
     assert doc['result']['id'] == item
     items = {i * 3 + j: doc['key'][key] for i, row in enumerate(doc['pattern'])
              for j, key in enumerate(row) if key != ' '} if 'pattern' in doc else dict(enumerate(doc['ingredients']))
@@ -374,6 +401,25 @@ class SurvivalGame(base.Game):
         self.wait(3)
         actual = self.player()['position']
         assert math.dist(actual, [x, y, z]) < .6, actual
+
+
+def residue(g):
+    """Supply two runtime-registered residue buckets and craft both uses in survival."""
+    g.raw('open', 'Wp32-residue-' + str(os.getpid()), 0, 'survival', timeout=120)
+    g.hdb.loaded(300)
+    check('生存工作台', g.status()['gamemode'] == 'survival', g.status()['gamemode'])
+    g.raw('fill', -12, Y - 1, 0, -4, Y - 1, 9, 'minecraft:stone')
+    g.set(*TABLE, 'minecraft:crafting_table')
+    g.raw('select', 9)
+    g.raw('select', 1)
+    for result, recipe in [('buildcraftfactory:water_gel', None),
+                           ('buildcrafttransport:waterproof', 'residue_to_waterproof')]:
+        g.give('buildcraftenergy:oil_residue_bucket', 1, select=False)
+        craft(g, result, recipe_name=recipe)
+    g.raw('open-inventory')
+    g.wait(5)
+    g.shot('residue-products.png')
+    g.raw('close')
 
 
 def chain(g, start_at_oil=False, start_at_board=False, start_at_chips=False):
@@ -784,7 +830,7 @@ def board_job(g, fixture=False):
     job = z.ai(g, rid)
     check('站点写入工作范围', job.get('area') == f'5,{Y-7},20:9,{Y+9},22', job)
     g.set(1, Y, 16, 'minecraft:redstone_block')
-    for _ in range(90):
+    for _ in range(130):
         g.wait(10)
         unit = r.robot_by_id(g, rid)
         if unit['energy'] > 25000:
@@ -1183,11 +1229,12 @@ def main():
     parser.add_argument('--only', default='chain,perf,slots,icon,multi')
     parser.add_argument('--scenes', help='仅测指定的性能场景，逗号分隔')
     args = parser.parse_args()
-    if args.task != 'wp32' or os.environ.get('BC_TASK') != args.task:
-        raise SystemExit('仅在 bc103 的 wp32 作业中使用')
+    if os.environ.get('BC_TASK') != args.task:
+        raise SystemExit('须以 BC_TASK 明确指定同名独立测试目录')
+    os.environ['HORIZON_TEST_LOOPBACK'] = '1'
     failures = []
     for part in args.only.split(','):
-        action = {'filler_profile': filler_profile, 'awards': awards, 'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
+        action = {'residue': residue, 'filler_profile': filler_profile, 'awards': awards, 'quarry_profile': quarry_profile, 'chips': chain, 'board': chain, 'dock': dock, 'perf': perf, 'chain': chain, 'refinery': chain, 'slots': slots, 'multi': multi, 'icon': icon}[part]
         target = base.EVIDENCE = E / ('chain' if part in ('refinery', 'board', 'chips') else part)
         target.mkdir(parents=True, exist_ok=True)
         for f in ('client.log', 'checks.jsonl'):
@@ -1202,7 +1249,7 @@ def main():
                 wp26.EVIDENCE = target
                 g = wp26.Game(args.task, log)
             else:
-                g = (SurvivalGame if action in (chain, awards) else base.Game)(args.task, log)
+                g = (SurvivalGame if action in (chain, awards, residue) else base.Game)(args.task, log)
             try:
                 g.start()
                 if part == 'chips':

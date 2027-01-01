@@ -78,6 +78,7 @@ def chain(g,c):
     actual=zones(g,1)
     c.that('矩形逐格',actual=={0:wanted},str(actual))
     # Erase an interior column without changing the rectangle's bounds.
+    tap(g,192+8+7,201)  # Toggle erase, retaining the rectangular selection.
     tap(g,192+26+7,201)
     drag(g,(7,5),(7,5))
     wanted.remove((7,5))

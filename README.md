@@ -31,15 +31,16 @@ python3 -B tools/coverage_audit.py --check
 
 构建脚本将 `horizon-mods/buildcraft.hmod`、`runtime/horizon-wasm-std.wasm` 和启用清单装入 `bc-dev-wp32/`。其他安装目录需将标准库放在客户端旁，并在 `horizon-mods.txt` 加入 `mod.buildcraft:true`。每个任务使用独立目录、套接字和缓存。
 
-本工程实机测试使用 103 调度器，以下命令逐条运行。更改产品后重新构建再用 `--no-build`。各套件会写回对应的 `evidence/` 子目录。
+本地实机使用独立任务名和存档。示例假定 wp32 为空闲的专用目录。更改产品后重新构建，逐条运行。各套件会写回对应的 `evidence/` 子目录。
 
 ```bash
-../bc103/bc103 run --no-build -- python3 -B tests/slice1.py --task wp32
-../bc103/bc103 run --no-build -- python3 -B tests/wp03.py --task wp32
-../bc103/bc103 run --max 75 --no-build -- python3 -B tests/wp32.py --task wp32 --only chain
-../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only awards
-../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only multi
-../bc103/bc103 run --no-build -- python3 -B tests/wp32.py --task wp32 --only perf --scenes engines,item500
+export BC_TASK=wp32
+python3 -B tests/slice1.py --task wp32
+python3 -B tests/wp03.py --task wp32
+python3 -B tests/wp32.py --task wp32 --only chain
+python3 -B tests/wp32.py --task wp32 --only awards
+python3 -B tests/wp32.py --task wp32 --only multi
+python3 -B tests/wp32.py --task wp32 --only perf --scenes engines,item500
 python3 -B tools/wp32_perf.py
 ```
 

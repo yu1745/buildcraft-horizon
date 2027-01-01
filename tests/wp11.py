@@ -1076,6 +1076,7 @@ def camera(game, at, point):
 
 def part_render(game, checks):
     game.new_world("render")
+    game.stand(12.5, TOP, 4.5)
     y = TOP
     pipes = []
     consumers = []
@@ -1103,17 +1104,22 @@ def part_render(game, checks):
             amounts = [converter(game, pos)["fe"] for pos in consumers]
             checks.that("render.empty_before_full_load", amounts == [0] * 90, {"stored": amounts})
         if label:
-            load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 14)
+            load = game.bc("ppipe", "load", 0, y + 2, 0, 24, y + 6, 0, "south", label, 25)
             checks.that(f"render.load_{label}_sources", "count=18 " in load, load)
-            game.wait(13)
+            game.wait(10)
         expected = int(math.sqrt(label / 100) * 1_000_000)
         samples = []
         for sample in range(11 if label else 1):
+            if sample:
+                game.wait(1)
             line = game.bc("ppipe", "displays", 0, y + 2, 0, 24, y + 6, 0)
             observed = {tuple(map(int, coords.split(","))): int(value)
                         for coords, value in re.findall(r"([\d,-]+)=(\d+)", line)}
             values = {kind: observed.get(pos, -1) for kind, medium, base, pos in pipes}
             samples.append(values)
+            if sample in (1, 5, 9):
+                game.bc("ppipe", 24, y + 6, 0)
+                game.bc("ppipe", 21, y + 6, 0)
             if all(abs(value - expected) <= expected * 0.01 for value in values.values()):
                 break
         game.shot(f"render-load-{label}.png")

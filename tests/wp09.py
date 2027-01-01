@@ -150,7 +150,7 @@ class Game:
         options.write_text("\n".join(lines) + "\n")
         self.output = open(EVIDENCE / "client.log", "a")
         self.process = subprocess.Popen(
-            [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
+            [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"], stdout=self.output, stderr=subprocess.STDOUT,
             env=dict(os.environ, BC_WIDTH="1280", BC_HEIGHT="720"), start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
         self.hdb.ready(90)
@@ -704,7 +704,10 @@ def emzuli(game, checks):
         game.bc("pipe", "filter", *pipe_at, slot, item)
         game.bc("pipe", "presetcolour", *pipe_at, slot, colour)
     game.raw("give", gate, 1)
+    game.wait(5)
+    game.raw("select", 9)
     game.raw("select", gate)
+    game.wait(4)
     game.stand(1.5, TOP, 6.5)
     game.look_at(face_point(pipe_at, "south"))
     game.click()
@@ -712,13 +715,15 @@ def emzuli(game, checks):
     game.look_at(plug_face_point(pipe_at, "south"))
     game.click()
     game.raw("menu")
-    game.raw("drag-at", 187, 155, 302, 137)
+    game.raw("drag-at", 223, 173, 302, 137)  # Powered torch below the adjacent inventory triggers.
+    game.wait(4)
     game.raw("close")
 
     for slot, (colour, dye) in enumerate((("red", 14), ("green", 13), ("blue", 11), ("yellow", 4))):
         game.look_at(plug_face_point(pipe_at, "south"))
         game.click()
         game.raw("menu")
+        game.shot(f"emzuli-{colour}.png")
         column = slot + 1  # the first source entry clears the slot
         game.raw("drag-at", 417 + 18 * (column % 4), 155 + 18 * (column // 4), 338, 137)
         game.wait(4)
@@ -758,7 +763,10 @@ def gate_colour(game, checks):
         game.setblock(at, pipe(kind))
         game.setblock(lever, "minecraft:lever[face=floor,facing=north,powered=false]")
         game.raw("give", gate, 1)
+        game.wait(5)
+        game.raw("select", 9)
         game.raw("select", gate)
+        game.wait(4)
         game.stand(1.5, TOP, 6.5)
         game.look_at(face_point(at, "south"))
         game.click()
@@ -768,6 +776,7 @@ def gate_colour(game, checks):
             game.click()
             game.raw("menu")
             if value == 0:
+                game.shot(f"{kind}-gate.png")
                 game.raw("drag-at", 187, 155, 302, 137)
             column = value + 1
             game.raw("drag-at", 417 + 18 * (column % 4), 155 + 18 * (column // 4), 338, 137)

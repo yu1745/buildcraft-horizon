@@ -159,9 +159,55 @@ def finish(g, x, y, z):
     photo(g, "exchanger", (x+8,y+3,z+8), (x+4,y,z+3))
 
 
+def revisit(g, world):
+    """Check material balance after saving and reopening a completed route."""
+    g.raw("open", world, 25890, "survival", timeout=120)
+    g.hdb.loaded(300)
+    g.wait(15)
+    check("重进生存档", g.status()["gamemode"] == "survival", world)
+    pump = wp15.miner(g, (368, 105, 287))
+    tank = wp14.info(g, (369, 105, 287))
+    # Residual MJ can pump more sources after the engine signal is removed.
+    check("剩余原油加取走的两桶等于累计抽取量",
+          tank["fluid"] == OIL and tank["amount"] + 2000 == 1000 * pump["operations"],
+          [tank, pump])
+    dist = (373, 105, 287)
+    before = wp17.contents(g, dist)[0]
+    check("蒸馏剩余气态燃料和重油", before["gasOut"][:2] == (GAS, 1000)
+          and before["liquidOut"][:2] == ("buildcraftenergy:oil_heavy", 375), before)
+    heat = wp17.heat_info(g, (370, 105, 291))
+    check("换热器保存热油", heat["output"] == (OIL + "_heat_1", 1000), heat)
+    slot = next(s["slot"] for s in g.raw("inventory")["hotbar"] if not s.get("item"))
+    g.raw("select", 9 if slot != 8 else 1)
+    g.wait(3)
+    g.raw("select", slot + 1)
+    g.wait(5)
+    check("重进后空手操作", not g.raw("inventory").get("held"), slot)
+    for name, pos, menu in [
+        ("distiller", dist, False),  # TileDistiller.onActivated only delegates to tankManager.
+        ("heat", (373, 105, 291), True),
+        ("engine", (378, 105, 286), True),
+        ("assembly", (378, 105, 290), True),
+    ]:
+        x, y, z = pos
+        east = name == "engine"
+        g.stand(x + (2.5 if east else .5), y, z + (.5 if east else 2.5))
+        hit = g.aim(pos, "east" if east else "south")
+        check("重进准星 " + name, hit.get("pos") == list(pos), hit)
+        g.click()
+        g.wait(10)
+        state = g.raw("scroll-at", 320, 180, 0)["screen"]
+        g.shot("revisit-" + name + ".png")
+        check("重进交互 " + name, state == ("container" if menu else "playing"), state)
+        if menu:
+            wp21.close_menu(g)
+    check("空手交互未改变蒸馏余量", wp17.contents(g, dist)[0] == before, before)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", required=True)
+    parser.add_argument("--revisit", help="Completed NaturalOil world in this task directory")
     opt = parser.parse_args()
     out = wp21.EVIDENCE = wp21.ROOT / "evidence" / f"natural-{os.getpid()}"
     out.mkdir(parents=True)
@@ -169,7 +215,10 @@ if __name__ == "__main__":
         game = player.SurvivalGame(opt.task,log)
         try:
             game.start()
-            run(game)
+            if opt.revisit:
+                revisit(game, opt.revisit)
+            else:
+                run(game)
         except BaseException:
             if game.running():
                 game.shot("failure.png")

@@ -121,7 +121,7 @@ class Game:
         options.write_text("\n".join(lines) + "\n")
         self.output = open(EVIDENCE / "client.log", "a")
         self.process = subprocess.Popen(
-            [str(ROOT / "scripts" / "run.sh"), self.task], stdout=self.output, stderr=subprocess.STDOUT,
+            [str(ROOT / "scripts" / "run.sh"), self.task, "--no-pause"], stdout=self.output, stderr=subprocess.STDOUT,
             env=dict(os.environ, BC_WIDTH="1280", BC_HEIGHT="720"),
             start_new_session=True)
         (EVIDENCE / "client.pid").write_text(f"{self.process.pid}\n")
@@ -194,7 +194,8 @@ class Game:
         self.raw("select", 9, timeout=30)
         for text in ("gamerule minecraft:spawn_mobs false",
                      f"fill -16 {TOP - 1} -16 40 {TOP - 1} 40 minecraft:stone",
-                     f"fill -16 {TOP} -16 40 {TOP + 12} 40 minecraft:air"):
+                     f"fill -16 {TOP} -16 40 {TOP + 6} 40 minecraft:air",
+                     f"fill -16 {TOP + 7} -16 40 {TOP + 12} 40 minecraft:air"):
             self.command(text)
         self.wait(10)
         self.raw("select", 1, timeout=30)
