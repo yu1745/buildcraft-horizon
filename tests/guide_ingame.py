@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""指南的打开方式、立体图、语言和教程页。仅在 bc103 槽位内运行。
+"""指南的打开方式、立体图、语言和教程页。使用独立任务目录。
 
 ../bc103/bc103 run --task sdk -- python3 -B tests/guide_ingame.py --task sdk
 """
@@ -77,6 +77,7 @@ def entries(g):
     g.shot("hold-block.png")
     g.close_book()
     pipe = (4, TOP, 4)
+    g.give("buildcrafttransport:gold_item")
     g.place(pipe, "buildcrafttransport:gold_item")
     g.stand(4, TOP, 2)
     g.aim(pipe)
@@ -102,23 +103,27 @@ def menus(g):
     g.stand(2, TOP, 2)
     g.raw("interact", *at, "north", "--hold", "0.3")
     g.wait(6)
-    menu = g.raw("menu")
+    menu = g.raw("ui")
     g.shot("help-button.png")
     g.click(400, 88)
     g.page(ENGINE, 0, "Stirling Engine")
     g.close_book()
-    after = g.raw("menu")
-    check("回到机器界面", menu == after and "engine_stone" in json.dumps(after), after)
+    after = g.raw("ui")
+    check("回到机器界面", menu["screen"] == after["screen"] == "container" and
+          menu["widgets"] == after["widgets"] and "slot-300" in json.dumps(after), after)
     g.do("key escape tap")
 
 
 def items(g):
+    g.command("gamemode survival")
     g.command("clear @s")
     g.give("buildcraftfactory:tank")
     g.raw("open-inventory")
     g.wait(130)
-    slot = next(s for s in g.raw("ui")["slots"] if "buildcraftfactory:tank" in json.dumps(s))
-    x, y = slot.get("center") or (slot["x"] + 8, slot["y"] + 8)
+    slot = next(s for s in g.raw("ui")["widgets"]
+                if (s.get("stack") or {}).get("item") == "buildcraftfactory:tank")
+    a, b, w, h = slot["bounds"]
+    x, y = int(a + w / 2), int(b + h / 2)
     g.do(f"scroll-at {x} {y} 0")
     g.shot("item-tooltip.png")
     g.raw("key g down")
@@ -242,6 +247,7 @@ def main():
         try:
             g.start()
             g.new_world("guide")
+            g.raw("options-set chatVisibility 0")
             for part in parts:
                 g.raw("options-set lang en_us")
                 g.lang = "en_us"

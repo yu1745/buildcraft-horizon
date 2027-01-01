@@ -246,6 +246,15 @@ def declared(folder):
     }
 
 
+def bucket_item(stack):
+    # BCCE names buckets after their texture directory. WorldFluid registers
+    # the item as <fluid>_bucket, including the numeric heat suffix.
+    for heat, suffix in (("cool", ""), ("hot", "_heat_1"), ("searing", "_heat_2")):
+        if stack.startswith("buildcraftenergy:") and stack.endswith(f"/{heat}_bucket"):
+            return stack.split("/")[0] + suffix + "_bucket"
+    return stack
+
+
 def topics(rows):
     """每个玩家能拿到或看到的 BuildCraft 物品、方块和界面对应的页面。缺页直接报错。"""
     ids = {row[0] for row in rows}
@@ -265,7 +274,7 @@ def topics(rows):
 
     result, missing = {}, []
     keys = declared("item") | declared("block") | declared("fluid") | set(MENUS)
-    keys |= {f"{f}/{heat}_bucket" for f in declared("fluid") if "_heat_" not in f for heat in ("cool", "hot", "searing")}
+    keys |= {f"{f}/{heat}_bucket" for f in declared("fluid") if "_heat_" not in f and f != "buildcraftenergy:spout_oil" for heat in ("cool", "hot", "searing")}
     for key in sorted(keys):
         if DEV.match(key) or key in ("buildcraftcore:engine", "buildcrafttransport:pipe_holder"):
             continue
@@ -274,6 +283,8 @@ def topics(rows):
             missing.append(key)
         else:
             result[key] = page
+    # Also resolve Horizon bucket ids on long G, retaining BCCE aliases.
+    result.update({bucket_item(key): page for key, page in result.items()})
     for kind, item in ENGINES.items():
         result[f"buildcraftcore:engine[{kind}]"] = by_item[item]
     kinds = read(ROOT / "data/buildcrafttransport/horizon/block/pipe_holder.json")["state_properties"]["kind"]["values"]
@@ -290,7 +301,7 @@ def topics(rows):
 
 def known_items():
     vanilla = {"minecraft:" + p.stem for p in (RESOURCES / "assets/minecraft/items").glob("*.json")}
-    buckets = {f"{f}/{heat}_bucket" for f in declared("fluid") for heat in ("cool", "hot", "searing")}
+    buckets = {f"{f}_bucket" for f in declared("fluid") if f != "buildcraftenergy:spout_oil"}
     # 方块没写 `"item": false` 时，Horizon 自动带同名物品。
     blocks = {b for b in declared("block") if read(ROOT / "data" / b.split(":")[0] / "horizon/block" / f"{b.split(':')[1]}.json").get("item", True) is not False}
     return vanilla | declared("item") | blocks | buckets

@@ -300,7 +300,7 @@ for lang in ["en_us", "zh_cn"]:
                 e["type"],
                 e["subtype"],
                 int(e["listed"] and e["book"] == "buildcraftcore:main"),
-                e.get("stack", ""),
+                guide_pages.bucket_item(e.get("stack", "")),
                 statement_icon(e),
                 e.get("stack_nbt", ""),
                 re.sub("§.", "", title(e, tr, body)),

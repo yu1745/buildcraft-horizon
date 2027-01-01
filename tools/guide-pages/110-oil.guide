@@ -1,5 +1,5 @@
 id buildcraftlib:guide/oil
-stack buildcraftenergy:oil/cool_bucket
+stack buildcraftenergy:oil_bucket
 zh_cn 石油与燃料
 en_us Oil and Fuel
 
