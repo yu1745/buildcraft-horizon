@@ -166,7 +166,8 @@ pub fn register(r: &mut dyn Registrar) -> Result<(), String> {
     ];
     for f in crate::fluid::table::FLUIDS {
         let id: Fluid = Box::leak(f.id().into_boxed_str());
-        fluids.push((r.block_key(id), id));
+        // 喷柱油与井下原油同属一种 FluidType。分开记会在第一桶归一为原油后卡住液泵。
+        fluids.push((r.block_key(id), crate::fluid::table::stored_id(id)));
     }
     let _ = FLUIDS_BY_BLOCK.set(fluids);
     let g = r.block_key(GATE);

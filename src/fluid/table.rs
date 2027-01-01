@@ -265,6 +265,12 @@ pub fn by_id(id: &str) -> Option<Fluid> {
     FLUIDS.iter().copied().find(|fluid| fluid.id() == id)
 }
 
+/// The fluid `id` counts as in a tank or a pump: `spout_oil` shares crude oil's `FluidType` in
+/// BCCE (`OIL_TYPE.get(0)`), so only the world block keeps its own id.
+pub fn stored_id(id: &str) -> &str {
+    if by_id(id).is_some_and(|fluid| fluid.spout) { "buildcraftenergy:oil" } else { id }
+}
+
 /// Whether the fluid `id` packs upward in a tank. A fluid of another mod is taken for a liquid.
 pub fn is_gas(id: &str) -> bool {
     by_id(id).is_some_and(|fluid| fluid.gas())

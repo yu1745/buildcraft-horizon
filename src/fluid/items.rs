@@ -287,6 +287,7 @@ struct Empty {
 impl Empty {
     /// The bucket item the fluid `id` fills, if it is one of BCCE's.
     fn fills(id: &str) -> Option<ItemKey> {
+        let id = table::stored_id(id);
         keys().buckets.iter().find(|(fluid, _)| fluid == id).map(|(_, item)| *item)
     }
 
@@ -335,6 +336,42 @@ impl ResourceHandler<FluidResource> for Empty {
     fn extract(&self, _: &mut dyn ServerHost, _: &Transaction, _: usize, _: &FluidResource, _: u32) -> u32 {
         0
     }
+}
+
+/// The game's empty bucket only picks up fluids that generate a bucket of their own, and the
+/// spout's oil shares the crude oil's. `BucketItem.use` for that one source block: the same ray
+/// and permission checks, then the bucket and the block change in one transaction.
+pub fn pick_up_spout(host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+    let HostSide::Server(host) = host else {
+        return Flow::Continue;
+    };
+    let click = event.click;
+    if click.stack.item() != keys().empty_bucket {
+        return Flow::Continue;
+    }
+    let aimed = |host: &dyn ServerHost| {
+        let player = host.player(click.player)?;
+        let level = player.level(host)?;
+        let eye = player.entity().eye_position(host)?;
+        let [yaw, pitch] = player.entity().rotation(host)?.map(|v| f64::from(v).to_radians());
+        let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
+        let reach = if player.is_creative(host)? { 5.0 } else { 4.5 };
+        let end = std::array::from_fn(|i| eye[i] + look[i] * reach);
+        let hit = level.clip(host, eye, end, ClipBlock::Outline, ClipFluid::SourceOnly)?;
+        (!hit.miss && crate::fluid::declare::is_spout(level.block(host, hit.block)?)).then_some((player, level, hit))
+    };
+    let Some((player, level, hit)) = aimed(host) else {
+        return Flow::Continue;
+    };
+    let allowed = player.may_interact(host, hit.block) == Some(true)
+        && player.may_use_item_at(host, hit.block, hit.face, click.stack) == Some(true);
+    let place = ItemPlace::PlayerHand { player: click.player, hand: click.hand };
+    let picked = allowed
+        && place.capability(host, &ITEM_FLUIDS).is_some_and(|bucket| {
+            fluid_util::try_pickup_world_fluid(host, &bucket, Some(player), level, hit.block).is_some()
+        });
+    *event.cancellation_result = if picked { InteractionResult::SuccessServer } else { InteractionResult::Fail };
+    Flow::Cancel
 }
 
 /// `ItemFragileFluidContainer.FragileFluidHandler`: a shard only gives its fluid out, as much as is

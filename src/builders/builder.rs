@@ -774,7 +774,8 @@ fn subtract_stack(list: &mut Vec<rules::Stack>, item: &str, data: Option<&[u8]>,
 }
 
 fn normalize_fluid(id: &str) -> String {
-    crate::fluid::store::FluidId::new(id).0
+    let id = crate::fluid::store::FluidId::new(id).0;
+    crate::fluid::table::stored_id(&id).to_owned()
 }
 
 fn available_builder_items(

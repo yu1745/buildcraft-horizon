@@ -204,26 +204,10 @@ fn saved(host: &dyn ClientHost) -> Values {
     v
 }
 fn commit(host: &dyn ClientHost, original: &Values, draft: &Values, local_server: bool) -> Result<(), String> {
-    let mut changed = Vec::new();
-    let mut next = original.clone();
-    for d in DEFS {
-        if (!d.client() && !local_server) || draft[d.key] == original[d.key] {
-            continue;
-        }
-        let v = d
-            .validate(&draft[d.key])
-            .ok_or_else(|| format!("{} ?", d.key))?;
-        if v != original[d.key] {
-            next.insert(d.key, v);
-            changed.push(d)
-        }
-    }
+    let current = if local_server { saved(host) } else { client_file(host) };
+    let (next, changed) = merge_draft(&current, original, draft, |d| d.client() || local_server)?;
     if changed.is_empty() {
         return Ok(());
-    }
-    let current = if local_server { saved(host) } else { client_file(host) };
-    if changed.iter().any(|d| current[d.key] != original[d.key]) {
-        return Err("Configuration changed".into());
     }
     let server = changed.iter().any(|d| !d.client());
     if server {
@@ -237,7 +221,7 @@ fn commit(host: &dyn ClientHost, original: &Values, draft: &Values, local_server
                 host.set_setting(MOD, &old.host_key(), &old.encode(&original[old.key]));
             }
             if server {
-                write(host, FILE, &serialize(original, false))?
+                write(host, FILE, &serialize(&current, false))?
             }
             return Err(format!("{} !", d.key));
         }

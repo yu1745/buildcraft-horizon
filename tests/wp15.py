@@ -519,7 +519,26 @@ def water(g,c):
     c.that('流水回填期间没有多扣一桶',miner(g,p)['paid']==40_000_000 and api.contents(g,p)[0]['tank']==(WATER,3000,16000))
 
 
-RUN={'smoke':smoke,'water':water,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
+def spout(g,c):
+    """喷柱油压在原油上，同一台泵须把两种源都抽完，罐内只记原油。"""
+    g.new_world('wp15-spout')
+    p=(4,68,4)
+    t=(5,68,4)
+    oil='buildcraftenergy:oil'
+    cells=[(4,65,4),(4,64,4)]
+    g.raw('fill',3,63,3,5,65,5,'minecraft:stone')
+    g.set(cells[0],'buildcraftenergy:spout_oil')
+    g.set(cells[1],oil)
+    g.set(t,TANK)
+    g.set(p,PUMP)
+    power(g,p,8)
+    g.wait(75)
+    d=miner(g,p)
+    c.that('喷柱油和井下原油依次抽空',d['operations']==2 and all('oil' not in g.block(q) for q in cells),d)
+    c.that('两桶都按原油入罐',info(g,t).get('fluid')==oil and info(g,t).get('amount')==2000,info(g,t))
+
+
+RUN={'smoke':smoke,'spout':spout,'water':water,'perf':perf,'clicks':clicks,'persist':persist,'dimensions':dimensions,'gate':gate,'well':well,'pump':pump}
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--task',default='wp15')

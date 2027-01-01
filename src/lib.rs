@@ -187,7 +187,12 @@ impl Hooks for BuildCraft {
     }
 
     /// A brush asks for the clicks a bed, a sign, a shulker box or a banner would answer itself.
-    fn right_click_item(&self, host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+    fn right_click_item(&self, mut host: HostSide<'_>, event: &mut RightClickItemEvent<'_>) -> Flow {
+        let side = match &mut host {
+            HostSide::Client(host) => HostSide::Client(&mut **host),
+            HostSide::Server(host) => HostSide::Server(&mut **host),
+        };
+        if matches!(fluid::items::pick_up_spout(side, event), Flow::Cancel) { return Flow::Cancel; }
         builders::filler::planner::connector(host, event)
     }
 

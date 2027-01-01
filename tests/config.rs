@@ -242,3 +242,28 @@ fn administrator_drafts_are_validated_as_a_batch() {
     }
     assert_eq!(saved[ROBOT], "false");
 }
+
+#[test]
+fn saving_a_draft_keeps_values_written_elsewhere() {
+    let slots = "buildcraft:balance/robot/general/cargo_slots";
+    let burns = "buildcraftenergy:worldgen/oil/can_burn";
+    let original = defaults();
+    let mut draft = original.clone();
+    draft.insert(ROBOT, "true".into());
+    draft.insert(AUTO, "false".into());
+    // 界面打开后，别处写入了另一项。
+    let mut current = original.clone();
+    current.insert(burns, "false".into());
+    let (next, changed) = merge_draft(&current, &original, &draft, |_| true).unwrap();
+    assert_eq!((next[burns].as_str(), next[ROBOT].as_str()), ("false", "true"));
+    assert_eq!(changed.len(), 2);
+    // 联机时只提交客户端项，现值里没有服务端项。
+    let client: Values = original.iter().filter(|(k, _)| **k == AUTO).map(|(k, v)| (*k, v.clone())).collect();
+    let (next, changed) = merge_draft(&client, &original, &draft, |d| d.client()).unwrap();
+    assert!(changed.len() == 1 && next.len() == 1 && next[AUTO] == "false");
+
+    current.insert(ROBOT, "true".into());
+    assert!(merge_draft(&current, &original, &draft, |_| true).is_err());
+    draft.insert(slots, "17".into());
+    assert!(merge_draft(&original, &original, &draft, |_| true).is_err());
+}

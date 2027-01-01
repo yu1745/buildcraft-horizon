@@ -59,6 +59,12 @@ fn there_are_thirty_product_fluids_and_the_spout_oil() {
     assert_eq!(table::FLUIDS[30].id(), "buildcraftenergy:spout_oil");
     assert_eq!(table::by_id("buildcraftenergy:oil_heat_2").map(|fluid| fluid.heat), Some(2));
     assert_eq!(table::by_id("buildcraftenergy:oil_heat_3"), None);
+    // A tank, a pump and a bucket take the spout's oil as crude oil; every other id is its own.
+    for fluid in table::FLUIDS {
+        let id = fluid.id();
+        assert_eq!(table::stored_id(&id), if fluid.spout { "buildcraftenergy:oil" } else { &id });
+    }
+    assert_eq!(table::stored_id("minecraft:water"), "minecraft:water");
 }
 
 #[test]

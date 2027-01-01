@@ -235,6 +235,29 @@ pub fn world_entries(world: &str) -> Values {
     entries
 }
 
+/// 把草稿相对 `original` 的改动并到磁盘现值 `current` 上，返回合并结果与改动项。
+/// 没动过的项保留现值。动过的项若在界面打开后被别处改写，整批拒绝。
+pub fn merge_draft(
+    current: &Values,
+    original: &Values,
+    draft: &Values,
+    include: impl Fn(&Def) -> bool,
+) -> Result<(Values, Vec<&'static Def>), String> {
+    let mut next = current.clone();
+    let mut changed = Vec::new();
+    for d in DEFS.iter().filter(|d| include(d) && draft[d.key] != original[d.key]) {
+        let value = d.validate(&draft[d.key]).ok_or_else(|| format!("{} ?", d.key))?;
+        if value != original[d.key] {
+            if current.get(d.key) != original.get(d.key) {
+                return Err("Configuration changed".into());
+            }
+            next.insert(d.key, value);
+            changed.push(d);
+        }
+    }
+    Ok((next, changed))
+}
+
 /// Revalidate edits against the server's current file. A rejected row rejects the whole batch.
 pub fn checked_edits<'a>(
     saved: &Values,

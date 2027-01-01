@@ -425,12 +425,12 @@ pub fn apply(h: &mut dyn ServerHost, dim: &str, e: EntityRef, effect: Effect) {
                 held,
                 scan_limit: 0,
                 sources: None,
-                zone: state.zone.as_deref(),
+                zone: None,
                 filter: Default::default(),
                 nav: None,
                 bite: None,
             };
-            if !scene.work_cell(p) || scene.candidate(p).is_none() {
+            if scene.candidate(p).is_none() {
                 return;
             }
             if board == "fisher" {
@@ -841,11 +841,14 @@ pub fn tick(
                 return None;
             }
             let mut scope = s.job;
-            if let Some(area) = super::logistics::area(&*h, dim, now, station.pos, false) {
-                scope.area = Some(area)
+            let gate_area = super::logistics::area(&*h, dim, now, station.pos, false);
+            if gate_area.is_some() {
+                scope.area = gate_area
             }
             let plan =
-                construction::plan(h, l, dim, station.pos, None, |p| scope.contains(home, p) && s.work_cell(p));
+                construction::plan(h, l, dim, station.pos, None, |p| {
+                    scope.contains(home, p) && (gate_area.is_some() || s.work_cell(p))
+                });
             let Some(plan) = plan.filter(|plan| {
                 s.battery.stored - plan.cost > crate::config::robot_costs().safety
                     && s.item_in_use
@@ -903,13 +906,15 @@ pub fn tick(
     // 宿主读取可能重入钩子，不能持有全局锁。移出维度，无需复制路径、队列或租约。
     let mut fleet = FLEETS.lock().unwrap().remove(dim).unwrap_or_default();
     fleet.nav.get_mut().begin(now);
+    // 逻辑门指定的区域整体取代机器人自己的工作区，地图涂色不再叠加限制。
+    let gate_area = super::logistics::area(&*h, dim, now, station.pos, carrier);
     let mut scene = Scene {
         nav: Some(&fleet.nav),
         bite: fleet.casts.get(&id).copied(),
         filter: super::logistics::signal(&dim, now, station.pos, super::logistics::WORK)
             .unwrap_or_default(),
         sources,
-        zone: s.zone.as_deref(),
+        zone: if gate_area.is_some() { None } else { s.zone.as_deref() },
         scan_limit: 0,
         h: &*h,
         l,
@@ -922,8 +927,8 @@ pub fn tick(
         *dirty = true;
     }
     let prior = s.job;
-    if let Some(area) = super::logistics::area(&*h, dim, now, station.pos, carrier) {
-        s.job.area = Some(area);
+    if gate_area.is_some() {
+        s.job.area = gate_area;
     }
     let input = Input {
         id,

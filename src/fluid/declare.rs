@@ -9,6 +9,10 @@ use crate::fluid::table::{self, Fluid};
 
 static SPOUT: OnceLock<BlockKey> = OnceLock::new();
 
+pub fn is_spout(block: BlockKey) -> bool {
+    SPOUT.get() == Some(&block)
+}
+
 /// A part on each fluid's block: how fire treats it. The flowing form
 /// (`buildcraftenergy:flowing_<path>`) is a fluid state of the same block, not a block: asking
 /// for its block key is refused, and a refused key stops the game's load.
@@ -120,7 +124,7 @@ pub fn spread(level: &dyn LevelHost, event: &mut BlockSpreadEvent<'_>) -> Flow {
         return Flow::Continue;
     }
     let from = [event.from.x, event.from.y, event.from.z];
-    let Some(state) = level.block_state(from).filter(|state| SPOUT.get() == Some(&state.block())) else {
+    let Some(state) = level.block_state(from).filter(|state| is_spout(state.block())) else {
         return Flow::Continue;
     };
     let Some(source) = level.state_with_property(state, "level", "0") else {

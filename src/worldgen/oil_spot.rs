@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 const ID: &str = "buildcraftenergy:fine_riches";
 const OIL: &str = "buildcraftenergy:oil";
+const SPOUT: &str = "buildcraftenergy:spout_oil";
 const SPRING: &str = "buildcraftcore:spring";
 type Pos = [i32; 3];
 
@@ -22,7 +23,7 @@ pub fn reset() {
 }
 
 fn near(h: &dyn Host, level: LevelRef, [x, y, z]: Pos) -> bool {
-    let (Some(oil), Some(spring)) = (h.block_key(OIL), h.block_key(SPRING)) else {
+    let (Some(oil), Some(spout), Some(spring)) = (h.block_key(OIL), h.block_key(SPOUT), h.block_key(SPRING)) else {
         return false;
     };
     let vertical = (y - 8) >> 4..=(y + 8) >> 4;
@@ -31,7 +32,7 @@ fn near(h: &dyn Host, level: LevelRef, [x, y, z]: Pos) -> bool {
             let Some(chunk) = level.chunk_ref(h, [cx, cz]) else {
                 continue;
             };
-            if ![oil, spring].into_iter().any(|key| {
+            if ![oil, spout, spring].into_iter().any(|key| {
                 chunk
                     .sections_with_block(h, key)
                     .is_some_and(|ys| ys.iter().any(|sy| vertical.contains(sy)))
@@ -49,6 +50,7 @@ fn near(h: &dyn Host, level: LevelRef, [x, y, z]: Pos) -> bool {
                     .map(|state| {
                         let (key, props) = state.split_once('[').unwrap_or((state, ""));
                         key == OIL
+                            || key == SPOUT
                             || (key == SPRING
                                 && props
                                     .trim_end_matches(']')
