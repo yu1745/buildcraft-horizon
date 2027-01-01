@@ -74,6 +74,7 @@ PARTS = {
     "diamond": ("diamond:", ()),
     "filters": ("filters:", ()),
     "emzuli": ("emzuli:", ()),
+    "gate_colour": ("gate colour:", ()),
     "iron": ("iron:", ()),
     "obsidian": ("obsidian:", ()),
     "void": ("void:", ()),
@@ -90,6 +91,7 @@ CHECK_PREFIXES = {
     "diamond": ("diamond:",),
     "filters": ("filters:",),
     "emzuli": ("emzuli:",),
+    "gate_colour": ("gate colour:",),
     "obsidian": ("obsidian:",),
     "void": ("void:",),
     "buffer": ("buffer:",),
@@ -676,59 +678,111 @@ def state(game, checks):
 
 
 def emzuli(game, checks):
-    game.new_world("emzuli")
+    from wp08 import face_point, plug_face_point
+
+    game.new_world("emzuli-gate")
+    source, pipe_at, stone, sink = ((0, TOP, 4), (1, TOP, 4), (2, TOP, 4), (3, TOP, 4))
+    motor = (1, TOP, 3)
+    lever = (1, TOP, 5)
+    gate = "buildcraftsilicon:plug/gate"
     item = "minecraft:stone"
-    source, pipe_at, stone, daizuli, stone2, sink = (
-        (0, TOP, 4), (1, TOP, 4), (2, TOP, 4), (3, TOP, 4), (4, TOP, 4), (5, TOP, 4))
     game.setblock(source, "minecraft:chest")
     game.setblock(pipe_at, pipe("emzuli_item"))
-    game.setblock((1, TOP, 3), "buildcraftcore:engine[type=stone]")
-    game.setblock((2, TOP, 3), "minecraft:redstone_block")
     game.setblock(stone, pipe("stone_item"))
-    game.setblock(daizuli, pipe("daizuli_item"))
-    game.setblock(stone2, pipe("stone_item"))
     game.setblock(sink, "minecraft:chest")
+    game.setblock(motor, "buildcraftcore:engine[type=stone,facing=south]")
+    game.setblock((2, TOP, 3), "minecraft:redstone_block")
+    game.setblock(lever, "minecraft:lever[face=floor,facing=north,powered=false]")
+    game.ring(motor, "minecraft:coal", 8)
+    game.ring(source, "minecraft:gold_ingot", 1)
     game.wait(8)
-    # The emzuli pipe turns to the chest on its own; no `bc pipe dir`. A Stirling engine beside it
-    # pushes the MJ a wooden pipe spends, as BCCE's redstone engine does.
     probe = game.bc("pipe", *pipe_at)
     checks.that("emzuli: the pipe turns to the chest on its own", "dir=4" in probe, probe)
-    game.bc("pipe", "filter", *pipe_at, 0, item)
-    game.bc("pipe", "presetcolour", *pipe_at, 0, "red")
-    # Red is dye 14; the daizuli passes only its own colour.
-    game.bc("pipe", "dir", *daizuli, "east")
-    game.bc("pipe", "colour", *daizuli, "red")
-    game.raw("container", 1, TOP, 3, "minecraft:coal", 8, timeout=30)
-    game.ring(source, item, 8)
-    game.wait(4)
-    # The emzuli is a wooden pipe (IMjRedstoneReceiver), so a Stirling engine only pushes at a
-    # piston midpoint, one MJ a stroke, and the preset stays active for two ticks after an
-    # activation. Keep activating it every tick or two; an early Stirling stroke takes about a
-    # hundred ticks to reach its midpoint, so 60 iterations of five ticks is not enough.
-    seen = []
-    for round in range(400):
-        game.bc("pipe", "preset", *pipe_at, 0)
-        if round % 2 == 0:
-            probe = game.bc("probe", *stone)
-            seen += [int(value) for value in re.findall(r"colour=(-?\d+)", probe)]
-        if round % 8 == 0 and game.chest(sink, item) >= 8:
-            break
-        game.wait(1)
-    arrived = game.chest(sink, item)
-    checks.that("emzuli: the active preset extracts its filter's item, coloured red (14)",
-                14 in seen and arrived == 8, f"colours={sorted(set(seen))} sink={arrived}")
-    checks.that("emzuli: a daizuli pipe of the same colour lets the items past", arrived == 8, arrived)
-    # The other colour: blue does not match the red the emzuli gave the item, so its facing side
-    # is closed and the item cannot pass the daizuli.
-    game.bc("pipe", "colour", *daizuli, "blue")
-    game.wait(4)
-    game.ring(source, item, 8)
-    for _ in range(240):
-        game.bc("pipe", "preset", *pipe_at, 0)
-        game.wait(1)
-    stuck = game.chest(sink, item)
-    checks.that("emzuli: with the daizuli blue, 8 more extracted items cannot pass it",
-                stuck == arrived, f"sink={stuck}")
+    # Prepare the four filters and paints through the same fixture used by the transport tests.
+    # Placing and configuring the gate, applying redstone and spending MJ are player/world actions.
+    for slot, colour in enumerate(("red", "green", "blue", "yellow")):
+        game.bc("pipe", "filter", *pipe_at, slot, item)
+        game.bc("pipe", "presetcolour", *pipe_at, slot, colour)
+    game.raw("give", gate, 1)
+    game.raw("select", gate)
+    game.stand(1.5, TOP, 6.5)
+    game.look_at(face_point(pipe_at, "south"))
+    game.click()
+    game.command("clear @s")
+    game.look_at(plug_face_point(pipe_at, "south"))
+    game.click()
+    game.raw("menu")
+    game.raw("drag-at", 187, 155, 302, 137)
+    game.raw("close")
+
+    for slot, (colour, dye) in enumerate((("red", 14), ("green", 13), ("blue", 11), ("yellow", 4))):
+        game.look_at(plug_face_point(pipe_at, "south"))
+        game.click()
+        game.raw("menu")
+        column = slot + 1  # the first source entry clears the slot
+        game.raw("drag-at", 417 + 18 * (column % 4), 155 + 18 * (column // 4), 338, 137)
+        game.wait(4)
+        game.raw("close")
+        program = game.bc("gate", *pipe_at, "south")
+        checks.that(f"emzuli: the gate menu saved redstone → {colour}",
+                    "t0=buildcraft:redstone.input.active" in program
+                    and f"a0=buildcraft:extraction.preset.{colour}" in program, program)
+        game.ring(source, item, 1)
+        game.wait(120)
+        checks.that(f"emzuli: no extraction without redstone ({colour})",
+                    game.chest(sink, item) == slot and game.chest(source, item) == 1)
+        game.raw("interact", *lever, "south")
+        seen = set()
+        for _ in range(120):
+            for at in (pipe_at, stone):
+                seen.update(map(int, re.findall(r"colour=(-?\d+)", game.bc("probe", *at))))
+            if game.chest(sink, item) == slot + 1:
+                break
+            game.wait(2)
+        checks.that(f"emzuli: {colour} gate preset extracted and painted the filtered item",
+                    dye in seen and game.chest(sink, item) == slot + 1
+                    and game.chest(source, "minecraft:gold_ingot") == 1, sorted(seen))
+        game.raw("interact", *lever, "south")
+        game.wait(8)
+
+
+def gate_colour(game, checks):
+    from wp08 import face_point, plug_face_point
+
+    dyes = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+            "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")
+    gate = "buildcraftsilicon:plug/gate"
+    for kind in ("lapis_item", "daizuli_item"):
+        game.new_world(kind + "-colour-gate")
+        at, lever = (1, TOP, 4), (1, TOP, 5)
+        game.setblock(at, pipe(kind))
+        game.setblock(lever, "minecraft:lever[face=floor,facing=north,powered=false]")
+        game.raw("give", gate, 1)
+        game.raw("select", gate)
+        game.stand(1.5, TOP, 6.5)
+        game.look_at(face_point(at, "south"))
+        game.click()
+        game.command("clear @s")
+        for value, dye in enumerate(dyes):
+            game.look_at(plug_face_point(at, "south"))
+            game.click()
+            game.raw("menu")
+            if value == 0:
+                game.raw("drag-at", 187, 155, 302, 137)
+            column = value + 1
+            game.raw("drag-at", 417 + 18 * (column % 4), 155 + 18 * (column // 4), 338, 137)
+            game.wait(4)
+            game.raw("close")
+            program = game.bc("gate", *at, "south")
+            checks.that(f"gate colour: {kind} menu saves {dye}",
+                        f"a0=buildcraft:pipe.color.{dye}" in program, program)
+            game.raw("interact", *lever, "south")
+            game.wait(5)
+            game.raw("interact", *lever, "south")
+            game.wait(5)
+            colour = game.bc("pipe", *at)
+            checks.that(f"gate colour: {kind} retains {dye} after redstone ends",
+                        f"colour={value} paint=None" in colour, colour)
 
 
 def obsidian(game, checks):
@@ -1179,6 +1233,8 @@ def main():
             filters(game, checks)
         if "emzuli" in wanted:
             emzuli(game, checks)
+        if "gate_colour" in wanted:
+            gate_colour(game, checks)
         if "obsidian" in wanted:
             obsidian(game, checks)
         if "void" in wanted:

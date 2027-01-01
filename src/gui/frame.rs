@@ -1214,7 +1214,13 @@ fn open_popup(client: &mut Client, target: Id, rect: Rect, choices: Vec<Choice>)
 
 /// `StatementWrapper.getTooltip`: the description, then the face for a sided statement.
 fn wrapper_tooltip(host: &dyn ClientHost, wrapper: &crate::statement::core::Wrapper, lines: &mut Vec<String>) {
-    lines.push(host.translate(wrapper.statement.description_key()).unwrap_or_else(|| wrapper.statement.description_key().to_owned()));
+    let key = wrapper.statement.description_key();
+    let mut description = host.translate(key).unwrap_or_else(|| key.to_owned());
+    if let Some(dye) = wrapper.statement.description_arg() {
+        let dye = host.translate(&format!("color.minecraft.{dye}")).unwrap_or_else(|| dye.to_owned());
+        description = description.replace("%s", &dye);
+    }
+    lines.push(description);
     if wrapper.part < crate::statement::core::CENTER {
         let face = crate::util::SIDES[usize::from(wrapper.part)];
         let face = host.translate(&format!("direction.{face}")).unwrap_or_else(|| face.to_owned());

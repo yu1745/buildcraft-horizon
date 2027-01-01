@@ -400,11 +400,27 @@ pub fn debug_store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: 
     true
 }
 
-/// An emzuli preset activated by a gate's action (`bc pipe preset`): active for this tick and
+/// Changes the travelling-item dye without changing the pipe's connection paint.
+pub fn apply_gate_colour(name: &str, pos: Pos, dye: u8) {
+    with_known(name, |_, level| {
+        if let Some(pipe) = level.net.pipes.get_mut(&pos)
+            && matches!(pipe.kind, sim::LAPIS_ITEM | sim::DAIZULI_ITEM)
+            && pipe.colour != dye
+        {
+            pipe.colour = dye;
+            level.state_pending.insert(pos);
+        }
+    });
+}
+
+/// An emzuli preset activated by a gate's action: active for this tick and
 /// the next (`PipeBehaviourEmzuli.onActionActivate` adds the slot and its TTL, nothing else).
 pub fn activate_preset(name: &str, pos: Pos, slot: usize) -> bool {
     with_known(name, |_, level| {
         let Some(pipe) = level.net.pipes.get_mut(&pos) else { return false };
+        if pipe.kind != sim::EMZULI_ITEM || slot >= 4 {
+            return false;
+        }
         pipe.activate_preset(slot);
         true
     })

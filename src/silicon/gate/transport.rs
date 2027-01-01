@@ -1,6 +1,11 @@
 //! 管内语句沿用 WP04 的注册表、可选组与覆盖判断。能力读写由 ServerWorld 提供。
 use super::st::*;
 use std::sync::{LazyLock, Once};
+use crate::core::items::DYES;
+
+const COLOUR: usize = 31;
+const PRESET: usize = COLOUR + DYES.len();
+const PRESETS: [&str; 4] = ["red", "green", "blue", "yellow"];
 const KINDS: [&str; 4] = ["iron_power", "diamond_power", "iron_fe", "diamond_fe"];
 
 struct Entry {
@@ -31,6 +36,20 @@ static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
             });
         }
     }
+    for dye in DYES {
+        out.push(Entry {
+            index: out.len(),
+            id: format!("buildcraft:pipe.color.{dye}"),
+            icon: format!("buildcraftcore:gui/items/paintbrush/{dye}"),
+        });
+    }
+    for dye in PRESETS {
+        out.push(Entry {
+            index: out.len(),
+            id: format!("buildcraft:extraction.preset.{dye}"),
+            icon: format!("buildcrafttransport:gui/triggers/extraction_preset_{dye}"),
+        });
+    }
     out
 });
 static ALL: LazyLock<Vec<&'static dyn Statement>> =
@@ -55,6 +74,11 @@ pub fn choices(kind: &str, out: &mut Vec<Wrapper>) {
     };
     let mut add = |i: usize| out.extend(Wrapper::wrap(ALL[i], None));
     add(index);
+    match kind {
+        "lapis_item" | "daizuli_item" => (COLOUR..PRESET).for_each(&mut add),
+        "emzuli_item" => (PRESET..ALL.len()).for_each(&mut add),
+        _ => {}
+    }
     if let Some(n) = KINDS.iter().position(|k| *k == kind) {
         for i in 0..7 {
             add(3 + n * 7 + i)
@@ -84,7 +108,16 @@ impl Statement for Entry {
             1 => "gate.trigger.pipe.containsFluids",
             2 => "gate.trigger.pipe.requestsEnergy",
             3..=16 => "gate.action.pipe.power_limit",
-            _ => "gate.action.pipe.fe_limit",
+            17..COLOUR => "gate.action.pipe.fe_limit",
+            COLOUR..PRESET => "gate.action.pipe.item.color",
+            _ => "gate.action.extraction",
+        }
+    }
+    fn description_arg(&self) -> Option<&'static str> {
+        match self.index {
+            COLOUR..PRESET => Some(DYES[self.index - COLOUR]),
+            PRESET.. => Some(PRESETS[self.index - PRESET]),
+            _ => None,
         }
     }
     fn icon(&self) -> &'static str {
@@ -94,8 +127,14 @@ impl Statement for Entry {
         if self.index < 3 {
             return &ALL[self.index..=self.index];
         }
-        let start = 3 + (self.index - 3) / 7 * 7;
-        &ALL[start..start + 7]
+        match self.index {
+            COLOUR..PRESET => &ALL[COLOUR..PRESET],
+            PRESET.. => &ALL[PRESET..],
+            _ => {
+                let start = 3 + (self.index - 3) / 7 * 7;
+                &ALL[start..start + 7]
+            }
+        }
     }
     fn create_parameter(&self, i: usize) -> Option<Parameter> {
         (i < self.max_parameters()).then(|| Parameter::Stack(StackParam::empty()))
@@ -116,8 +155,14 @@ impl Statement for Entry {
         }
     }
     fn activate(&self, w: &mut dyn World, _: StmtCtx, _: &[Option<Parameter>]) {
-        if let Some(i) = self.index.checked_sub(3) {
-            w.pipe_limit(KINDS[i / 7], (i % 7) as u8)
+        match self.index {
+            3..COLOUR => {
+                let i = self.index - 3;
+                w.pipe_limit(KINDS[i / 7], (i % 7) as u8);
+            }
+            COLOUR..PRESET => w.pipe_colour((self.index - COLOUR) as u8),
+            PRESET.. => w.pipe_preset(self.index - PRESET),
+            _ => {}
         }
     }
 }

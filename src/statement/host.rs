@@ -183,6 +183,16 @@ impl World for ServerWorld<'_> {
         let now = self.level.game_time(self.host).unwrap_or(0);
         crate::transport::power::gate_state(&name, self.container.pos(), now).is_some_and(|s| s.2)
     }
+    fn pipe_colour(&mut self, dye: u8) {
+        if let Some(name) = self.level.dimension().id(self.host) {
+            crate::transport::apply_gate_colour(&name, self.container.pos(), dye);
+        }
+    }
+    fn pipe_preset(&mut self, slot: usize) {
+        if let Some(name) = self.level.dimension().id(self.host) {
+            crate::transport::activate_preset(&name, self.container.pos(), slot);
+        }
+    }
     fn pipe_limit(&mut self, kind: &str, shift: u8) {
         let Some(name) = self.level.dimension().id(self.host) else { return };
         let pos = self.container.pos();
