@@ -312,7 +312,7 @@ impl Menu for Panel {
                     "-{} +{} {}",
                     get(12),
                     get(13),
-                    if get(11) != 0 { "✓" } else { "" }
+                    if get(11) != 0 { "OK" } else { "" }
                 ),
                 0xff404040,
                 false,

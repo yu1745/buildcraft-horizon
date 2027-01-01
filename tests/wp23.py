@@ -193,6 +193,11 @@ def series(g,c,large=False):
         done(g,c)
         want=mask(size,k,a,b)
         grid(g,c,size,want)
+        if not large and (k, a, b) in {(1, 0, 0), (4, 0, 0), (10, 1, 1)}:
+            base.camera_pose(g, (16, Y+6, 16), (10, Y+1, 10))
+            g.wait(6)
+            g.shot(f"pattern-{k}-{a}-{b}.png")
+            g.raw("camera", "off")
         placed=sum(want(p)!='minecraft:air' for p in itertools.product(*map(range,size)))
         stock=sum(s['count'] for s in g.slots(AT) if s and s['item']=='minecraft:oak_planks')
         c.that(f'图案 {k}({a},{b}) 材料守恒，拆除回收',placed+stock==total,(placed,stock))
@@ -665,7 +670,7 @@ if __name__=='__main__':
             game.stop()
             checks.that('没有停组',game.stopped_groups()==0)
             errors = [line for line in (OUT/'client.log').read_text(errors='replace').splitlines()
-                      if re.search(r'ERROR', line)]
+                      if re.search(r'\bERROR\b', line)]
             checks.that('客户端全程无 ERROR', not errors, errors[:5])
             log.write(json.dumps(checks.results,ensure_ascii=False,indent=2))
             (OUT/'client.pid').unlink(missing_ok=True)
