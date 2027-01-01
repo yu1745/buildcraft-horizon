@@ -1,0 +1,117 @@
+id buildcraftlib:guide/oil
+stack buildcraftenergy:oil/cool_bucket
+zh_cn 石油与燃料
+en_us Oil and Fuel
+
+@scene distilling 145 25
+fill 0 -1 0 6 -1 0 minecraft:stone
+fill 0 0 0 0 0 0 minecraft:stone
+block 0 1 0 buildcraftfactory:tank
+pipe 1 1 0 wood_fluid we
+block 2 1 0 buildcraftfactory:distiller[facing=north]
+pipe 2 2 0 wood_fluid de
+pipe 3 2 0 stone_fluid we
+pipe 4 2 0 stone_fluid we
+fill 5 0 0 5 1 0 minecraft:stone
+block 5 2 0 buildcraftfactory:tank
+pipe 2 0 0 wood_fluid ue
+pipe 3 0 0 stone_fluid we
+block 4 0 0 buildcraftfactory:tank
+note 0 1 0 1 2 1 | 原油储罐 | Crude Oil tank
+note 2 1 0 3 2 1 | 蒸馏器，原料从侧面进入 | Distiller, fed from the side
+note 2 2 0 6 3 1 | 顶部抽出较轻的气态燃料 | Lighter Gaseous Fuel comes out of the top
+note 2 0 0 5 1 1 | 底部抽出较重的重油 | Heavier Heavy Oil comes out of the bottom
+
+@scene exchanger 145 25
+fill 0 -1 0 4 -1 0 minecraft:stone
+pipe 0 1 0 wood_fluid e
+block 1 1 0 buildcraftfactory:heat_exchange[facing=north,part=end,connected_left=true]
+block 2 1 0 buildcraftfactory:heat_exchange[facing=north,part=middle,connected_left=true,connected_right=true]
+block 3 1 0 buildcraftfactory:heat_exchange[facing=north,part=start,connected_right=true]
+pipe 4 1 0 stone_fluid w
+pipe 3 0 0 stone_fluid u
+pipe 1 2 0 stone_fluid d
+note 0.25 1.25 0.25 1 1.75 0.75 | 要冷却的热流体，从末端侧面进入 | Hot fluid to cool, into the side of the end section
+note 4 1.25 0.25 4.75 1.75 0.75 | 冷却后的流体，从始端侧面流出 | Cooled fluid, out of the side of the start section
+note 3.25 0.25 0.25 3.75 1 0.75 | 要加热的流体，从始端底部进入 | Fluid to heat, into the bottom of the start section
+note 1.25 2 0.25 1.75 2.75 0.75 | 加热后的流体，从末端顶部流出 | Heated fluid, out of the top of the end section
+
+@zh_cn
+原油可以直接烧，也可以炼成更好的燃料。建议先用原油发电，再慢慢搭炼油线。
+# 找到原油
+油田在世界中自然生成，露出地面的黑色油池或喷口下面通常还有更多。用桶装取，或把液泵放在油面上方抽取。
+<link to="buildcraftenergy:item/oil"/>
+<link to="buildcraftfactory:block/pump"/>
+# 直接燃烧
+冷态原油在燃烧引擎中每刻产生 3 MJ，每桶 30,000 MJ，同时留下 125 mB 残渣。用桶装残渣可以合成管道密封胶。
+<recipe_id id="buildcrafttransport:residue_to_waterproof"/>
+<link to="buildcraftenergy:block/engine_iron"/>
+# 第一次蒸馏
+<recipe_id id="buildcraftfactory:distiller"/>
+<scene id="distilling"/>
+蒸馏器需要 MJ，不会自己输出，顶部和底部各接一根有动力的木质流体管道。任何一个产物装满，整台机器都会停下。
+每桶冷态原油得到两桶气态燃料和 375 mB 重油，耗能 4,000 MJ。
+<link to="buildcraftfactory:block/distiller"/>
+# 改变温度
+<recipe_id id="buildcraftfactory:heat_exchange"/>
+<scene id="exchanger"/>
+石油产品分为冷态、热态和灼热态，温度不同，蒸馏得到的产物也不同。热交换器由三到五个方块排成一行，让两种流体交换热量，不需要 MJ。
+加热时，把熔岩当作热源送进末端侧面。冷却时，把水送进始端底部。
+<link to="buildcraftfactory:block/heat_exchange"/>
+# 炼油路线
+<bold>冷态原油</bold> 气态燃料 + 重油
+<bold>热态原油</bold> 混合轻质燃料 + 稠油
+<bold>灼热态原油</bold> 蒸馏油 + 残渣
+<bold>热态重油</bold> 轻质燃料 + 稠油
+<bold>灼热态重油</bold> 混合重质燃料 + 残渣
+<bold>灼热态稠油</bold> 稠密燃料 + 残渣
+<bold>冷态蒸馏油</bold> 气态燃料 + 轻质燃料
+<bold>热态蒸馏油</bold> 混合轻质燃料 + 稠密燃料
+<bold>冷态混合轻质燃料</bold> 气态燃料 + 轻质燃料
+<bold>热态混合重质燃料</bold> 轻质燃料 + 稠密燃料
+产物的温度与原料相同。
+# 选择燃料
+气态燃料功率最高，冷态每刻 8 MJ。稠密燃料每桶能量最多，冷态为 360,000 MJ。精炼后的燃料没有残渣。
+<link to="buildcraftenergy:item/fuel_gaseous"/>
+<link to="buildcraftenergy:item/fuel_light"/>
+<link to="buildcraftenergy:item/fuel_dense"/>
+
+@en_us
+Crude Oil can be burned as it is or refined into better fuel. Generate power with crude first, then build the refinery step by step.
+# Finding Oil
+Oil fields generate naturally in the world. A black pool or spout on the surface usually has more oil below. Collect it with a bucket, or place a Pump above it.
+<link to="buildcraftenergy:item/oil"/>
+<link to="buildcraftfactory:block/pump"/>
+# Burning It Directly
+Cool Crude Oil gives a Combustion Engine 3 MJ per tick, 30,000 MJ per bucket, and leaves 125 mB of residue. A bucket of residue makes Pipe Sealant.
+<recipe_id id="buildcrafttransport:residue_to_waterproof"/>
+<link to="buildcraftenergy:block/engine_iron"/>
+# First Distillation
+<recipe_id id="buildcraftfactory:distiller"/>
+<scene id="distilling"/>
+The Distiller needs MJ and does not push its products out. Put a powered Wooden Fluid Pipe on the top and another on the bottom. The machine stops when either product is full.
+A bucket of Cool Crude Oil becomes two buckets of Gaseous Fuel and 375 mB of Heavy Oil for 4,000 MJ.
+<link to="buildcraftfactory:block/distiller"/>
+# Changing Temperature
+<recipe_id id="buildcraftfactory:heat_exchange"/>
+<scene id="exchanger"/>
+Oil products can be Cool, Hot or Searing, and each temperature distils differently. A Heat Exchanger is a row of three to five blocks that moves heat between two fluids without MJ.
+To heat, feed Lava into the side of the end section. To cool, feed Water into the bottom of the start section.
+<link to="buildcraftfactory:block/heat_exchange"/>
+# Refining Routes
+<bold>Cool Crude Oil</bold> Gaseous Fuel + Heavy Oil
+<bold>Hot Crude Oil</bold> Mixed Light Fuel + Dense Oil
+<bold>Searing Crude Oil</bold> Distilled Oil + Residue
+<bold>Hot Heavy Oil</bold> Light Fuel + Dense Oil
+<bold>Searing Heavy Oil</bold> Mixed Heavy Fuel + Residue
+<bold>Searing Dense Oil</bold> Dense Fuel + Residue
+<bold>Cool Distilled Oil</bold> Gaseous Fuel + Light Fuel
+<bold>Hot Distilled Oil</bold> Mixed Light Fuel + Dense Fuel
+<bold>Cool Mixed Light Fuel</bold> Gaseous Fuel + Light Fuel
+<bold>Hot Mixed Heavy Fuel</bold> Light Fuel + Dense Fuel
+Products keep the temperature of the feed.
+# Choosing a Fuel
+Gaseous Fuel gives the most power, 8 MJ per tick when Cool. Dense Fuel holds the most energy, 360,000 MJ per bucket when Cool. Refined fuels leave no residue.
+<link to="buildcraftenergy:item/fuel_gaseous"/>
+<link to="buildcraftenergy:item/fuel_light"/>
+<link to="buildcraftenergy:item/fuel_dense"/>

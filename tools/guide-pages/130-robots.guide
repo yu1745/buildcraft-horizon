@@ -1,0 +1,104 @@
+id buildcraftlib:guide/robots
+stack buildcraftrobotics:robot
+zh_cn 机器人
+en_us Robots
+
+@scene robot_route 145 38
+fill 0 -1 0 8 -1 4 minecraft:grass_block
+block 0 0 0 buildcraftcore:engine[type=stone,facing=east]
+block 0 1 0 minecraft:redstone_block
+pipe 1 0 0 wood_power we
+pipe 2 0 0 stone_power w
+block 0 0 4 minecraft:chest[facing=north]
+pipe 1 0 4 wood_item w
+block 8 0 4 minecraft:chest[facing=north]
+pipe 7 0 4 stone_item e
+note 2 0 0 3 1 1 | 主站，装在动能管道上，兼作充电站 | Home station on a Kinesis Pipe, also the charger
+note 1 0 4 2 1 5 | 货源站，木质管道朝向箱子 | Source station on a wooden pipe facing the chest
+note 7 0 4 8 1 5 | 卸货站，管道通向目标箱子 | Unloading station on a pipe into the destination
+
+@zh_cn
+机器人从停靠站出发，按装入的电路板工作。一台机器人只有一种职业，规则由主站所在管道上的逻辑门决定。
+# 制作
+1. 合成红石电路板和空机器人。
+<recipe_id id="buildcraftrobotics:redstone_board"/>
+<recipe_id id="buildcraftrobotics:robot"/>
+2. 在编程台选择职业。下面是搬运机器人的电路板。
+<recipe_id id="buildcraftrobotics:programming_table/carrier"/>
+3. 在集成台把电路板装进空机器人，耗能 5,000 MJ。
+<recipe_id id="buildcraftrobotics:integration_table/carrier"/>
+# 停靠站
+<recipe_id id="buildcraftrobotics:robot_station"/>
+停靠站装在管道的空闲面上，面前要留出空间。一个管道方块只装一个站，逻辑门装在同一个管道方块的另一面。
+机器人只能在通了 MJ 的动能管道停靠站上充电。
+# 第一条运输线
+<scene id="robot_route"/>
+各站都要用带动作参数的逻辑门，例如铁石英逻辑门。把样品放进动作旁的参数格。
+1. 货源站设为“始终开启”和“提供物品”。
+2. 卸货站设为“始终开启”和“接受物品”。
+3. 在主站使用机器人，它会停在那里充电。
+4. 电量足够后，它会自己往返搬运。
+完整的逐步说明和逻辑门设置见下面这一页。
+<link to="buildcraftrobotics:config/gate_setup"/>
+# 限定区域
+区域规划器在地图上画出区域，写进地图位置。把地图位置放进主站逻辑门的“在区域内工作”动作里，机器人就不会跑远。
+<link to="buildcraftrobotics:block/zone_planner"/>
+<link to="buildcraftcore:item/map_location"/>
+# 职业
+<bold>物流</bold> 搬运、流体搬运、配送、拾取
+<bold>采集</bold> 伐木、采矿、铲土、剪叶、泵送
+<bold>农牧</bold> 耕作、种植、收割、养蜂、牧羊、屠宰、钓鱼
+<bold>其他</bold> 骑士、建造、条纹
+多数采集机器人把掉落物留在地上，要配一台拾取机器人。需要工具的职业要从货源站领取工具。
+<link to="buildcraftrobotics:robot/carrier"/>
+<link to="buildcraftrobotics:robot/picker"/>
+<link to="buildcraftrobotics:robot/lumberjack"/>
+<link to="buildcraftrobotics:robot/miner"/>
+<link to="buildcraftrobotics:robot/farmer"/>
+# 按需补货
+请求机登记需要的物品和数量，由配送机器人补足。
+<link to="buildcraftrobotics:block/requester"/>
+<link to="buildcraftrobotics:robot/delivery"/>
+
+@en_us
+A Robot starts from a Docking Station and works according to its board. Each Robot has one career. The Gate on its home station's pipe sets its rules.
+# Making a Robot
+1. Craft a Redstone Board and an empty Robot.
+<recipe_id id="buildcraftrobotics:redstone_board"/>
+<recipe_id id="buildcraftrobotics:robot"/>
+2. Choose a career in the Programming Table. This is the Carrier board.
+<recipe_id id="buildcraftrobotics:programming_table/carrier"/>
+3. Install the board in the empty Robot with an Integration Table for 5,000 MJ.
+<recipe_id id="buildcraftrobotics:integration_table/carrier"/>
+# Docking Stations
+<recipe_id id="buildcraftrobotics:robot_station"/>
+A station goes on a free side of a pipe with open space in front of it. Use one station per pipe block and put its Gate on another side of the same pipe block.
+Robots only charge at stations on Kinesis Pipes that carry MJ.
+# A First Route
+<scene id="robot_route"/>
+Every station needs a Gate with action parameters, such as an Iron Quartz Gate. Put the sample in the slot beside the action.
+1. Set the source station to Always On with the provide items action.
+2. Set the unloading station to Always On with the accept items action.
+3. Use the Robot on its home station. It docks there and charges.
+4. Once charged, it carries items back and forth by itself.
+The next page has every step and the complete Gate settings.
+<link to="buildcraftrobotics:config/gate_setup"/>
+# Limiting the Area
+Draw an area on the Zone Planner's map and export it to a Map Location. Put the Map Location into the Work in Area action of the home Gate to keep the Robot close.
+<link to="buildcraftrobotics:block/zone_planner"/>
+<link to="buildcraftcore:item/map_location"/>
+# Careers
+<bold>Logistics</bold> Carrier, Tank, Delivery, Picker
+<bold>Gathering</bold> Lumberjack, Miner, Shovelman, Leaf Cutter, Pump
+<bold>Farming</bold> Farmer, Planter, Harvester, Beekeeper, Shepherd, Butcher, Fisher
+<bold>Others</bold> Knight, Builder, Stripes
+Most gathering Robots leave their drops on the ground, so add a Picker. Careers that use a tool collect it from a source station.
+<link to="buildcraftrobotics:robot/carrier"/>
+<link to="buildcraftrobotics:robot/picker"/>
+<link to="buildcraftrobotics:robot/lumberjack"/>
+<link to="buildcraftrobotics:robot/miner"/>
+<link to="buildcraftrobotics:robot/farmer"/>
+# Restocking on Demand
+A Requester lists the items and amounts it needs and Delivery Robots fill them.
+<link to="buildcraftrobotics:block/requester"/>
+<link to="buildcraftrobotics:robot/delivery"/>

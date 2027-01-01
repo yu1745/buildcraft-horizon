@@ -36,13 +36,14 @@ chapter.subtype.robot	Robots
 chapter.subtype.robot_control	Robot Control
 chapter.subtype.robot_station	Robot Stations
 chapter.subtype.tool	Tools
+chapter.subtype.tutorial	Step by Step
 chapter.subtype.unknown	Unknown Subtype
 chapter.subtype.unlisted	Other
 chapter.title.gate_base	Gates
 chapter.type.action	Actions
 chapter.type.block	Blocks
 chapter.type.config	Configuration
-chapter.type.guide	Guides
+chapter.type.guide	Tutorials
 chapter.type.item	Items
 chapter.type.pipe	Pipes
 chapter.type.trigger	Triggers

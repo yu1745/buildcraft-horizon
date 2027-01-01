@@ -1,0 +1,99 @@
+id buildcraftlib:guide/items
+stack buildcrafttransport:wood_item
+zh_cn 物品管道
+en_us Item Pipes
+
+@scene first_extraction 145 28
+fill 0 -1 0 5 -1 0 minecraft:stone
+block 0 0 0 minecraft:chest[facing=north]
+pipe 1 0 0 wood_item we
+block 1 1 0 buildcraftcore:engine[type=wood,facing=down]
+block 1 2 0 minecraft:redstone_block
+pipe 2 0 0 stone_item we
+pipe 3 0 0 stone_item we
+pipe 4 0 0 stone_item we
+block 5 0 0 minecraft:chest[facing=north]
+note 0 0 0 1 1 1 | 来源箱子 | Source chest
+note 1 0.25 0.25 2 0.75 0.75 | 木质运输管道，抽取面朝向箱子 | Wooden Transport Pipe with its extraction side on the chest
+note 1 1 0 2 2 1 | 红石引擎，活动端朝下 | Redstone Engine with its moving end down
+note 2 0.25 0.25 5 0.75 0.75 | 石质运输管道 | Stone Transport Pipes
+note 5 0 0 6 1 1 | 目标箱子 | Destination chest
+
+@scene sorting 145 40
+fill 0 -1 0 4 -1 4 minecraft:stone
+pipe 0 0 2 stone_item e
+pipe 1 0 2 stone_item we
+pipe 2 0 2 diamond_item wens
+pipe 2 0 1 stone_item ns
+pipe 2 0 3 stone_item ns
+pipe 3 0 2 stone_item we
+block 2 0 0 minecraft:chest[facing=south]
+block 2 0 4 minecraft:chest[facing=north]
+block 4 0 2 minecraft:chest[facing=west]
+note 0 0.25 2.25 2 0.75 2.75 | 混合物品从这里进入 | Mixed items arrive here
+note 2.25 0.25 2.25 2.75 0.75 2.75 | 钻石运输管道，每个方向一行过滤 | Diamond Transport Pipe, one filter row per side
+note 2 0 0 3 1 1 | 第一种物品的箱子 | Chest for the first item
+note 2 0 4 3 1 5 | 第二种物品的箱子 | Chest for the second item
+note 4 0 2 5 1 3 | 没有过滤的一侧，收集其余物品 | Unfiltered side for everything else
+
+@zh_cn
+物品在管道里一直向前走，遇到岔路就选一个能接收的出口。没有出口时会掉到地上，所以管道末端一定要有容器。
+# 第一条抽取线
+<scene id="first_extraction"/>
+1. 把木质运输管道贴住来源箱子。木质管道的抽取面比其他面更实。如果方向不对，用扳手点击管道。
+2. 接上石质运输管道，一直通到目标箱子。
+3. 把红石引擎放在木质管道旁边，用扳手让活动端对准它，再给红石信号。
+默认每抽取一个物品消耗 1 MJ，一台红石引擎大约每秒抽取一个。
+<recipe_id id="buildcrafttransport:wood_item"/>
+<recipe_id id="buildcrafttransport:stone_item"/>
+# 分拣
+<scene id="sorting"/>
+右键钻石运输管道打开界面。六行颜色对应六个方向，把样品放进某一行，该物品就走那一侧。样品不会被消耗。留出一侧不设过滤，用来收集其余物品。
+<link to="buildcrafttransport:pipe/diamond_item"/>
+# 常用管道
+<bold>圆石与石质</bold> 基本运输，两者互不连接，可以并排铺设。
+<bold>金质</bold> 给物品加速。
+<bold>铁质</bold> 只从选定的一侧输出。
+<bold>黏土</bold> 优先把物品放进容器。
+<bold>砂岩</bold> 只连接管道，不连接机器。
+<bold>黑曜石</bold> 捡起碰到的掉落物，供能后范围更大。
+<bold>虚空</bold> 销毁进入的物品。
+<bold>木质钻石</bold> 带过滤的抽取管道。
+<link to="buildcrafttransport:pipe/iron_item"/>
+<link to="buildcrafttransport:pipe/clay_item"/>
+<link to="buildcrafttransport:pipe/diamond_wood_item"/>
+# 避免物品掉落
+抽取前先确认目标还有空间。远处的箱子装满后，木质管道仍会继续抽取。可以用逻辑门在箱子满时停止抽取，或者加一个溢出容器。
+用漆刷给管道染色，不同颜色的管道互不连接。管道封堵器可以单独封住一面。
+<link to="buildcraftlib:guide/gates"/>
+
+@en_us
+Items move forward through a pipe and pick an exit that accepts them at each junction. With no exit they drop on the ground, so always end a line in a container.
+# A First Extraction Line
+<scene id="first_extraction"/>
+1. Put a Wooden Transport Pipe against the source chest. Its extraction side looks more solid than the others. Click the pipe with a Wrench if it points the wrong way.
+2. Connect Stone Transport Pipes up to the destination chest.
+3. Put a Redstone Engine beside the wooden pipe, turn its moving end towards the pipe with a Wrench and give it a redstone signal.
+Extraction costs 1 MJ per item by default, so one Redstone Engine moves about one item per second.
+<recipe_id id="buildcrafttransport:wood_item"/>
+<recipe_id id="buildcrafttransport:stone_item"/>
+# Sorting
+<scene id="sorting"/>
+Right-click a Diamond Transport Pipe to open it. Its six coloured rows match the six sides. Put a sample in a row to send that item to that side. Samples are not consumed. Leave one side without filters for everything else.
+<link to="buildcrafttransport:pipe/diamond_item"/>
+# Useful Pipes
+<bold>Cobblestone and Stone</bold> basic transport. They do not connect to each other, so lines can run side by side.
+<bold>Golden</bold> speeds items up.
+<bold>Iron</bold> outputs through one chosen side.
+<bold>Clay</bold> puts items into containers first.
+<bold>Sandstone</bold> connects to pipes but not to machines.
+<bold>Obsidian</bold> picks up dropped items that touch it, and reaches further when powered.
+<bold>Void</bold> destroys the items that enter it.
+<bold>Wooden Diamond</bold> extracts with filters.
+<link to="buildcrafttransport:pipe/iron_item"/>
+<link to="buildcrafttransport:pipe/clay_item"/>
+<link to="buildcrafttransport:pipe/diamond_wood_item"/>
+# Avoiding Spills
+Check that the destination has room before extracting. A wooden pipe keeps going after a distant chest is full. Use a Gate to stop extraction when the chest is full, or add an overflow container.
+Paint pipes with a Paintbrush to keep lines apart, since different colours do not connect. A Pipe Plug closes a single side.
+<link to="buildcraftlib:guide/gates"/>

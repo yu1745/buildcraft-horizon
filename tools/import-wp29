@@ -9,6 +9,8 @@ import shutil
 import subprocess
 from pathlib import Path
 from import_resources import recipe
+import guide_corrections
+import guide_pages
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
@@ -97,6 +99,13 @@ for lang in ["en_us", "zh_cn"]:
         (local if lang == "zh_cn" else src / "assets/buildcraft") / f"lang/{lang}.json"
     )
     texts.setdefault("item.buildcraft.guide", pack["item.buildcraft.guide"])
+    for key, words in {
+        "key.buildcraft.guide": ("打开指南", "Open Guide"),
+        "gui.buildcraft.guide.hint": ("按住 %s 打开指南", "Hold %s to open the guide"),
+        "gui.buildcraft.guide.open": ("打开指南", "Open Guide"),
+        "gui.buildcraft.guide.unknown": ("指南里没有这一页：%s", "The guide has no page named %s"),
+    }.items():
+        texts.setdefault(key, words[lang == "en_us"])
     write(path, texts)
 book_id = "buildcraftlib:guide"
 path = Path("data/buildcraftlib/recipe/guide_book.json")
@@ -256,6 +265,10 @@ def table(file, rows):
     )
 
 
+extra = guide_pages.load()
+notes = guide_pages.status()
+robots = guide_pages.boards()
+books = {}
 for lang in ["en_us", "zh_cn"]:
     pack = (
         read(local / "guide/text/zh_cn.json")["pages"] if lang == "zh_cn" else english
@@ -294,6 +307,42 @@ for lang in ["en_us", "zh_cn"]:
                 body.rstrip(" "),
             )
         )
+    if not args.fault:
+        rows = [
+            (*row[:-1], guide_pages.with_status(row[0], row[-1], lang, notes))
+            for row in guide_corrections.apply(rows, lang)
+        ]
+        unknown = notes.keys() - {row[0] for row in rows}
+        if unknown:
+            raise RuntimeError("状态说明指向不存在的条目：" + "、".join(sorted(unknown)))
+    # 职业页补上编程和装入电路板的两步配方。
+    rows = [
+        (
+            *row[:-1],
+            row[-1]
+            + "".join(
+                f'\n<recipe_id id="buildcraftrobotics:{table}/{row[0].split("/")[1]}"/>'
+                for table in ("programming_table", "integration_table")
+            ),
+        )
+        if row[0].split("/")[-1] in robots and ":robot/" in row[0]
+        else row
+        for row in rows
+    ]
+    for page in extra:
+        rows.append(
+            (
+                page["id"],
+                page["type"],
+                page["group"],
+                int(page["listed"]),
+                page["stack"],
+                "",
+                "",
+                page["title"][lang],
+                page["body"][lang],
+            )
+        )
     # 追加页独立存放，不需要修改上游或物化树。一个损坏文件只影响自己的条目。
     seen = {row[0] for row in rows}
     for path in sorted((root / "tools/guide-pages").glob("*.json")):
@@ -323,12 +372,24 @@ for lang in ["en_us", "zh_cn"]:
             seen.add(ident)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             warn(str(path), error)
+    if len({row[0] for row in rows}) != len(rows):
+        raise RuntimeError("指南条目 id 重复")
     table(lang + ".tsv", rows)
+    books[lang] = rows
     table(
         lang + "-labels.tsv",
         [
             (k[17:], v)
-            for k, v in sorted(tr.items())
+            for k, v in sorted(
+                (
+                    tr
+                    | {
+                        "buildcraft.guide.chapter.type.guide": ("Tutorials", "教程")[lang == "zh_cn"],
+                        "buildcraft.guide.chapter.subtype.tutorial": ("Step by Step", "循序渐进")[lang == "zh_cn"],
+                        "buildcraft.guide.chapter.contents": ("Contents", "目录")[lang == "zh_cn"],
+                    }
+                ).items()
+            )
             if k.startswith("buildcraft.guide.")
         ],
     )
@@ -402,5 +463,42 @@ def recipes():
             warn(rid, error)
 
 
-table("recipes.tsv", sorted(recipes()))
+def robot_recipes():
+    """编程台与集成台的配方由代码生成结果，这里按同一张职业表展开。"""
+    blank = "buildcraftrobotics:redstone_board"
+    robot = "buildcraftrobotics:robot"
+    for key, (ident, color, cost) in robots.items():
+        path = root / f"data/buildcraftrobotics/recipe/programming_table/{key}.json"
+        if read(path)["energy"]["mj"] != cost:
+            raise RuntimeError(f"编程配方 {key} 的能量与职业表不一致")
+        board = f'{blank}*1*{{id:"{ident}",board_key:"{key}",board_color:"{color}"}}'
+        done = f'{robot}*1*{{board:{{id:"{ident}"}},energy:0,robot_key:"{key}"}}'
+        yield [
+            f"buildcraftrobotics:programming_table/{key}",
+            "buildcraftsilicon:programming",
+            cost * 1_000_000,
+            board,
+            f"{blank}*1*",
+        ]
+        integration = read(
+            root / "data/buildcraftrobotics/recipe/integration_table/robot_board_integration.json"
+        )
+        yield [
+            f"buildcraftrobotics:integration_table/{key}",
+            "buildcraftsilicon:integration",
+            integration["energy"]["mj"] * 1_000_000,
+            done,
+            f"{robot}*1*",
+            board,
+        ]
+
+
+all_recipes = sorted([*recipes(), *robot_recipes()])
+table("recipes.tsv", all_recipes)
 table("tags.tsv", sorted(tags.items()))
+scenes = list(guide_pages.scene_rows(extra))
+table("scenes.tsv", scenes)
+table("topics.tsv", guide_pages.topics(books["en_us"]))
+if not args.fault:
+    for rows in books.values():
+        guide_pages.check(rows, all_recipes, {row[0] for row in scenes}, guide_pages.known_items())

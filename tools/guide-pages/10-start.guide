@@ -1,0 +1,46 @@
+id buildcraftlib:guide/start
+stack buildcraftlib:guide
+zh_cn 从这里开始
+en_us Start Here
+
+@zh_cn
+BuildCraft 用管道运送物品、流体和能量，再用机器采矿、建造和炼油。这几章按生存进度排列，第一次玩可以从头往后读。
+<link to="buildcraftlib:guide/survival"/>
+<link to="buildcraftlib:guide/energy"/>
+<link to="buildcraftlib:guide/items"/>
+# 打开指南
+手持指南书右键，打开上次读到的页面。
+对准 BuildCraft 方块按住 G，打开它的页面。在物品栏里把鼠标停在物品上也可以这样做。对准天空或原版方块会打开目录。
+机器界面右上方有“?”按钮，关闭指南后会回到机器界面。
+没有指南书时，输入 <code>/bcguide</code> 打开目录。后面可以加方块或物品的 id，例如 <code>/bcguide quarry</code>。
+按键可以在“控制”设置里更改。
+# 阅读
+滚轮、左右方向键和页脚箭头翻页。书脊处的箭头返回，旁边的箭头前进，鼠标侧键也有同样作用。
+左侧书签跳到章节。目录页的放大镜可以搜索标题和正文。
+点击配方里的物品，查看它的来源和用途。
+# 立体图
+拖动左键旋转，拖动右键平移，滚轮缩放，点击右上角的圆圈复位。编号与图下的说明一一对应，把鼠标停在方块上会显示名称。
+<scene id="first_extraction"/>
+# 本版状态
+少数功能还没有完成。相关页面的开头会用“本版状态”说明限制和替代做法。
+
+@en_us
+BuildCraft moves items, fluids and energy through pipes, and uses them to mine, build and refine oil. These chapters follow survival progress, so read them in order the first time.
+<link to="buildcraftlib:guide/survival"/>
+<link to="buildcraftlib:guide/energy"/>
+<link to="buildcraftlib:guide/items"/>
+# Opening the Guide
+Right-click with the Guide Book to return to the page you last read.
+Aim at a BuildCraft block and hold G to open its page. In an inventory, hold G with the pointer on an item. Aiming at the sky or a vanilla block opens the contents.
+Machine screens have a "?" button at the top right. Closing the guide returns to the machine.
+Without a book, enter <code>/bcguide</code>. Add a block or item id to open its page, for example <code>/bcguide quarry</code>.
+The key can be changed in the Controls settings.
+# Reading
+Turn pages with the wheel, the left and right arrow keys or the arrows at the bottom. The arrow on the spine goes back and the one beside it goes forward. The side mouse buttons do the same.
+Bookmarks on the left jump to chapters. The magnifier on the contents pages searches titles and text.
+Click an item in a recipe to see how it is made and used.
+# Scenes
+Drag with the left button to rotate, drag with the right button to move and use the wheel to zoom. The circle at the top right resets the view. Numbers match the captions below. Point at a block to see its name.
+<scene id="first_extraction"/>
+# Port Status
+A few features are not finished. Their pages begin with a Port Status section that gives the limit and a workaround.

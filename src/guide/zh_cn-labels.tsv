@@ -1,5 +1,5 @@
 book.meta.name	BuildCraft 配置指南
-chapter.contents	内容
+chapter.contents	目录
 chapter.mod.buildcraft	BuildCraft
 chapter.mod.unknown	未知模组！
 chapter.submod.builders	建造
@@ -36,13 +36,14 @@ chapter.subtype.robot	机器人
 chapter.subtype.robot_control	机器人控制
 chapter.subtype.robot_station	机器人站
 chapter.subtype.tool	工具
+chapter.subtype.tutorial	循序渐进
 chapter.subtype.unknown	未知子类型！
 chapter.subtype.unlisted	其他
 chapter.title.gate_base	逻辑门
 chapter.type.action	动作
 chapter.type.block	方块
 chapter.type.config	配置
-chapter.type.guide	指南
+chapter.type.guide	教程
 chapter.type.item	物品
 chapter.type.pipe	管道
 chapter.type.trigger	触发条件

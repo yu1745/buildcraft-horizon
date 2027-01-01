@@ -30,7 +30,7 @@ impl Stack {
             nbt: f.next()?,
         })
     }
-    pub fn choices(&self) -> Vec<&str> {
+    pub fn choices(&self) -> Vec<&'static str> {
         let values = include_str!("tags.tsv")
             .lines()
             .filter_map(|s| s.split_once('\t'))
@@ -42,7 +42,10 @@ impl Stack {
 #[derive(Debug)]
 pub struct Recipe {
     pub id: S,
+    /// 两列布局，带能量读数：组装、编程和集成。
     pub assembly: bool,
+    /// 只由 `<recipe_id>` 点名。编程和集成的产物共用物品 id，自动列出会混在一起。
+    pub explicit: bool,
     pub energy: i64,
     pub result: Stack,
     pub slots: Vec<Option<Stack>>,
@@ -51,7 +54,9 @@ impl Recipe {
     fn parse(line: S) -> Option<Self> {
         let mut f = line.split('\t');
         let id = f.next()?;
-        let assembly = f.next()? == "buildcraftsilicon:assembly";
+        let kind = f.next()?;
+        let explicit = matches!(kind, "buildcraftsilicon:programming" | "buildcraftsilicon:integration");
+        let assembly = explicit || kind == "buildcraftsilicon:assembly";
         let energy = f.next()?.parse().ok()?;
         let result = Stack::parse(f.next()?)?;
         let slots = f
@@ -66,15 +71,84 @@ impl Recipe {
         (slots.len() <= 9 && !slots.is_empty()).then_some(Self {
             id,
             assembly,
+            explicit,
             energy,
             result,
             slots,
         })
     }
 }
+/// 立体图里的一个编号：方块坐标下的范围和说明。
+#[derive(Debug)]
+pub struct Note {
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub text: S,
+}
+#[derive(Debug)]
+pub struct Scene {
+    pub id: S,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub blocks: Vec<([i32; 3], S)>,
+    pub notes: Vec<Note>,
+}
+fn triple<T: std::str::FromStr>(words: &mut std::str::SplitWhitespace<'_>) -> Option<[T; 3]> {
+    Some([
+        words.next()?.parse().ok()?,
+        words.next()?.parse().ok()?,
+        words.next()?.parse().ok()?,
+    ])
+}
+impl Scene {
+    fn parse(line: S, zh: bool) -> Option<Self> {
+        let mut f = line.split('\t');
+        let id = f.next()?;
+        let yaw = f.next()?.parse().ok()?;
+        let pitch = f.next()?.parse().ok()?;
+        let blocks = f
+            .next()?
+            .split(';')
+            .map(|block| {
+                let (_, state) = block.rsplit_once(' ')?;
+                Some((triple(&mut block.split_whitespace())?, state))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let notes = f
+            .nth(usize::from(zh))?
+            .split('|')
+            .map(|note| {
+                let mut words = note.split_whitespace();
+                let (from, to) = (triple(&mut words)?, triple(&mut words)?);
+                let text = note.splitn(7, ' ').nth(6)?;
+                Some(Note { from, to, text })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!blocks.is_empty()).then_some(Self {
+            id,
+            yaw,
+            pitch,
+            blocks,
+            notes,
+        })
+    }
+}
+/// 立体图在页面上的高度，含上下边。
+pub const SCENE_HEIGHT: i32 = 112;
+/// 物品、方块（引擎和管道带 `[种类]`）或界面 id 对应的页面。所有语言共用，首次使用时建立。
+pub fn topic(key: &str) -> Option<S> {
+    static TOPICS: std::sync::LazyLock<BTreeMap<S, S>> = std::sync::LazyLock::new(|| {
+        include_str!("topics.tsv")
+            .lines()
+            .filter_map(|s| s.split_once('\t'))
+            .collect()
+    });
+    TOPICS.get(key).copied()
+}
 pub struct Book {
     pub entries: Vec<Entry>,
     pub recipes: Vec<Recipe>,
+    pub scenes: Vec<Scene>,
     pub zh: bool,
     labels: BTreeMap<S, S>,
     by_id: BTreeMap<S, usize>,
@@ -93,6 +167,10 @@ impl Book {
             recipes: include_str!("recipes.tsv")
                 .lines()
                 .filter_map(Recipe::parse)
+                .collect(),
+            scenes: include_str!("scenes.tsv")
+                .lines()
+                .filter_map(|line| Scene::parse(line, zh))
                 .collect(),
             labels: lang.lines().filter_map(|s| s.split_once('\t')).collect(),
             by_id: BTreeMap::new(),
@@ -134,7 +212,7 @@ impl Book {
             .and_then(|i| self.entries.get(*i))
     }
     pub fn target(&self, id: &str) -> Option<String> {
-        if let Some(e) = self.entry(id) {
+        if let Some(e) = self.entry(id).or_else(|| self.entry(topic(id)?)) {
             return Some(e.id.into());
         }
         self.recipes
@@ -151,7 +229,10 @@ pub enum Action {
     Jump(usize),
     Link(String),
     Back,
+    Forward,
     Contents,
+    /// 复位当前布局里的第几个立体图。
+    Reset(usize),
     Toggle(u8),
     Sort(u8),
     Search,
@@ -166,6 +247,9 @@ pub enum Kind {
     Entry(S),
     Link(S),
     Recipe(usize),
+    Scene(usize),
+    /// 立体图下的编号说明。续行为 0。
+    Caption(u32),
     Error,
 }
 #[derive(Debug)]
@@ -182,6 +266,8 @@ pub struct Layout {
     pub tabs: Vec<(String, u32, usize)>,
     pub title: String,
     y: i32,
+    /// 本页末尾还没有内容跟随的标题：首行下标和纵坐标。
+    head: Option<(usize, i32)>,
 }
 pub const COLORS: [u32; 3] = [0xff9dd5c0, 0xfffac174, 0xff27a4dd];
 impl Layout {
@@ -190,13 +276,47 @@ impl Layout {
             self.pages.push(vec![]);
         }
         self.y = 0;
+        self.head = None;
     }
     fn ensure(&mut self, h: i32) {
         if self.pages.is_empty() || self.y + h > 190 {
             self.new_page();
         }
     }
+    /// 后面的内容放不下时，把页末的标题一起带到下一页。
+    fn carry(&mut self, h: i32) {
+        let Some((first, top)) = self.head.take() else {
+            return;
+        };
+        if first == 0 || self.y + h <= 190 {
+            return;
+        }
+        let Some(page) = self.pages.last_mut() else {
+            return;
+        };
+        let old = self.y;
+        let mut moved = page.split_off(first);
+        for line in &mut moved {
+            line.y -= top;
+        }
+        self.pages.push(moved);
+        let last = self.pages.len() - 1;
+        if let Some(tab) = self.tabs.last_mut().filter(|tab| tab.2 + 1 == last)
+            && self.pages[last].first().is_some_and(|line| tab.0.starts_with(&line.text))
+        {
+            tab.2 = last;
+        }
+        self.y = old - top;
+    }
+    /// 让接下来总高 `h` 的几行留在同一页，连同前面的标题。
+    fn reserve(&mut self, h: i32) {
+        let head = self.head.map_or(0, |(_, top)| self.y - top);
+        let h = h.min(190 - head);
+        self.carry(h);
+        self.ensure(h);
+    }
     fn add(&mut self, kind: Kind, x: i32, text: &str, h: i32, action: Option<Action>) {
+        self.carry(h);
         self.ensure(h);
         if let Some(page) = self.pages.last_mut() {
             page.push(Line {
@@ -221,6 +341,7 @@ fn group(e: &Entry) -> usize {
         match e.kind {
             "action" => "basic automation pipe_plug pipe_item robot robot_station",
             "block" => "engine mining fluid refining automation construction laser robot_control",
+            "guide" => "tutorial robot_control",
             "item" => {
                 "gear component tool area blueprint robot_control robot_station robot fluid pipe_plug"
             }
@@ -265,7 +386,7 @@ impl Book {
                     } else {
                         0
                     },
-                    order("action block item pipe trigger", e.kind),
+                    order("guide action block item pipe trigger", e.kind),
                     group(e),
                 )
             })
@@ -289,7 +410,7 @@ impl Book {
                     match chapter {
                         "action" | "pipe" => COLORS[0],
                         "block" | "trigger" => COLORS[1],
-                        "item" => COLORS[2],
+                        "item" | "guide" => COLORS[2],
                         _ => {
                             let hash = chapter
                                 .encode_utf16()
@@ -370,6 +491,13 @@ fn width(s: &str) -> f32 {
         })
         .sum()
 }
+/// 中日韩文字和全角标点之间可以换行。行首不放收尾标点，行尾不放起始标点。
+fn breakable(a: char, b: char) -> bool {
+    let wide = |c: char| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}' | '“' | '”');
+    (wide(a) || wide(b))
+        && !"（《「“【(".contains(a)
+        && !"，。、；：？！）》」”】,.;:?!)%".contains(b)
+}
 fn wrapped(s: &str, w: i32) -> Vec<String> {
     // Font.split 在恰好填满一行时仍保留最后一个完整单词。
     let mut rest = s;
@@ -377,11 +505,13 @@ fn wrapped(s: &str, w: i32) -> Vec<String> {
     while !rest.is_empty() {
         let mut used = 0.;
         let mut space = None;
+        let mut prev = None;
         let mut end = rest.len();
         for (i, c) in rest.char_indices() {
-            if c == ' ' && i > 0 {
+            if i > 0 && (c == ' ' || prev.is_some_and(|p| breakable(p, c))) {
                 space = Some(i);
             }
+            prev = Some(c);
             used += width(&rest[i..i + c.len_utf8()]);
             if used > w as f32 {
                 end = space
@@ -405,6 +535,7 @@ impl Layout {
         if level == 0 {
             self.tabs.push((s.into(), c, self.pages.len() - 1));
         }
+        let top = (self.pages.last().map_or(0, Vec::len), self.y);
         for (i, line) in lines.iter().enumerate() {
             self.add(
                 if i == 0 {
@@ -419,6 +550,7 @@ impl Layout {
             );
         }
         self.y += 7;
+        self.head = Some(top);
     }
 }
 fn inline(mut raw: &str) -> (String, Vec<u8>) {
@@ -461,7 +593,7 @@ impl Document<'_> {
         let mut direct = vec![];
         let mut uses = vec![];
         for (i, r) in self.book.recipes.iter().enumerate() {
-            if self.seen.contains(&i) {
+            if self.seen.contains(&i) || (r.explicit && tag != "recipe_id") {
                 continue;
             }
             if tag == "recipe_id" {
@@ -591,6 +723,24 @@ impl Document<'_> {
                 self.layout.new_page();
                 continue;
             }
+            if s.starts_with("<scene ") {
+                let id = attr(s, "id")?;
+                let i = self.book.scenes.iter().position(|scene| scene.id == id)?;
+                self.layout.y += i32::from(self.layout.y > 0) * 4;
+                let notes = self.book.scenes[i].notes.iter();
+                let notes: Vec<_> = notes.map(|note| wrapped(note.text, 154)).collect();
+                let rows: usize = notes.iter().map(Vec::len).sum();
+                self.layout.reserve(SCENE_HEIGHT + rows as i32 * 11);
+                self.layout.add(Kind::Scene(i), 0, id, SCENE_HEIGHT, None);
+                for (n, lines) in notes.iter().enumerate() {
+                    for (row, line) in lines.iter().enumerate() {
+                        let number = if row == 0 { n as u32 + 1 } else { 0 };
+                        self.layout.add(Kind::Caption(number), 14, line, 11, None);
+                    }
+                }
+                self.layout.y += 4;
+                continue;
+            }
             if s.starts_with("<link ") {
                 let target = attr(s, "to")?;
                 let id = if attr(s, "type") == Some("item_stack") {
@@ -618,9 +768,15 @@ impl Document<'_> {
                     )
                 })
             {
+                // 配方 id 不是物品 id，不能套用旧物品名的改写。
+                let item = if tag == "recipe_id" {
+                    attr(s, "id")?.to_string()
+                } else {
+                    legacy(attr(s, "stack")?)
+                };
                 self.recipes(
                     tag,
-                    &legacy(attr(s, if tag == "recipe_id" { "id" } else { "stack" })?),
+                    &item,
                     attr(s, "chapter_level")
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(0),
@@ -699,7 +855,10 @@ impl Book {
             );
             return error;
         }
-        doc.recipes("auto", e.map_or(id, |e| e.item), 0);
+        // 教程的图标只是代表物，配方由正文点名。
+        if e.is_none_or(|e| e.group != "tutorial") {
+            doc.recipes("auto", e.map_or(id, |e| e.item), 0);
+        }
         if doc.layout.pages.len() > 1 && doc.layout.pages.last().is_some_and(Vec::is_empty) {
             doc.layout.pages.pop();
         }
@@ -732,6 +891,7 @@ pub struct Reader {
     pub focus: bool,
     index: usize,
     history: Vec<(String, usize)>,
+    forward: Vec<(String, usize)>,
 }
 impl Reader {
     pub fn new(book: Book, mut mark: Bookmark) -> Self {
@@ -751,7 +911,17 @@ impl Reader {
             focus: false,
             index: 0,
             history: vec![],
+            forward: vec![],
         }
+    }
+    /// 换成另一种语言的同一本书，保留页面、历史和搜索。
+    pub fn relocalize(&mut self, book: Book) {
+        self.contents = book.contents(self.mark.sort, &self.query);
+        self.book = book;
+        self.visit(self.mark.id.clone(), self.mark.spread);
+    }
+    pub fn can_forward(&self) -> bool {
+        !self.forward.is_empty()
     }
     pub fn layout(&self) -> &Layout {
         self.doc.as_ref().unwrap_or(&self.contents)
@@ -798,6 +968,7 @@ impl Reader {
                         self.mark.spread = p / 2;
                     }
                 } else if let Some(id) = self.book.target(&id) {
+                    self.forward.clear();
                     if self.doc.is_none() {
                         self.index = self.mark.spread;
                         self.history.clear();
@@ -811,13 +982,31 @@ impl Reader {
                 }
             }
             Action::Back => {
+                if self.doc.is_none() {
+                    return;
+                }
+                self.forward.push((self.mark.id.clone(), self.mark.spread));
                 if let Some((id, p)) = self.history.pop() {
                     self.visit(id, p)
                 } else {
                     self.visit(String::new(), self.index)
                 }
             }
+            Action::Forward => {
+                let Some((id, p)) = self.forward.pop() else {
+                    return;
+                };
+                if self.doc.is_none() {
+                    self.index = self.mark.spread;
+                    self.history.clear();
+                } else {
+                    self.history.push((self.mark.id.clone(), self.mark.spread));
+                }
+                self.visit(id, p)
+            }
+            Action::Reset(_) => {}
             Action::Contents => {
+                self.forward.clear();
                 self.history.clear();
                 self.visit(String::new(), self.index);
             }
@@ -832,4 +1021,27 @@ impl Reader {
             }
         }
     }
+}
+/// 命令里写的页面。没有命名空间时依次按教程、物品和条目末段查找，找不到就原样返回。
+pub fn find(name: &str) -> String {
+    if name.contains(':') {
+        return name.into();
+    }
+    let rows = || {
+        include_str!("en_us.tsv")
+            .lines()
+            .filter_map(|line| line.split('\t').next())
+    };
+    let tail = |id: &str| id.split_once(':').is_some_and(|(_, path)| path == name);
+    rows()
+        .find(|id| id.strip_prefix("buildcraftlib:guide/") == Some(name))
+        .or_else(|| {
+            include_str!("topics.tsv")
+                .lines()
+                .filter_map(|line| line.split_once('\t'))
+                .find_map(|(key, page)| tail(key).then_some(page))
+        })
+        .or_else(|| rows().find(|id| tail(id) || id.rsplit('/').next() == Some(name)))
+        .unwrap_or(name)
+        .into()
 }

@@ -1,0 +1,82 @@
+id buildcraftlib:guide/mining
+stack buildcraftbuilders:quarry
+zh_cn 自动采掘
+en_us Automatic Mining
+
+@scene quarry_markers 145 35
+fill 0 -1 0 6 -1 7 minecraft:dirt
+block 0 0 0 buildcraftcore:marker_volume
+block 6 0 0 buildcraftcore:marker_volume
+block 0 0 6 buildcraftcore:marker_volume
+block 0 0 7 buildcraftbuilders:quarry[facing=south]
+note 0.3 0 0.3 0.7 0.8 0.7 | 拐角处的区域标记 | Land Mark at the corner
+note 6.3 0 0.3 6.7 0.8 0.7 | 同一行上的第二个标记 | Second mark on the same row
+note 0.3 0 6.3 0.7 0.8 6.7 | 同一列上的第三个标记 | Third mark on the same column
+note 0 0 7 1 1 8 | 采石场紧贴标记，背面朝向区域 | Quarry touching a mark with its back to the area
+
+@scene quarry_running 145 30
+fill 0 -1 0 6 -1 0 minecraft:dirt
+fill 0 -1 6 6 -1 6 minecraft:dirt
+fill 0 -1 1 0 -1 7 minecraft:dirt
+fill 6 -1 1 6 -1 5 minecraft:dirt
+fill 1 -2 1 5 -2 5 minecraft:stone
+frame 0 0 0 6 4 6
+block 0 0 7 buildcraftbuilders:quarry[facing=south]
+block 1 0 7 minecraft:chest[facing=south]
+pipe 0 1 7 stone_power d
+note 0 0 0 7 5 7 | 采石场搭建的框架 | Frame built by the Quarry
+note 0 0 7 1 1 8 | 采石场 | Quarry
+note 1 0 7 2 1 8 | 相邻箱子接收掉落物 | Neighbouring chest for the drops
+note 0.25 1 7.25 0.75 1.75 7.75 | 动能管道供能 | Kinesis Pipe supplying power
+
+@zh_cn
+采矿井挖一列方块，采石场挖一整片区域。两者都需要 MJ，也都会把掉落物送进相邻的容器或物品管道。
+# 采矿井
+<recipe_id id="buildcraftfactory:mining_well"/>
+放在要挖的位置，旁边放箱子，然后供能。它会一直挖到基岩、流体或深度上限。拆掉采矿井，管子会一起消失。
+<link to="buildcraftfactory:block/mining_well"/>
+# 采石场
+<recipe_id id="buildcraftbuilders:quarry"/>
+不设标记时，采石场使用机器背后的默认区域。想自己决定大小，就先放标记。
+<scene id="quarry_markers"/>
+1. 在同一高度放三个区域标记，组成直角，再用标记连接器把它们连起来。
+2. 紧贴其中一个标记放下采石场。标记会被收走，区域随即确定。
+3. 把框架位置上的箱子和机器移开。清理框架时，被拆的方块不会掉落。
+4. 旁边放箱子或物品管道，再接上能量。
+<link to="buildcraftcore:item/marker_volume"/>
+<link to="buildcraftcore:item/marker_connector"/>
+# 运行
+<scene id="quarry_running"/>
+采石场先搭框架，再逐层向下挖。供能越多，速度越快，一台斯特林引擎会很慢。
+掉落物放不下时会丢在机器旁边，不会停机，所以要接足够大的仓库。
+# 停在某一层
+先看那一层有没有熔岩或原油。采石场能越过单独的水，但挖不穿这类粘稠流体，要先用液泵抽干。
+再检查能量、领地权限和红石控制模块。
+<link to="buildcraftbuilders:block/quarry"/>
+<link to="buildcraftcore:item/redstone_control_module"/>
+
+@en_us
+A Mining Well digs one column and a Quarry digs a whole area. Both need MJ and both send their drops to neighbouring containers or item pipes.
+# Mining Well
+<recipe_id id="buildcraftfactory:mining_well"/>
+Place it where you want to dig, put a chest beside it and supply power. It digs until it meets bedrock, a fluid or the depth limit. Breaking the Mining Well also removes its tube.
+<link to="buildcraftfactory:block/mining_well"/>
+# Quarry
+<recipe_id id="buildcraftbuilders:quarry"/>
+Without marks the Quarry uses a default area behind it. Place marks first to choose the size yourself.
+<scene id="quarry_markers"/>
+1. Place three Land Marks at the same height in a right angle and link them with the Marker Connector.
+2. Place the Quarry touching one of the marks. The marks are collected and the area is set.
+3. Move chests and machines out of the frame line. Blocks cleared for the frame do not drop.
+4. Put a chest or an item pipe beside the Quarry and connect power.
+<link to="buildcraftcore:item/marker_volume"/>
+<link to="buildcraftcore:item/marker_connector"/>
+# Running
+<scene id="quarry_running"/>
+The Quarry builds its frame first, then digs down layer by layer. More power makes it faster. A single Stirling Engine is slow.
+Drops that do not fit are thrown beside the machine and do not stop it, so connect enough storage.
+# Stuck at a Layer
+Look for Lava or Crude Oil at that layer. The Quarry passes standalone Water but not thick fluids like these. Pump them out first.
+Then check power, claim permissions and the Redstone Controlling Module.
+<link to="buildcraftbuilders:block/quarry"/>
+<link to="buildcraftcore:item/redstone_control_module"/>

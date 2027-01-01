@@ -1,0 +1,95 @@
+id buildcraftlib:guide/energy
+stack buildcraftenergy:engine_stone
+zh_cn 能量与引擎
+en_us Energy and Engines
+
+@scene stirling_line 145 28
+fill 0 -1 0 5 -1 0 minecraft:stone
+block 0 0 0 buildcraftcore:engine[type=stone,facing=east]
+block 0 1 0 minecraft:redstone_block
+pipe 1 0 0 wood_power we
+pipe 2 0 0 stone_power we
+pipe 3 0 0 stone_power we
+block 4 0 0 buildcraftfactory:mining_well[facing=north]
+block 5 0 0 minecraft:chest[facing=north]
+note 0 0 0 1 1 1 | 斯特林引擎，活动端朝向管道 | Stirling Engine with its moving end towards the pipe
+note 1 0.25 0.25 2 0.75 0.75 | 木质动能管道，从引擎接入能量 | Wooden Kinesis Pipe, the intake for engine power
+note 2 0.25 0.25 4 0.75 0.75 | 石质动能管道，负责输送 | Stone Kinesis Pipes carry the power
+note 4 0 0 5 1 1 | 采矿井，接收能量后向下挖掘 | Mining Well, digs down when powered
+
+@scene combustion 145 30
+fill 0 -1 0 4 -1 2 minecraft:stone
+block 0 0 1 buildcraftfactory:tank
+block 0 1 1 buildcraftfactory:tank[joined_below=true]
+pipe 1 0 1 wood_fluid we
+block 2 0 1 buildcraftcore:engine[type=iron,facing=up]
+pipe 2 1 1 wood_power du
+block 3 0 1 minecraft:lever[face=floor,facing=north,powered=true]
+block 2 -1 0 minecraft:water
+block 2 0 0 buildcraftfactory:pump
+pipe 2 0 2 wood_fluid ne
+block 3 0 2 buildcraftfactory:tank
+note 0 0 1 1 2 2 | 燃料储罐和抽取管道 | Fuel tank and extraction pipe
+note 2 0 1 3 1 2 | 燃烧引擎 | Combustion Engine
+note 2 0 0 3 1 1 | 液泵把冷却水直接推入引擎 | A Pump pushes coolant water straight into the engine
+note 2.25 0.25 2 4 1 3 | 残渣输出，用单独的储罐 | Residue outlet with its own tank
+
+@zh_cn
+MJ 是 BuildCraft 的能量。引擎把燃料变成 MJ，从活动的一端推给相邻的机器或管道。
+所有引擎都需要红石信号，并且要对准能接收能量的方块。用扳手点击引擎可以切换朝向。
+# 选择引擎
+<bold>红石引擎</bold> 每刻 0.05 MJ，不用燃料。只能直接推动抽取管道等小型设备，不能给动能管道供能。
+<bold>斯特林引擎</bold> 每刻最多 1 MJ，烧熔炉燃料。
+<bold>燃烧引擎</bold> 每刻 1 至 12 MJ，烧石油产品，需要冷却。
+<bold>FE 引擎</bold> 每刻 4 MJ，把 FE 换成 MJ，装齿轮后最高 16 MJ。
+<bold>创造引擎</bold> 只在创造模式使用。
+<link to="buildcraftcore:block/engine_wood"/>
+<link to="buildcraftenergy:block/engine_stone"/>
+<link to="buildcraftenergy:block/engine_iron"/>
+<link to="buildcraftenergy:block/engine_fe"/>
+# 搭一条供能线
+<scene id="stirling_line"/>
+放好引擎和机器，中间用动能管道连接。紧挨引擎的一节必须是木质动能管道，其余用普通材质。
+<link to="buildcraftlib:guide/power_pipes"/>
+# 热量
+引擎颜色由蓝变绿、黄、红，表示热量上升。能量送不出去时，引擎会越来越热。斯特林引擎过热后停止发电，默认不会爆炸。
+看到红色时，先检查机器是否还在工作，再检查管道和朝向。
+# 使用燃烧引擎
+<scene id="combustion"/>
+加入燃料和水，再给红石信号。原油、重油和稠油会留下残渣，残渣槽满了引擎就会停下，所以要接一根抽取管道把残渣排走。
+<link to="buildcraftlib:guide/oil"/>
+# MJ 与 FE
+默认 1 MJ 等于 10 FE。MJ 发电机把 MJ 变成 FE，FE 引擎做相反的转换，MJ 转换器两个方向都可以。
+<link to="buildcraftcore:block/engine_basics"/>
+<link to="buildcraftenergy:block/mj_dynamo"/>
+<link to="buildcraftcompat:block/mj_converter"/>
+
+@en_us
+MJ is BuildCraft's energy. Engines turn fuel into MJ and push it out of their moving end into the next machine or pipe.
+Every engine needs a redstone signal and must point at something that accepts energy. Click an engine with a Wrench to turn it.
+# Choosing an Engine
+<bold>Redstone Engine</bold> 0.05 MJ per tick, no fuel. It only drives small devices such as extraction pipes directly. It cannot feed Kinesis Pipes.
+<bold>Stirling Engine</bold> up to 1 MJ per tick from furnace fuel.
+<bold>Combustion Engine</bold> 1 to 12 MJ per tick from oil products. Needs cooling.
+<bold>FE Engine</bold> turns FE into 4 MJ per tick, or up to 16 MJ with gears.
+<bold>Creative Engine</bold> is for creative mode only.
+<link to="buildcraftcore:block/engine_wood"/>
+<link to="buildcraftenergy:block/engine_stone"/>
+<link to="buildcraftenergy:block/engine_iron"/>
+<link to="buildcraftenergy:block/engine_fe"/>
+# A Power Line
+<scene id="stirling_line"/>
+Place the engine and the machine, then join them with Kinesis Pipes. The pipe touching the engine must be a Wooden Kinesis Pipe. Use ordinary materials for the rest.
+<link to="buildcraftlib:guide/power_pipes"/>
+# Heat
+An engine turns from blue to green, yellow and red as it heats up. It gets hotter when its energy has nowhere to go. An overheated Stirling Engine stops generating and does not explode by default.
+When an engine is red, check that the machine still has work, then check the pipes and the direction.
+# Running a Combustion Engine
+<scene id="combustion"/>
+Add fuel and water, then give it a redstone signal. Crude Oil, Heavy Oil and Dense Oil leave residue. The engine stops when the residue tank is full, so draw the residue off with an extraction pipe.
+<link to="buildcraftlib:guide/oil"/>
+# MJ and FE
+By default 1 MJ equals 10 FE. The MJ Dynamo turns MJ into FE, the FE Engine does the opposite and the MJ Converter works both ways.
+<link to="buildcraftcore:block/engine_basics"/>
+<link to="buildcraftenergy:block/mj_dynamo"/>
+<link to="buildcraftcompat:block/mj_converter"/>

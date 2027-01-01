@@ -528,10 +528,11 @@ impl Hooks for BuildCraft {
     /// The GUI framework's share of the screen hooks: each takes the input only while one of its
     /// menus is on screen (`gui`). A taken input is cancelled.
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        // “?”按钮可能压在面板上沿，先于各菜单取走点击。
+        if guide::click(event.screen, event.button) { return Flow::Cancel; }
         if robotics::zone::pressed(event) { return Flow::Cancel; }
         if core::list::click(host,event.screen,event.button){return Flow::Cancel;}
         if builders::filler::planner::click(host, event.screen, event.button) { return Flow::Cancel; }
-        if guide::click(event.screen, event.button) { return Flow::Cancel; }
         if config::click(host, event.screen) { return Flow::Cancel; }
         if builders::builder_gui::mouse_pressed(host, event.screen, event.button) {
             return Flow::Cancel;
@@ -546,6 +547,7 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if guide::release(event.screen) { return Flow::Cancel; }
         if robotics::zone::released(event) { return Flow::Cancel; }
         if builders::builder_gui::mouse_released(event.screen, event.button) {
             return Flow::Cancel;
@@ -554,6 +556,7 @@ impl Hooks for BuildCraft {
     }
 
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if guide::drag(event.screen) { return Flow::Cancel; }
         if robotics::zone::dragged(event) { return Flow::Cancel; }
         if builders::builder_gui::mouse_dragged(event.screen, event.button, event.delta) {
             return Flow::Cancel;
@@ -609,6 +612,18 @@ impl Hooks for BuildCraft {
     fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
         gui::foreground(host, event.draw, event.screen);
         robotics::zone::foreground(event.draw,event.screen);
+    }
+
+    fn screen_render_pre(&self, _: &dyn ClientHost, event: &mut ScreenRenderPreEvent<'_>) -> Flow {
+        if guide::cover(event) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        guide::tooltip(host, event);
+    }
+
+    fn register_client_commands(&self, _: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        guide::commands(event);
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
@@ -714,6 +729,7 @@ impl Hooks for BuildCraft {
         {
             return Flow::Cancel;
         }
+        if matches!(guide::command(event.command), Flow::Cancel) { return Flow::Cancel; }
         if config::command(event.command) { return Flow::Cancel; }
         if fluid::render::alpha_command(&event.command) {
             return Flow::Cancel;

@@ -1,0 +1,52 @@
+id buildcraftlib:guide/crafting
+stack buildcraftfactory:autoworkbench_item
+zh_cn 自动合成与仓储
+en_us Automatic Crafting and Storage
+
+@scene auto_craft 145 30
+fill 0 -1 0 4 -1 0 minecraft:stone
+block 0 0 0 minecraft:chest[facing=north]
+pipe 1 0 0 wood_item we
+block 1 1 0 buildcraftcore:engine[type=wood,facing=down]
+block 1 2 0 minecraft:redstone_block
+block 2 0 0 buildcraftfactory:autoworkbench_item
+pipe 3 0 0 wood_item we
+block 3 1 0 buildcraftcore:engine[type=wood,facing=down]
+block 3 2 0 minecraft:redstone_block
+block 4 0 0 minecraft:chest[facing=north]
+note 0 0 0 1 1 1 | 材料箱 | Ingredient chest
+note 2 0 0 3 1 1 | 自动工作台 | Auto Workbench
+note 3 0.25 0.25 4 0.75 0.75 | 抽取成品的木质管道 | Wooden pipe extracting the product
+note 4 0 0 5 1 1 | 成品箱 | Product chest
+
+@zh_cn
+# 自动工作台
+<recipe_id id="buildcraftfactory:autowork_bench_1"/>
+<scene id="auto_craft"/>
+把配方样品摆进虚拟格，再把真正的材料送进材料栏。虚拟格里的样品不会消耗，也不能当作材料。
+不供能时大约每十秒合成一次，接入 MJ 后更快。成品要用木质管道取出。
+<link to="buildcraftfactory:block/autoworkbench_item"/>
+<link to="buildcraftsilicon:block/advanced_crafting_table"/>
+# 收集掉落物
+滑槽从朝向的一面吸入掉落物，再送进相邻容器。朝上放置时不供能也能慢慢工作。
+<link to="buildcraftfactory:block/chute"/>
+# 过滤与列表
+过滤缓冲器的每一格只接收设定的物品。列表保存一组匹配规则，可以放进支持列表的过滤格。
+<link to="buildcrafttransport:block/filtered_buffer"/>
+<link to="buildcraftcore:item/list"/>
+
+@en_us
+# Auto Workbench
+<recipe_id id="buildcraftfactory:autowork_bench_1"/>
+<scene id="auto_craft"/>
+Lay out samples of the recipe in the phantom grid, then send real ingredients to the material slots. Samples are not consumed and do not count as ingredients.
+Without power it crafts about once every ten seconds. MJ makes it faster. Take the product out with a wooden pipe.
+<link to="buildcraftfactory:block/autoworkbench_item"/>
+<link to="buildcraftsilicon:block/advanced_crafting_table"/>
+# Collecting Drops
+A Chute takes in dropped items through the side it faces and passes them to neighbouring containers. Facing up, it works slowly even without power.
+<link to="buildcraftfactory:block/chute"/>
+# Filters and Lists
+Each slot of a Filtered Buffer accepts only its chosen item. A List stores a set of matching rules and fits in any filter slot that supports Lists.
+<link to="buildcrafttransport:block/filtered_buffer"/>
+<link to="buildcraftcore:item/list"/>

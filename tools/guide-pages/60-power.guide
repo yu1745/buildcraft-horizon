@@ -1,0 +1,76 @@
+id buildcraftlib:guide/power_pipes
+stack buildcrafttransport:wood_power
+zh_cn 动能管道与 FE 管道
+en_us Kinesis and FE Pipes
+
+@scene power_branch 145 35
+fill 0 -1 0 5 -1 2 minecraft:stone
+block 0 0 1 buildcraftcore:engine[type=stone,facing=east]
+block 0 1 1 minecraft:redstone_block
+pipe 1 0 1 wood_power we
+pipe 2 0 1 gold_power we
+pipe 3 0 1 gold_power wens
+pipe 3 0 0 stone_power se
+pipe 3 0 2 stone_power ne
+pipe 4 0 1 gold_power we
+block 4 0 0 buildcraftfactory:mining_well[facing=north]
+block 4 0 2 buildcraftsilicon:laser[facing=up]
+block 5 0 1 buildcraftfactory:pump
+note 1 0.25 1.25 2 0.75 1.75 | 木质动能管道，能量入口 | Wooden Kinesis Pipe, the power intake
+note 2 0.25 1.25 5 0.75 1.75 | 金质主干线，每刻 64 MJ | Golden trunk line, 64 MJ per tick
+note 3.25 0.25 0 4 0.75 1 | 石质支线 | Stone branch
+note 4 0 0 5 1 1 | 用电机器 | A machine using power
+
+@zh_cn
+动能管道输送 MJ，FE 管道输送 FE。两种管道外形相似，但不能互相连接。
+# 规则
+1. 能量从木质或木质钻石动能管道进入，木质管道之间不连接。
+2. 其余部分用普通材质。末端的机器会按需要取用能量。
+3. 整条线的流量受最慢的一段限制。
+<scene id="power_branch"/>
+# 默认流量（每刻）
+圆石 4 MJ，木质 16 MJ，金质 64 MJ，钻石 256 MJ。其他材质见各自的页面。
+铁质和钻石动能管道可以用扳手调低上限，用来限制支线。
+<link to="buildcrafttransport:pipe/stone_power"/>
+<link to="buildcrafttransport:pipe/gold_power"/>
+<link to="buildcrafttransport:pipe/iron_power"/>
+<link to="buildcrafttransport:pipe/diamond_power"/>
+# 合成
+运输管道加红石粉变成动能管道，动能管道再加红石粉变成 FE 管道。
+<recipe_id id="buildcrafttransport:wood_power"/>
+<recipe_id id="buildcrafttransport:stone_power"/>
+<recipe_id id="buildcrafttransport:wood_fe"/>
+# 给抽取管道供能
+动力适配器装在木质物品管道或流体管道上，让它直接从动能管道取能，不必每处都放引擎。
+<link to="buildcrafttransport:item/plug_power_adaptor"/>
+# FE 管道
+FE 管道的用法相同，入口也是木质管道。它不转换能量，需要换能时使用 FE 引擎或 MJ 发电机。
+<link to="buildcrafttransport:pipe/wood_fe"/>
+<link to="buildcrafttransport:pipe/gold_fe"/>
+
+@en_us
+Kinesis Pipes carry MJ and FE Pipes carry FE. They look alike but do not connect to each other.
+# Rules
+1. Power enters through a Wooden or Wooden Diamond Kinesis Pipe. Wooden pipes do not connect to each other.
+2. Use ordinary materials for the rest. Machines at the ends take the power they need.
+3. The slowest piece limits the whole line.
+<scene id="power_branch"/>
+# Default Limits per Tick
+Cobblestone 4 MJ, Wooden 16 MJ, Golden 64 MJ and Diamond 256 MJ. Other materials are listed on their own pages.
+Iron and Diamond Kinesis Pipes can be set lower with a Wrench to limit a branch.
+<link to="buildcrafttransport:pipe/stone_power"/>
+<link to="buildcrafttransport:pipe/gold_power"/>
+<link to="buildcrafttransport:pipe/iron_power"/>
+<link to="buildcrafttransport:pipe/diamond_power"/>
+# Crafting
+A Transport Pipe and Redstone Dust make a Kinesis Pipe. A Kinesis Pipe and Redstone Dust make an FE Pipe.
+<recipe_id id="buildcrafttransport:wood_power"/>
+<recipe_id id="buildcrafttransport:stone_power"/>
+<recipe_id id="buildcrafttransport:wood_fe"/>
+# Powering Extraction Pipes
+A Power Adapter on a wooden item or fluid pipe lets it draw from a Kinesis Pipe, so it does not need an engine of its own.
+<link to="buildcrafttransport:item/plug_power_adaptor"/>
+# FE Pipes
+FE Pipes work the same way and also start with a wooden pipe. They do not convert energy. Use an FE Engine or an MJ Dynamo for that.
+<link to="buildcrafttransport:pipe/wood_fe"/>
+<link to="buildcrafttransport:pipe/gold_fe"/>

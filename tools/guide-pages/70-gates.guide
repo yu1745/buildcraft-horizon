@@ -1,0 +1,80 @@
+id buildcraftlib:guide/gates
+stack buildcraftsilicon:plug/gate
+zh_cn 逻辑门与信号
+en_us Gates and Signals
+
+@scene gate_extraction 145 35
+fill 0 -1 0 4 -1 1 minecraft:stone
+block 0 0 0 minecraft:chest[facing=north]
+pipe 1 0 0 wood_item we
+pipe 2 0 0 stone_item we
+pipe 3 0 0 stone_item we
+block 4 0 0 minecraft:chest[facing=north]
+block 1 0 1 minecraft:lever[face=floor,facing=north,powered=true]
+note 1.2 0.7 0.2 1.8 1 0.8 | 逻辑门装在木质管道顶面 | The Gate sits on top of the wooden pipe
+note 1.2 0.2 0 1.8 0.8 0.3 | 管道脉冲器装在另一个空闲面 | The Pipe Pulsar takes another free side
+note 1 0 1 2 1 2 | 拉杆，给管道提供红石信号 | Lever giving the pipe a redstone signal
+
+@zh_cn
+逻辑门装在管道上，用来判断条件并执行动作。它能看到所在的管道、管道上的附件，以及紧邻管道的机器和容器。
+# 制作
+基础逻辑门可以直接合成，只有一行规则。铁、下界砖和金逻辑门在组装台制作。
+<recipe_id id="buildcraftsilicon:plug_gate_create/clay_brick_no_modifier"/>
+材质决定行数：铁 2 行，下界砖 4 行，金 8 行。青金石给条件增加参数，石英和钻石给条件和动作都增加参数，但行数减半。
+<link to="buildcraftsilicon:item/plug_gate"/>
+# 第一条规则
+<scene id="gate_extraction"/>
+目标是用拉杆控制抽取，不用引擎。
+1. 在木质管道的空闲面上装一个逻辑门和一个管道脉冲器。
+2. 右键逻辑门，把“红石信号开启”拖到左边，把“持续脉冲”拖到右边。
+3. 扳动拉杆，物品开始移动。
+脉冲器每 20 刻提供 1 MJ，足够驱动抽取。右键脉冲器会切换成手动连续运行，测试规则前要先关掉。
+<link to="buildcraftsilicon:item/plug_pulsar"/>
+# 组合条件
+点击两行之间的连接器，把它们连成一组。与门要求组内条件全部成立，或门只要求其中一个成立。没有相连的行各自独立。
+# 远距离信号
+逻辑门看不到管道另一头的箱子。要在箱子满时停止抽取，可以这样做：
+1. 沿管道铺同一种颜色的管道信号线。
+2. 在目标箱子旁的管道上装一个逻辑门，设为“物品栏有空位”和“红色管道信号”。
+3. 在抽取端设为“红色管道信号开启”和“持续脉冲”。
+<link to="buildcrafttransport:item/wire"/>
+<link to="buildcrafttransport:action/pipe_signal_active"/>
+# 定时与光照
+计时器提供 5、10 和 15 秒的定时条件，适合搭配单次脉冲。光照传感器检查面前的亮度。
+<link to="buildcraftsilicon:item/plug_timer"/>
+<link to="buildcraftsilicon:item/plug_light_sensor"/>
+# 控制机器
+填充机等机器可以由相邻逻辑门切换开启、关闭和循环。采石场、采矿井、液泵、建造机和填充机装上红石控制模块后，只在有红石信号时工作。
+<link to="buildcraftcore:item/redstone_control_module"/>
+
+@en_us
+A Gate sits on a pipe, checks conditions and runs actions. It sees its own pipe, the attachments on that pipe and the machines and containers touching it.
+# Making Gates
+The basic Gate is crafted directly and has one rule row. Iron, Nether Brick and Gold Gates are made in an Assembly Table.
+<recipe_id id="buildcraftsilicon:plug_gate_create/clay_brick_no_modifier"/>
+The material sets the number of rows: 2 for Iron, 4 for Nether Brick and 8 for Gold. Lapis adds a trigger parameter. Quartz and Diamond add parameters to both triggers and actions but halve the rows.
+<link to="buildcraftsilicon:item/plug_gate"/>
+# A First Rule
+<scene id="gate_extraction"/>
+This controls extraction with a lever and needs no engine.
+1. Put a Gate and a Pipe Pulsar on free sides of the wooden pipe.
+2. Right-click the Gate. Drag Redstone Signal On to the left and the Pulsar's continuous pulse action to the right.
+3. Flip the lever and items start to move.
+The Pulsar supplies 1 MJ every 20 ticks, enough for extraction. Right-clicking the Pulsar switches it to manual continuous mode. Turn that off before testing a rule.
+<link to="buildcraftsilicon:item/plug_pulsar"/>
+# Combining Conditions
+Click the connector between two rows to join them into a group. An AND Gate needs every condition in the group and an OR Gate needs only one. Rows that are not joined work separately.
+# Signals over Distance
+A Gate cannot see a chest at the far end of a pipe. To stop extraction when that chest is full:
+1. Run Pipe Wire of one colour along the pipes.
+2. Put a Gate on the pipe beside the destination chest and set Space in Inventory with the red Pipe Signal action.
+3. At the extraction end, set the red Pipe Signal On trigger with the continuous pulse action.
+<link to="buildcrafttransport:item/wire"/>
+<link to="buildcrafttransport:action/pipe_signal_active"/>
+# Timers and Light
+The Timer adds triggers that fire every 5, 10 and 15 seconds and pairs well with a single pulse. The Light Sensor checks the light level in front of it.
+<link to="buildcraftsilicon:item/plug_timer"/>
+<link to="buildcraftsilicon:item/plug_light_sensor"/>
+# Controlling Machines
+A neighbouring Gate can switch machines such as the Filler between On, Off and Loop. A Quarry, Mining Well, Pump, Builder or Filler fitted with a Redstone Controlling Module only works while it has a redstone signal.
+<link to="buildcraftcore:item/redstone_control_module"/>

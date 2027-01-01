@@ -1,0 +1,82 @@
+[
+  {
+    "entries": ["buildcrafttransport:action/pipe_colour"],
+    "zh_cn": "逻辑门动作列表里还没有这组动作。请用扳手设置青金石运输管道和靛金刚运输管道的颜色。",
+    "en_us": "This group of actions is not available in Gates yet. Set the colour of Lapis and Daizuli Transport Pipes with a Wrench."
+  },
+  {
+    "entries": ["buildcrafttransport:action/extraction_preset"],
+    "zh_cn": "逻辑门动作列表里还没有提取预设。需要过滤提取时，请改用木质钻石运输管道。",
+    "en_us": "Extraction presets are not available in Gates yet. Use a Wooden Diamond Transport Pipe when extraction needs a filter."
+  },
+  {
+    "entries": ["buildcrafttransport:pipe/emzuli_item"],
+    "zh_cn": "启用预设的逻辑门动作尚未提供，所以界面里的四个预设还不能投入使用。需要过滤提取时，请改用木质钻石运输管道。",
+    "en_us": "The Gate actions that enable a preset are not available yet, so the four presets cannot be put to work. Use a Wooden Diamond Transport Pipe for filtered extraction."
+  },
+  {
+    "entries": ["buildcrafttransport:pipe/lapis_item", "buildcrafttransport:pipe/daizuli_item"],
+    "zh_cn": "颜色目前只能用扳手设置，逻辑门的颜色动作尚未提供。",
+    "en_us": "The colour can only be set with a Wrench for now. The Gate colour actions are not available yet."
+  },
+  {
+    "entries": ["buildcraftbuilders:block/filler", "buildcraftbuilders:item/filler_planner"],
+    "zh_cn": "可用图案有：无、填充、清除、立方体、框架、展平、水平、圆柱体、球体、金字塔和楼梯。平面多边形、弧形、圆形、半圆和部分球体尚未提供。",
+    "en_us": "Available patterns: None, Fill, Clear, Box, Frame, Flatten, Horizon, Cylinder, Sphere, Pyramid and Stairs. Flat polygons, arcs, circles, semicircles and partial spheres are not available yet."
+  },
+  {
+    "entries": ["buildcraftbuilders:block/quarry", "buildcraftfactory:block/pump"],
+    "zh_cn": "液泵还不能替采石场排液，装在采石场顶部时仍只抽取自身下方的流体。遇到熔岩或原油时，请先把采石场范围内的流体抽干。",
+    "en_us": "A Pump cannot drain fluid for a Quarry yet. On top of a Quarry it still only draws fluid from below itself. Pump Lava or Crude Oil out of the area before quarrying."
+  },
+  {
+    "entries": ["buildcraftfactory:block/autoworkbench_item", "buildcraftsilicon:block/advanced_crafting_table"],
+    "zh_cn": "界面里还没有配方书，同一摆法对应多个配方时也不能切换。请手动把样品放进虚拟格，并以预览显示的成品为准。",
+    "en_us": "The interface has no Recipe Book yet, and a grid that matches several recipes cannot be switched between them. Place the samples by hand and go by the result shown in the preview."
+  },
+  {
+    "entries": ["buildcraftcore:block/engine_basics", "buildcraftenergy:block/engine_stone", "buildcraftenergy:block/engine_iron"],
+    "zh_cn": "能量模式设置目前只切换显示单位，引擎不会因此直接给 FE 设备供能。需要换能时请使用 MJ 发电机、FE 引擎或 MJ 转换器。动能管道的末端可以直接接 FE 设备。",
+    "en_us": "The power mode setting only changes the displayed unit for now and does not let engines feed FE machines directly. Use an MJ Dynamo, an FE Engine or an MJ Converter. The end of a Kinesis Pipe line can feed an FE machine directly."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/bomber"],
+    "zh_cn": "爆破机器人可以制作和部署，但还不会执行任何工作。",
+    "en_us": "The Bomber Robot can be made and deployed but does not perform any work yet."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/lumberjack", "buildcraftrobotics:robot/leave_cutter", "buildcraftrobotics:robot/shovelman"],
+    "zh_cn": "机器人逐格采集，不会一次处理整棵树或整片区域。",
+    "en_us": "The robot works block by block. It does not take a whole tree or patch in one go."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/miner"],
+    "zh_cn": "只开采 id 以 _ore 结尾的矿石方块，逐格采集，不会沿矿脉展开。",
+    "en_us": "It only mines blocks whose id ends in _ore, one block at a time, and does not follow a vein."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/harvester", "buildcraftrobotics:robot/planter"],
+    "zh_cn": "目前只支持小麦、胡萝卜、马铃薯和甜菜。",
+    "en_us": "Only wheat, carrots, potatoes and beetroots are supported for now."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/builder", "buildcraftbuilders:block/marker_construction"],
+    "zh_cn": "建造机器人目前只协助附近的建造机放置普通方块，不会领取施工标记的任务，也不处理挖掘、流体和需要多种材料的方块。",
+    "en_us": "Builder Robots only help nearby Builders place ordinary blocks. They do not take Construction Marker tasks, and they skip excavation, fluids and blocks that need several materials."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/fisher"],
+    "zh_cn": "钓鱼按固定范围的随机时间等待，天气和附魔不影响速度。",
+    "en_us": "Fishing waits for a random time within a fixed range. Weather and enchantments do not change it."
+  },
+  {
+    "entries": ["buildcraftrobotics:robot/stripes"],
+    "zh_cn": "条纹机器人目前只支持逐个放置方块。",
+    "en_us": "The Stripes Robot only places blocks one at a time for now."
+  },
+  {
+    "entries": ["buildcraftrobotics:block/robot_processor", "buildcraftrobotics:item/hard_disk", "buildcraftrobotics:item/controller"],
+    "zh_cn": "控制面板已能供能、读写硬盘和排队任务。地图绘制、机器人与站点列表、队列编辑和命名尚未提供。请用停靠站、逻辑门和区域规划器配置机器人。",
+    "en_us": "The panel can be powered, read and write its disk and queue tasks. Map drawing, the robot and station lists, queue editing and naming are not available yet. Configure robots with stations, Gates and the Zone Planner."
+  }
+]

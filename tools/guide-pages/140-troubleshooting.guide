@@ -1,0 +1,56 @@
+id buildcraftlib:guide/troubleshooting
+stack buildcraftcore:wrench
+zh_cn 常见问题
+en_us Troubleshooting
+
+@zh_cn
+# 引擎不动
+检查红石信号、燃料和朝向。引擎的活动端必须对准能接收 MJ 的方块。燃烧引擎断开红石后要先冷却，才能再次启动。
+<link to="buildcraftlib:guide/energy"/>
+# 管道里没有能量
+紧挨引擎的一节必须是木质动能管道。红石引擎不能给动能管道供能。动能管道和 FE 管道不能混接。
+<link to="buildcraftlib:guide/power_pipes"/>
+# 木质管道不抽取
+用扳手让抽取面对准容器，并确认有 MJ。只有红石信号不会产生能量。有些机器只允许从输出槽取物。
+<link to="buildcrafttransport:pipe/wood_item"/>
+# 物品掉在地上
+管道没有可用的出口。检查目标是否已满，过滤是否漏掉了这种物品。
+# 管道不连接
+圆石、石质和石英管道互不连接，不同颜色的管道也互不连接。检查中间有没有封堵器或逻辑门。
+# 流体不动
+管道里可能还有另一种流体，或同一种流体的另一种温度。先排空再试。
+# 机器停在半路
+检查材料、能量和输出空间。再看有没有安装红石控制模块，装上后必须有红石信号。领地保护也会阻止机器工作。
+<link to="buildcraftcore:item/redstone_control_module"/>
+# 逻辑门没有反应
+逻辑门必须和附件在同一个管道方块上。缺少某个动作时，检查逻辑门是否有动作参数格，以及方块是否紧邻这节管道。
+<link to="buildcraftsilicon:item/plug_gate"/>
+# 机器人不工作
+确认主站有 MJ，逻辑门里的规则已亮起，区域包含货源站和卸货站的管道，并且站前没有障碍。
+<link to="buildcraftrobotics:config/gate_setup"/>
+
+@en_us
+# The Engine Does Not Move
+Check the redstone signal, the fuel and the direction. The moving end must point at something that accepts MJ. A Combustion Engine has to cool down after losing its signal before it can start again.
+<link to="buildcraftlib:guide/energy"/>
+# No Power in the Pipes
+The pipe touching the engine must be a Wooden Kinesis Pipe. A Redstone Engine cannot feed Kinesis Pipes. Kinesis and FE Pipes do not join.
+<link to="buildcraftlib:guide/power_pipes"/>
+# A Wooden Pipe Does Not Extract
+Point its extraction side at the container with a Wrench and make sure it receives MJ. A redstone signal alone is not energy. Some machines only give out items from their output slots.
+<link to="buildcrafttransport:pipe/wood_item"/>
+# Items Fall on the Ground
+The pipe has no exit that accepts them. Check whether the destination is full or the filters miss that item.
+# Pipes Do Not Connect
+Cobblestone, Stone and Quartz pipes do not connect to each other, and neither do pipes of different colours. Look for a Plug or a Gate in between.
+# The Fluid Does Not Move
+The pipe may still hold another fluid, or the same fluid at another temperature. Empty it and try again.
+# A Machine Stops Halfway
+Check materials, power and output space. With a Redstone Controlling Module fitted, the machine needs a redstone signal. Claim protection also stops machines.
+<link to="buildcraftcore:item/redstone_control_module"/>
+# A Gate Does Nothing
+The Gate must be on the same pipe block as the attachment. If an action is missing, check that the Gate has action parameter slots and that the block touches this pipe.
+<link to="buildcraftsilicon:item/plug_gate"/>
+# A Robot Does Not Work
+Make sure the home station has MJ, the Gate rules are lit, the area covers the pipes of the source and unloading stations, and nothing blocks the space in front of them.
+<link to="buildcraftrobotics:config/gate_setup"/>

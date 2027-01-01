@@ -1,4 +1,5 @@
-use super::book::Recipe;
+use super::book::{Recipe, SCENE_HEIGHT};
+use super::scene::{Model, badge};
 use super::*;
 use mod_api::client::hud_layout::PoseOp;
 use std::fmt::Write;
@@ -7,7 +8,8 @@ const LINK: u32 = 0xff315e86;
 const ICONS: &str = "buildcraftlib:gui/guide/icons";
 
 /// F4 本地诊断，读取当前跨页的绘制元素，不向服务端发送正文。
-pub fn describe(r: &Reader) -> String {
+pub fn describe(s: &ScreenState) -> String {
+    let r = &s.reader;
     let l = r.layout();
     let mut out = format!(
         "WP29 {} {} {}/{} {} |",
@@ -21,8 +23,15 @@ pub fn describe(r: &Reader) -> String {
         l.pages.len(),
         l.title
     );
-    for line in l.pages.iter().skip(r.mark.spread * 2).take(2).flatten() {
+    let spread = l.pages.iter().skip(r.mark.spread * 2).take(2);
+    for (side, line) in spread.enumerate().flat_map(|(i, page)| page.iter().map(move |l| (i, l))) {
         let _ = write!(out, "{}|", line.text);
+        if let Kind::Scene(i) = line.kind {
+            let pose = s.scenes.get(&i).and_then(Option::as_ref).map(Model::pose);
+            // 中心在书里的坐标，供测试拖动。
+            let (x, y) = (23 + 174 * side as i32 + 84, 25 + line.y + SCENE_HEIGHT / 2);
+            let _ = write!(out, "@{x},{y} {}|", pose.as_deref().unwrap_or("none"));
+        }
         if let Kind::Recipe(i) = line.kind
             && let Some(recipe) = r.book.recipes.get(i)
         {
@@ -47,8 +56,25 @@ struct Canvas<'a> {
     mouse: [f32; 2],
     origin: [f32; 2],
     hits: &'a mut Vec<(Rect, Action)>,
-    tip: Option<String>,
+    tip: Option<Vec<String>>,
     tick: usize,
+    scenes: &'a mut BTreeMap<usize, Option<Model>>,
+    views: &'a mut Vec<(Rect, usize)>,
+    dragging: bool,
+}
+/// 带职业的电路板和机器人用它们自己的名字，不只是贴图。
+fn career(host: &dyn ClientHost, id: &str, nbt: &str) -> Option<ItemStack> {
+    let key = |name: &str| nbt.split_once(name)?.1.split('"').next();
+    match id {
+        "buildcraftrobotics:redstone_board" => {
+            let board = crate::robotics::core::board_by_key(key("board_key:\"")?);
+            crate::silicon::tables::recipes::board_stack(host, board)
+        }
+        "buildcraftrobotics:robot" => {
+            crate::robotics::item::create_stack(host, key("robot_key:\"")?, 0, None)
+        }
+        _ => None,
+    }
 }
 impl Canvas<'_> {
     fn area(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
@@ -152,13 +178,15 @@ impl Canvas<'_> {
             && let Some(stack) = if nbt.is_empty() {
                 ItemStack::new(key, count)
             } else {
-                self.host.item_from_snbt(&format!(
-                    r#"{{id:"{id}",count:{count},components:{{"minecraft:custom_data":{nbt}}}}}"#
-                ))
+                career(self.host, id, nbt).or_else(|| {
+                    self.host.item_from_snbt(&format!(
+                        r#"{{id:"{id}",count:{count},components:{{"minecraft:custom_data":{nbt}}}}}"#
+                    ))
+                })
             }
         {
             if area.contains(self.mouse) {
-                self.tip = Some(self.host.hover_name(&stack));
+                self.tip = Some(vec![self.host.hover_name(&stack)]);
             }
             let label = (count > 1).then(|| count.to_string());
             self.d
@@ -204,8 +232,40 @@ impl Canvas<'_> {
             true,
         );
         if r.assembly && self.area(x + 50, y + 4, 6, 46).contains(self.mouse) {
-            self.tip = Some(format!("{} MJ", r.energy as f64 / 1e6));
+            self.tip = Some(vec![format!("{} MJ", r.energy as f64 / 1e6)]);
         }
+    }
+    fn scene(&mut self, b: &Book, x: i32, y: i32, i: usize) {
+        let area = self.area(x, y, 168, SCENE_HEIGHT - 4);
+        self.d.fill(area.array(), 0xff8a7658);
+        self.d.fill(area.grow(-1.).array(), 0xffe9dcc0);
+        let inner = area.grow(-2.);
+        let size = [inner.w, inner.h];
+        let host = self.host;
+        // 取出来画，画完放回，避免和画布的其他部分同时借用。
+        let model = self
+            .scenes
+            .remove(&i)
+            .unwrap_or_else(|| Model::new(host, b.scenes.get(i)?, size));
+        let reset = self.area(x + 155, y + 2, 11, 11);
+        let on_reset = reset.contains(self.mouse);
+        if let Some(model) = &model {
+            self.views.push((inner, i));
+            let free = inner.contains(self.mouse) && !on_reset && !self.dragging;
+            if let Some(lines) = model.draw(host, self.d, inner.array(), free.then_some(self.mouse)) {
+                self.tip = Some(lines);
+            }
+        }
+        let missing = model.is_none();
+        self.scenes.insert(i, model);
+        if missing {
+            self.text(x + 6, y + 6, 156, b.label("contents.missing_item"), 0xffaa2222, false);
+            return;
+        }
+        self.hits.push((reset, Action::Reset(i)));
+        self.d.fill(reset.array(), if on_reset { LINK } else { 0xff8a7658 });
+        self.d.fill(reset.grow(-3.).array(), 0xffe9dcc0);
+        self.d.fill(reset.grow(-4.).array(), if on_reset { LINK } else { 0xff8a7658 });
     }
     fn intro(&mut self, r: &Reader) {
         let b = &r.book;
@@ -284,6 +344,16 @@ impl Canvas<'_> {
                 }
                 return;
             }
+            Kind::Scene(i) => {
+                self.scene(b, base, y, i);
+                return;
+            }
+            Kind::Caption(number) => {
+                if number > 0 {
+                    let at = self.area(base + 2, y - 1, 0, 0);
+                    badge(self.d, number, [at.x, at.y]);
+                }
+            }
             Kind::Link(id) => {
                 if self.area(base, y, 168, 19).contains(self.mouse) {
                     self.d.fill(self.area(base, y, 168, 19).array(), 0xffd3ad6c);
@@ -360,6 +430,7 @@ pub(super) fn paint(
     let [w, h] = d.size();
     let origin = [(w / 2. - 193.).floor(), (h / 2. - 124.).floor()];
     s.hits.clear();
+    s.views.clear();
     let mut c = Canvas {
         host,
         d,
@@ -368,6 +439,9 @@ pub(super) fn paint(
         hits: &mut s.hits,
         tip: None,
         tick: s.tick,
+        scenes: &mut s.scenes,
+        views: &mut s.views,
+        dragging: s.drag.is_some(),
     };
     let r = &s.reader;
     let layout = r.layout();
@@ -491,8 +565,14 @@ pub(super) fn paint(
         let hover = c.hit(182, 235, 21, 13, Action::Back);
         c.icon(184, 237, 48, if hover { 152 } else { 139 }, 17, 9);
     }
-    if let Some(tip) = c.tip.filter(|s| !s.is_empty()) {
-        let text = r.book.entry(&tip).map_or(tip.as_str(), |e| e.title);
-        let _ = c.d.gui_tooltip(&[Text::literal(text.to_owned())], mouse);
+    if r.can_forward() {
+        let hover = c.hit(205, 235, 21, 13, Action::Forward);
+        c.icon(206, 236, 0, if hover { 152 } else { 139 }, 18, 10);
+    }
+    if let Some(tip) = c.tip {
+        let lines: Vec<_> = tip.into_iter().filter(|s| !s.is_empty()).map(Text::literal).collect();
+        if !lines.is_empty() {
+            let _ = c.d.gui_tooltip(&lines, mouse);
+        }
     }
 }

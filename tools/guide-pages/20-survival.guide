@@ -1,0 +1,68 @@
+id buildcraftlib:guide/survival
+stack buildcraftcore:gears/gear_wood
+zh_cn 生存路线
+en_us Survival Path
+
+@zh_cn
+按下面的顺序推进，每一步都会用到上一步的产物。
+# 1. 齿轮和扳手
+木齿轮依次升级为石、铁、金和钻石齿轮，几乎所有机器都要用到。
+<recipe_id id="buildcraftcore:gears/gear_wood"/>
+<recipe_id id="buildcraftcore:gears/gear_stone"/>
+扳手用来旋转机器、切换管道方向和拆下附件。
+<recipe_id id="buildcraftcore:wrench"/>
+# 2. 第一条管道
+做一台红石引擎、几节木质运输管道和石质运输管道，把箱子里的物品自动取出来。
+<recipe_id id="buildcraftcore:engine_redstone"/>
+<link to="buildcraftlib:guide/items"/>
+# 3. 稳定的能量
+斯特林引擎烧普通燃料，配合动能管道给多台机器供能。
+<link to="buildcraftlib:guide/energy"/>
+<link to="buildcraftlib:guide/power_pipes"/>
+# 4. 自动采矿
+先用采矿井挖一列方块，有了钻石齿轮再造采石场。
+<link to="buildcraftlib:guide/mining"/>
+# 5. 流体和石油
+用液泵和储罐收集原油，供给燃烧引擎，再逐步建立炼油线。
+<link to="buildcraftlib:guide/fluids"/>
+<link to="buildcraftlib:guide/oil"/>
+# 6. 激光与逻辑门
+激光器驱动组装台，制作芯片组、脉冲器和逻辑门。
+<link to="buildcraftlib:guide/lasers"/>
+<link to="buildcraftlib:guide/gates"/>
+# 7. 建造和机器人
+填充机和建造机完成大型工程，机器人承担搬运、采集和农活。
+<link to="buildcraftlib:guide/building"/>
+<link to="buildcraftlib:guide/robots"/>
+
+@en_us
+Follow this order. Each step uses what the previous one made.
+# 1. Gears and Wrench
+A Wooden Gear upgrades to Stone, Iron, Gold and Diamond Gears. Nearly every machine needs them.
+<recipe_id id="buildcraftcore:gears/gear_wood"/>
+<recipe_id id="buildcraftcore:gears/gear_stone"/>
+The Wrench rotates machines, changes pipe directions and removes attachments.
+<recipe_id id="buildcraftcore:wrench"/>
+# 2. The First Pipe
+Make a Redstone Engine, some Wooden Transport Pipes and some Stone Transport Pipes to take items out of a chest.
+<recipe_id id="buildcraftcore:engine_redstone"/>
+<link to="buildcraftlib:guide/items"/>
+# 3. Steady Power
+The Stirling Engine burns ordinary fuel. Kinesis Pipes carry its power to several machines.
+<link to="buildcraftlib:guide/energy"/>
+<link to="buildcraftlib:guide/power_pipes"/>
+# 4. Automatic Mining
+Start with a Mining Well, which digs one column. Build a Quarry once you have Diamond Gears.
+<link to="buildcraftlib:guide/mining"/>
+# 5. Fluids and Oil
+Collect Crude Oil with a Pump and Tanks, feed a Combustion Engine, then build a refinery step by step.
+<link to="buildcraftlib:guide/fluids"/>
+<link to="buildcraftlib:guide/oil"/>
+# 6. Lasers and Gates
+Lasers drive the Assembly Table, which makes Chipsets, Pulsars and Gates.
+<link to="buildcraftlib:guide/lasers"/>
+<link to="buildcraftlib:guide/gates"/>
+# 7. Construction and Robots
+Fillers and Builders complete large projects. Robots carry, gather and farm.
+<link to="buildcraftlib:guide/building"/>
+<link to="buildcraftlib:guide/robots"/>

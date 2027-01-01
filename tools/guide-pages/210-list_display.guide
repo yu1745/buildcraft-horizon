@@ -1,0 +1,24 @@
+id buildcraftcore:block/list_display
+type block
+group robot_control
+stack buildcraftcore:list_display
+zh_cn 列表显示器
+en_us List Display
+
+@zh_cn
+列表显示器存放一张列表，并把它作为规则交给正下方的请求机。这是本版增加的方块。
+# 使用
+1. 把显示器放在请求机正上方。
+2. 右键打开，放入一张设置好的列表。
+请求机的最后一格会按这张列表请求物品。那一格已经设置样品时，以样品为准。取出列表，请求就会停止。
+<link to="buildcraftrobotics:block/requester"/>
+<link to="buildcraftcore:item/list"/>
+
+@en_us
+The List Display holds one List and passes it as a rule to the Requester directly below. This block was added in this version.
+# Use
+1. Place the display on top of a Requester.
+2. Right-click it and insert a configured List.
+The last slot of the Requester asks for items that match the List. A sample already set in that slot takes priority. Removing the List ends the request.
+<link to="buildcraftrobotics:block/requester"/>
+<link to="buildcraftcore:item/list"/>

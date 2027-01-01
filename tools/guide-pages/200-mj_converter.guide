@@ -1,0 +1,26 @@
+id buildcraftcompat:block/mj_converter
+type block
+group engine
+stack buildcraftcompat:mj_converter
+zh_cn MJ 转换器
+en_us MJ Converter
+
+@zh_cn
+MJ 转换器让 MJ 和 FE 共用一个 10,000 FE 的缓冲，两个方向都按 1 MJ 等于 10 FE 换算。这是本版增加的方块。
+# 使用
+六个面都能接收或提供 MJ 和 FE。从一侧输入 MJ，另一侧的 FE 设备就能取用，反过来也一样。
+它没有界面，也不需要红石信号。只要单向转换，并且想控制速率时，可以用 MJ 发电机或 FE 引擎。
+<link to="buildcraftenergy:block/mj_dynamo"/>
+<link to="buildcraftenergy:block/engine_fe"/>
+# 获取
+目前没有合成配方，只能从创造模式物品栏取得。
+
+@en_us
+The MJ Converter lets MJ and FE share one 10,000 FE buffer and converts both ways at 1 MJ to 10 FE. This block was added in this version.
+# Use
+Every side accepts and supplies both MJ and FE. Feed MJ into one side and FE machines can draw from another, or the reverse.
+It has no screen and needs no redstone signal. For a one-way conversion with a set rate, use an MJ Dynamo or an FE Engine.
+<link to="buildcraftenergy:block/mj_dynamo"/>
+<link to="buildcraftenergy:block/engine_fe"/>
+# Obtaining
+It has no crafting recipe yet and is only available in the creative inventory.
