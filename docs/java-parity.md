@@ -40,10 +40,25 @@
 
 ## 实机验收
 
-须使用 103 的 a397cae 客户端、配套原版资源和独立 `java-parity` 槽位任务名。先跑 slice1、WP29、`guide_ingame.py`，然后跑变更相关的 WP09、WP12、WP18、WP23、WP26 和 WP30。103 调度器多次对 `192.168.5.103:22` 报告 `No route to host`。历史 WP32 实机证据见 [wp32.md](wp32.md)。
+须使用 103 的 a397cae 客户端、配套原版资源和独立 `java-parity` 槽位任务名。先跑 slice1、WP29、`guide_ingame.py`，然后跑变更相关的 WP09、WP12、WP18、WP23、WP26、WP28 和 WP30。103 调度器多次对 `192.168.5.103:22` 报告 `No route to host`。历史 WP32 实机证据见 [wp32.md](wp32.md)。
+
+`bc103` 的默认工作树查找要求仓库是工程主目录的直接子目录。T3 独立工作树可将本次命令的路径参数交给同一调度器，沿用原有槽位锁及清理。
+
+```bash
+cd buildcraft
+python3 -B -c '
+from pathlib import Path
+import runpy
+runner = runpy.run_path("../bc103/bc103")
+runner["run"].__globals__["tree_root"] = Path.cwd
+runner["main"]()
+' run --task java-parity --no-build -- python3 -B tests/wp09.py --task java-parity --only emzuli,gate_colour
+```
 
 ## 宿主证据
 
 - `tests/host.sh` 共 655 项通过，其中新增的配置批量校验、非矩形目标与租约、平面和部分球体掩码及八边形掩码共四项。
 - `tests/wp23_reference.py` 从物化 BCCE 方法生成 774 组掩码，覆盖不等轴尺寸、单格截面、填充方式、朝向及旋转。
 - 语句与图案注册静态对账分别为 160/160、22/22。覆盖清单见 [wp32-coverage.md](wp32-coverage.md)。
+- `scripts/build.sh java-parity` 完成优化后的 WASM 构建和打包，`cargo horizon-mod check` 通过。包对应代码提交 `a9f6e77`，SHA-256 为 `3e503c7249741fd11008a41e5fc61505ea7b22899a100d6e9446203dad4c6cd3`，大小为 11,116,273 字节。
+- 清理本任务的编译缓存、物化 Java 源码和游戏缓存后，`df -h /home` 可用空间从 330G 到 331G。保留任务游戏目录中的 hmod 与对应 WASM 标准库。

@@ -98,7 +98,7 @@ for code,table in tables.items():
 write(d/'creative_tab/gates.json',{'title':'item.buildcraftsilicon.plug.gate','icon':items[0],'items':items})
 for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob('trigger_pipesignal_*.png')):
     copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
-for pattern in ('trigger_pipecontents_containsitems','trigger_pipecontents_containsfluids','trigger_pipecontents_requestsenergy','trigger_limiter_m*','trigger_fe_limiter_m*'):
+for pattern in ('trigger_pipecontents_containsitems','trigger_pipecontents_containsfluids','trigger_pipecontents_requestsenergy','trigger_limiter_m*','trigger_fe_limiter_m*','extraction_preset_*'):
     for path in sorted((src.parent/'buildcrafttransport/textures/triggers').glob(pattern+'.png')):
         copy(path,Path('assets/buildcrafttransport/textures/gui/triggers')/path.name)
 special=Path('data/buildcraftsilicon/recipe/special/gate_logic_change.json')

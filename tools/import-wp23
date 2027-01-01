@@ -34,7 +34,6 @@ write(f'assets/{ns}/blockstates/filler.json',dict(variants={f'facing={face},reds
 copy(f'assets/{ns}/textures/gui/filler_buttons.png')
 for sub in ['patterns','parameters']:
     for f in (src/f'assets/{ns}/textures/filler/{sub}').glob('*.png'):
-        if f.stem.startswith(('2d_','sphere_','axis_','face_','rotation_')): continue
         dest=root/f'assets/{ns}/textures/gui/wp23'/f.name
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(f,dest)

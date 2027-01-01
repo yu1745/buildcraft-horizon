@@ -11,7 +11,7 @@ SDK 基线为 Horizon a397cae。以现有 257 项定义为准，默认值及范�
 | `config/buildcraft/ignored-version.txt` | 更新页可清除忽略值，提醒页可忽略当前候选版本 |
 | `config/buildcraft/update.properties` | 发行信息输入，更新页显示适用的候选版本。由已有可信来源提供，HTTP 请求在 a397cae 仅对声明权限的原生插件开放 |
 
-按 `/bc config` 或在原版按键设置为 BuildCraft 配置配置快捷键。机器及机器人平衡各有开关，关闭时保存显式选择，运行时用默认值。
+按 `/bc config` 或在原版按键设置中给“打开 BuildCraft 设置”绑定快捷键。机器及机器人平衡各有开关，关闭时保存显式选择，运行时用默认值。
 
 ## 逐键状态
 
@@ -32,8 +32,8 @@ SDK 基线为 Horizon a397cae。以现有 257 项定义为准，默认值及范�
 |`buildcraftcore:display/pipes/itemDisplay`|客户端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:display/pipes/contentRenderDistance`|客户端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:display/pipes/maxRenderedItems`|客户端|[config/runtime.rs](../src/config/runtime.rs)|
-|`buildcraftcore:display/updates/automaticCheck`|客户端|部分：已有本地检查开关，HTTP 仅原生包可用|
-|`buildcraftcore:display/updates/notifications`|客户端|已有：控制本地更新通知|
+|`buildcraftcore:display/updates/automaticCheck`|客户端|部分，已有本地检查开关，HTTP 仅原生包可用|
+|`buildcraftcore:display/updates/notifications`|客户端|已有，控制本地更新通知|
 |`buildcraftcore:general/enableFragileFluidShards`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:general/chunkLoading`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:general/chunkLoadLevel`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
@@ -42,7 +42,7 @@ SDK 基线为 Horizon a397cae。以现有 257 项定义为准，默认值及范�
 |`buildcraftcore:general/updateFactor`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:general/maxGuideSearchResults`|客户端|未定位到运行时读取点|
 |`buildcraftcore:power/mjPerFe`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
-|`buildcraftcore:power/powerMode`|服务端|部分：现有 FE 显示消费者，普通机器自动转换待接|
+|`buildcraftcore:power/powerMode`|服务端|部分，现有 FE 显示消费者，普通机器自动转换待接|
 |`buildcraftcore:debug/loggingProfile`|服务端|[config/mod.rs](../src/config/mod.rs), [config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftcore:debug/verboseRobotLogging`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftenergy:oilIndustry/mode`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
@@ -53,10 +53,10 @@ SDK 基线为 Horizon a397cae。以现有 257 项定义为准，默认值及范�
 |`buildcraftenergy:worldgen/oil/customGenerationRate`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftenergy:worldgen/oil/can_burn`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftenergy:worldgen/oil/oilIsDense`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
-|`buildcraftenergy:worldgen/oil/biomeBlacklist`|服务端|待接：结构上下文提供数值 BiomeId，仍需核对可用的名称解析路径|
-|`buildcraftenergy:worldgen/oil/biomeWhitelist`|服务端|待接：结构上下文提供数值 BiomeId，仍需核对可用的名称解析路径|
-|`buildcraftenergy:worldgen/oil/dimensionBlacklist`|服务端|待接：结构起点回调未提供维度 ID|
-|`buildcraftenergy:worldgen/oil/dimensionWhitelist`|服务端|待接：结构起点回调未提供维度 ID|
+|`buildcraftenergy:worldgen/oil/biomeBlacklist`|服务端|待接，结构上下文提供数值 BiomeId，仍需核对可用的名称解析路径|
+|`buildcraftenergy:worldgen/oil/biomeWhitelist`|服务端|待接，结构上下文提供数值 BiomeId，仍需核对可用的名称解析路径|
+|`buildcraftenergy:worldgen/oil/dimensionBlacklist`|服务端|待接，结构起点回调未提供维度 ID|
+|`buildcraftenergy:worldgen/oil/dimensionWhitelist`|服务端|待接，结构起点回调未提供维度 ID|
 |`buildcraftenergy:worldgen/oil/spouts/enable`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftenergy:worldgen/oil/spouts/small_min_height`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
 |`buildcraftenergy:worldgen/oil/spouts/small_max_height`|服务端|[config/runtime.rs](../src/config/runtime.rs)|
