@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftsilicon:charging_table",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftsilicon.charging_table"
+    }
+  }
+}

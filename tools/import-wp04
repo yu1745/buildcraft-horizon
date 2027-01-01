@@ -17,6 +17,8 @@ tool wrote are listed in .bc-generated-wp04.json: a file no longer made is remov
   tools/import-wp04 [--output DIR]
 """
 import argparse
+import io
+from runpy import run_path
 import json
 from pathlib import Path
 import subprocess
@@ -93,8 +95,15 @@ def main():
                                           text=True).strip()) / "src/main/resources"
     files = generated()
     for icon in ICONS:
-        files[Path("assets/buildcraftcore/textures/gui/triggers", f"{icon}.png")] = (
-            source / "assets/buildcraftcore/textures/triggers" / f"{icon}.png").read_bytes()
+        path = Path("assets/buildcraftcore/textures/gui/triggers", f"{icon}.png")
+        if icon == "trigger_redstoneinput_inactive":
+            buffer = io.BytesIO()
+            run_path(str(ROOT / "tools/draw-release-icons.py"))["icon"]("redstone").save(
+                buffer, format="PNG"
+            )
+            files[path] = buffer.getvalue()
+        else:
+            files[path] = (source / "assets/buildcraftcore/textures/triggers" / f"{icon}.png").read_bytes()
     for suffix in ("", ".mcmeta"):
         files[Path("assets/buildcraftlib/textures/gui", f"misc_slots.png{suffix}")] = (
             source / "assets/buildcraftlib/textures/gui" / f"misc_slots.png{suffix}").read_bytes()

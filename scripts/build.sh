@@ -53,6 +53,12 @@ export CARGO_TARGET_DIR="$target"
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6}
 export RUSTUP_TOOLCHAIN=$rust
 cp -r "$root"/{horizon-mod.toml,src,assets,data} "$stage/"
+notices="$stage/assets/buildcraftlib/licenses"
+mkdir -p "$notices"
+install -m 644 "$root/LICENSE" "$notices/mpl-2.0.txt"
+install -m 644 "$root/NOTICE.md" "$notices/notice.md"
+install -m 644 "$root/LICENSES/BCCE-Localizations.txt" "$notices/bcce-localizations.txt"
+install -m 644 "$root/LICENSES/Forestry.txt" "$notices/forestry.txt"
 if [[ -f "$root/Cargo.lock" ]]; then
     cp "$root/Cargo.lock" "$stage/"
 fi

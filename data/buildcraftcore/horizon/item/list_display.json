@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftcore:list_display",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftcore.list_display"
+    }
+  }
+}

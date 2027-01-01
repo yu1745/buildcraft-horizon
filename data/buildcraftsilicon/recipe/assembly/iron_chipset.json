@@ -1,0 +1,16 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 20000000000,
+  "ingredient_counts": [
+    1,
+    1
+  ],
+  "ingredients": [
+    "minecraft:redstone",
+    "minecraft:iron_ingot"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:redstone_chipset/iron"
+  },
+  "group": "buildcraftsilicon:chipsets"
+}

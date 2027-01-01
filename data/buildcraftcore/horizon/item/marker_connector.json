@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "item.buildcraftcore.marker_connector"
+    }
+  },
+  "max_stack_size": 1
+}

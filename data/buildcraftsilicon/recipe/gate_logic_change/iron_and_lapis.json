@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "buildcraftsilicon:plug/gate/iron_and_lapis"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/gate/iron_or_lapis"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "buildcraftlib:block/statement_demo"
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "render_type": "minecraft:cutout",
+  "ambientocclusion": false,
+  "textures": {
+    "flow": "buildcrafttransport:pipes/fe_flow"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "shade": false,
+      "faces": {
+        "down": {
+          "texture": "#flow",
+          "uv": [
+            5.75,
+            10.016,
+            13.75,
+            13.984
+          ]
+        },
+        "up": {
+          "texture": "#flow",
+          "uv": [
+            5.75,
+            5.984,
+            13.75,
+            2.016
+          ]
+        },
+        "north": {
+          "texture": "#flow",
+          "uv": [
+            10.25,
+            10.016,
+            2.25,
+            13.984
+          ]
+        },
+        "south": {
+          "texture": "#flow",
+          "uv": [
+            5.75,
+            10.016,
+            13.75,
+            13.984
+          ]
+        },
+        "west": {
+          "texture": "#flow",
+          "uv": [
+            2.016,
+            10.016,
+            5.984,
+            13.984
+          ]
+        },
+        "east": {
+          "texture": "#flow",
+          "uv": [
+            13.984,
+            10.016,
+            10.016,
+            13.984
+          ]
+        }
+      }
+    }
+  ]
+}

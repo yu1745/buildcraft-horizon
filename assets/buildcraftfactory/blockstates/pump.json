@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "redstone_module=false": {
+      "model": "buildcraftfactory:block/pump"
+    },
+    "redstone_module=true": {
+      "model": "buildcraftfactory:block/pump_redstone"
+    }
+  }
+}

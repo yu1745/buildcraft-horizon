@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IRI",
+    "RBR",
+    " G "
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "B": "buildcraftrobotics:redstone_board",
+    "G": "buildcraftcore:gears/gear_gold"
+  },
+  "result": {
+    "id": "buildcraftrobotics:controller"
+  }
+}

@@ -1,0 +1,425 @@
+{
+  "model": {
+    "type": "minecraft:range_dispatch",
+    "property": "buildcraftrobotics:robot",
+    "entries": [
+      {
+        "threshold": 0.01,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/picker"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/picker"
+          }
+        }
+      },
+      {
+        "threshold": 0.02,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/carrier"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/carrier"
+          }
+        }
+      },
+      {
+        "threshold": 0.03,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/fluid_carrier"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/fluid_carrier"
+          }
+        }
+      },
+      {
+        "threshold": 0.04,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/lumberjack"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/lumberjack"
+          }
+        }
+      },
+      {
+        "threshold": 0.05,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/harvester"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/harvester"
+          }
+        }
+      },
+      {
+        "threshold": 0.06,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/miner"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/miner"
+          }
+        }
+      },
+      {
+        "threshold": 0.07,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/planter"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/planter"
+          }
+        }
+      },
+      {
+        "threshold": 0.08,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/farmer"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/farmer"
+          }
+        }
+      },
+      {
+        "threshold": 0.09,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/leave_cutter"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/leave_cutter"
+          }
+        }
+      },
+      {
+        "threshold": 0.1,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/butcher"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/butcher"
+          }
+        }
+      },
+      {
+        "threshold": 0.11,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/shovelman"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/shovelman"
+          }
+        }
+      },
+      {
+        "threshold": 0.12,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/pump"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/pump"
+          }
+        }
+      },
+      {
+        "threshold": 0.13,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/delivery"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/delivery"
+          }
+        }
+      },
+      {
+        "threshold": 0.14,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/knight"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/knight"
+          }
+        }
+      },
+      {
+        "threshold": 0.15,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/bomber"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/bomber"
+          }
+        }
+      },
+      {
+        "threshold": 0.16,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/stripes"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/stripes"
+          }
+        }
+      },
+      {
+        "threshold": 0.17,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/builder"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/builder"
+          }
+        }
+      },
+      {
+        "threshold": 0.18,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/shepherd"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/shepherd"
+          }
+        }
+      },
+      {
+        "threshold": 0.19,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/fisher"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/fisher"
+          }
+        }
+      },
+      {
+        "threshold": 0.2,
+        "model": {
+          "type": "minecraft:range_dispatch",
+          "property": "buildcraftrobotics:robot_power",
+          "entries": [
+            {
+              "threshold": 1.0,
+              "model": {
+                "type": "minecraft:model",
+                "model": "buildcraftrobotics:item/robot/beekeeper"
+              }
+            }
+          ],
+          "fallback": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/off/beekeeper"
+          }
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:range_dispatch",
+      "property": "buildcraftrobotics:robot_power",
+      "entries": [
+        {
+          "threshold": 1.0,
+          "model": {
+            "type": "minecraft:model",
+            "model": "buildcraftrobotics:item/robot/empty"
+          }
+        }
+      ],
+      "fallback": {
+        "type": "minecraft:model",
+        "model": "buildcraftrobotics:item/robot/off/empty"
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "requires_tool": true
+  }
+}

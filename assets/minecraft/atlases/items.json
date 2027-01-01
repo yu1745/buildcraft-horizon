@@ -1,0 +1,24 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:directory",
+      "source": "items/wire",
+      "prefix": "items/wire/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "items",
+      "prefix": "items/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "gates",
+      "prefix": "gates/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "plugs",
+      "prefix": "plugs/"
+    }
+  ]
+}

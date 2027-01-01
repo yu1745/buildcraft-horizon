@@ -1,0 +1,28 @@
+{
+  "generated": [
+    "assets/buildcraftbuilders/blockstates/architect.json",
+    "assets/buildcraftbuilders/blockstates/library.json",
+    "assets/buildcraftbuilders/items/architect.json",
+    "assets/buildcraftbuilders/items/blueprint.json",
+    "assets/buildcraftbuilders/items/library.json",
+    "assets/buildcraftbuilders/items/schematic_single.json",
+    "assets/buildcraftbuilders/items/template.json",
+    "assets/buildcraftbuilders/models/item/schematic_single/clean.json",
+    "assets/buildcraftbuilders/models/item/schematic_single/used.json",
+    "assets/buildcraftbuilders/models/item/snapshot/blueprint_clean.json",
+    "assets/buildcraftbuilders/models/item/snapshot/blueprint_used.json",
+    "assets/buildcraftbuilders/models/item/snapshot/template_clean.json",
+    "assets/buildcraftbuilders/models/item/snapshot/template_used.json",
+    "data/buildcraftbuilders/horizon/block/architect.json",
+    "data/buildcraftbuilders/horizon/block/library.json",
+    "data/buildcraftbuilders/horizon/item/architect.json",
+    "data/buildcraftbuilders/horizon/item/blueprint.json",
+    "data/buildcraftbuilders/horizon/item/library.json",
+    "data/buildcraftbuilders/horizon/item/schematic_single.json",
+    "data/buildcraftbuilders/horizon/item/template.json",
+    "data/buildcraftbuilders/horizon/menu/architect.json",
+    "data/buildcraftbuilders/horizon/menu/library.json",
+    "data/buildcraftcore/horizon/creative_tab/main.json"
+  ],
+  "files": 23
+}

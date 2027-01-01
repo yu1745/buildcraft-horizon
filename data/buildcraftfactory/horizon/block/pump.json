@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "hardness": 5,
+    "explosion_resistance": 10,
+    "occludes": false,
+    "requires_tool": true
+  },
+  "state_properties": {
+    "redstone_module": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "redstone_module": "false"
+  }
+}

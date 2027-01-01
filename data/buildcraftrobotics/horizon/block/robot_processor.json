@@ -1,0 +1,29 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "requires_tool": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "waterlogged": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "active": "false",
+    "waterlogged": "false"
+  }
+}

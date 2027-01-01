@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:glass",
+  "block": "buildcraftfactory:tank",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftfactory.tank"
+    }
+  }
+}

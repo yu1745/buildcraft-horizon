@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "IRI",
+    "GZG",
+    "IPI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "R": "buildcraftsilicon:redstone_crystal",
+    "G": "buildcraftcore:gears/gear_gold",
+    "Z": "buildcraftrobotics:zone_planner",
+    "P": "buildcraftsilicon:programming_table"
+  },
+  "result": {
+    "id": "buildcraftrobotics:robot_processor"
+  }
+}

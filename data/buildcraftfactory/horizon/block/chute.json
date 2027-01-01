@@ -1,0 +1,50 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 10.0,
+    "requires_tool": true,
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "connected_down": {
+      "type": "boolean"
+    },
+    "connected_up": {
+      "type": "boolean"
+    },
+    "connected_north": {
+      "type": "boolean"
+    },
+    "connected_south": {
+      "type": "boolean"
+    },
+    "connected_west": {
+      "type": "boolean"
+    },
+    "connected_east": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "down",
+    "connected_down": "false",
+    "connected_up": "false",
+    "connected_north": "false",
+    "connected_south": "false",
+    "connected_west": "false",
+    "connected_east": "false"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "template": "minecraft:stone",
+  "item": false,
+  "properties": {
+    "occludes": false,
+    "hardness": 5.0,
+    "explosion_resistance": 10.0,
+    "requires_tool": true
+  },
+  "state_properties": {
+    "type": {
+      "type": "enum",
+      "values": [
+        "wood",
+        "stone",
+        "iron",
+        "creative",
+        "fe"
+      ]
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "type": "wood",
+    "facing": "up"
+  }
+}

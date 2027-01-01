@@ -1,0 +1,8 @@
+[
+  "assets/buildcraftlib/blockstates/inv_test.json",
+  "assets/buildcraftlib/items/inv_test.json",
+  "assets/buildcraftlib/models/block/inv_test.json",
+  "data/buildcraftlib/horizon/block/inv_test.json",
+  "data/buildcraftlib/horizon/item/inv_test.json",
+  "data/buildcraftlib/loot_table/blocks/inv_test.json"
+]

@@ -1,0 +1,68 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftcore:engine_redstone",
+          "condition": {
+            "block": "buildcraftcore:engine",
+            "properties": {
+              "type": "wood"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftenergy:engine_stone",
+          "condition": {
+            "block": "buildcraftcore:engine",
+            "properties": {
+              "type": "stone"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftenergy:engine_iron",
+          "condition": {
+            "block": "buildcraftcore:engine",
+            "properties": {
+              "type": "iron"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftenergy:engine_fe",
+          "condition": {
+            "block": "buildcraftcore:engine",
+            "properties": {
+              "type": "fe"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftcore:engine_creative",
+          "condition": {
+            "block": "buildcraftcore:engine",
+            "properties": {
+              "type": "creative"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        }
+      ],
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ]
+}

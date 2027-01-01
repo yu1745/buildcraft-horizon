@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "buildcraftenergy:oil_v1_deep_cold_ocean",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 1,
+    "separation": 0,
+    "salt": 808003
+  }
+}

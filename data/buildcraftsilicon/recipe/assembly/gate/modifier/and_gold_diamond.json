@@ -1,0 +1,22 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 180000000000,
+  "ingredient_counts": [
+    1,
+    1
+  ],
+  "ingredients": [
+    {
+      "type": "buildcraftlib:strict_nbt",
+      "item": "buildcraftsilicon:plug/gate",
+      "count": 1,
+      "nbt": "{gate:{logic:0b,material:3b,modifier:0b}}"
+    },
+    "buildcraftsilicon:redstone_chipset/diamond"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/gate",
+    "nbt": "{gate:{logic:0b,material:3b,modifier:3b}}"
+  },
+  "group": "buildcraftsilicon:gate_modifier"
+}

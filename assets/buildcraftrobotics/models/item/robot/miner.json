@@ -1,0 +1,7 @@
+{
+  "parent": "buildcraftrobotics:robot",
+  "textures": {
+    "particle": "#all",
+    "all": "buildcraftrobotics:entity/robot_miner"
+  }
+}

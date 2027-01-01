@@ -1,0 +1,669 @@
+{
+  "schema": 1,
+  "recipes": [
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_dense_heat_1_to_fuel_dense",
+      "source": "cooling/buildcraftenergy/fuel_dense_heat_1_to_fuel_dense.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_dense",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_dense_heat_2_to_fuel_dense_heat_1",
+      "source": "cooling/buildcraftenergy/fuel_dense_heat_2_to_fuel_dense_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_gaseous_heat_1_to_fuel_gaseous",
+      "source": "cooling/buildcraftenergy/fuel_gaseous_heat_1_to_fuel_gaseous.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_gaseous",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_gaseous_heat_2_to_fuel_gaseous_heat_1",
+      "source": "cooling/buildcraftenergy/fuel_gaseous_heat_2_to_fuel_gaseous_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_light_heat_1_to_fuel_light",
+      "source": "cooling/buildcraftenergy/fuel_light_heat_1_to_fuel_light.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_light",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_light_heat_2_to_fuel_light_heat_1",
+      "source": "cooling/buildcraftenergy/fuel_light_heat_2_to_fuel_light_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_light_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_mixed_heavy_heat_1_to_fuel_mixed_heavy",
+      "source": "cooling/buildcraftenergy/fuel_mixed_heavy_heat_1_to_fuel_mixed_heavy.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_mixed_heavy_heat_2_to_fuel_mixed_heavy_heat_1",
+      "source": "cooling/buildcraftenergy/fuel_mixed_heavy_heat_2_to_fuel_mixed_heavy_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_mixed_light_heat_1_to_fuel_mixed_light",
+      "source": "cooling/buildcraftenergy/fuel_mixed_light_heat_1_to_fuel_mixed_light.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_light",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/fuel_mixed_light_heat_2_to_fuel_mixed_light_heat_1",
+      "source": "cooling/buildcraftenergy/fuel_mixed_light_heat_2_to_fuel_mixed_light_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_dense_heat_1_to_oil_dense",
+      "source": "cooling/buildcraftenergy/oil_dense_heat_1_to_oil_dense.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_dense",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_dense_heat_2_to_oil_dense_heat_1",
+      "source": "cooling/buildcraftenergy/oil_dense_heat_2_to_oil_dense_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_dense_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_distilled_heat_1_to_oil_distilled",
+      "source": "cooling/buildcraftenergy/oil_distilled_heat_1_to_oil_distilled.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_distilled",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_distilled_heat_2_to_oil_distilled_heat_1",
+      "source": "cooling/buildcraftenergy/oil_distilled_heat_2_to_oil_distilled_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_heat_1_to_oil",
+      "source": "cooling/buildcraftenergy/oil_heat_1_to_oil.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_heat_2_to_oil_heat_1",
+      "source": "cooling/buildcraftenergy/oil_heat_2_to_oil_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_heavy_heat_1_to_oil_heavy",
+      "source": "cooling/buildcraftenergy/oil_heavy_heat_1_to_oil_heavy.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heavy",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_heavy_heat_2_to_oil_heavy_heat_1",
+      "source": "cooling/buildcraftenergy/oil_heavy_heat_2_to_oil_heavy_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_residue_heat_1_to_oil_residue",
+      "source": "cooling/buildcraftenergy/oil_residue_heat_1_to_oil_residue.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_residue_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_residue",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 0
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/buildcraftenergy/oil_residue_heat_2_to_oil_residue_heat_1",
+      "source": "cooling/buildcraftenergy/oil_residue_heat_2_to_oil_residue_heat_1.json",
+      "kind": "cooling",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_residue_heat_2",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_residue_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 2,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/cooling/minecraft/lava_consumed",
+      "source": "cooling/minecraft/lava_consumed.json",
+      "kind": "cooling",
+      "industry": "any",
+      "input": {
+        "fluid": "minecraft:lava",
+        "amount_mb": 5
+      },
+      "heat_from": 4,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_dense_heat_1_to_fuel_dense_heat_2",
+      "source": "heating/buildcraftenergy/fuel_dense_heat_1_to_fuel_dense_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_dense_to_fuel_dense_heat_1",
+      "source": "heating/buildcraftenergy/fuel_dense_to_fuel_dense_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_dense",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_gaseous_heat_1_to_fuel_gaseous_heat_2",
+      "source": "heating/buildcraftenergy/fuel_gaseous_heat_1_to_fuel_gaseous_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_gaseous_to_fuel_gaseous_heat_1",
+      "source": "heating/buildcraftenergy/fuel_gaseous_to_fuel_gaseous_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_gaseous",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_gaseous_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_light_heat_1_to_fuel_light_heat_2",
+      "source": "heating/buildcraftenergy/fuel_light_heat_1_to_fuel_light_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_light_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_light_to_fuel_light_heat_1",
+      "source": "heating/buildcraftenergy/fuel_light_to_fuel_light_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_light",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_mixed_heavy_heat_1_to_fuel_mixed_heavy_heat_2",
+      "source": "heating/buildcraftenergy/fuel_mixed_heavy_heat_1_to_fuel_mixed_heavy_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_mixed_heavy_to_fuel_mixed_heavy_heat_1",
+      "source": "heating/buildcraftenergy/fuel_mixed_heavy_to_fuel_mixed_heavy_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_mixed_light_heat_1_to_fuel_mixed_light_heat_2",
+      "source": "heating/buildcraftenergy/fuel_mixed_light_heat_1_to_fuel_mixed_light_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/fuel_mixed_light_to_fuel_mixed_light_heat_1",
+      "source": "heating/buildcraftenergy/fuel_mixed_light_to_fuel_mixed_light_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_light",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_dense_heat_1_to_oil_dense_heat_2",
+      "source": "heating/buildcraftenergy/oil_dense_heat_1_to_oil_dense_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_dense_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_dense_to_oil_dense_heat_1",
+      "source": "heating/buildcraftenergy/oil_dense_to_oil_dense_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_dense",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_distilled_heat_1_to_oil_distilled_heat_2",
+      "source": "heating/buildcraftenergy/oil_distilled_heat_1_to_oil_distilled_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_distilled_to_oil_distilled_heat_1",
+      "source": "heating/buildcraftenergy/oil_distilled_to_oil_distilled_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_heat_1_to_oil_heat_2",
+      "source": "heating/buildcraftenergy/oil_heat_1_to_oil_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_heavy_heat_1_to_oil_heavy_heat_2",
+      "source": "heating/buildcraftenergy/oil_heavy_heat_1_to_oil_heavy_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_heavy_to_oil_heavy_heat_1",
+      "source": "heating/buildcraftenergy/oil_heavy_to_oil_heavy_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_residue_heat_1_to_oil_residue_heat_2",
+      "source": "heating/buildcraftenergy/oil_residue_heat_1_to_oil_residue_heat_2.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_residue_heat_1",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_residue_heat_2",
+        "amount_mb": 10
+      },
+      "heat_from": 1,
+      "heat_to": 2
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_residue_to_oil_residue_heat_1",
+      "source": "heating/buildcraftenergy/oil_residue_to_oil_residue_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_residue",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_residue_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/buildcraftenergy/oil_to_oil_heat_1",
+      "source": "heating/buildcraftenergy/oil_to_oil_heat_1.json",
+      "kind": "heating",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil",
+        "amount_mb": 10
+      },
+      "output": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    },
+    {
+      "id": "buildcraftfactory:heat_exchanger/heating/minecraft/water_consumed",
+      "source": "heating/minecraft/water_consumed.json",
+      "kind": "heating",
+      "industry": "any",
+      "input": {
+        "fluid": "minecraft:water",
+        "amount_mb": 10
+      },
+      "heat_from": 0,
+      "heat_to": 1
+    }
+  ]
+}

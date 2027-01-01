@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftsilicon:integration_table",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftsilicon.integration_table"
+    }
+  }
+}

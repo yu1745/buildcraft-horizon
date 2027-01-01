@@ -1,0 +1,14 @@
+[
+  "assets/buildcraftcompat/blockstates/mj_converter.json",
+  "assets/buildcraftcompat/items/mj_converter.json",
+  "assets/buildcraftcompat/models/block/mj_converter.json",
+  "assets/buildcraftenergy/blockstates/mj_dynamo.json",
+  "assets/buildcraftenergy/items/mj_dynamo.json",
+  "assets/buildcraftenergy/models/block/mj_dynamo.json",
+  "data/buildcraftcompat/horizon/block/mj_converter.json",
+  "data/buildcraftcompat/horizon/item/mj_converter.json",
+  "data/buildcraftcompat/loot_table/blocks/mj_converter.json",
+  "data/buildcraftenergy/horizon/block/mj_dynamo.json",
+  "data/buildcraftenergy/horizon/item/mj_dynamo.json",
+  "data/buildcraftenergy/horizon/menu/mj_dynamo.json"
+]

@@ -1,0 +1,13 @@
+{
+  "model": {
+    "type": "neoforge:fluid_container",
+    "fluid": "minecraft:empty",
+    "cover_is_mask": true,
+    "textures": {
+      "particle": "buildcraftlib:item/fluid_canister",
+      "base": "buildcraftlib:item/fluid_canister",
+      "fluid": "buildcraftlib:item/fluid_canister_mask",
+      "cover": "buildcraftlib:item/fluid_canister_cover"
+    }
+  }
+}

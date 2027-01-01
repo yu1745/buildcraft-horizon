@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:wandering_trader",
+  "attributes": {
+    "minecraft:max_health": 1.0,
+    "minecraft:movement_speed": 0.0,
+    "minecraft:follow_range": 4.0
+  },
+  "sounds": {
+    "ambient": "none",
+    "hurt": "none",
+    "death": "none",
+    "step": "none"
+  },
+  "shadow_radius": 0.15
+}

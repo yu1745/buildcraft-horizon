@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "buildcrafttransport:pipe_upgrades",
+  "ingredients": [
+    "buildcrafttransport:wood_item",
+    "buildcrafttransport:waterproof"
+  ],
+  "result": {
+    "id": "buildcrafttransport:wood_fluid"
+  }
+}

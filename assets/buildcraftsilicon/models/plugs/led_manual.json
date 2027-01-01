@@ -1,0 +1,104 @@
+{
+  "textures": {
+    "led": "minecraft:block/white_concrete",
+    "particle": "#led"
+  },
+  "elements": [
+    {
+      "from": [
+        2.5,
+        8.5,
+        4.9
+      ],
+      "to": [
+        3.5,
+        9.5,
+        5
+      ],
+      "faces": {
+        "north": {
+          "texture": "#led",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "shade": false
+    },
+    {
+      "from": [
+        2.5,
+        6.5,
+        11
+      ],
+      "to": [
+        3.5,
+        7.5,
+        11.1
+      ],
+      "faces": {
+        "south": {
+          "texture": "#led",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "shade": false
+    },
+    {
+      "from": [
+        2.5,
+        4.9,
+        6.5
+      ],
+      "to": [
+        3.5,
+        5,
+        7.5
+      ],
+      "faces": {
+        "down": {
+          "texture": "#led",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "shade": false
+    },
+    {
+      "from": [
+        2.5,
+        11,
+        8.5
+      ],
+      "to": [
+        3.5,
+        11.1,
+        9.5
+      ],
+      "faces": {
+        "up": {
+          "texture": "#led",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      },
+      "shade": false
+    }
+  ]
+}

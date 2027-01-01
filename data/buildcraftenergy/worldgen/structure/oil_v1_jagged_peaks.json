@@ -1,0 +1,20 @@
+{
+  "type": "buildcraft:oil_well",
+  "step": "fluid_springs",
+  "terrain_adaptation": "none",
+  "biomes": [
+    "minecraft:jagged_peaks"
+  ],
+  "buildcraft:biome": "minecraft:jagged_peaks",
+  "buildcraft:rate": 0.3,
+  "buildcraft:biome_bonus": 1,
+  "buildcraft:lakes": false,
+  "buildcraft:large": 0.04,
+  "buildcraft:medium": 0.1,
+  "buildcraft:small": 2.0,
+  "buildcraft:spouts": true,
+  "buildcraft:large_min": 10,
+  "buildcraft:large_max": 20,
+  "buildcraft:small_min": 6,
+  "buildcraft:small_max": 12
+}

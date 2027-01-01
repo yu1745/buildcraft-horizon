@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "buildcraftlib:block/fluid_partial"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "generated": [
+    "assets/buildcraftfactory/blockstates/distiller.json",
+    "assets/buildcraftfactory/items/distiller.json",
+    "assets/buildcraftfactory/items/heat_exchange.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_0.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_1.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_2.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_3.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_4.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_5.json",
+    "assets/buildcraftfactory/models/block/distiller_bar_6.json",
+    "data/buildcraftcore/horizon/creative_tab/main.json",
+    "data/buildcraftenergy/advancement/refine_and_redefine.json",
+    "data/buildcraftfactory/advancement/heating_and_distilling.json",
+    "data/buildcraftfactory/horizon/block/distiller.json",
+    "data/buildcraftfactory/horizon/block/heat_exchange.json",
+    "data/buildcraftfactory/horizon/item/distiller.json",
+    "data/buildcraftfactory/horizon/item/heat_exchange.json",
+    "data/buildcraftfactory/horizon/menu/heat_exchange.json",
+    "data/buildcraftfactory/refinery/recipe/distiller.json",
+    "data/buildcraftfactory/refinery/recipe/heat_exchange.json",
+    "data/minecraft/tags/block/mineable/pickaxe.json"
+  ],
+  "files": 21
+}

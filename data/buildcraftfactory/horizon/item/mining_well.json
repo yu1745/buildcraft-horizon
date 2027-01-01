@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftfactory:mining_well",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftfactory.mining_well"
+    }
+  }
+}

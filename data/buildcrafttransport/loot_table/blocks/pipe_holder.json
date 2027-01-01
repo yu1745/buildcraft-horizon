@@ -1,0 +1,530 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:structure",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "structure"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:wood_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "wood_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:wood_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "wood_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:wood_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "wood_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:stone_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "stone_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:stone_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "stone_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:stone_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "stone_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:cobblestone_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "cobblestone_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:cobblestone_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "cobblestone_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:cobblestone_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "cobblestone_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:quartz_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "quartz_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:quartz_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "quartz_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:quartz_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "quartz_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:gold_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "gold_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:gold_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "gold_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:gold_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "gold_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:sandstone_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "sandstone_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:sandstone_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "sandstone_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:sandstone_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "sandstone_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:iron_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "iron_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:iron_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "iron_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:iron_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "iron_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:iron_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "iron_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_wood_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_wood_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_wood_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_wood_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_wood_power",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_wood_power"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:diamond_wood_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "diamond_wood_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:clay_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "clay_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:clay_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "clay_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:void_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "void_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:void_fluid",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "void_fluid"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:obsidian_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "obsidian_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:emzuli_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "emzuli_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:stripes_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "stripes_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:lapis_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "lapis_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:daizuli_item",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "daizuli_item"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:wood_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "wood_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:stone_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "stone_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:cobblestone_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "cobblestone_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:quartz_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "quartz_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:gold_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "gold_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcrafttransport:sandstone_fe",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "sandstone_fe"
+            }
+          }
+        },
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftcompat:pipe_item_propolis",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcrafttransport:pipe_holder",
+            "properties": {
+              "kind": "forestry_propolis"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

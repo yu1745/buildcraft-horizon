@@ -1,0 +1,75 @@
+{
+  "textures": {
+    "light": "buildcraftsilicon:block/gate_off"
+  },
+  "elements": [
+    {
+      "from": [
+        1.9,
+        6,
+        6
+      ],
+      "to": [
+        4.1,
+        10,
+        10
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            2,
+            5,
+            4,
+            11
+          ],
+          "texture": "#light"
+        },
+        "up": {
+          "uv": [
+            2,
+            5,
+            4,
+            11
+          ],
+          "texture": "#light"
+        },
+        "north": {
+          "uv": [
+            2,
+            5,
+            4,
+            11
+          ],
+          "texture": "#light"
+        },
+        "south": {
+          "uv": [
+            2,
+            5,
+            4,
+            11
+          ],
+          "texture": "#light"
+        },
+        "west": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#light"
+        },
+        "east": {
+          "uv": [
+            5,
+            5,
+            11,
+            11
+          ],
+          "texture": "#light"
+        }
+      }
+    }
+  ]
+}

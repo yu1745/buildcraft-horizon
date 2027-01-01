@@ -1,0 +1,61 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 10.0,
+    "occludes": false,
+    "requires_tool": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    },
+    "snapshot_type": {
+      "type": "enum",
+      "values": [
+        "none",
+        "blueprint",
+        "template"
+      ]
+    },
+    "redstone_module": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "snapshot_type": "none",
+    "redstone_module": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    ]
+  }
+}

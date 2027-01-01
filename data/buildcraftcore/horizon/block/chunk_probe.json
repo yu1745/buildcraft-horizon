@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "item": false,
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 6.0,
+    "requires_tool": false
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftcompat:mj_converter",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftcompat.mj_converter"
+    }
+  }
+}

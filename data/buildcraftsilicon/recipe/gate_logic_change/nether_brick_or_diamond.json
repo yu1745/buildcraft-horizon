@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "buildcraftsilicon:plug/gate/nether_brick_or_diamond"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/gate/nether_brick_and_diamond"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "buildcrafttransport:pipe_upgrades",
+  "ingredients": [
+    "buildcrafttransport:iron_item",
+    "minecraft:redstone"
+  ],
+  "result": {
+    "id": "buildcrafttransport:iron_power"
+  }
+}

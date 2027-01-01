@@ -1,0 +1,100 @@
+{
+  "variants": {
+    "facing=north,redstone_module=false,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 0
+    },
+    "facing=north,redstone_module=false,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 0
+    },
+    "facing=north,redstone_module=false,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 0
+    },
+    "facing=north,redstone_module=true,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 0
+    },
+    "facing=north,redstone_module=true,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 0
+    },
+    "facing=north,redstone_module=true,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 0
+    },
+    "facing=east,redstone_module=false,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 90
+    },
+    "facing=east,redstone_module=false,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 90
+    },
+    "facing=east,redstone_module=false,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 90
+    },
+    "facing=east,redstone_module=true,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 90
+    },
+    "facing=east,redstone_module=true,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 90
+    },
+    "facing=east,redstone_module=true,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 90
+    },
+    "facing=south,redstone_module=false,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 180
+    },
+    "facing=south,redstone_module=false,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 180
+    },
+    "facing=south,redstone_module=false,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 180
+    },
+    "facing=south,redstone_module=true,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 180
+    },
+    "facing=south,redstone_module=true,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 180
+    },
+    "facing=south,redstone_module=true,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 180
+    },
+    "facing=west,redstone_module=false,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 270
+    },
+    "facing=west,redstone_module=false,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 270
+    },
+    "facing=west,redstone_module=false,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main",
+      "y": 270
+    },
+    "facing=west,redstone_module=true,snapshot_type=none": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 270
+    },
+    "facing=west,redstone_module=true,snapshot_type=blueprint": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 270
+    },
+    "facing=west,redstone_module=true,snapshot_type=template": {
+      "model": "buildcraftbuilders:block/builder/main_redstone",
+      "y": 270
+    }
+  }
+}

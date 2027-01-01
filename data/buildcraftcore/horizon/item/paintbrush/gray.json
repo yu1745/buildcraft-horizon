@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:iron_ingot",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "item.buildcraftcore.paintbrush.gray"
+    },
+    "minecraft:max_damage": 64
+  },
+  "max_stack_size": 1
+}

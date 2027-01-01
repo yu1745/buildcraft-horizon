@@ -1,0 +1,22 @@
+[
+  "assets/buildcraft/lang/en_us.json",
+  "assets/buildcraft/lang/zh_cn.json",
+  "assets/buildcrafttransport/items/waterproof.json",
+  "assets/buildcrafttransport/models/item/waterproof.json",
+  "assets/buildcrafttransport/textures/items/pipewaterproof.png",
+  "assets/minecraft/atlases/items.json",
+  "data/buildcraftcore/horizon/creative_tab/pipes.json",
+  "data/buildcrafttransport/horizon/item/waterproof.json",
+  "data/buildcrafttransport/recipe/clay_fluid.json",
+  "data/buildcrafttransport/recipe/cobblestone_fluid.json",
+  "data/buildcrafttransport/recipe/diamond_fluid.json",
+  "data/buildcrafttransport/recipe/diamond_wood_fluid.json",
+  "data/buildcrafttransport/recipe/gold_fluid.json",
+  "data/buildcrafttransport/recipe/iron_fluid.json",
+  "data/buildcrafttransport/recipe/quartz_fluid.json",
+  "data/buildcrafttransport/recipe/sandstone_fluid.json",
+  "data/buildcrafttransport/recipe/stone_fluid.json",
+  "data/buildcrafttransport/recipe/void_fluid.json",
+  "data/buildcrafttransport/recipe/waterproof.json",
+  "data/buildcrafttransport/recipe/wood_fluid.json"
+]

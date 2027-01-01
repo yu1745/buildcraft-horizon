@@ -1,0 +1,13 @@
+{
+  "generated": [
+    "assets/buildcraftfactory/blockstates/tank.json",
+    "assets/buildcraftfactory/items/tank.json",
+    "assets/buildcraftfactory/models/block/tank.json",
+    "data/buildcraftcore/horizon/creative_tab/main.json",
+    "data/buildcraftfactory/advancement/fluid_storage.json",
+    "data/buildcraftfactory/horizon/block/tank.json",
+    "data/buildcraftfactory/horizon/item/tank.json",
+    "data/buildcraftfactory/horizon/menu/tank.json"
+  ],
+  "files": 8
+}

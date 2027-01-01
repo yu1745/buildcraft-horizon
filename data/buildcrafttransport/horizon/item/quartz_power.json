@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcrafttransport:pipe_holder",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "pipe.buildcrafttransport.quartz_power"
+    }
+  }
+}

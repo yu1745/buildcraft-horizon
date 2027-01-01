@@ -1,0 +1,34 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:directory",
+      "source": "blocks",
+      "prefix": "blocks/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "pipes",
+      "prefix": "pipes/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "wires",
+      "prefix": "wires/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "block",
+      "prefix": "block/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "entity",
+      "prefix": "entity/"
+    },
+    {
+      "type": "minecraft:directory",
+      "source": "station",
+      "prefix": "station/"
+    }
+  ]
+}

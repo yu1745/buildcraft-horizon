@@ -1,0 +1,32 @@
+{
+  "textures": {
+    "all": "buildcraftrobotics:entity/overlay_bottom"
+  },
+  "elements": [
+    {
+      "from": [
+        -4,
+        0,
+        -4
+      ],
+      "to": [
+        4,
+        8,
+        4
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4,
+            4,
+            8,
+            0
+          ],
+          "texture": "#all",
+          "tintindex": 0
+        }
+      },
+      "light_emission": 15
+    }
+  ]
+}

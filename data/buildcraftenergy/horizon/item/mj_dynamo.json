@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftenergy:mj_dynamo",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftenergy.mj_dynamo"
+    }
+  }
+}

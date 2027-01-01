@@ -1,0 +1,226 @@
+{
+  "structures": [
+    {
+      "structure": "buildcraftenergy:oil_v1_mushroom_fields",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_deep_frozen_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_frozen_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_cold_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_deep_lukewarm_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_lukewarm_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_warm_ocean",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_stony_shore",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_swamp",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_mangrove_swamp",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_snowy_slopes",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_snowy_plains",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_snowy_beach",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_windswept_gravelly_hills",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_grove",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_windswept_hills",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_snowy_taiga",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_windswept_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_taiga",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_normal",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_meadow",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_beach",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_old_growth_spruce_taiga",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_flower_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_birch_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_dark_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_pale_garden",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_savanna_plateau",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_savanna",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_jungle",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_badlands",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_wooded_badlands",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_jagged_peaks",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_stony_peaks",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_frozen_river",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_river",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_ice_spikes",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_dappled_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_old_growth_pine_taiga",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_sunflower_plains",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_old_growth_birch_forest",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_sparse_jungle",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_bamboo_jungle",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_eroded_badlands",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_windswept_savanna",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_cherry_grove",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_frozen_peaks",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_dripstone_caves",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_lush_caves",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_sulfur_caves",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_deep_dark",
+      "weight": 1
+    },
+    {
+      "structure": "buildcraftenergy:oil_v1_ice_caves",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 1,
+    "separation": 0,
+    "salt": 808001
+  }
+}

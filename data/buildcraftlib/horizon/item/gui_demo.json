@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftlib:gui_demo",
+  "components": {
+    "minecraft:item_name": {
+      "text": "GUI control demo (debug)"
+    }
+  }
+}

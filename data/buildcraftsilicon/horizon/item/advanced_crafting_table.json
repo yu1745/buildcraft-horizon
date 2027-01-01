@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftsilicon:advanced_crafting_table",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftsilicon.advanced_crafting_table"
+    }
+  }
+}

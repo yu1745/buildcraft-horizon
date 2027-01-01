@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "buildcraftsilicon:plug/gate/gold_or_diamond"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/gate/gold_and_diamond"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftfactory:distiller",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftfactory.distiller"
+    }
+  }
+}

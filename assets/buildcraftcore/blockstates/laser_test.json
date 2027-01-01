@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "kind=power": {
+      "model": "buildcraftcore:block/laser_test"
+    },
+    "kind=marker": {
+      "model": "buildcraftcore:block/laser_test"
+    },
+    "kind=stripes": {
+      "model": "buildcraftcore:block/laser_test"
+    }
+  }
+}

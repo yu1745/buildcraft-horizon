@@ -1,0 +1,20 @@
+[
+  "assets/buildcraftcore/textures/block/lasers/marker_default_possible.png",
+  "assets/buildcraftcore/textures/block/lasers/marker_path_connected.png",
+  "assets/buildcraftcore/textures/block/lasers/marker_path_possible.png",
+  "assets/buildcraftcore/textures/block/lasers/marker_volume_connected.png",
+  "assets/buildcraftcore/textures/block/lasers/marker_volume_possible.png",
+  "assets/buildcraftcore/textures/block/lasers/marker_volume_signal.png",
+  "assets/buildcraftcore/textures/block/lasers/power_full.png",
+  "assets/buildcraftcore/textures/block/lasers/power_full.png.mcmeta",
+  "assets/buildcraftcore/textures/block/lasers/power_high.png",
+  "assets/buildcraftcore/textures/block/lasers/power_high.png.mcmeta",
+  "assets/buildcraftcore/textures/block/lasers/power_low.png",
+  "assets/buildcraftcore/textures/block/lasers/power_low.png.mcmeta",
+  "assets/buildcraftcore/textures/block/lasers/power_med.png",
+  "assets/buildcraftcore/textures/block/lasers/power_med.png.mcmeta",
+  "assets/buildcraftcore/textures/block/lasers/stripes_read.png",
+  "assets/buildcraftcore/textures/block/lasers/stripes_write.png",
+  "assets/buildcraftcore/textures/block/lasers/stripes_write_direction.png",
+  "assets/minecraft/atlases/blocks.json"
+]

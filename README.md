@@ -1,5 +1,12 @@
 # BuildCraft Horizon（WASM）
 
+An unofficial port of [BuildCraft Community Edition](https://github.com/BCCE-team/BuildCraft)
+to Horizon on Minecraft 26.4.1. Download the `.hmod` from
+[Releases](https://github.com/yu1745/buildcraft-horizon/releases). Install it
+with the same version on both sides for multiplayer. The in-game Guide Book
+and `/bcguide` offer illustrated tutorials in English and Simplified Chinese.
+See [NOTICE.md](NOTICE.md) for licenses and upstream credits.
+
 将 BuildCraft Community Edition（1.21.1 NeoForge）移植到 Horizon 26.4.1（提交 `a397cae`，与 AE2、IC2 移植相同）。模组 ID 为 `buildcraft`，一个 WASM 模组沿用上游各命名空间、资源路径与语言键。
 
 ## 功能索引
@@ -17,6 +24,21 @@
 [注册表逐项对账](docs/wp32-coverage.md)列出了缺项和取舍。注册同名内容不保证行为一致。实机回归、界面对照、性能口径及未验证场景见[集成报告](docs/wp32.md)，各包实现边界见 `docs/wpNN.md`。
 
 ## 构建和测试
+
+在独立克隆中构建发布包时，资源已经随源码提供。先准备固定版本的 SDK 和打包工具：
+
+```bash
+sdk_rev=a397caeaceaf33013856fcc42e439022effa5edb
+git clone https://github.com/horizon-rust/horizon.git ../horizon-sdk
+git -C ../horizon-sdk checkout --detach "$sdk_rev"
+rustup toolchain install 1.99.1 --component rust-src
+cargo +1.99.1 build --locked --manifest-path ../horizon-sdk/Cargo.toml -p cargo-horizon-mod
+export BC_SDK_DIR="$(cd ../horizon-sdk && pwd)"
+export BC_HORIZON_HOME="$HOME/Desktop/mc/horizon"
+bash scripts/build.sh release
+```
+
+生成的 `.hmod` 位于 `$BC_HORIZON_HOME/bc-dev-release/horizon-mods/buildcraft.hmod`。
 
 需要 Rust 1.99.1、`rust-src`、`cargo-horizon-mod`、只读 SDK `../vendor/horizon-a397cae`（可设 `BC_SDK_DIR`，缺失时在 IC2 仓库运行 `scripts/prepare-sdk.sh` 准备），以及 `~/Desktop/mc/horizon/` 下的客户端和资源（可设 `BC_HORIZON_HOME`）。
 

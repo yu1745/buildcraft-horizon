@@ -1,0 +1,20 @@
+{
+  "values": [
+    "minecraft:chest",
+    "minecraft:trapped_chest",
+    "minecraft:barrel",
+    "minecraft:hopper",
+    "minecraft:dispenser",
+    "minecraft:dropper",
+    "minecraft:furnace",
+    "minecraft:blast_furnace",
+    "minecraft:smoker",
+    "minecraft:brewing_stand",
+    "minecraft:crafter",
+    "#minecraft:shulker_boxes",
+    "buildcraftbuilders:builder",
+    "buildcraftfactory:mining_well",
+    "buildcraftbuilders:quarry",
+    "buildcraftbuilders:filler"
+  ]
+}

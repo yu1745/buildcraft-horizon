@@ -1,0 +1,17 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 5000000000,
+  "ingredient_counts": [
+    1,
+    1
+  ],
+  "ingredients": [
+    "minecraft:redstone",
+    "minecraft:purple_dye"
+  ],
+  "result": {
+    "id": "buildcrafttransport:wire/purple",
+    "count": 8
+  },
+  "group": "buildcrafttransport:wires"
+}

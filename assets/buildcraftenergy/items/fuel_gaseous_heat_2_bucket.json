@@ -1,0 +1,14 @@
+{
+  "model": {
+    "type": "neoforge:fluid_container",
+    "fluid": "buildcraftenergy:fuel_gaseous_heat_2",
+    "cover_is_mask": true,
+    "flip_gas": true,
+    "textures": {
+      "particle": "minecraft:item/bucket",
+      "base": "minecraft:item/bucket",
+      "fluid": "buildcraftenergy:item/bucket_fluid_mask",
+      "cover": "buildcraftenergy:item/bucket_cover"
+    }
+  }
+}

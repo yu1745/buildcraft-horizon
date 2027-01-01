@@ -58,12 +58,12 @@ pub fn look(id: &str) -> Option<Look> {
     match id {
         "minecraft:water" => Some(Look {
             sprite: "block/water_still".to_owned(),
-            half: "buildcraftlib:block/fluid/water_still_half".to_owned(),
+            half: "block/water_still".to_owned(),
             rgb: 0x3F76E4,
         }),
         "minecraft:lava" => Some(Look {
             sprite: "block/lava_still".to_owned(),
-            half: "buildcraftlib:block/fluid/lava_still_half".to_owned(),
+            half: "block/lava_still".to_owned(),
             rgb: 0xFFFFFF,
         }),
         _ => None,

@@ -1,0 +1,14 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 100000000000,
+  "ingredient_counts": [
+    1
+  ],
+  "ingredients": [
+    "minecraft:redstone_block"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:redstone_crystal"
+  },
+  "group": "buildcraftsilicon:robotics"
+}

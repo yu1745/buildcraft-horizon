@@ -1,0 +1,129 @@
+{
+  "variants": {
+    "type=wood,facing=down": {
+      "model": "buildcraftcore:block/engine/wood",
+      "x": 180
+    },
+    "type=wood,facing=up": {
+      "model": "buildcraftcore:block/engine/wood"
+    },
+    "type=wood,facing=north": {
+      "model": "buildcraftcore:block/engine/wood",
+      "x": 270
+    },
+    "type=wood,facing=south": {
+      "model": "buildcraftcore:block/engine/wood",
+      "x": 90
+    },
+    "type=wood,facing=west": {
+      "model": "buildcraftcore:block/engine/wood",
+      "x": 90,
+      "z": 90
+    },
+    "type=wood,facing=east": {
+      "model": "buildcraftcore:block/engine/wood",
+      "x": 90,
+      "z": 270
+    },
+    "type=stone,facing=down": {
+      "model": "buildcraftcore:block/engine/stone",
+      "x": 180
+    },
+    "type=stone,facing=up": {
+      "model": "buildcraftcore:block/engine/stone"
+    },
+    "type=stone,facing=north": {
+      "model": "buildcraftcore:block/engine/stone",
+      "x": 270
+    },
+    "type=stone,facing=south": {
+      "model": "buildcraftcore:block/engine/stone",
+      "x": 90
+    },
+    "type=stone,facing=west": {
+      "model": "buildcraftcore:block/engine/stone",
+      "x": 90,
+      "z": 90
+    },
+    "type=stone,facing=east": {
+      "model": "buildcraftcore:block/engine/stone",
+      "x": 90,
+      "z": 270
+    },
+    "type=iron,facing=down": {
+      "model": "buildcraftcore:block/engine/iron",
+      "x": 180
+    },
+    "type=iron,facing=up": {
+      "model": "buildcraftcore:block/engine/iron"
+    },
+    "type=iron,facing=north": {
+      "model": "buildcraftcore:block/engine/iron",
+      "x": 270
+    },
+    "type=iron,facing=south": {
+      "model": "buildcraftcore:block/engine/iron",
+      "x": 90
+    },
+    "type=iron,facing=west": {
+      "model": "buildcraftcore:block/engine/iron",
+      "x": 90,
+      "z": 90
+    },
+    "type=iron,facing=east": {
+      "model": "buildcraftcore:block/engine/iron",
+      "x": 90,
+      "z": 270
+    },
+    "type=creative,facing=down": {
+      "model": "buildcraftcore:block/engine/creative",
+      "x": 180
+    },
+    "type=creative,facing=up": {
+      "model": "buildcraftcore:block/engine/creative"
+    },
+    "type=creative,facing=north": {
+      "model": "buildcraftcore:block/engine/creative",
+      "x": 270
+    },
+    "type=creative,facing=south": {
+      "model": "buildcraftcore:block/engine/creative",
+      "x": 90
+    },
+    "type=creative,facing=west": {
+      "model": "buildcraftcore:block/engine/creative",
+      "x": 90,
+      "z": 90
+    },
+    "type=creative,facing=east": {
+      "model": "buildcraftcore:block/engine/creative",
+      "x": 90,
+      "z": 270
+    },
+    "type=fe,facing=down": {
+      "model": "buildcraftcore:block/engine/fe",
+      "x": 180
+    },
+    "type=fe,facing=up": {
+      "model": "buildcraftcore:block/engine/fe"
+    },
+    "type=fe,facing=north": {
+      "model": "buildcraftcore:block/engine/fe",
+      "x": 270
+    },
+    "type=fe,facing=south": {
+      "model": "buildcraftcore:block/engine/fe",
+      "x": 90
+    },
+    "type=fe,facing=west": {
+      "model": "buildcraftcore:block/engine/fe",
+      "x": 90,
+      "z": 90
+    },
+    "type=fe,facing=east": {
+      "model": "buildcraftcore:block/engine/fe",
+      "x": 90,
+      "z": 270
+    }
+  }
+}

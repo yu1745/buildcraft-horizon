@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "buildcrafttransport:pipe_upgrades",
+  "ingredients": [
+    "buildcrafttransport:sandstone_item",
+    "minecraft:redstone"
+  ],
+  "result": {
+    "id": "buildcrafttransport:sandstone_power"
+  }
+}

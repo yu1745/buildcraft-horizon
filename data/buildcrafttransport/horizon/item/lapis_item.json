@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "pipe.buildcrafttransport.lapis_item"
+    }
+  },
+  "block": "buildcrafttransport:pipe_holder"
+}

@@ -1,0 +1,229 @@
+{
+  "display": {
+    "icon": {
+      "id": "buildcraftenergy:fuel_dense_bucket"
+    },
+    "title": {
+      "translate": "advancements.buildcraftenergy.refine_and_redefine.title"
+    },
+    "description": {
+      "translate": "advancements.buildcraftenergy.refine_and_redefine.description"
+    },
+    "frame": "challenge"
+  },
+  "parent": "buildcraftcore:root",
+  "criteria": {
+    "has_all_oil_products": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_bucket"
+          },
+          {
+            "items": "buildcraftenergy:oil_residue_bucket"
+          },
+          {
+            "items": "buildcraftenergy:oil_heavy_bucket"
+          },
+          {
+            "items": "buildcraftenergy:oil_dense_bucket"
+          },
+          {
+            "items": "buildcraftenergy:oil_distilled_bucket"
+          },
+          {
+            "items": "buildcraftenergy:fuel_dense_bucket"
+          },
+          {
+            "items": "buildcraftenergy:fuel_mixed_heavy_bucket"
+          },
+          {
+            "items": "buildcraftenergy:fuel_light_bucket"
+          },
+          {
+            "items": "buildcraftenergy:fuel_mixed_light_bucket"
+          },
+          {
+            "items": "buildcraftenergy:fuel_gaseous_bucket"
+          }
+        ]
+      }
+    },
+    "oil_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_bucket"
+          }
+        ]
+      }
+    },
+    "oil_residue_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_residue_bucket"
+          }
+        ]
+      }
+    },
+    "oil_heavy_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_heavy_bucket"
+          }
+        ]
+      }
+    },
+    "oil_dense_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_dense_bucket"
+          }
+        ]
+      }
+    },
+    "oil_distilled_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:oil_distilled_bucket"
+          }
+        ]
+      }
+    },
+    "fuel_dense_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:fuel_dense_bucket"
+          }
+        ]
+      }
+    },
+    "fuel_mixed_heavy_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:fuel_mixed_heavy_bucket"
+          }
+        ]
+      }
+    },
+    "fuel_light_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:fuel_light_bucket"
+          }
+        ]
+      }
+    },
+    "fuel_mixed_light_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:fuel_mixed_light_bucket"
+          }
+        ]
+      }
+    },
+    "fuel_gaseous_cool_bucket": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "buildcraftenergy:fuel_gaseous_bucket"
+          }
+        ]
+      }
+    },
+    "classic_oil_seen": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "buildcraftenergy:oil_bucket",
+              "buildcraftenergy:oil_heat_1_bucket",
+              "buildcraftenergy:oil_heat_2_bucket"
+            ]
+          }
+        ]
+      }
+    },
+    "code_trigger": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "has_all_oil_products",
+      "oil_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "oil_residue_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "oil_heavy_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "oil_dense_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "oil_distilled_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "fuel_dense_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "fuel_mixed_heavy_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "fuel_light_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "fuel_mixed_light_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "fuel_gaseous_cool_bucket",
+      "code_trigger"
+    ],
+    [
+      "has_all_oil_products",
+      "oil_cool_bucket",
+      "code_trigger",
+      "classic_oil_seen"
+    ]
+  ]
+}

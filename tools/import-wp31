@@ -2,6 +2,7 @@
 """从物化 BCCE 和基线锁定的 Forestry alpha9 导入蜂胶管。"""
 
 import hashlib
+from runpy import run_path
 import json
 from pathlib import Path
 import subprocess
@@ -67,7 +68,6 @@ icons = [
     "drone",
     "princess",
     "queen",
-    "tree_sapling",
     "pollen",
     "pure_breed",
     "nocturnal",
@@ -91,10 +91,10 @@ with zipfile.ZipFile(jar) as f:
             a / f"textures/gui/{target}.png",
             f.read(f"assets/forestry/textures/forestry/atlas/gui/analyzer/{name}.png"),
         )
-    put(
-        a / "textures/item/propolis.png",
-        f.read("assets/forestry/textures/item/propolis.0.png"),
-    )
+draw = run_path(str(root / "tools/draw-release-icons.py"))["icon"]
+draw("sapling").save(root / a / "textures/gui/tree_sapling.png")
+(root / a / "textures/item").mkdir(parents=True, exist_ok=True)
+draw("propolis").save(root / a / "textures/item/propolis.png")
 put(d / "horizon/menu/propolis_pipe.json", {"slots": 1, "data_slots": 8})
 put(
     d / "horizon/item/propolis.json",

@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftrobotics:zone_planner",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftrobotics.zone_planner"
+    }
+  }
+}

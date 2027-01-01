@@ -1,0 +1,29 @@
+{
+  "generated": [
+    "assets/buildcraftbuilders/blockstates/builder.json",
+    "assets/buildcraftbuilders/items/builder.json",
+    "assets/buildcraftbuilders/models/block/ghost.json",
+    "assets/buildcraftbuilders/models/item/schematic_single/clean.json",
+    "assets/buildcraftbuilders/models/item/schematic_single/used.json",
+    "assets/buildcraftbuilders/models/item/snapshot/blueprint_clean.json",
+    "assets/buildcraftbuilders/models/item/snapshot/blueprint_used.json",
+    "assets/buildcraftbuilders/models/item/snapshot/template_clean.json",
+    "assets/buildcraftbuilders/models/item/snapshot/template_used.json",
+    "assets/buildcraftbuilders/shaders/pipeline/ghost.wgsl",
+    "assets/buildcraftbuilders/textures/item/blueprint/clean.png",
+    "assets/buildcraftbuilders/textures/item/blueprint/used.png",
+    "assets/buildcraftbuilders/textures/item/schematic_single/clean.png",
+    "assets/buildcraftbuilders/textures/item/schematic_single/used.png",
+    "assets/buildcraftbuilders/textures/item/template/clean.png",
+    "assets/buildcraftbuilders/textures/item/template/used.png",
+    "data/buildcraftbuilders/advancement/paving_the_way.json",
+    "data/buildcraftbuilders/advancement/start_of_something_big.json",
+    "data/buildcraftbuilders/horizon/block/builder.json",
+    "data/buildcraftbuilders/horizon/item/builder.json",
+    "data/buildcraftbuilders/horizon/menu/builder.json",
+    "data/buildcraftcore/horizon/creative_tab/main.json",
+    "data/buildcrafttransport/tags/block/pipe_connects/fluids.json",
+    "data/buildcrafttransport/tags/block/pipe_connects/items.json"
+  ],
+  "files": 24
+}

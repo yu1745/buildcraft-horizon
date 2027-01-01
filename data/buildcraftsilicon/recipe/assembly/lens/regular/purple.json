@@ -1,0 +1,15 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 500000000,
+  "ingredient_counts": [
+    1
+  ],
+  "ingredients": [
+    "minecraft:purple_stained_glass"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/lens",
+    "nbt": "{Damage:10}"
+  },
+  "group": "buildcraftsilicon:lens_regulars"
+}

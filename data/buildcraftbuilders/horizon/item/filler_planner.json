@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "item.buildcraftbuilders.filler_planner"
+    }
+  },
+  "max_stack_size": 1
+}

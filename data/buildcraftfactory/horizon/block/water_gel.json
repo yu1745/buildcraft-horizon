@@ -1,0 +1,24 @@
+{
+  "template": "minecraft:copper_block",
+  "item": false,
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 10.0,
+    "sounds": "minecraft:slime_block",
+    "requires_tool": false
+  },
+  "state_properties": {
+    "stage": {
+      "type": "enum",
+      "values": [
+        "spread_0",
+        "spread_1",
+        "spread_2",
+        "spread_3",
+        "gelling_0",
+        "gelling_1",
+        "gel"
+      ]
+    }
+  }
+}

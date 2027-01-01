@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "group": "buildcrafttransport:pipe_upgrades",
+  "ingredients": [
+    "buildcrafttransport:diamond_wood_item",
+    "minecraft:lapis_block"
+  ],
+  "result": {
+    "id": "buildcrafttransport:emzuli_item"
+  }
+}

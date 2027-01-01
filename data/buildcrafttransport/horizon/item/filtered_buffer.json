@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcrafttransport:filtered_buffer",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcrafttransport.filtered_buffer"
+    }
+  }
+}

@@ -1,0 +1,203 @@
+{
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "0": "buildcrafttransport:pipes/diamond_wood_item_filled",
+    "1": "buildcrafttransport:pipes/gen/diamond_wood_item_filled/dark/flipu",
+    "2": "buildcrafttransport:pipes/gen/diamond_wood_item_filled/flipu",
+    "3": "buildcrafttransport:pipes/gen/diamond_wood_item_filled/dark"
+  },
+  "elements": [
+    {
+      "from": [
+        4.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        4.0,
+        4.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4.0,
+            0.0,
+            12.0,
+            4.0
+          ],
+          "rotation": 180,
+          "texture": "#0"
+        }
+      }
+    },
+    {
+      "from": [
+        4.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        4.0,
+        4.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4.0,
+            0.0,
+            12.0,
+            4.0
+          ],
+          "rotation": 0,
+          "texture": "#1"
+        }
+      }
+    },
+    {
+      "from": [
+        4.0,
+        12.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            4.0,
+            12.0,
+            12.0,
+            16.0
+          ],
+          "rotation": 180,
+          "texture": "#2"
+        }
+      }
+    },
+    {
+      "from": [
+        4.0,
+        12.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "down": {
+          "uv": [
+            4.0,
+            12.0,
+            12.0,
+            16.0
+          ],
+          "rotation": 0,
+          "texture": "#3"
+        }
+      }
+    },
+    {
+      "from": [
+        4.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0.0,
+            4.0,
+            4.0,
+            12.0
+          ],
+          "rotation": 0,
+          "texture": "#0"
+        }
+      }
+    },
+    {
+      "from": [
+        4.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        4.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            12.0,
+            4.0,
+            16.0,
+            12.0
+          ],
+          "rotation": 0,
+          "texture": "#1"
+        }
+      }
+    },
+    {
+      "from": [
+        12.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            0.0,
+            4.0,
+            4.0,
+            12.0
+          ],
+          "rotation": 180,
+          "texture": "#2"
+        }
+      }
+    },
+    {
+      "from": [
+        12.0,
+        4.0,
+        0.0
+      ],
+      "to": [
+        12.0,
+        12.0,
+        4.0
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            12.0,
+            4.0,
+            16.0,
+            12.0
+          ],
+          "rotation": 180,
+          "texture": "#3"
+        }
+      }
+    }
+  ]
+}

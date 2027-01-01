@@ -1,0 +1,4579 @@
+[
+ {
+  "selectors": [
+   "minecraft:oak_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:oak_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:mangrove_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:smooth_stone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:smooth_stone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:sandstone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:sandstone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cut_sandstone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cut_sandstone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:petrified_oak_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:petrified_oak_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cobblestone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cobblestone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:brick_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:brick_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:stone_brick_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:stone_brick_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mud_brick_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:mud_brick_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:nether_brick_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:nether_brick_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:quartz_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:quartz_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:red_sandstone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:red_sandstone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cut_red_sandstone_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cut_red_sandstone_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:purpur_slab[type=double]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:purpur_slab",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:flower_pot"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:flower_pot"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:flower_pot",
+    "nbt": [
+     {
+      "key": [
+       "Item"
+      ],
+      "operation": "!=",
+      "value": "minecraft:air"
+     }
+    ]
+   }
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": [
+       "Item"
+      ],
+      "amount": 1,
+      "meta": [
+       "Data"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:chest",
+   "minecraft:trapped_chest",
+   "minecraft:brewing_stand",
+   "minecraft:dispenser",
+   "minecraft:dropper",
+   "minecraft:furnace",
+   "minecraft:lit_furnace",
+   "minecraft:hopper",
+   "minecraft:white_shulker_box",
+   "minecraft:orange_shulker_box",
+   "minecraft:magenta_shulker_box",
+   "minecraft:light_blue_shulker_box",
+   "minecraft:yellow_shulker_box",
+   "minecraft:lime_shulker_box",
+   "minecraft:pink_shulker_box",
+   "minecraft:gray_shulker_box",
+   "minecraft:silver_shulker_box",
+   "minecraft:cyan_shulker_box",
+   "minecraft:purple_shulker_box",
+   "minecraft:blue_shulker_box",
+   "minecraft:brown_shulker_box",
+   "minecraft:green_shulker_box",
+   "minecraft:red_shulker_box",
+   "minecraft:black_shulker_box"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "Items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:fire",
+   "minecraft:ender_chest"
+  ],
+  "ignore": true
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=1]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=2]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=3]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=4]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 4
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=5]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=6]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 6
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=7]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:snow_layer[layers=8]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:snow_layer",
+      "amount": 8
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:farmland"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dirt"
+     }
+    ]
+   }
+  ],
+  "ignoredProperties": [
+   "moisture"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cake"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cake"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wheat"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:wheat_seeds"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pumpkin_stem"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:pumpkin_seeds"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:melon_stem"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:melon_seeds"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:beetroots"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:beetroot_seeds"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:carrots"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:carrot"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:potatoes"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:potato"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:reeds"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:reeds"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:standing_sign",
+   "minecraft:wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:double_plant[variant=double_grass]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:double_plant",
+      "meta": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:tallgrass[type=tall_grass]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:tallgrass",
+      "meta": 1
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:tallgrass[type=fern]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:tallgrass",
+      "meta": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cauldron"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cauldron"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wheat",
+   "minecraft:pumpkin_stem",
+   "minecraft:melon_stem",
+   "minecraft:beetroots",
+   "minecraft:carrots",
+   "minecraft:potatoes",
+   "minecraft:reeds"
+  ],
+  "ignoredProperties": [
+   "age"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_wire"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone"
+     }
+    ]
+   }
+  ],
+  "ignoredProperties": [
+   "power",
+   "east",
+   "north",
+   "south",
+   "west"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:powered_repeater",
+   "minecraft:unpowered_repeater"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:repeater"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:repeater",
+  "canBeReplacedWithBlocks": [
+   "minecraft:powered_repeater",
+   "minecraft:unpowered_repeater"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:powered_comparator",
+   "minecraft:unpowered_comparator"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:comparator"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:comparator",
+  "ignoredProperties": [
+   "powered"
+  ],
+  "canBeReplacedWithBlocks": [
+   "minecraft:powered_comparator",
+   "minecraft:unpowered_comparator"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_ore",
+   "minecraft:lit_redstone_ore"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone_ore"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:redstone_ore",
+  "canBeReplacedWithBlocks": [
+   "minecraft:redstone_ore",
+   "minecraft:lit_redstone_ore"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_torch",
+   "minecraft:unlit_redstone_torch"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone_torch"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:redstone_torch",
+  "canBeReplacedWithBlocks": [
+   "minecraft:redstone_torch",
+   "minecraft:unlit_redstone_torch"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_lamp",
+   "minecraft:lit_redstone_lamp"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone_lamp"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:redstone_lamp",
+  "canBeReplacedWithBlocks": [
+   "minecraft:redstone_lamp",
+   "minecraft:lit_redstone_lamp"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:furnace",
+   "minecraft:lit_furnace"
+  ],
+  "canBeReplacedWithBlocks": [
+   "minecraft:furnace",
+   "minecraft:lit_furnace"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:observer"
+  ],
+  "ignoredProperties": [
+   "powered"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wooden_door",
+   "minecraft:spruce_door",
+   "minecraft:birch_door",
+   "minecraft:jungle_door",
+   "minecraft:acacia_door",
+   "minecraft:dark_oak_door",
+   "minecraft:iron_door"
+  ],
+  "ignoredProperties": [
+   "powered",
+   "open",
+   "hinge"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:hopper"
+  ],
+  "ignoredProperties": [
+   "enabled"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:daylight_detector",
+   "minecraft:daylight_detector_inverted"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:daylight_detector"
+     }
+    ]
+   }
+  ],
+  "ignoredProperties": [
+   "power"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dispenser"
+  ],
+  "ignoredProperties": [
+   "triggered"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cactus",
+   "minecraft:redstone_wire",
+   "minecraft:tripwire",
+   "minecraft:wheat",
+   "minecraft:carrots",
+   "minecraft:potatoes",
+   "minecraft:reeds",
+   "minecraft:melon_stem",
+   "minecraft:pumpkin_stem",
+   "minecraft:deadbush",
+   "minecraft:waterlily",
+   "minecraft:red_mushroom",
+   "minecraft:brown_mushroom",
+   "minecraft:nether_wart",
+   "minecraft:sapling",
+   "minecraft:tallgrass",
+   "minecraft:double_plant",
+   "minecraft:red_flower",
+   "minecraft:yellow_flower",
+   "minecraft:beetroots",
+   "minecraft:wooden_door",
+   "minecraft:spruce_door",
+   "minecraft:birch_door",
+   "minecraft:jungle_door",
+   "minecraft:acacia_door",
+   "minecraft:dark_oak_door",
+   "minecraft:iron_door",
+   "minecraft:rail",
+   "minecraft:activator_rail",
+   "minecraft:detector_rail",
+   "minecraft:golden_rail",
+   "minecraft:bed",
+   "minecraft:standing_sign",
+   "minecraft:standing_banner"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:ladder",
+   "minecraft:tripwire_hook",
+   "minecraft:trapdoor",
+   "minecraft:iron_trapdoor"
+  ],
+  "ignoredProperties": [
+   "open"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:piston"
+  ],
+  "canBeReplacedWithBlocks": [
+   "minecraft:piston",
+   "minecraft:piston_extension"
+  ],
+  "ignoredProperties": [
+   "extended"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:piston_head"
+  ],
+  "placeBlock": "minecraft:air",
+  "canBeReplacedWithBlocks": [
+   "minecraft:piston_head",
+   "minecraft:piston_extension",
+   "minecraft:air"
+  ],
+  "ignoredProperties": [
+   "facing",
+   "short",
+   "type"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:rail",
+   "minecraft:activator_rail",
+   "minecraft:detector_rail",
+   "minecraft:golden_rail"
+  ],
+  "ignoredProperties": [
+   "shape",
+   "powered"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wooden_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:wooden_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:iron_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:iron_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bed[part=head]",
+   "minecraft:wooden_door[half=upper]",
+   "minecraft:spruce_door[half=upper]",
+   "minecraft:birch_door[half=upper]",
+   "minecraft:jungle_door[half=upper]",
+   "minecraft:acacia_door[half=upper]",
+   "minecraft:dark_oak_door[half=upper]",
+   "minecraft:iron_door[half=upper]",
+   "minecraft:double_plant[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:bed[part=foot]",
+   "minecraft:wooden_door[half=lower]",
+   "minecraft:spruce_door[half=lower]",
+   "minecraft:birch_door[half=lower]",
+   "minecraft:jungle_door[half=lower]",
+   "minecraft:acacia_door[half=lower]",
+   "minecraft:dark_oak_door[half=lower]",
+   "minecraft:iron_door[half=lower]",
+   "minecraft:double_plant[half=lower]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:torch[facing=up]",
+   "minecraft:redstone_torch[facing=up]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:torch[facing=north]",
+   "minecraft:redstone_torch[facing=north]",
+   "minecraft:wall_sign[facing=north]",
+   "minecraft:wall_banner[facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:torch[facing=south]",
+   "minecraft:redstone_torch[facing=south]",
+   "minecraft:wall_sign[facing=south]",
+   "minecraft:wall_banner[facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:torch[facing=west]",
+   "minecraft:redstone_torch[facing=west]",
+   "minecraft:wall_sign[facing=west]",
+   "minecraft:wall_banner[facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:torch[facing=east]",
+   "minecraft:redstone_torch[facing=east]",
+   "minecraft:wall_sign[facing=east]",
+   "minecraft:wall_banner[facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=down_x]",
+   "minecraft:lever[facing=down_z]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=up_x]",
+   "minecraft:lever[facing=up_x]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:painting"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:painting"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:item_frame"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:item_frame"
+     }
+    ]
+   },
+   {
+    "type": "item",
+    "path": [
+     "Item"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:glow_item_frame"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:glow_item_frame"
+     }
+    ]
+   },
+   {
+    "type": "item",
+    "path": [
+     "Item"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:armor_stand"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:armor_stand"
+     }
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "HandItems"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "ArmorItems"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:ender_crystal"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:ender_crystal"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "oak"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "spruce"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "birch"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "jungle"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "jungle"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "acacia"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   {
+    "base": "minecraft:boat",
+    "nbt": [
+     {
+      "key": [
+       "Type"
+      ],
+      "operation": "=",
+      "value": "dark_oak"
+     }
+    ]
+   }
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_boat"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:minecart"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:minecart"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:chest_minecart"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:chest_minecart"
+     }
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "Items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:furnace_minecart"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:furnace_minecart"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:tnt_minecart"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:tnt_minecart"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:hopper_minecart"
+  ],
+  "capture": true,
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:hopper_minecart"
+     }
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "Items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cauldron[level=1]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:potion",
+      "amount": 1,
+      "tagCompound": {
+       "Potion": "minecraft:water"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cauldron[level=2]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:potion",
+      "amount": 2,
+      "tagCompound": {
+       "Potion": "minecraft:water"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cauldron[level=3]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:potion",
+      "amount": 3,
+      "tagCompound": {
+       "Potion": "minecraft:water"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:architect"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "in",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "out",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:builder"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "snapshot",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "resources",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:filler"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "resources",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:replacer"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "snapshot",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "schematicFrom",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "schematicTo",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:library"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "downIn",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "downOut",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "upIn",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "upOut",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:autoworkbench_item"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "blueprint",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "materials",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "result",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "overflow",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:chute"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "inv",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftsilicon:assembly_table"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "inv",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftsilicon:advanced_crafting_table"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "blueprint",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "materials",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "result",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftsilicon:integration_table"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "target",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "toIntegrate",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "result",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftcore:engine[type=stone]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "fuel",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcrafttransport:filtered_buffer"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "filter",
+     "items"
+    ]
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "items",
+     "main",
+     "items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:tank"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:distiller"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "in"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "gasOut"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "liquidOut"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:flood_gate"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:heat_exchange[part=start]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "heatableIn"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "coolableOut"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:heat_exchange[part=end]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "heatableOut"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "coolableIn"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftfactory:pump"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftcore:engine[type=iron]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "fuel"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "coolant"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "residue"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:builder"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank1"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank2"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank3"
+    ]
+   },
+   {
+    "type": "tank",
+    "path": [
+     "tanks",
+     "tank4"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:quarry",
+   "buildcraftbuilders:filler",
+   "buildcraftfactory:chute",
+   "buildcraftfactory:distiller",
+   "buildcraftfactory:pump",
+   "buildcraftfactory:mining_well",
+   "buildcraftsilicon:laser"
+  ],
+  "replaceNbt": {
+   "battery": {
+    "stored": 0
+   }
+  }
+ },
+ {
+  "selectors": [
+   "buildcraftbuilders:filler",
+   "buildcraftbuilders:builder"
+  ],
+  "replaceNbt": {
+   "builder": null
+  }
+ },
+ {
+  "selectors": [
+   "minecraft:barrel"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "item_from_block"
+   },
+   {
+    "type": "items_list",
+    "path": [
+     "Items"
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_sign",
+   "minecraft:oak_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:oak_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_hanging_sign",
+   "minecraft:oak_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:oak_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:oak_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:oak_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_sign",
+   "minecraft:spruce_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_hanging_sign",
+   "minecraft:spruce_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:spruce_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:birch_sign",
+   "minecraft:birch_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_hanging_sign",
+   "minecraft:birch_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:birch_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:birch_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_sign",
+   "minecraft:jungle_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_hanging_sign",
+   "minecraft:jungle_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:jungle_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_sign",
+   "minecraft:acacia_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_hanging_sign",
+   "minecraft:acacia_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:acacia_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_sign",
+   "minecraft:dark_oak_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_hanging_sign",
+   "minecraft:dark_oak_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:dark_oak_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_sign",
+   "minecraft:mangrove_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:mangrove_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_hanging_sign",
+   "minecraft:mangrove_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:mangrove_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:mangrove_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_sign",
+   "minecraft:cherry_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cherry_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_hanging_sign",
+   "minecraft:cherry_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cherry_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cherry_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_sign",
+   "minecraft:pale_oak_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:pale_oak_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_hanging_sign",
+   "minecraft:pale_oak_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:pale_oak_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:pale_oak_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_sign",
+   "minecraft:bamboo_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:bamboo_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_hanging_sign",
+   "minecraft:bamboo_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:bamboo_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:bamboo_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_sign",
+   "minecraft:crimson_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:crimson_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_hanging_sign",
+   "minecraft:crimson_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:crimson_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:crimson_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:warped_sign",
+   "minecraft:warped_wall_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:warped_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_hanging_sign",
+   "minecraft:warped_wall_hanging_sign"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:warped_hanging_sign"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_door[half=lower]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:warped_door"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_door[half=upper]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:warped_door[half=upper]"
+  ],
+  "updateBlockOffsets": []
+ },
+ {
+  "selectors": [
+   "minecraft:white_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:white_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:white_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:orange_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:orange_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:orange_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:magenta_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:magenta_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:magenta_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:light_blue_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:light_blue_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:light_blue_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:yellow_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:yellow_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:yellow_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:lime_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:lime_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lime_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:pink_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:pink_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pink_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:gray_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:gray_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:gray_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:light_gray_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:light_gray_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:light_gray_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:cyan_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:cyan_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cyan_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:purple_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:purple_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:purple_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:blue_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:blue_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:blue_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:brown_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:brown_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:brown_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:green_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:green_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:green_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:red_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:red_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:red_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:black_bed[part=foot]"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:black_bed"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:black_bed[part=head]"
+  ],
+  "requiredExtractors": []
+ },
+ {
+  "selectors": [
+   "minecraft:rail",
+   "minecraft:powered_rail",
+   "minecraft:detector_rail",
+   "minecraft:activator_rail"
+  ],
+  "ignoredProperties": [
+   "shape",
+   "powered"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=floor]",
+   "minecraft:stone_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=ceiling]",
+   "minecraft:stone_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=wall,facing=north]",
+   "minecraft:stone_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=wall,facing=south]",
+   "minecraft:stone_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=wall,facing=west]",
+   "minecraft:stone_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:lever[face=wall,facing=east]",
+   "minecraft:stone_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:oak_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:spruce_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:birch_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:jungle_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:acacia_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:dark_oak_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:mangrove_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:cherry_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:pale_oak_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:bamboo_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:crimson_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=floor]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    -1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=ceiling]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    1,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=wall,facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=wall,facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=wall,facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:warped_button[face=wall,facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wall_torch[facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wall_torch[facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wall_torch[facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:wall_torch[facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_wall_torch[facing=north]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_wall_torch[facing=south]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    0,
+    0,
+    -1
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_wall_torch[facing=west]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_wall_torch[facing=east]"
+  ],
+  "requiredBlockOffsets": [
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:repeater"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:repeater"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:repeater",
+  "canBeReplacedWithBlocks": [
+   "minecraft:repeater"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:comparator"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:comparator"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:comparator",
+  "ignoredProperties": [
+   "powered"
+  ],
+  "canBeReplacedWithBlocks": [
+   "minecraft:comparator"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_ore",
+   "minecraft:deepslate_redstone_ore"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone_ore"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:redstone_ore",
+  "canBeReplacedWithBlocks": [
+   "minecraft:redstone_ore",
+   "minecraft:deepslate_redstone_ore"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_torch",
+   "minecraft:redstone_wall_torch"
+  ],
+  "requiredExtractors": [
+   {
+    "type": "constant",
+    "items": [
+     {
+      "item": "minecraft:redstone_torch"
+     }
+    ]
+   }
+  ],
+  "placeBlock": "minecraft:redstone_torch",
+  "canBeReplacedWithBlocks": [
+   "minecraft:redstone_torch",
+   "minecraft:redstone_wall_torch"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:redstone_lamp"
+  ],
+  "ignoredProperties": [
+   "lit"
+  ]
+ },
+ {
+  "selectors": [
+   "minecraft:furnace"
+  ],
+  "ignoredProperties": [
+   "lit"
+  ],
+  "canBeReplacedWithBlocks": [
+   "minecraft:furnace"
+  ]
+ }
+]

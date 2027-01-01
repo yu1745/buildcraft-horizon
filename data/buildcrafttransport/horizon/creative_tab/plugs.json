@@ -1,0 +1,29 @@
+{
+  "title": "itemGroup.buildcraft.plugs",
+  "icon": "buildcrafttransport:plug_blocker",
+  "items": [
+    "buildcrafttransport:plug_blocker",
+    "buildcrafttransport:plug_power_adaptor",
+    "buildcrafttransport:wire/black",
+    "buildcrafttransport:wire/red",
+    "buildcrafttransport:wire/green",
+    "buildcrafttransport:wire/brown",
+    "buildcrafttransport:wire/blue",
+    "buildcrafttransport:wire/purple",
+    "buildcrafttransport:wire/cyan",
+    "buildcrafttransport:wire/light_gray",
+    "buildcrafttransport:wire/gray",
+    "buildcrafttransport:wire/pink",
+    "buildcrafttransport:wire/lime",
+    "buildcrafttransport:wire/yellow",
+    "buildcrafttransport:wire/light_blue",
+    "buildcrafttransport:wire/magenta",
+    "buildcrafttransport:wire/orange",
+    "buildcrafttransport:wire/white",
+    "buildcraftsilicon:plug/gate",
+    "buildcraftsilicon:plug/lens",
+    "buildcraftsilicon:plug/pulsar",
+    "buildcraftsilicon:plug/light_sensor",
+    "buildcraftsilicon:plug/timer"
+  ]
+}

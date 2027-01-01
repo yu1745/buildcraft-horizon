@@ -1,0 +1,12 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftbuilders:quarry",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftbuilders.quarry"
+    },
+    "minecraft:enchantable": {
+      "value": 10
+    }
+  }
+}

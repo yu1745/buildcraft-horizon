@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "buildcraftsilicon:plug/gate/gold_or_no_modifier"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:plug/gate/gold_and_no_modifier"
+  }
+}

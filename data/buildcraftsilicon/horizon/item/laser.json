@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftsilicon:laser",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftsilicon.laser"
+    }
+  }
+}

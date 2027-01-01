@@ -1,0 +1,11 @@
+{
+  "model": {
+    "type": "neoforge:fluid_container",
+    "fluid": "minecraft:empty",
+    "cover_is_mask": false,
+    "textures": {
+      "base": "buildcraftcore:item/fragile/fluid_shard_base",
+      "fluid": "buildcraftcore:item/fragile/fluid_shard_fluid"
+    }
+  }
+}

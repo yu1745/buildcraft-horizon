@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftbuilders:replacer",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftbuilders.replacer"
+    }
+  }
+}

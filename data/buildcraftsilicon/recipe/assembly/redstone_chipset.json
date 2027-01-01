@@ -1,0 +1,14 @@
+{
+  "type": "buildcraftsilicon:assembly",
+  "MJ": 10000000000,
+  "ingredient_counts": [
+    1
+  ],
+  "ingredients": [
+    "minecraft:redstone"
+  ],
+  "result": {
+    "id": "buildcraftsilicon:redstone_chipset/red"
+  },
+  "group": "buildcraftsilicon:chipsets"
+}

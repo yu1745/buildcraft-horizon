@@ -1,0 +1,25 @@
+{
+  "display": {
+    "icon": {
+      "id": "buildcraftenergy:oil_bucket"
+    },
+    "title": {
+      "translate": "advancements.buildcraftenergy.sticky_dipping.title"
+    },
+    "description": {
+      "translate": "advancements.buildcraftenergy.sticky_dipping.description"
+    },
+    "hidden": true
+  },
+  "parent": "buildcraftenergy:fine_riches",
+  "criteria": {
+    "oil": {
+      "trigger": "minecraft:enter_block",
+      "conditions": {
+        "blocks": [
+          "buildcraftenergy:oil"
+        ]
+      }
+    }
+  }
+}

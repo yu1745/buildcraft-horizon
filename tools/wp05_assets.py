@@ -39,10 +39,6 @@ from import_resources import json_bytes, load_json, write  # noqa: E402
 
 GENERATED = ".bc-generated-wp05.json"
 
-# The engine's own resource tree, for the sprites it has and BCCE has not: the still sprites of
-# vanilla's water and lava, whose half-alpha copies this package draws (/bc fluid alpha half).
-# BC_HORIZON_HOME is what scripts/env.sh reads too; ~/Desktop/mc/horizon is the default.
-VANILLA_RESOURCES = Path(__import__("os").environ.get("BC_HORIZON_HOME", Path.home() / "Desktop/mc/horizon")) / "resources"
 NS = "buildcraftenergy"
 NAMES = [
     "oil", "oil_residue", "oil_heavy", "oil_dense", "oil_distilled",
@@ -144,19 +140,9 @@ def bucket_mask():
 
 
 def bucket_cover():
-    """The bucket drawn again over the fluid: vanilla's bucket sprite, with the fluid's window cut
-    out of it. A `cover_is_mask` cover is a mask over `base`, so an opaque pixel keeps the bucket
-    there and a clear one lets the fluid below show. Vanilla's own sprite is opaque over the whole
-    body, so without the cut nothing of the fluid would be seen (measured: four fluids drew the
-    same empty bucket)."""
-    sprite = VANILLA_RESOURCES / "assets/minecraft/textures/item/bucket.png"
-    if not sprite.exists():
-        return None
-    image = Image.open(io.BytesIO(sprite.read_bytes())).convert("RGBA")
-    if image.size != (16, 16):
-        return None
-    window = bucket_window()
-    for x, y in window:
+    """Mask the game's bucket sprite everywhere outside the fluid window."""
+    image = Image.new("RGBA", (16, 16), (255, 255, 255, 255))
+    for x, y in bucket_window():
         image.putpixel((x, y), (0, 0, 0, 0))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
@@ -278,15 +264,6 @@ def generate(source, report):
             files[Path(str(half) + ".mcmeta")] = meta.read_bytes()
         files[Path("data", NS, "horizon/fluid", f"{path}.json")] = json_bytes(
             {"sprite": f"{NS}:block/fluid/{path}_still"})
-    # Vanilla's water and lava: the half-alpha copies of the engine's own still sprites, so
-    # `/bc fluid alpha half` has something to draw for them too (`render::look` names these).
-    vanilla_root = VANILLA_RESOURCES
-    for vanilla in ("water", "lava"):
-        still = vanilla_root / "assets" / "minecraft" / "textures" / "block" / f"{vanilla}_still.png"
-        if not still.exists():
-            report.append(f"no vanilla {vanilla} still sprite at {still}: alpha half draws nothing for it")
-            continue
-        files[Path("assets", "buildcraftlib", "textures/block/fluid", f"{vanilla}_still_half.png")] = halve_alpha(still.read_bytes())
     for path, name, heat, spout in fluids():
         if spout:
             continue
@@ -311,11 +288,7 @@ def generate(source, report):
             },
         })
     files[Path("assets", NS, "textures/item/bucket_fluid_mask.png")] = bucket_mask()
-    cover = bucket_cover()
-    if cover is None:
-        report.append("no vanilla bucket sprite: the buckets draw no fluid (the cover would hide it)")
-    else:
-        files[Path("assets", NS, "textures/item/bucket_cover.png")] = cover
+    files[Path("assets", NS, "textures/item/bucket_cover.png")] = bucket_cover()
     # The debug fluid container: a can holding up to 16000 mB (src/fluid/items.rs).
     files[Path("assets/buildcraftlib/textures/item/fluid_canister.png")] = canister_texture()
     # The canister draws the fluid it holds through the same container model the buckets use: its

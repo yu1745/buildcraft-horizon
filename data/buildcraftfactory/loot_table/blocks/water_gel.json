@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "buildcraftfactory:gel",
+          "condition": {
+            "type": "minecraft:block_state_property",
+            "block": "buildcraftfactory:water_gel",
+            "properties": {
+              "stage": "gel"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,266 @@
+{
+  "schema": 1,
+  "recipes": [
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/fuel_mixed_heavy_heat_1",
+      "source": "buildcraftenergy/fuel_mixed_heavy_heat_1.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_1",
+        "amount_mb": 5
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 4
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 2
+      },
+      "power_uj": 16000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/fuel_mixed_light",
+      "source": "buildcraftenergy/fuel_mixed_light.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:fuel_mixed_light",
+        "amount_mb": 5
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_gaseous",
+        "amount_mb": 8
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_light",
+        "amount_mb": 2
+      },
+      "power_uj": 12000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil",
+      "source": "buildcraftenergy/oil.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil",
+        "amount_mb": 8
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_gaseous",
+        "amount_mb": 16
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_heavy",
+        "amount_mb": 3
+      },
+      "power_uj": 32000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_dense_heat_2",
+      "source": "buildcraftenergy/oil_dense_heat_2.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_dense_heat_2",
+        "amount_mb": 2
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_2",
+        "amount_mb": 2
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_residue_heat_2",
+        "amount_mb": 1
+      },
+      "power_uj": 12000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_distilled",
+      "source": "buildcraftenergy/oil_distilled.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled",
+        "amount_mb": 2
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_gaseous",
+        "amount_mb": 4
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_light",
+        "amount_mb": 1
+      },
+      "power_uj": 6000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_distilled_heat_1",
+      "source": "buildcraftenergy/oil_distilled_heat_1.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_1",
+        "amount_mb": 4
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 5
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_dense_heat_1",
+        "amount_mb": 1
+      },
+      "power_uj": 8000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_heat_1",
+      "source": "buildcraftenergy/oil_heat_1.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 4
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_mixed_light_heat_1",
+        "amount_mb": 5
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 1
+      },
+      "power_uj": 8000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_heat_2",
+      "source": "buildcraftenergy/oil_heat_2.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_2",
+        "amount_mb": 8
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:oil_distilled_heat_2",
+        "amount_mb": 8
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_residue_heat_2",
+        "amount_mb": 1
+      },
+      "power_uj": 12000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_heavy_heat_1",
+      "source": "buildcraftenergy/oil_heavy_heat_1.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_1",
+        "amount_mb": 3
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_light_heat_1",
+        "amount_mb": 4
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_dense_heat_1",
+        "amount_mb": 2
+      },
+      "power_uj": 16000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/buildcraftenergy/oil_heavy_heat_2",
+      "source": "buildcraftenergy/oil_heavy_heat_2.json",
+      "industry": "modern",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heavy_heat_2",
+        "amount_mb": 3
+      },
+      "gas": {
+        "fluid": "buildcraftenergy:fuel_mixed_heavy_heat_2",
+        "amount_mb": 5
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:oil_residue_heat_2",
+        "amount_mb": 1
+      },
+      "power_uj": 12000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/classic_oil",
+      "source": "classic_oil.json",
+      "industry": "classic",
+      "input": {
+        "fluid": "buildcraftenergy:oil",
+        "amount_mb": 8
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_dense",
+        "amount_mb": 8
+      },
+      "power_uj": 32000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/classic_oil_heat_1",
+      "source": "classic_oil_heat_1.json",
+      "industry": "classic",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_1",
+        "amount_mb": 8
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_dense",
+        "amount_mb": 8
+      },
+      "power_uj": 32000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/classic_oil_heat_2",
+      "source": "classic_oil_heat_2.json",
+      "industry": "classic",
+      "input": {
+        "fluid": "buildcraftenergy:oil_heat_2",
+        "amount_mb": 8
+      },
+      "liquid": {
+        "fluid": "buildcraftenergy:fuel_dense",
+        "amount_mb": 8
+      },
+      "power_uj": 32000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/forestry/bio_ethanol",
+      "source": "forestry/bio_ethanol.json",
+      "industry": "any",
+      "required_fluids": [
+        "forestry:biomass",
+        "forestry:bio_ethanol"
+      ],
+      "absent_fluids": [
+        "forestry:ethanol"
+      ],
+      "input": {
+        "fluid": "forestry:biomass",
+        "amount_mb": 10
+      },
+      "liquid": {
+        "fluid": "forestry:bio_ethanol",
+        "amount_mb": 3
+      },
+      "power_uj": 60000000
+    },
+    {
+      "id": "buildcraftfactory:distiller/forestry/ethanol",
+      "source": "forestry/ethanol.json",
+      "industry": "any",
+      "required_fluids": [
+        "forestry:biomass",
+        "forestry:ethanol"
+      ],
+      "input": {
+        "fluid": "forestry:biomass",
+        "amount_mb": 10
+      },
+      "liquid": {
+        "fluid": "forestry:ethanol",
+        "amount_mb": 3
+      },
+      "power_uj": 60000000
+    }
+  ]
+}

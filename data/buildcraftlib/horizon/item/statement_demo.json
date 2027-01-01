@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_ingot",
+  "block": "buildcraftlib:statement_demo",
+  "components": {
+    "minecraft:item_name": {
+      "text": "Statement control demo (debug)"
+    }
+  }
+}

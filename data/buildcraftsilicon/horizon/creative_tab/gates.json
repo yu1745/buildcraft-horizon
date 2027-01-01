@@ -1,0 +1,31 @@
+{
+  "title": "item.buildcraftsilicon.plug.gate",
+  "icon": "buildcraftsilicon:plug/gate",
+  "items": [
+    "buildcraftsilicon:plug/gate",
+    "buildcraftsilicon:plug/gate/iron_and_no_modifier",
+    "buildcraftsilicon:plug/gate/iron_and_lapis",
+    "buildcraftsilicon:plug/gate/iron_and_quartz",
+    "buildcraftsilicon:plug/gate/iron_and_diamond",
+    "buildcraftsilicon:plug/gate/iron_or_no_modifier",
+    "buildcraftsilicon:plug/gate/iron_or_lapis",
+    "buildcraftsilicon:plug/gate/iron_or_quartz",
+    "buildcraftsilicon:plug/gate/iron_or_diamond",
+    "buildcraftsilicon:plug/gate/nether_brick_and_no_modifier",
+    "buildcraftsilicon:plug/gate/nether_brick_and_lapis",
+    "buildcraftsilicon:plug/gate/nether_brick_and_quartz",
+    "buildcraftsilicon:plug/gate/nether_brick_and_diamond",
+    "buildcraftsilicon:plug/gate/nether_brick_or_no_modifier",
+    "buildcraftsilicon:plug/gate/nether_brick_or_lapis",
+    "buildcraftsilicon:plug/gate/nether_brick_or_quartz",
+    "buildcraftsilicon:plug/gate/nether_brick_or_diamond",
+    "buildcraftsilicon:plug/gate/gold_and_no_modifier",
+    "buildcraftsilicon:plug/gate/gold_and_lapis",
+    "buildcraftsilicon:plug/gate/gold_and_quartz",
+    "buildcraftsilicon:plug/gate/gold_and_diamond",
+    "buildcraftsilicon:plug/gate/gold_or_no_modifier",
+    "buildcraftsilicon:plug/gate/gold_or_lapis",
+    "buildcraftsilicon:plug/gate/gold_or_quartz",
+    "buildcraftsilicon:plug/gate/gold_or_diamond"
+  ]
+}

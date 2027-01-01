@@ -1,0 +1,51 @@
+{
+  "textures": {
+    "particle": "buildcraftfactory:blocks/auto_workbench_item/side",
+    "up": "buildcraftfactory:blocks/auto_workbench_item/top",
+    "down": "buildcraftfactory:blocks/auto_workbench_item/top",
+    "north": "buildcraftfactory:blocks/auto_workbench_item/side",
+    "east": "buildcraftfactory:blocks/auto_workbench_item/side",
+    "south": "buildcraftfactory:blocks/auto_workbench_item/side",
+    "west": "buildcraftfactory:blocks/auto_workbench_item/side"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "up": {
+          "texture": "#up",
+          "cullface": "up"
+        },
+        "down": {
+          "texture": "#down",
+          "cullface": "down"
+        },
+        "north": {
+          "texture": "#north",
+          "cullface": "north"
+        },
+        "east": {
+          "texture": "#east",
+          "cullface": "east"
+        },
+        "south": {
+          "texture": "#south",
+          "cullface": "south"
+        },
+        "west": {
+          "texture": "#west",
+          "cullface": "west"
+        }
+      }
+    }
+  ]
+}

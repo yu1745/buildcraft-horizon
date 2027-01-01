@@ -1,0 +1,36 @@
+{
+  "variants": {
+    "facing=north,redstone_module=true": {
+      "model": "buildcraftbuilders:block/filler/main_redstone",
+      "y": 0
+    },
+    "facing=north,redstone_module=false": {
+      "model": "buildcraftbuilders:block/filler/main",
+      "y": 0
+    },
+    "facing=east,redstone_module=true": {
+      "model": "buildcraftbuilders:block/filler/main_redstone",
+      "y": 90
+    },
+    "facing=east,redstone_module=false": {
+      "model": "buildcraftbuilders:block/filler/main",
+      "y": 90
+    },
+    "facing=south,redstone_module=true": {
+      "model": "buildcraftbuilders:block/filler/main_redstone",
+      "y": 180
+    },
+    "facing=south,redstone_module=false": {
+      "model": "buildcraftbuilders:block/filler/main",
+      "y": 180
+    },
+    "facing=west,redstone_module=true": {
+      "model": "buildcraftbuilders:block/filler/main_redstone",
+      "y": 270
+    },
+    "facing=west,redstone_module=false": {
+      "model": "buildcraftbuilders:block/filler/main",
+      "y": 270
+    }
+  }
+}

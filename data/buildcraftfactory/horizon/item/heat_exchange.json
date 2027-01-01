@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:iron_block",
+  "block": "buildcraftfactory:heat_exchange",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "block.buildcraftfactory.heat_exchange"
+    }
+  }
+}

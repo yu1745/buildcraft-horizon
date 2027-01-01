@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:paper",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "item.buildcraftbuilders.blueprint"
+    }
+  }
+}

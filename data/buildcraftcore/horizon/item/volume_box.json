@@ -1,0 +1,19 @@
+{
+  "template": "minecraft:iron_ingot",
+  "components": {
+    "minecraft:item_name": {
+      "translate": "item.buildcraftcore.volume_box"
+    },
+    "minecraft:lore": [
+      {
+        "translate": "buildcraft.tooltip.volume_box.0"
+      },
+      {
+        "translate": "buildcraft.tooltip.volume_box.1"
+      },
+      {
+        "translate": "buildcraft.tooltip.volume_box.2"
+      }
+    ]
+  }
+}

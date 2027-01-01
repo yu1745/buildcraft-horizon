@@ -1,0 +1,4610 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "kind": "structure"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "structure"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/structure_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "wood_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "wood_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "wood_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "stone_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "stone_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "stone_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "cobblestone_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "cobblestone_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "cobblestone_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "quartz_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "quartz_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "quartz_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "gold_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "gold_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "gold_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "sandstone_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "sandstone_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "sandstone_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "iron_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_filled_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_down_filled"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_up_filled"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_north_filled"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_south_filled"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_west_filled"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_item_east_filled"
+      }
+    },
+    {
+      "when": {
+        "kind": "iron_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "iron_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "iron_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "iron_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/iron_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_wood_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_wood_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_wood_power"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_power"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_power_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "diamond_wood_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "diamond_wood_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/diamond_wood_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "clay_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "clay_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "clay_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/clay_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "void_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "void_fluid"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "void_fluid"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/void_fluid_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "obsidian_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "obsidian_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/obsidian_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "emzuli_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "emzuli_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/emzuli_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "stripes_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stripes_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stripes_item_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "lapis_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "lapis_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/lapis_item_white_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "daizuli_item"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "daizuli_item"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/daizuli_item_white_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "wood_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "wood_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/wood_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "stone_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "stone_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/stone_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "cobblestone_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "cobblestone_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/cobblestone_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "quartz_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "quartz_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/quartz_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "gold_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "gold_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/gold_fe_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "sandstone_fe"
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_core"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "sandstone_fe"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcrafttransport:block/pipe/sandstone_fe_east"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "down": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_down"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "up": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_up"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "north": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_north"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "south": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_south"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "west": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_west"
+      }
+    },
+    {
+      "when": {
+        "AND": [
+          {
+            "kind": "forestry_propolis"
+          },
+          {
+            "east": "true"
+          }
+        ]
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_east"
+      }
+    },
+    {
+      "when": {
+        "kind": "forestry_propolis"
+      },
+      "apply": {
+        "model": "buildcraftcompat:block/pipe/propolis_core"
+      }
+    }
+  ]
+}
