@@ -15,6 +15,7 @@ fn bcce_masks() {
                 kind: k as u8,
                 a: a as u8,
                 b: b as u8,
+                c: 0,
                 inverted,
             };
             assert_eq!(Pattern::decode(&pat.encode()), Some(pat));
@@ -35,10 +36,12 @@ fn bcce_masks() {
 fn invalid_parameters() {
     for bytes in [
         &[][..],
-        &[11, 0, 0, 0],
+        &[22, 0, 0, 0],
         &[9, 0, 9, 0],
         &[8, 3, 0, 0],
         &[1, 0, 0, 2],
+        &[12, 0, 0, 0, 1],
+        &[21, 0, 6, 0, 0],
     ] {
         assert_eq!(Pattern::decode(bytes), None);
     }
@@ -95,4 +98,33 @@ fn frame_orders_use_the_builder_scheduler() {
         ]
     );
     assert_eq!(broken, [[10, 33, 10], [9, 33, 10], [11, 32, 12]]);
+}
+
+#[test]
+fn bcce_flat_and_partial_sphere_masks() {
+    let count = include_str!("wp23-shape-masks.txt").lines().map(|line| {
+        let mut words = line.split_whitespace();
+        let [kind, a, b, c, x, y, z] = std::array::from_fn(|_| words.next().unwrap().parse::<i32>().unwrap());
+        let pat = Pattern { kind: kind as u8, a: a as u8, b: b as u8, c: c as u8, inverted: false };
+        assert_eq!(Pattern::decode(&pat.encode()), Some(pat));
+        let selected = pat.prepare([x, y, z]);
+        for (i, bit) in words.next().unwrap().bytes().enumerate() {
+            let i = i as i32;
+            let pos = [i % x, i / x / z, (i / x) % z];
+            assert_eq!(selected(pos), Some(bit == b'1'), "{pat:?} {x}×{y}×{z} {pos:?}");
+        }
+    }).count();
+    assert!(count > 750);
+}
+
+#[test]
+fn octagon_places_a_chamfered_outline() {
+    let octagon = Pattern { kind: 15, b: 2, ..Pattern::default() };
+    let size = [9, 3, 9];
+    for y in 0..size[1] {
+        assert_eq!(octagon.select(size, [0, y, 0]), Some(false));
+        assert_eq!(octagon.select(size, [2, y, 0]), Some(true));
+        assert_eq!(octagon.select(size, [1, y, 1]), Some(true));
+        assert_eq!(octagon.select(size, [4, y, 4]), Some(false));
+    }
 }

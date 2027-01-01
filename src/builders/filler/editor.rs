@@ -5,16 +5,18 @@ use super::{
 };
 use crate::gui::frame::Tip;
 pub fn edit(mut p: Pattern, id: Id, click: Click) -> Option<Pattern> {
-    let [a, b] = p.limits();
+    let [a, b, c] = p.limits();
     let cycle = |v: u8, n: u8| (v + if click.right { n - 1 } else { 1 }) % n;
     match id.0 {
         1 => {
-            p.kind = cycle(p.kind, 11);
+            p.kind = cycle(p.kind, NAMES.len() as u8);
             p.a = 0;
-            p.b = 0;
+            p.b = if (11..=18).contains(&p.kind) { 2 } else { 0 };
+            p.c = 0;
         }
         2 if a > 1 => p.a = cycle(p.a, a),
         3 if b > 1 => p.b = cycle(p.b, b),
+        9 if c > 1 => p.c = cycle(p.c, c),
         4 => p.inverted = !p.inverted,
         _ => return None,
     }
@@ -31,9 +33,9 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
     // 固定命中区。切换图案与下一次点击之间，客户端显示的可能仍是上次数据。
     // 服务端用当前图案验证参数，未使用的按钮不会改变状态。
     ui.ghost(Id(1), r, None);
-    for i in 0..2 {
+    for (i, id) in [2, 3, 9].into_iter().enumerate() {
         ui.ghost(
-            Id(2 + i),
+            Id(id),
             Rect::new(54. + 18. * i as f32, 40., 16., 16.),
             None,
         );
@@ -50,8 +52,10 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
         r,
         Tip::text(format!("{} ◀ / ▶", ui.tr(&format!("fillerpattern.{name}")))),
     );
+    let hollow = ["filled_inner", "filled_outer", "hollow"];
+    let rotate = ["rotation_0", "rotation_1", "rotation_2", "rotation_3"];
     let params = match p.kind {
-        7 | 8 => vec![["filled_inner", "filled_outer", "hollow"][p.a as usize]],
+        7 | 8 => vec![hollow[p.a as usize]],
         9 | 10 => vec![
             ["stairs_ascend", "stairs_descend"][p.a as usize],
             if p.kind == 9 {
@@ -63,6 +67,18 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
                 ["arrow_right", "arrow_down", "arrow_left", "arrow_up"][p.b as usize]
             },
         ],
+        11..=18 => {
+            let mut params = vec![["axis_y", "axis_x", "axis_z"][p.a as usize], hollow[p.b as usize]];
+            if p.limits()[2] > 1 { params.push(rotate[p.c as usize]); }
+            params
+        }
+        19..=21 => {
+            let mut params = vec![hollow[p.a as usize], [
+                "face_down", "face_up", "face_north", "face_south", "face_west", "face_east",
+            ][p.b as usize]];
+            if p.limits()[2] > 1 { params.push(rotate[p.c as usize]); }
+            params
+        }
         _ => vec![],
     };
     for i in params.len()..4 {
@@ -83,6 +99,9 @@ pub fn draw(ui: &mut Ui<'_>, p: Pattern) {
             "filled_inner" => ui.tr("fillerpattern.parameter.filled"),
             "filled_outer" => ui.tr("fillerpattern.parameter.filled_outer"),
             "hollow" => ui.tr("fillerpattern.parameter.hollow"),
+            key if key.starts_with("axis_") => ui.tr(&format!("buildcraft.param.axis.{}", &key[5..])),
+            key if key.starts_with("face_") => ui.tr(&format!("buildcraft.param.facing.{}", &key[5..])),
+            key if key.starts_with("rotation_") => ui.tr(&format!("buildcraft.param.rotation.{}", &key[9..])),
             _ => key.replace('_', " "),
         };
         ui.tip(r, Tip::text(tip));

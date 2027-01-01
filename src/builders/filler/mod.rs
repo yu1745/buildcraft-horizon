@@ -30,11 +30,11 @@ static LAYOUT: Layout = Layout {
     }],
 };
 fn pattern(n: &Compound) -> Pattern {
-    Pattern::decode(&["Pattern", "ParamA", "ParamB", "Inverted"].map(|k| int(n, k) as u8))
+    Pattern::decode(&["Pattern", "ParamA", "ParamB", "Inverted", "ParamC"].map(|k| int(n, k) as u8))
         .unwrap_or_default()
 }
 fn save(n: &mut Compound, p: Pattern) {
-    for (k, v) in ["Pattern", "ParamA", "ParamB", "Inverted"]
+    for (k, v) in ["Pattern", "ParamA", "ParamB", "Inverted", "ParamC"]
         .into_iter()
         .zip(p.encode())
     {
@@ -57,7 +57,8 @@ fn cooldown(host: &dyn ServerHost, n: &Compound) -> i32 {
     }
 }
 fn data(h: &dyn ServerHost, n: &Compound) -> Vec<i32> {
-    let mut d = pattern(n).encode().map(i32::from).to_vec();
+    let pattern = pattern(n);
+    let mut d: Vec<i32> = pattern.encode()[..4].iter().map(|&v| i32::from(v)).collect();
     d.extend([
         int(n, "CanExcavate"),
         int(n, "Preview"),
@@ -69,7 +70,7 @@ fn data(h: &dyn ServerHost, n: &Compound) -> Vec<i32> {
         int(n, "Done"),
         int(n, "ToBreak").min(32767),
         int(n, "ToPlace").min(32767),
-        0,
+        i32::from(pattern.c),
         0,
     ]);
     d
@@ -225,7 +226,7 @@ impl Menu for Panel {
     fn controls(&self, ui: &mut Ui<'_>) {
         let d = ui.data();
         let get = |i: usize| d.get(i).copied().unwrap_or_default();
-        let p = Pattern::decode(&[get(0) as u8, get(1) as u8, get(2) as u8, get(3) as u8])
+        let p = Pattern::decode(&[get(0) as u8, get(1) as u8, get(2) as u8, get(3) as u8, get(14) as u8])
             .unwrap_or_default();
         let title = ui.tr("block.buildcraftbuilders.filler");
         ui.text(
@@ -326,7 +327,7 @@ impl Menu for Panel {
         click: Click,
     ) -> bool {
         let n = &mut e.entity.nbt;
-        if int(n, "Planned") != 0 && id.0 <= 4 {
+        if int(n, "Planned") != 0 && (id.0 <= 4 || id.0 == 9) {
             return false;
         }
         if let Some(p) = editor::edit(pattern(n), id, click) {
@@ -486,8 +487,9 @@ impl BlockEntityPart for Entity {
                         != Some("true")
                         || l.has_neighbor_signal(h, e.pos))
                 {
+                    let selected = pat.prepare(size);
                     builder::filler_step(h, l, e.pos, n, &mut entity.items, lo, hi, |p| {
-                        pat.select(size, p).unwrap_or(false)
+                        selected(p).unwrap_or(false)
                     });
                     *e.reply = BlockEntityTickReply::Changed;
                 }
@@ -507,6 +509,7 @@ impl BlockEntityPart for Entity {
             "Pattern",
             "ParamA",
             "ParamB",
+            "ParamC",
             "Inverted",
             "Preview",
             "Done",
@@ -550,16 +553,14 @@ impl BlockEntityPart for Entity {
             )
         {
             let size = std::array::from_fn(|i| hi[i] - lo[i] + 1);
-            let pat = pattern(n);
-            for i in 0..super::snapshot::snap::cells_of(size)
-                .unwrap_or_default()
-                .min(4096)
-            {
+            let Some(cells_total) = super::snapshot::snap::cells_of(size) else { return; };
+            let selected = pattern(n).prepare(size);
+            for i in 0..cells_total.min(4096) {
                 let Some(local) = super::snapshot::snap::local_of(size, i as usize) else {
                     break;
                 };
                 let p = std::array::from_fn(|i| lo[i] + local[i]);
-                if pat.select(size, local) == Some(true) && l.block(h, p) == Some(air) {
+                if selected(local) == Some(true) && l.block(h, p) == Some(air) {
                     cells.push(p);
                     if cells.len() == 1024 {
                         break;
