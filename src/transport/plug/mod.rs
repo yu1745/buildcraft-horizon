@@ -1,5 +1,5 @@
 //! The parts of a pipe holder: a pluggable on each of its six faces and a wire on each of its
-//! eight corners (`ARCHITECTURE.md` 3.2). The block state says only whether a pipe has any (`plug`,
+//! eight corners (`docs/architecture.md` 3.2). The block state says only whether a pipe has any (`plug`,
 //! `wire`), which is what the host's outline and collision can be told; which pluggable stands on
 //! which face and which corner holds which colour is its block entity's. The server keeps a table
 //! of that for every loaded pipe, as R0's manager does for travelling items: the wires are walked

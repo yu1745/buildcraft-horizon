@@ -13,7 +13,9 @@ import sys
 
 sys.dont_write_bytecode = True
 
-GENERATED = ".bc-generated-wp07.json"
+from import_resources import json_bytes, write
+
+GENERATED = "tools/manifests/bc-generated-wp07.json"
 
 
 def main() -> None:
@@ -44,7 +46,7 @@ def main() -> None:
     properties.update({"hardness": 5.0, "explosion_resistance": 10.0, "requires_tool": True})
     block.write_text(json.dumps(declaration, ensure_ascii=False, indent=2) + "\n")
 
-    (args.output / GENERATED).write_text(json.dumps({"files": generated}, indent=2) + "\n")
+    write(args.output / GENERATED, json_bytes({"files": generated}))
 
 
 if __name__ == "__main__":

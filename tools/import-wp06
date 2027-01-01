@@ -55,7 +55,7 @@ selection=(
 )
 "$root/tools/import-bcce" --output "$stage" --report "$stage/import-report.json" "${selection[@]}" "${args[@]}"
 
-# Copy only this package's files. The shared `.bc-import-manifest.json` belongs to
+# Copy only this package's files. The shared `tools/manifests/bc-import-manifest.json` belongs to
 # tools/import-slice1: an import published over the project would delete every file this selection
 # does not name (the engines, the pipes, wp01's and wp05's resources).
 copy() {

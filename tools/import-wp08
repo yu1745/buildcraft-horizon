@@ -22,7 +22,7 @@ then every package's importer.
 
 The names come from BCCE's en_us and from BCCE-team/Localizations for zh_cn (fetched once into
 .build-localizations/, as tools/import-bcce does); a key only one language has is left out. What
-this wrote is listed in .bc-generated-wp08.json: a file no longer made is removed.
+this wrote is listed in tools/manifests/bc-generated-wp08.json: a file no longer made is removed.
 """
 import json
 from pathlib import Path
@@ -31,7 +31,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, write, read_manifest  # noqa: E402
 import slice1_assets  # noqa: E402
 
 NS = "buildcrafttransport"
@@ -39,7 +39,7 @@ PLUG = "plug_blocker"
 # BCCE's wire items, `ItemWire`: one for each dye, named `wire/<dye>`; a wire's colour is the dye's.
 WIRES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
          "purple", "blue", "brown", "green", "red", "black")
-GENERATED = ".bc-generated-wp08.json"
+GENERATED = "tools/manifests/bc-generated-wp08.json"
 
 
 def localizations(source):
@@ -123,7 +123,7 @@ def main():
     if missing:
         raise SystemExit("BCCE has no name for: " + ", ".join(missing))
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

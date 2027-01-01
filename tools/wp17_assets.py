@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
-GENERATED = ".bc-generated-wp17.json"
+GENERATED = "tools/manifests/bc-generated-wp17.json"
 DISTILLER = "buildcraftfactory:distiller"
 HEAT_EXCHANGE = "buildcraftfactory:heat_exchange"
 

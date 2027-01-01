@@ -16,7 +16,7 @@
  `getCreativeTabItems` 一类方法，按 `createItemOrders` 的下标做稳定排序，再把 volume_box 挪到 filler_planner
  之后），得到 BCCE 实际显示的顺序。条目多的变体物品（门、透镜、伪装、机器人、板）只列物品和变体数。
 
-归哪个工作包：下面的 `OWNER` 规则，依据是 WORKPACKAGES.md 各行的「上游边界」。
+归哪个工作包：下面的 `OWNER` 规则，依据是 docs/work-packages.md 各行的「上游边界」。
 """
 import argparse
 from collections import OrderedDict, defaultdict

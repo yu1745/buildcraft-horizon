@@ -68,7 +68,7 @@ pub static LAYOUT: Layout = Layout {
 };
 
 /// What a mod's own `STORAGE` handler answers like at a position (`bc inv flaky`): the
-/// experiment behind the note in `ARCHITECTURE.md` on when a storage handler is there, when it
+/// experiment behind the note in `docs/architecture.md` on when a storage handler is there, when it
 /// is not, and when it is there but cannot be listed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Flaky {
@@ -681,7 +681,7 @@ fn craft(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<St
 }
 
 /// What `ITEMS` and `STORAGE` answer for the block at `pos` through its face `side`, asked
-/// about `item`: the experiment behind `ARCHITECTURE.md`'s note on which one to reach for.
+/// about `item`: the experiment behind `docs/architecture.md`'s note on which one to reach for.
 fn storage(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> Result<String, String> {
     let pos = block_pos(event.command.argument("pos"))?;
     let side = side_of(word(event.command.argument("side"))?)?;

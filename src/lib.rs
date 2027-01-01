@@ -1,5 +1,5 @@
 //! BuildCraft Community Edition for Horizon. The entry point only hands each subsystem its
-//! registration and its hooks; `ARCHITECTURE.md` says what lives where.
+//! registration and its hooks; `docs/architecture.md` says what lives where.
 //!
 //! R0 holds the foundation and the first slice: the redstone and the Stirling engine, Minecraft
 //! Joules, and wooden and stone item pipes.

@@ -12,7 +12,7 @@
    direct-award API, so the code fires its own criterion (see docs/wp14.md §8);
  - appends the tank to the main creative tab, after the packages that already built it.
 
-Run it through tools/import-wp14. Its files are listed in .bc-generated-wp14.json.
+Run it through tools/import-wp14. Its files are listed in tools/manifests/bc-generated-wp14.json.
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
-GENERATED = ".bc-generated-wp14.json"
+GENERATED = "tools/manifests/bc-generated-wp14.json"
 BLOCK = "buildcraftfactory:tank"
 OUTLINE = [[0.125, 0.0, 0.125, 0.875, 1.0, 0.875]]
 

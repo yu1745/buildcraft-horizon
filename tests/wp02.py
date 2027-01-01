@@ -310,7 +310,7 @@ class Game:
         answer = moved_of(line)
         if answer:
             # The most calls into the host one move made: a callback has about a hundred
-            # milliseconds for all of them together (ARCHITECTURE.md 3.13).
+            # milliseconds for all of them together (docs/architecture.md 3.13).
             self.most = max(self.most, answer["crossings"])
         return line
 
@@ -734,7 +734,7 @@ def storage(game, checks):
     load()
     line = game.bc(f"bc inv storage {at(chest)} down {KINDS['apple']}")
     # The game's adapter lists a page of eight entries and names the next cursor, even for a
-    # chest that holds one kind (ARCHITECTURE.md 3.15: the listing is read to a cursor of None).
+    # chest that holds one kind (docs/architecture.md 3.15: the listing is read to a cursor of None).
     checks.that("storage: a chest's storage handler is the game's own, holds 20 apples and lists a page of eight with the next cursor",
                 "storage=some owner=the game" in line and "amount=Ok(20)" in line
                 and "page=8 entries=1 next=Some(8)" in line, line)

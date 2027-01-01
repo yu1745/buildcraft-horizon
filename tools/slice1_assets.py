@@ -24,7 +24,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from import_resources import json_bytes, load_json, sprite_path, write  # noqa: E402
+from import_resources import json_bytes, load_json, sprite_path, write, read_manifest  # noqa: E402
 
 DIRS = ("down", "up", "north", "south", "west", "east")
 STEP = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
@@ -107,7 +107,7 @@ GUI_SPRITES = tuple(f"buildcraftlib:icons/{name}" for name in (
 # definition, which a mod's copy of `assets/minecraft/atlases/blocks.json` extends): the engines'
 # and the pipes', a pluggable's (`pipes/plug`) and the pipe wires' (`wires/<colour>`).
 ATLAS_FOLDERS = ("blocks", "pipes", "wires")
-GENERATED = ".bc-generated.json"
+GENERATED = "tools/manifests/bc-generated.json"
 
 
 def named(key):
@@ -320,7 +320,7 @@ def pipe_part_boxes(joined, plug, wire):
 
 def pipe_part_shapes():
     """Outline and collision for each set of connected sides with the two booleans a pipe's parts
-    need (`ARCHITECTURE.md` 3.2). Which face holds a pluggable and which corner a wire is the
+    need (`docs/architecture.md` 3.2). Which face holds a pluggable and which corner a wire is the
     block entity's, which the host's tables cannot be told; the state says only whether there are
     any. Without either the boxes are R0's to the number. With `wire` the core and the arms are a
     pixel fatter (3..13), so every wire lies inside the outline: the 1 px cubes on the core's
@@ -472,7 +472,7 @@ def main():
     root, source = args.output.resolve(), args.source.resolve()
     files, report = generate(source, args.baked.resolve())
     manifest = root / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.exists() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - set(files):
         (root / path).unlink(missing_ok=True)
         folder = (root / path).parent

@@ -25,11 +25,11 @@ tests/wp08_states.py           # 占用位的测量：四种方块状态声明�
 
 `tests/slice1.py --only perf,gold` 只重跑点名的部分（`gui,engines,pipes,perf,gold`）：本部分的检查与图片
 替换 `evidence/slice1/summary.json` 里原有的，其它部分原样保留，命令记录写 `run-<部分>.log`。
-性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`ARCHITECTURE.md` 3.13），
+性能数字只在机器空闲时作数：别的任务把负载推高时 mspt 和帧时间成倍变长（`docs/architecture.md` 3.13），
 记数字前先看 `uptime`，忙时跑出的数字用分部重跑覆盖掉。
 `tests/wp03.py --task wp<编号> [--only fuel,regress,help,scale,edge,demo,persist]` 的用法一样，证据写
 `evidence/wp03/`，共 92 项、约 4 分钟。它先跑 `./scripts/build.sh <任务名>`，所以**跑之前先结束这个任务的客户端**。
-后面各包的 GUI 验收照它写（`docs/wp03.md` 2.9）。机器负载很高时宿主会停用模组组（`ARCHITECTURE.md` 3.13；
+后面各包的 GUI 验收照它写（`docs/wp03.md` 2.9）。机器负载很高时宿主会停用模组组（`docs/architecture.md` 3.13；
 工作包 03 遇到的是 load 37–38，`client.log` 里有 `stopped its group`），这时检查会莫名其妙地失败，等负载降下来再跑。
 
 测试客户端一律用 `taskset` 启动，并行的任务各用自己的核：`taskset -c 0-3,8-9 python3 -B tests/wp08.py`。
@@ -112,7 +112,7 @@ tools/ui-compare $B/empty-window.png 截图.png 对比图.png \
 `--mask` 只统计面板贴图上不透明的像素（`贴图@X Y W H` 可以指定贴图里的区域），排除槽位里的物品。
 `--diff` 是放大 8 倍的差异图。基线把展开账本里的文字和图标画得比原色暗约 1%，所以展开的账本看 `within_8`，
 未染色的面板看 `--mask` 的精确匹配率。
-面板匹配率的门槛是 97%（见 `WORKPACKAGES.md`）。Horizon 游戏目录 `options.txt` 的 `guiScale` 必须是 2，
+面板匹配率的门槛是 97%（见 `docs/work-packages.md`）。Horizon 游戏目录 `options.txt` 的 `guiScale` 必须是 2，
 `0`（自动）时原生生模组菜单按缩放 3 布局，面板不在基线的位置上。
 GUI scale 3 下没有基线可比，只验了「同一组面板坐标点中同一个控件」（`tests/wp03.py` 的 `scale` 部分）。
 
@@ -145,7 +145,7 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
   给了就只导入点名的以及它们引用到的模型和贴图：
   `--item`、`--block`、`--model`、`--texture`（`ID` 或 `路径`）、`--include`（转换后的相对路径）、
   `--lang-key`、`--language`、`--drop-property`、`--tag-member 注册表=ID`。
-  导入报告写到输出目录的 `import-report.json`（`--report` 可另写一份）；清单 `.bc-import-manifest.json`
+  导入报告写到输出目录的 `tools/manifests/import-report.json`（`--report` 可另写一份）；清单 `tools/manifests/bc-import-manifest.json`
   记录每个文件来自哪里，`.bc-import.lock` 防止并发导入。已存在而不是本导入器写的文件不会覆盖，除非 `--force`。
 - `tools/import-bcce` 是它的包装：先物化源码树，再把 `zh_cn` 从 BCCE-team/Localizations 取到
   `.build-localizations/`（提交钉在 `ui-baseline/bcce/localizations-commit.txt`），然后调用导入器。
@@ -154,11 +154,11 @@ python3 tools/bcce_source.py            # 物化 BCCE 的有效源码树，打�
   `buildcraftcore:engine` 方块与 30 态 blockstate、`pipe_holder` 方块（形状表）与 multipart 模型（按 BCCE 的
   四边形算法算出的中心与臂，含镜像贴图副本）、管道物品、战利品表、斯特林菜单、创造栏、标签，
   以及把 `textures/blocks`、`textures/pipes` 加进原版方块图集的 `assets/minecraft/atlases/blocks.json`。
-  生成的文件记在 `.bc-generated.json`，下次导入会删掉不再生成的文件。
+  生成的文件记在 `tools/manifests/bc-generated.json`，下次导入会删掉不再生成的文件。
 - `tools/import-wp03` 是工作包 03 的导入步骤，先物化源码树再跑 `tools/wp03_assets.py`：拷贝 BCCE 的两张图
   `buildcraftlib:gui/buttons`（按钮图集）和 `buildcraftcore:gui/list_new`（列表的图像按钮），并生成调试方块
   `buildcraftlib:gui_demo`（面板贴图、blockstate、模型、方块/物品/菜单声明、战利品表；不在任何创造栏、没有配方）。
-  它不加语言键、不写创造栏。生成的文件记在 `.bc-generated-wp03.json`。
+  它不加语言键、不写创造栏。生成的文件记在 `tools/manifests/bc-generated-wp03.json`。
 
 工作包为自己的资源加 `tools/import-wp<编号>`：写好自己的选择参数，**语言键只追加**。
 `tools/import-wp08` 是 08 的：管塞（模型 `plugs/blocker`、贴图、物品、名字）、16 种颜色的管线（`textures/wires/` 的贴图、

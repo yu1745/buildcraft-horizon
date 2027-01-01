@@ -4,7 +4,7 @@
 //! player who sent it, and puts the text by the block's position in an inbox: a machine with a
 //! text field calls [`drain`] from its `block_entity_tick`, where the block entity can be written
 //! without reloading it from NBT (which would cut an empty container's item list short,
-//! `ARCHITECTURE.md` 3.12).
+//! `docs/architecture.md` 3.12).
 
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 

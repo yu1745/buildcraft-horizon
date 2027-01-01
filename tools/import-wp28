@@ -126,4 +126,4 @@ for namespace in ['c','forge']:
 files[Path('src/core/list/tags.txt')]=('\n'.join(sorted(tags))+'\n').encode()
 for path,data in sorted(files.items()):
     write(root/path,data)
-write(root/'.bc-generated-wp28.json',json_bytes(sorted(map(str,files))))
+write(root/'tools/manifests/bc-generated-wp28.json',json_bytes(sorted(map(str,files))))

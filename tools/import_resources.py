@@ -368,9 +368,16 @@ def select(files, items, blocks, models, textures, includes, lang_keys, drop_pro
     return chosen
 
 
+def read_manifest(path):
+    """Read the current manifest or one left by an older importer."""
+    if not path.is_file():
+        path = path.parents[2] / ("." + path.name)
+    return load_json(path.read_bytes()) if path.is_file() else []
+
+
 def publish(output, files, report, force):
-    generated = output / ".bc-import-manifest.json"
-    previous = set(load_json(generated.read_bytes())) if generated.exists() else set()
+    generated = output / "tools/manifests/bc-import-manifest.json"
+    previous = set(read_manifest(generated))
     desired = {path.as_posix() for path in files}
     for path in previous | desired:
         rel = Path(path)
@@ -384,7 +391,7 @@ def publish(output, files, report, force):
         write(output / path, content)
     for path in previous - desired:
         (output / path).unlink(missing_ok=True)
-    write(output / "import-report.json", json_bytes(report))
+    write(output / "tools/manifests/import-report.json", json_bytes(report))
     write(generated, json_bytes(sorted(desired)))
 
 

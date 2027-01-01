@@ -10,7 +10,7 @@
  - the power tooltip keys and the FE/MJ limit messages.
 
 Run after tools/import-slice1 and tools/import-wp10. What this wrote is listed in
-`.bc-generated-wp11.json`; re-running it leaves every file byte-identical.
+`tools/manifests/bc-generated-wp11.json`; re-running it leaves every file byte-identical.
 """
 import json
 from pathlib import Path
@@ -19,11 +19,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, recipe, sprite_path, write  # noqa: E402
+from import_resources import json_bytes, load_json, recipe, sprite_path, write, read_manifest  # noqa: E402
 import slice1_assets as s1  # noqa: E402
 
 NS = "buildcrafttransport"
-GENERATED = ".bc-generated-wp11.json"
+GENERATED = "tools/manifests/bc-generated-wp11.json"
 FE_KINDS = ("wood_fe", "stone_fe", "cobblestone_fe", "quartz_fe", "gold_fe", "sandstone_fe")
 POWER_KINDS = (
     "wood_power", "cobblestone_power", "stone_power", "sandstone_power", "quartz_power",
@@ -225,7 +225,7 @@ def main():
 
     files.update(sprites.files)
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

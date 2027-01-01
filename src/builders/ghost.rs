@@ -7,7 +7,7 @@
 //! visible-face list for the pipeline tier, the scene used by the builder screen and item
 //! tooltip, and the cached laser geometry of the work box, path, task highlights and robot.
 //!
-//! Rendering follows `ARCHITECTURE.md` 3.8: up to 1,024 pending cells use one tinted standalone
+//! Rendering follows `docs/architecture.md` 3.8: up to 1,024 pending cells use one tinted standalone
 //! model with `draw.model` and `keep()`; larger ghosts use `pipeline_quads` with only uncovered
 //! faces, limited to the view's shared quad capacity. A frame never scans or decodes a snapshot
 //! and never bakes a laser beam: it only draws cached geometry.

@@ -26,7 +26,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
-GENERATED = ".bc-generated-wp06.json"
+GENERATED = "tools/manifests/bc-generated-wp06.json"
 DYNAMO = "buildcraftenergy:mj_dynamo"
 CONVERTER = "buildcraftcompat:mj_converter"
 FACES = ["down", "up", "north", "south", "west", "east"]

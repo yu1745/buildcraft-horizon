@@ -6,7 +6,7 @@
 //! add the storage and the capability boundary.
 //!
 //! Every write goes through the caller's transaction: a battery receiver stores its amount in the
-//! block entity's saved compound with `merge_data` (journalled, `ARCHITECTURE.md` 3.7/3.12), and an
+//! block entity's saved compound with `merge_data` (journalled, `docs/architecture.md` 3.7/3.12), and an
 //! energy adapter passes the transaction on to the game's handler. Nothing is kept in a mod-side
 //! table, so an aborted transaction leaves both sides as they were.
 

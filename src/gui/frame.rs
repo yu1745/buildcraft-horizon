@@ -42,7 +42,7 @@ pub const ENGINE_POWER_KEY: &str = "buildcraftlib:engine/ledger.power.is_open";
 pub const TABLE_POWER_KEY: &str = "buildcraftsilicon:all_tables/ledger.power.is_open";
 
 /// A menu: what it shows, and what the server does when a control is pressed. One `static` per
-/// menu type; `ARCHITECTURE.md` 3.11 and `docs/wp03.md` show a whole one.
+/// menu type; `docs/architecture.md` 3.11 and `docs/wp03.md` show a whole one.
 pub trait Menu: Sync {
     /// The menu's type: what the block's `block_container` names and
     /// `data/<ns>/horizon/menu/<name>.json` declares.

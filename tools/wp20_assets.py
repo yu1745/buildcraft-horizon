@@ -7,7 +7,7 @@
    where BCCE uses item predicates (Horizon item models are range-dispatched);
  - the five creative-tab entries.
 
-Run it through tools/import-wp20. Its files are listed in .bc-generated-wp20.json.
+Run it through tools/import-wp20. Its files are listed in tools/manifests/bc-generated-wp20.json.
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
-GENERATED = ".bc-generated-wp20.json"
+GENERATED = "tools/manifests/bc-generated-wp20.json"
 ARCHITECT = "buildcraftbuilders:architect"
 LIBRARY = "buildcraftbuilders:library"
 BLUEPRINT = "buildcraftbuilders:blueprint"

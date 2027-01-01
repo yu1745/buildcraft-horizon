@@ -1,5 +1,5 @@
 //! Bakes BuildCraft's BC8 variable models to vanilla block models, the offline route of
-//! `ARCHITECTURE.md`. A host program, not part of the mod: it compiles the expression interpreter,
+//! `docs/architecture.md`. A host program, not part of the mod: it compiles the expression interpreter,
 //! the model evaluator and the bake that the host tests run (`tests/models.rs` pulls the same
 //! files in by `#[path]`), so what the game shows is what the tests measure.
 //!

@@ -17,9 +17,9 @@ already declares, never from a snapshot:
  - a tag is written with only the members this tree declares, so a tag naming another package's
    item stays loadable and grows when that package lands.
 
-What is written is listed in .bc-generated-wp01-data.json (its own list, because
-tools/import_resources.py replaces .bc-import-manifest.json on every run and
-tools/wp01_assets.py owns .bc-generated-wp01.json); a file no longer made is removed.
+What is written is listed in tools/manifests/bc-generated-wp01-data.json (its own list, because
+tools/import_resources.py replaces tools/manifests/bc-import-manifest.json on every run and
+tools/wp01_assets.py owns tools/manifests/bc-generated-wp01.json); a file no longer made is removed.
 
 Run it through tools/import-wp01, after tools/import-slice1.
 """
@@ -30,9 +30,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, recipe, write  # noqa: E402
+from import_resources import json_bytes, load_json, recipe, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp01-data.json"
+GENERATED = "tools/manifests/bc-generated-wp01-data.json"
 NS = "buildcraftcore"
 # The engines and item pipes the tree already has: their crafting-table recipes are this
 # package's to import (the task brief), the machines themselves are not.
@@ -160,7 +160,7 @@ def main():
         values = tag_members(doc.get("values", []), items)
         files[Path("data", relative + ".json")] = json_bytes({"replace": False, "values": values})
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

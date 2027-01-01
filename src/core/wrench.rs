@@ -20,7 +20,7 @@
 //! The wrench is **not** how BCCE takes an engine or a pipe apart: that is a left-click break
 //! (`BlockPipeHolder.onDestroyedByPlayer` for a pipe's parts, the ordinary block break for an
 //! engine, which drops its item through the loot table). This package follows that; see
-//! docs/wp01.md for the WORKPACKAGES.md line that says otherwise.
+//! docs/wp01.md for the docs/work-packages.md line that says otherwise.
 
 use mod_api::*;
 

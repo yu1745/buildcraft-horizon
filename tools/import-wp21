@@ -71,13 +71,13 @@ trap 'rm -rf -- "$tmp"' EXIT
 python3 -B - "$tmp" "$output" <<'PY'
 import json, pathlib, shutil, sys
 src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-skip = {".bc-import-manifest.json", ".bc-import.lock", ".bc-generated.json"}
 for path in src.rglob("*"):
-    if not path.is_file() or path.relative_to(src).as_posix() in skip:
+    relative = path.relative_to(src)
+    if not path.is_file() or relative.parts[0] not in {"assets", "data"}:
         continue
-    target = dst / path.relative_to(src)
+    target = dst / relative
     if target.exists():
-        if path.relative_to(src).parts[:3] == ("assets", "buildcraft", "lang"):
+        if relative.parts[:3] == ("assets", "buildcraft", "lang"):
             old = json.loads(target.read_text(encoding="utf-8"))
             new = json.loads(path.read_text(encoding="utf-8"))
             changed = False

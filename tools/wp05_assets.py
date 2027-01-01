@@ -22,9 +22,9 @@ keys, e.g. item.buildcraftenergy.oil.cool_bucket, are copied to the id we regist
 come from the BCCE localizations checkout (.build-localizations), which tools/import-bcce fetches;
 a name missing there is left in English and noted in the run report.
 
-Run it through tools/import-wp05. The files are recorded in .bc-generated-wp05.json, which is this
-package own list: tools/import_resources.py replaces .bc-import-manifest.json on every run, and
-tools/slice1_assets.py deletes what .bc-generated.json lists and it no longer makes.
+Run it through tools/import-wp05. The files are recorded in tools/manifests/bc-generated-wp05.json, which is this
+package own list: tools/import_resources.py replaces tools/manifests/bc-import-manifest.json on every run, and
+tools/slice1_assets.py deletes what tools/manifests/bc-generated.json lists and it no longer makes.
 """
 import argparse
 import io
@@ -37,7 +37,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_resources import json_bytes, load_json, write  # noqa: E402
 
-GENERATED = ".bc-generated-wp05.json"
+GENERATED = "tools/manifests/bc-generated-wp05.json"
 
 NS = "buildcraftenergy"
 NAMES = [

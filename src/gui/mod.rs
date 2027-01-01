@@ -2,7 +2,7 @@
 //! `help.rs`, `scroll.rs`, `widget.rs`, `ghost.rs`, `text.rs`, `items.rs`, `data.rs`, `guide.rs`), the menus themselves
 //! (`engine.rs`, and `demo.rs`, a debug menu with one of every control), and the server's side
 //! of opening them (`menu.rs`). `docs/wp03.md` has "how to write a new menu";
-//! `ARCHITECTURE.md` 3.11 the rules.
+//! `docs/architecture.md` 3.11 the rules.
 
 pub mod data;
 pub mod demo;

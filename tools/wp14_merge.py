@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merges this package's BCCE import into the project without disturbing earlier packages.
 
-`tools/import_resources.py` treats `.bc-import-manifest.json` as the complete set of files it
+`tools/import_resources.py` treats `tools/manifests/bc-import-manifest.json` as the complete set of files it
 manages and deletes anything an earlier run wrote. Later packages cannot select every earlier
 file again (the language files would lose their keys too), so `tools/import-wp14` imports into a
 temporary tree and this script merges it:
@@ -13,6 +13,8 @@ temporary tree and this script merges it:
 import argparse
 import json
 from pathlib import Path
+
+from import_resources import read_manifest, write
 
 
 def json_bytes(value):
@@ -47,11 +49,11 @@ def main():
             else:
                 target.write_bytes(path.read_bytes())
 
-    manifest = args.output / ".bc-import-manifest.json"
-    source_manifest = args.source / ".bc-import-manifest.json"
-    previous = set(load(manifest.read_bytes())) if manifest.is_file() else set()
-    imported = set(load(source_manifest.read_bytes())) if source_manifest.is_file() else set()
-    manifest.write_bytes(json_bytes(sorted(previous | imported)))
+    manifest = args.output / "tools/manifests/bc-import-manifest.json"
+    source_manifest = args.source / "tools/manifests/bc-import-manifest.json"
+    previous = set(read_manifest(manifest))
+    imported = set(read_manifest(source_manifest))
+    write(manifest, json_bytes(sorted(previous | imported)))
 
 
 if __name__ == "__main__":

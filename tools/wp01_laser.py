@@ -13,7 +13,7 @@ place Horizon's own `block/...` sprites sit, and adds one atlas source for them)
    `marker_default_possible`, `stripes_read`, `stripes_write`, `stripes_write_direction`): 16x16,
    no animation.
 
-What is written is listed in `.bc-generated-wp01-laser.json`; a file no longer made is removed.
+What is written is listed in `tools/manifests/bc-generated-wp01-laser.json`; a file no longer made is removed.
 Run it through `tools/import-wp01`, after `tools/import-slice1`.
 """
 import json
@@ -23,9 +23,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp01-laser.json"
+GENERATED = "tools/manifests/bc-generated-wp01-laser.json"
 NS = "buildcraftcore"
 # BCCE's `BCCoreSprites`: the beams that animate (sixteen frames) and the flat sprites.
 BEAMS = ("power_low", "power_med", "power_high", "power_full")
@@ -55,7 +55,7 @@ def main():
         doc["sources"].append(source_entry)
     files[atlas] = json_bytes(doc)
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

@@ -19,9 +19,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, recipe, write  # noqa: E402
+from import_resources import json_bytes, load_json, recipe, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp26.json"
+GENERATED = "tools/manifests/bc-generated-wp26.json"
 NS = "buildcraftrobotics"
 BOARDS = ("empty", "picker", "carrier", "fluid_carrier", "lumberjack", "harvester", "miner", "planter",
           "farmer", "leave_cutter", "butcher", "shovelman", "pump", "delivery", "knight", "bomber",
@@ -183,7 +183,7 @@ def main():
         raise SystemExit("BCCE has no name for: " + ", ".join(sorted(set(missing))))
 
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

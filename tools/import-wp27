@@ -102,4 +102,4 @@ for lang,table in common['localizations'](res).items():
     put(p,doc)
 for path,data in sorted(files.items()):
     write(root/path,data)
-write(root/'.bc-generated-wp27.json',json_bytes(sorted(map(str,files))))
+write(root/'tools/manifests/bc-generated-wp27.json',json_bytes(sorted(map(str,files))))

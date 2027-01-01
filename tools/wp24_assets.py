@@ -14,7 +14,7 @@ Everything comes from BCCE's materialised 1.21.1-neoforge tree (`.build-bcce-src
  - the two silicon advancements, the chosen language keys (appended only), the main/plugs creative
    tabs and the newly added pickaxe-mineable blocks.
 
-Files written here are listed in `.bc-generated-wp24.json`; a rerun removes files no longer made and
+Files written here are listed in `tools/manifests/bc-generated-wp24.json`; a rerun removes files no longer made and
 does not change the result (the repository stays clean on a second run).
 """
 import argparse
@@ -26,9 +26,9 @@ import sys
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, loot, recipe, variant_key, write  # noqa: E402
+from import_resources import json_bytes, load_json, loot, recipe, variant_key, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp24.json"
+GENERATED = "tools/manifests/bc-generated-wp24.json"
 NS = "buildcraftsilicon"
 ROBO = "buildcraftrobotics"
 
@@ -406,7 +406,7 @@ def main():
         source = args.source
     files, skipped = build(source)
     manifest = args.output / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     desired = {path.as_posix() for path in files}
     for path in previous - desired:
         (args.output / path).unlink(missing_ok=True)

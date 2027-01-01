@@ -29,7 +29,7 @@
 | `src/commands.rs` | `bc ...` 调试命令 |
 | `tests/` | 宿主测试（`engine.rs`、`transport.rs`、`models.rs`、`host.sh`）与验收脚本 `slice1.py` |
 | `tools/` | `hdb`、`ui-compare`、`bake_bcmodels`、`import_resources.py`、`import-bcce`、`import-slice1` |
-| `assets/`、`data/` | 模组的资源与声明：导入的（`.bc-import-manifest.json`）和生成的（`.bc-generated.json`） |
+| `assets/`、`data/` | 模组的资源与声明：导入的（`tools/manifests/bc-import-manifest.json`）和生成的（`tools/manifests/bc-generated.json`） |
 | `evidence/` | 验收截图、对比图、原始日志 |
 
 ### 新代码放哪

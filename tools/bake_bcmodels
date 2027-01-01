@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bakes BC8 variable models to vanilla block models: the offline route of ARCHITECTURE.md.
+# Bakes BC8 variable models to vanilla block models: the offline route of docs/architecture.md.
 #   tools/bake_bcmodels OUT_DIR NAMESPACE [engine|gate|all]
 # The program is compiled from tools/bake_bcmodels.rs into .build-test/ (BC_TEST_DIR changes that),
 # so nothing is written outside the project. BC_RUSTC names another compiler than 1.99.1.

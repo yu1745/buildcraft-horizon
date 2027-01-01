@@ -28,7 +28,7 @@ that order). The tab keeps the id it already has (buildcraftcore:main); BCCE cal
 buildcraft:main because its mod id is buildcraft, and tools/registry_audit.py maps the two.
 
 Run it through tools/import-wp01, after tools/import-slice1 (that writes the shared language files
-and the other tabs first). What this wrote is listed in .bc-generated-wp01.json: a file no longer
+and the other tabs first). What this wrote is listed in tools/manifests/bc-generated-wp01.json: a file no longer
 made is removed.
 """
 import json
@@ -38,9 +38,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from import_resources import json_bytes, load_json, write  # noqa: E402
+from import_resources import json_bytes, load_json, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp01.json"
+GENERATED = "tools/manifests/bc-generated-wp01.json"
 NS = "buildcraftcore"
 DYES = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray",
         "cyan", "purple", "blue", "brown", "green", "red", "black")
@@ -200,7 +200,7 @@ def main():
     files[Path("data", NS, "horizon/creative_tab/main.json")] = json_bytes({
         "title": "itemGroup.buildcraft.main", "icon": f"{NS}:wrench", "items": order})
     manifest = ROOT / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.is_file() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - {path.as_posix() for path in files}:
         (ROOT / path).unlink(missing_ok=True)
     for path, content in sorted(files.items()):

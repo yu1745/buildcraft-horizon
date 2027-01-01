@@ -1793,7 +1793,7 @@ fn tick_engine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, entry: &mut
 
 /// The engine's block entity: its tick, what clients are told, its piston and its screen. Its
 /// menus open through `gui::menu::open`, and it keeps to that module's rules for machines with
-/// slots (`ARCHITECTURE.md` 3.12).
+/// slots (`docs/architecture.md` 3.12).
 pub struct EnginePart;
 
 

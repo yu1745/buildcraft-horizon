@@ -3,9 +3,9 @@
 # the half-alpha still sprite this package draws), the look of each fluid, the bucket of each, and
 # the four debug blocks of tests/wp05.py. Language keys are appended, never replaced.
 #   tools/import-wp05 [--output DIR]
-# Without --output the project root is the target. The files are listed in .bc-generated-wp05.json:
-# tools/import_resources.py replaces .bc-import-manifest.json on every run, and
-# tools/slice1_assets.py deletes what .bc-generated.json lists and it no longer makes, so this step
+# Without --output the project root is the target. The files are listed in tools/manifests/bc-generated-wp05.json:
+# tools/import_resources.py replaces tools/manifests/bc-import-manifest.json on every run, and
+# tools/slice1_assets.py deletes what tools/manifests/bc-generated.json lists and it no longer makes, so this step
 # keeps a list of its own.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)

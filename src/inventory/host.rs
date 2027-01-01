@@ -610,7 +610,7 @@ impl Transactor<ItemStack> for CapTransactor<'_> {
 /// Whether `cap`'s handler can be listed with `ItemStorage::page`: only the game's own adapter
 /// over `ITEMS` can. A handler a mod provides — ours or another's — reached the mod as a held
 /// proxy, and `page` does not cross the wire: the wasm guest answers `unsupported`, which traps
-/// and stops the whole mod for the rest of the session (`ARCHITECTURE.md`, 「跨组 ItemStorage」).
+/// and stops the whole mod for the rest of the session (`docs/architecture.md`, 「跨组 ItemStorage」).
 /// So a mod's handler is never listed; it counts as one that cannot answer, and the move is
 /// done again on `ITEMS`.
 pub fn storage_lists(cap: &Capability<dyn ItemStorage>) -> bool {

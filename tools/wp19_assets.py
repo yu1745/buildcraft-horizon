@@ -22,7 +22,7 @@ from import_resources import load_json, recipe, write  # noqa: E402
 
 SOURCE = ROOT / ".build-bcce-src" / "src" / "main" / "resources"
 NS = "buildcraftcore"
-GENERATED = ".bc-generated-wp19.json"
+GENERATED = "tools/manifests/bc-generated-wp19.json"
 KEYS = (
     "block.buildcraftcore.marker_path",
     "block.buildcraftcore.marker_volume",

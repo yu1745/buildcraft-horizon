@@ -10,8 +10,8 @@ copies the two GUI sheets its buttons draw from:
    (the list's image buttons), copied from BCCE as they are: they already lie under `textures/gui/`.
 
 The block is in no creative tab and has no recipe: `/give buildcraftlib:gui_demo` makes one.
-Run it through tools/import-wp03. The files are recorded in `.bc-generated-wp03.json` of their
-own: `tools/slice1_assets.py` deletes whatever `.bc-generated.json` lists and it no longer makes.
+Run it through tools/import-wp03. The files are recorded in `tools/manifests/bc-generated-wp03.json` of their
+own: `tools/slice1_assets.py` deletes whatever `tools/manifests/bc-generated.json` lists and it no longer makes.
 """
 import argparse
 import io
@@ -22,9 +22,9 @@ import sys
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from import_resources import json_bytes, load_json, sprite_path, write  # noqa: E402
+from import_resources import json_bytes, load_json, sprite_path, write, read_manifest  # noqa: E402
 
-GENERATED = ".bc-generated-wp03.json"
+GENERATED = "tools/manifests/bc-generated-wp03.json"
 BLOCK = "buildcraftlib:gui_demo"
 COPIED = ("buildcraftlib:gui/buttons", "buildcraftcore:gui/list_new")
 PANEL_SIZE = (268, 236)
@@ -93,7 +93,7 @@ def main():
     root, source = args.output.resolve(), args.source.resolve()
     files = generate(source)
     manifest = root / GENERATED
-    previous = set(load_json(manifest.read_bytes())) if manifest.exists() else set()
+    previous = set(read_manifest(manifest))
     for path in previous - set(files):
         (root / path).unlink(missing_ok=True)
         folder = (root / path).parent
