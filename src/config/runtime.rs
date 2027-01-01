@@ -313,7 +313,49 @@ impl RobotWork {
     }
 }
 
+// BCEnergyConfig.parseResourceLocations: invalid entries do not activate a whitelist.
+#[derive(Default)]
+struct IdFilter {
+    denied: Vec<String>,
+    allowed: Vec<String>,
+}
+impl IdFilter {
+    fn parse(raw: &str) -> Vec<String> {
+        raw.split(',').map(str::trim).filter(|s| !s.is_empty()).filter_map(|s| {
+            let (ns, path) = s.split_once(':').unwrap_or(("minecraft", s));
+            let ns = if ns.is_empty() { "minecraft" } else { ns };
+            let valid = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.-".contains(&b);
+            (ns.bytes().all(valid) && path.bytes().all(|b| valid(b) || b == b'/'))
+                .then(|| format!("{ns}:{path}"))
+        }).collect()
+    }
+    fn accepts(&self, id: &str) -> bool {
+        !self.denied.iter().any(|d| d == id)
+            && (self.allowed.is_empty() || self.allowed.iter().any(|a| a == id))
+    }
+}
+#[derive(Default)]
+struct OilFilter {
+    dimension: IdFilter,
+    biome: IdFilter,
+}
+impl OilFilter {
+    fn from(v: &Values) -> Self {
+        let filter = |kind| {
+            let ids = |suffix| IdFilter::parse(&v[&*format!("buildcraftenergy:worldgen/oil/{kind}{suffix}")]);
+            IdFilter { denied: ids("Blacklist"), allowed: ids("Whitelist") }
+        };
+        Self { dimension: filter("dimension"), biome: filter("biome") }
+    }
+}
+pub fn oil_allowed(dimension: &str, biome: Option<&str>) -> bool {
+    FILTER.with_borrow(|f| {
+        dimension == "minecraft:overworld" && f.dimension.accepts(dimension)
+            && biome.map_or(f.biome.allowed.is_empty() && f.biome.denied.is_empty(), |id| f.biome.accepts(id))
+    })
+}
 thread_local! {
+    static FILTER: std::cell::RefCell<OilFilter> = Default::default();
     static WORK: Cell<RobotWork> = Cell::new(RobotWork::from(&defaults()));
     static ACTIVE: Cell<Runtime> = Cell::new(Runtime::from(&defaults()));
     static OIL: Cell<Oil> = Cell::new(Oil::from(&defaults()));
@@ -333,6 +375,7 @@ pub fn robot_costs() -> RobotCosts {
 }
 pub(super) fn publish(v: &Values) {
     ACTIVE.set(Runtime::from(v));
+    FILTER.set(OilFilter::from(v));
     OIL.set(Oil::from(v));
     COSTS.set(RobotCosts::from(v));
     WORK.set(RobotWork::from(v));

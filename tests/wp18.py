@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WP18 实机验收，仅由 bc103 调用。"""
+"""WP18 实机验收，使用独立任务目录。"""
 
 import argparse
 import gzip
@@ -64,6 +64,14 @@ class Game(wp05.Game):
     def visit(self, x, z):
         self.command(f"tp @s {x + 0.5} 180 {z + 0.5}")
         self.hdb.loaded(120)
+        # A long teleport can finish before the server starts simulating
+        # this column. The bottom of these stock overworlds is bedrock.
+        for _ in range(120):
+            self.wait(5)
+            if self.scan(x, -64, z, x, -64, z):
+                break
+        else:
+            raise AssertionError(f"unloaded column {x},{z}")
         self.wait(10)
 
     def scan(self, x, y, z, a, b, c):
@@ -91,11 +99,12 @@ def chain(g):
     g.visit(X, Z)
     column = g.scan(X, -64, Z, X, 200, Z)
     g.say(str([(pos, state) for pos, state in column.items() if state not in (SOURCE, SPOUT_SOURCE)][:12]))
-    assert column.get((X, -41, Z)) == SOURCE
+    assert column.get((X, -41, Z)) == SPOUT_SOURCE, column.get((X, -41, Z))
     top = max(y for (_, y, _), state in column.items() if state in (SOURCE, SPOUT_SOURCE))
     assert top >= 62 + 32
     g.put((X + 1, top, Z), "minecraft:glass")
     g.stand(X + 1, top + 1, Z)
+    g.wait(20)
     g.command("gamemode survival")
     g.hold("minecraft:bucket")
     g.look(90, 60)
@@ -190,7 +199,8 @@ def snapshot(g, name):
     g.visit(X, Z)
     blocks = g.scan(X - 12, -64, Z - 11, X + 11, 159, Z + 13)
     # 只比较生成的源和泉，流动等级取决于实际经过的流体刻。
-    sources = {p for p, v in blocks.items() if v in (SOURCE, SPOUT_SOURCE)}
+    assert SOURCE not in blocks.values(), "井下出现普通油源"
+    sources = {p for p, v in blocks.items() if v == SPOUT_SOURCE}
     springs = {p for p, v in blocks.items() if v.startswith("buildcraftcore:spring[type=oil")}
     assert len(springs) == 1, springs
     sphere = {
@@ -205,7 +215,8 @@ def snapshot(g, name):
     assert all((X, y, Z) in sources for y in range(-41, top + 1))
     # 覆盖最远地表枝条，用非对称边界检查各区块。
     surface = g.scan(X - 45, 40, Z - 46, X + 46, top + 2, Z + 45)
-    sources.update(p for p, v in surface.items() if v in (SOURCE, SPOUT_SOURCE))
+    assert SOURCE not in surface.values(), "地表出现普通油源"
+    sources.update(p for p, v in surface.items() if v == SPOUT_SOURCE)
     g.say(str({(x, z): [surface.get((x, y, z)) for y in range(69, 75)] for x, z in [(372, 273), (370, 286)]}))
     g.say(f"{name} 油源 {len(sources)}，泉 {springs}，柱顶 {top}")
     with gzip.GzipFile(OUT / (name + ".json.gz"), "wb", mtime=0) as f:
@@ -221,7 +232,7 @@ def order(g):
     picture(g, "自然喷泉", X, Z, reference[2] - 16)
     g.world("Wp18Other", SEED + 1)
     g.visit(X, Z)
-    assert g.block_at((X, -41, Z)) != SOURCE
+    assert g.block_at((X, -41, Z)) not in (SOURCE, SPOUT_SOURCE)
     g.world("Wp18Jump")
     g.visit(X + 192, Z + 135)
     assert snapshot(g, "远跳") == reference
@@ -241,7 +252,7 @@ def order(g):
 
 
 def variant(g, mode):
-    # 仅修改 103 容器中的副本。停客户端后切换结构定义，保留其余所有模组内容。
+    # 仅修改独立任务中的副本。停客户端后切换结构定义，保留其余所有模组内容。
     g.quit()
     hmod = g.dir / "horizon-mods/buildcraft.hmod"
     original = g.dir / "wp18-original.hmod"
@@ -259,7 +270,7 @@ def variant(g, mode):
                 if (
                     mode == "lake"
                     and path.startswith("data/buildcraftenergy/worldgen/structure/oil_v1_")
-                    and not path.endswith("normal.json")
+                    and "buildcraft:excessive" in json.loads(data)
                 ):
                     obj = json.loads(data)
                     obj.update({"buildcraft:lakes": True, "buildcraft:biome_bonus": 3})
@@ -281,8 +292,8 @@ def lake(g):
         g.world("Wp18Lake")
         g.visit(x, z)
         blocks = g.scan(x - 6, 40, z - 6, x + 6, 150, z + 6)
-        assert sum(v == SOURCE for v in blocks.values()) > 50
-        picture(g, "沉积油湖", x, z, max(j for (_, j, _), v in blocks.items() if v == SOURCE))
+        assert sum(v == SPOUT_SOURCE for v in blocks.values()) > 50
+        picture(g, "沉积油湖", x, z, max(j for (_, j, _), v in blocks.items() if v == SPOUT_SOURCE))
     finally:
         variant(g, "stock")
 
@@ -557,6 +568,7 @@ def fluids(g):
 
 def spout(g):
     g.world("Wp18Spout")
+    g.visit(7, 1)
     g.raw("fill", 0, 179, 0, 14, 179, 2, "minecraft:stone")
     for z in (0, 2):
         g.raw("fill", 0, 180, z, 14, 180, z, "minecraft:stone")

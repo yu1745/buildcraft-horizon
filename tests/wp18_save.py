@@ -1,6 +1,8 @@
 """只读 Anvil 区块，独立从磁盘取结构起点、噪声群系及方块，不依赖模组统计。"""
 
 import gzip
+import hashlib
+import itertools
 import struct
 import zlib
 from functools import lru_cache
@@ -45,7 +47,8 @@ class Nbt:
 
 
 class Save:
-    def __init__(self, g, name):
+    def __init__(self, g, name, seed=25890):
+        self.zoom = int.from_bytes(hashlib.sha256(struct.pack("<q", seed)).digest()[:8], "little")
         self.region = g.dir / "saves" / name / "dimensions/minecraft/overworld/region"
         self.chunk = lru_cache(maxsize=80)(self._chunk)
 
@@ -64,16 +67,46 @@ class Save:
             return Nbt(decode(f.read(length - 1))).root()
 
     def biome(self, x, z):
-        chunk = self.chunk(x >> 4, z >> 4)
-        section = next(s for s in chunk["sections"] if s["Y"] == 3)
+        # a397cae saves the zoomed 16³ block palette, not the Java 1.21.1
+        # 4³ noise palette. Find a voxel whose winning corner is our quart.
+        q = (x >> 2, 63 >> 2, z >> 2)
+        bx, by, bz = voxel_for_quart(self.zoom, q)
+        chunk = self.chunk(bx >> 4, bz >> 4)
+        section = next(s for s in chunk["sections"] if s["Y"] == by >> 4)
         data = section["biomes"]
         palette = data["palette"]
         if len(palette) == 1:
             return palette[0]
-        index = 48 + ((z & 15) >> 2) * 4 + ((x & 15) >> 2)
+        index = (by & 15) * 256 + (bz & 15) * 16 + (bx & 15)
         bits = (len(palette) - 1).bit_length()
         width = 64 // bits
+        assert len(data["data"]) == (4096 + width - 1) // width
         return palette[(data["data"][index // width] >> (index % width * bits)) & ((1 << bits) - 1)]
+
+
+@lru_cache(maxsize=1024)
+def jitter(seed, q):
+    # horizon-world/src/worldgen/biome_chunk.rs, prepare_fiddle_seed
+    mixed = seed
+    values = []
+    for add in (*q, *q, seed, seed):
+        mixed = (mixed * (mixed * 6364136223846793005 + 1442695040888963407) + add) % (1 << 64)
+        values.append((((mixed >> 24) & 1023) / 1024 - 0.5) * 0.9)
+    return values[-3:]
+
+
+def voxel_for_quart(seed, q):
+    centre = [4 * a + 2 - 4 * offset for a, offset in zip(q, jitter(seed, q))]
+    for delta in itertools.product((0, -1, 1), repeat=3):
+        pos = tuple(round(v) + d for v, d in zip(centre, delta))
+        corners = [((a - 2) >> 2, ((a - 2) >> 2) + 1) for a in pos]
+
+        def distance(corner):
+            return sum(((v - 2) / 4 - c + j) ** 2 for v, c, j in zip(pos, corner, jitter(seed, corner)))
+
+        if min(itertools.product(*corners), key=distance) == q:
+            return pos
+    raise AssertionError(("no biome voxel for quart", q))
 
 
 def census(save, lakes=False):

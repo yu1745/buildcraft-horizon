@@ -14,11 +14,10 @@ pub fn register(r: &mut dyn Registrar) {
         let item = r.item_key(&format!("buildcraftcore:spring_{variant}"));
         r.item_part(item, spring::Item(variant));
     }
-    let oil = r.block_key("buildcraftenergy:oil");
     let spout = r.block_key("buildcraftenergy:spout_oil");
     let air = r.block_key("minecraft:air");
     let spring = r.block_key("buildcraftcore:spring");
-    r.register_structure_type("oil_well", oil::structure::OilWell { oil, spout, air, spring });
+    r.register_structure_type("oil_well", oil::structure::OilWell { spout, air, spring });
     let entity = r
         .block_entity_type(spring::ENTITY)
         .blocks(&[spring::BLOCK])

@@ -123,6 +123,8 @@ fn named(context: &mut dyn PieceContext, pos: Pos, block: &str) -> bool {
     })
 }
 
+// a397cae maps PieceContext::set_block to legacy::write_block, which
+// schedules a delay-0 tick for the fluid it reads after the write.
 fn set_oil(
     cache: &mut HashMap<BlockState, bool>,
     context: &mut dyn PieceContext,
@@ -160,7 +162,6 @@ fn place_shape(
 /// The states a piece writes.
 #[derive(Clone, Copy, Debug)]
 struct States {
-    oil: BlockState,
     spout: BlockState,
     air: BlockState,
     spring: BlockState,
@@ -292,10 +293,10 @@ impl StructurePiece for Piece {
                         if !pattern[(px * *size as i32 + pz) as usize] {
                             continue;
                         }
-                        // 相邻区块先装饰时 WORLD_SURFACE 会落在枯灌木上，油源高一格。
-                        // 只以地形或水面为基准，仙人掌是会阻挡移动的装饰，另向下找。
-                        let Some(mut h) = context
-                            .height(HeightmapType::MotionBlocking, x, z)
+                        // WORLD_SURFACE may include plants from an adjacent chunk that
+                        // decorated first. In seed 25890 this lifted two sources by one
+                        // compared with BCCE. Keep the fluid surface and skip decoration.
+                        let Some(mut h) = context.height(HeightmapType::MotionBlocking, x, z)
                             .map(|top| top - 1)
                         else {
                             continue;
@@ -315,13 +316,13 @@ impl StructurePiece for Piece {
                             context.set_block([x, h + dy, z], self.states.air);
                         }
                         for dy in 0..*depth {
-                            set_oil(cache, context, [x, h - dy, z], self.states.oil);
+                            set_oil(cache, context, [x, h - dy, z], self.states.spout);
                         }
                     }
                 }
             }
             shape @ (Shape::Sphere { .. } | Shape::Tube { .. }) => {
-                place_shape(cache, context, shape, self.states.oil);
+                place_shape(cache, context, shape, self.states.spout);
             }
             spout @ Shape::Spout { .. } => {
                 for tube in generator::spout_tubes(spout) {
@@ -406,7 +407,6 @@ impl StructurePiece for Piece {
 
 /// `buildcraft:oil_well`: every structure definition of the data pack shares this one type.
 pub struct OilWell {
-    pub oil: BlockKey,
     pub spout: BlockKey,
     pub air: BlockKey,
     pub spring: BlockKey,
@@ -415,9 +415,6 @@ pub struct OilWell {
 impl OilWell {
     /// The three states a piece writes, resolved against the metadata a worker lends.
     fn states(metadata: &dyn BlockMetadata, keys: &Self) -> Option<States> {
-        let oil = BlockState::of(metadata, keys.oil, &[StateConstraint::new("level", "0")])
-            .or_else(|_| BlockState::of(metadata, keys.oil, &[]))
-            .ok()?;
         let spout = BlockState::of(metadata, keys.spout, &[StateConstraint::new("level", "0")])
             .or_else(|_| BlockState::of(metadata, keys.spout, &[]))
             .ok()?;
@@ -428,7 +425,7 @@ impl OilWell {
             &[StateConstraint::new("type", "oil")],
         )
         .ok()?;
-        Some(States { oil, spout, air, spring })
+        Some(States { spout, air, spring })
     }
 }
 
@@ -438,7 +435,8 @@ impl StructureType for OilWell {
         if !crate::config::oil().enabled {
             return None;
         }
-        let settings = settings(&context.config());
+        let config = context.config();
+        let settings = settings(&config);
         let chunk = context.chunk();
         let seed = context.seed();
         let mut rand = generator::chunk_random(seed, chunk.x, chunk.z, generator::MAGIC);
@@ -453,6 +451,15 @@ impl StructureType for OilWell {
         // position, made first: nothing is laid out for a chunk it would be dropped in.
         let sea_level = context.sea_level();
         if !context.column_has_valid_biome(x, z, sea_level, sea_level) {
+            return None;
+        }
+        // The worker has no Host for resolving opaque BiomeIds. The bundled
+        // definitions each match exactly one biome, checked above by the engine.
+        let biome = match config.get("buildcraft:biome") {
+            Some(Tag::String(id)) => id.to_string().ok(),
+            _ => None,
+        };
+        if !crate::config::oil_allowed("minecraft:overworld", biome.as_deref()) {
             return None;
         }
         let (min_y, max_y) = (context.min_y(), context.max_y());

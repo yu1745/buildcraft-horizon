@@ -17,9 +17,9 @@ struct Request {
 pub(super) struct Reply {
     pub session: i32,
     pub editable: bool,
-    pub saved: String,
-    pub active: String,
-    pub overrides: String,
+    pub saved: Vec<String>,
+    pub active: Vec<String>,
+    pub overrides: Vec<String>,
     pub status: u8,
 }
 
@@ -28,7 +28,7 @@ static DOWN: OnceLock<ToClient<Reply>> = OnceLock::new();
 
 pub(super) fn register(r: &mut dyn Registrar) {
     let mut handlers = r.payload_handlers();
-    let mut registrar = handlers.registrar("1").optional();
+    let mut registrar = handlers.registrar("2").optional();
     let _ = UP.set(
         registrar.play_to_server_typed(PayloadId("buildcraft:config_request".into()), receive),
     );
@@ -98,9 +98,9 @@ impl PayloadWork for Request {
         let reply = Reply {
             session: self.session,
             editable,
-            saved: serialize(&saved, false),
-            active: serialize(&snapshot(), false),
-            overrides: overrides.keys().copied().collect::<Vec<_>>().join("\n"),
+            saved: payload_parts(&serialize(&saved, false)),
+            active: payload_parts(&serialize(&snapshot(), false)),
+            overrides: payload_parts(&overrides.keys().copied().collect::<Vec<_>>().join("\n")),
             status,
         };
         DOWN.get()

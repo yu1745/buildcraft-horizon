@@ -175,10 +175,10 @@ pub(super) fn server_reply(reply: network::Reply) {
     }
     let was_saving = editor.saving;
     editor.saving = false;
-    let active = parse(&reply.active, false);
-    let overrides: BTreeSet<_> = reply.overrides.lines().map(str::to_owned).collect();
+    let active = parse(&reply.active.concat(), false);
+    let overrides: BTreeSet<_> = reply.overrides.concat().lines().map(str::to_owned).collect();
     if !was_saving || reply.status == 2 {
-        let saved = parse(&reply.saved, false);
+        let saved = parse(&reply.saved.concat(), false);
         for d in DEFS.iter().filter(|d| !d.client()) {
             let value = if !reply.editable || overrides.contains(d.key) {
                 &active[d.key]
@@ -923,7 +923,7 @@ impl Editor {
             let reset = Rect::new(right - 19., y + 4., 19., 20.);
             let _ = d.widget_button(
                 reset.array(),
-                &Text::literal("↺"),
+                &Text::literal("R"),
                 editable && val != def.default,
                 reset.contains(m),
             );

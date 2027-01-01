@@ -558,7 +558,7 @@ pub fn well(
 /// answer; none of those vanilla blocks is in the natural lists below, so they come out false.
 pub fn can_replace(namespace: &str, path: &str) -> bool {
     if namespace != "minecraft" {
-        return (namespace == "buildcraftenergy" && path == "oil")
+        return (namespace == "buildcraftenergy" && matches!(path, "oil" | "spout_oil"))
             || path.ends_with("_ore")
             || path.ends_with("_stone");
     }
@@ -1299,6 +1299,7 @@ mod tests {
             assert!(!can_replace("minecraft", path), "{path}");
         }
         // BCCE takes any modded block that is not a block entity and can be broken.
+        assert!(can_replace("buildcraftenergy", "spout_oil"));
         assert!(can_replace("ic2_120", "tin_ore"));
         assert!(!can_replace("buildcraftfactory", "tank"));
         assert!(can_replace("minecraft", "water"));

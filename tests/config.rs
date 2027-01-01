@@ -267,3 +267,37 @@ fn saving_a_draft_keeps_values_written_elsewhere() {
     draft.insert(slots, "17".into());
     assert!(merge_draft(&original, &original, &draft, |_| true).is_err());
 }
+
+#[test]
+fn oil_filters_match_java_resource_ids_and_deny_first() {
+    let mut v = defaults();
+    let allowed = |d, b| runtime::oil_allowed(d, Some(b));
+    let overworld = "minecraft:overworld";
+    runtime::publish(&v);
+    assert!(allowed(overworld, "minecraft:plains"));
+    assert!(!allowed("minecraft:the_nether", "minecraft:plains"));
+    v.insert("buildcraftenergy:worldgen/oil/biomeWhitelist", "desert, minecraft:plains,Wrong ID".into());
+    v.insert("buildcraftenergy:worldgen/oil/biomeBlacklist", " plains ".into());
+    v.insert("buildcraftenergy:worldgen/oil/dimensionWhitelist", "overworld".into());
+    runtime::publish(&v);
+    assert!(allowed(overworld, "minecraft:desert"));
+    assert!(!allowed(overworld, "minecraft:plains"));
+    assert!(!allowed(overworld, "minecraft:forest"));
+    v.insert("buildcraftenergy:worldgen/oil/biomeWhitelist", "bad:id:more, bad?, ,".into());
+    runtime::publish(&v);
+    assert!(allowed(overworld, "minecraft:forest"));
+    v.insert("buildcraftenergy:worldgen/oil/dimensionBlacklist", "minecraft:overworld".into());
+    runtime::publish(&v);
+    assert!(!allowed(overworld, "minecraft:forest"));
+}
+
+#[test]
+fn config_payload_fits_typed_strings_and_roundtrips_utf8() {
+    let defaults = serialize(&defaults(), false);
+    assert!(defaults.len() > 4096);
+    for value in [defaults, "中".repeat(4096), String::new(), "a".repeat(8192)] {
+        let fields = payload_parts(&value);
+        assert!(fields.iter().all(|v| v.len() <= 4096));
+        assert_eq!(fields.concat(), value);
+    }
+}

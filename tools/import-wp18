@@ -59,14 +59,19 @@ write(
     "data/buildcraftenergy/tags/worldgen/biome/oil_normal",
     {"values": [b for b in dry if b not in noise and b not in cfg["excludedBiomes"]]},
 )
-for i, biome in enumerate([None, *noise]):
-    name = "oil_v1_" + (biome.split(":")[1] if biome else "normal")
+# Worker biome identities are opaque. Keep the original normal set and its
+# salt, with one mutually exclusive definition per biome.
+normal = [b for b in dry if b not in noise and b not in cfg["excludedBiomes"]]
+normal_entries = []
+for i, biome in enumerate([*noise, *normal], 1):
+    name = "oil_v1_" + ("normal" if biome == "minecraft:plains" else biome.split(":")[1])
     surface = biome in cfg["surfaceDepositBiomes"]
     definition = {
         "type": "buildcraft:oil_well",
         "step": "fluid_springs",
         "terrain_adaptation": "none",
-        "biomes": [biome] if biome else "#buildcraftenergy:oil_normal",
+        "biomes": [biome],
+        "buildcraft:biome": biome,
         "buildcraft:rate": cfg["oilWellGenerationRate"],
         "buildcraft:biome_bonus": 3 if surface else 1,
         "buildcraft:lakes": surface,
@@ -77,12 +82,15 @@ for i, biome in enumerate([None, *noise]):
     for size in ("large", "small"):
         for bound in ("min", "max"):
             definition[f"buildcraft:{size}_{bound}"] = gen[size + "Spout" + bound.title() + "Height"]
-    if biome:
+    if biome in noise:
         definition["buildcraft:excessive"] = {
             "noise_scale": noise[biome]["noiseScale"],
             "noise_threshold": noise[biome]["noiseThreshold"],
         }
     write("data/buildcraftenergy/worldgen/structure/" + name, definition)
+    if biome in normal:
+        normal_entries.append({"structure": "buildcraftenergy:" + name, "weight": 1})
+        continue
     write(
         "data/buildcraftenergy/worldgen/structure_set/" + name,
         {
@@ -95,6 +103,11 @@ for i, biome in enumerate([None, *noise]):
             },
         },
     )
+
+write("data/buildcraftenergy/worldgen/structure_set/oil_v1_normal", {
+    "structures": normal_entries,
+    "placement": {"type": "minecraft:random_spread", "spacing": 1, "separation": 0, "salt": 808001},
+})
 
 # 通用转换器单独输出，避免清除其他工作包的导入记录。
 items = {

@@ -277,3 +277,15 @@ pub fn checked_edits<'a>(
     }
     Some(next)
 }
+
+/// A typed payload string is at most 4096 UTF-8 bytes on Horizon a397cae.
+/// Keep the properties format and split only at Unicode scalar boundaries.
+pub fn payload_parts(mut value: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    while !value.is_empty() {
+        let n = value.floor_char_boundary(4096);
+        parts.push(value[..n].to_owned());
+        value = &value[n..];
+    }
+    parts
+}
