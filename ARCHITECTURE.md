@@ -7,7 +7,8 @@
 ## 1. 总览
 
 - 一个 crate、一个模组：id `buildcraft`，`api = "0.2"`，`side = "both"`，纯 WASM。
-  SDK 固定 Horizon `1878df8`（`Cargo.toml` 的 `[package.metadata.horizon]`）。
+  SDK 固定 Horizon 26.4.1 的 `a397cae`（`Cargo.toml` 的 `[package.metadata.horizon]`），与 AE2、IC2 移植一致。
+  2026-12-31 前固定在 `1878df8`，下文和 `docs/wpNN.md` 中标注该提交的实测与接口结论是当时的记录，未在新 SDK 上逐条重测。
 - 一个模组拥有 BCCE 的全部命名空间（`horizon-mod.toml` 的 `namespaces`，共 9 个：
   `buildcraftcore/transport/energy/factory/builders/silicon/robotics/lib/compat`）。
   注册名、贴图路径、语言键、配方都沿用 BCCE，所以资源能原样导入。**注册名只增不改**：
@@ -431,7 +432,8 @@ BCCE 的 `buildcraft.<模块>` 对应 `src/<模块>/`：`core`、`transport`、`
 
 ### 3.14 资源、构建与导入
 
-- 构建：`scripts/build.sh [任务名]`。共享 vendor 只读；本工程在 `.build-sdk/` 用硬链接铺一份私有 SDK 树，
+- 构建：`scripts/build.sh [任务名]`。共享 vendor 只读；本工程在 `.build-sdk/<提交>/` 用 reflink 铺一份私有 SDK 树，
+  并优先使用该检出 `target/debug/` 里同版本的 `cargo-horizon-mod`（由 IC2 仓库的 `scripts/prepare-sdk.sh` 构建），
   再把工程拷进它的暂存目录（`cargo horizon-mod` 要求模组钉住一份游戏检出）。
   `CARGO_TARGET_DIR` 默认 `target/<任务名>`（工作包按 WP-COMMON 设到自己的 `wp<编号>/target`），
   `CARGO_BUILD_JOBS` 默认 6，工具链 `RUSTUP_TOOLCHAIN` 默认 1.99.1。首次约 5–6 分钟（编 SDK），增量 5–12 秒。

@@ -14,6 +14,6 @@ if [[ ! $task =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]]; then
 fi
 horizon=${BC_HORIZON_HOME:-"$HOME/Desktop/mc/horizon"}
 game="$horizon/bc-dev-$task"
-sdk=1878df80ccdbd8143bccaf2d369ecbc0cb5e3b2c
+sdk=a397caeaceaf33013856fcc42e439022effa5edb
 vendor=${BC_SDK_DIR:-"$root/../vendor/horizon-${sdk:0:7}"}
 rust=${RUSTUP_TOOLCHAIN:-1.99.1}

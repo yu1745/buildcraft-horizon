@@ -19,7 +19,7 @@ tests/wp08_states.py           # 占用位的测量：四种方块状态声明�
 
 `build.sh` 可设 `CARGO_TARGET_DIR`（默认 `target/<任务名>`）、`CARGO_BUILD_JOBS`（默认 6）、
 `RUSTUP_TOOLCHAIN`（默认 1.99.1）、`BC_HORIZON_HOME`（默认 `~/Desktop/mc/horizon`，读客户端与资源）、
-`BC_SDK_DIR`（默认工程旁的 `vendor/horizon-1878df8`）。hmod 变化时脚本会删掉游戏目录的 `.horizon-cache`，
+`BC_SDK_DIR`（默认工程旁的 `vendor/horizon-a397cae`）。hmod 变化时脚本会删掉游戏目录的 `.horizon-cache`，
 所以**构建前先结束自己的客户端**。`host.sh` 可带 `engine|transport|plug|models|gui|inventory|bake` 只跑一部分，
 产物在 `.build-test/`（`BC_TEST_DIR` 可改）。
 

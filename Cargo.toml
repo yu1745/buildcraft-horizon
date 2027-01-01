@@ -5,9 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
-horizon-mod-api = { path = "../vendor/horizon-1878df8/crates/horizon-mod-api" }
+horizon-mod-api = { path = "../vendor/horizon-a397cae/crates/horizon-mod-api" }
 
 [package.metadata.horizon]
-sdk = "1878df80ccdbd8143bccaf2d369ecbc0cb5e3b2c"
+sdk = "a397caeaceaf33013856fcc42e439022effa5edb"
 
 [workspace]

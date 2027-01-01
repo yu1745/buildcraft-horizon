@@ -1,6 +1,6 @@
 # BuildCraft Horizon（WASM）
 
-将 BuildCraft Community Edition（1.21.1 NeoForge）移植到 Horizon `1878df8`。模组 ID 为 `buildcraft`，一个 WASM 模组沿用上游各命名空间、资源路径与语言键。
+将 BuildCraft Community Edition（1.21.1 NeoForge）移植到 Horizon 26.4.1（提交 `a397cae`，与 AE2、IC2 移植相同）。模组 ID 为 `buildcraft`，一个 WASM 模组沿用上游各命名空间、资源路径与语言键。
 
 ## 功能索引
 
@@ -18,7 +18,7 @@
 
 ## 构建和测试
 
-需要 Rust 1.99.1、`rust-src`、`cargo-horizon-mod`、只读 SDK `../vendor/horizon-1878df8`（可设 `BC_SDK_DIR`），以及 `~/Desktop/mc/horizon/` 下的客户端和资源（可设 `BC_HORIZON_HOME`）。
+需要 Rust 1.99.1、`rust-src`、`cargo-horizon-mod`、只读 SDK `../vendor/horizon-a397cae`（可设 `BC_SDK_DIR`，缺失时在 IC2 仓库运行 `scripts/prepare-sdk.sh` 准备），以及 `~/Desktop/mc/horizon/` 下的客户端和资源（可设 `BC_HORIZON_HOME`）。
 
 ```bash
 export CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR="$PWD/target"
