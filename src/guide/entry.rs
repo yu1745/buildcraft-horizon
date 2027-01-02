@@ -197,6 +197,11 @@ fn help(screen: &ScreenView<'_>) -> Option<(Rect, &'static str)> {
     Some((Rect::new((x + w - 16.).floor(), (y - 17.).floor().max(1.), 16., 16.), page))
 }
 
+/// 按钮占的地方，供配方浏览器避让。
+pub fn button(screen: &ScreenView<'_>) -> Option<[f32; 4]> {
+    help(screen).map(|(rect, _)| rect.array())
+}
+
 pub fn draw_help(event: &mut ScreenRenderPostEvent<'_>) {
     let Some((rect, _)) = help(&event.screen) else {
         return;

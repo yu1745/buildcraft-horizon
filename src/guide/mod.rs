@@ -6,7 +6,7 @@ mod entry;
 mod render;
 mod scene;
 mod wire;
-pub use entry::{command, commands, tooltip};
+pub use entry::{button, command, commands, tooltip};
 use crate::gui::{guide, pos::Rect};
 use book::*;
 use mod_api::*;

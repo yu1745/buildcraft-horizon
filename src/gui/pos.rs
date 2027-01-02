@@ -78,6 +78,11 @@ impl Rect {
         [self.x + self.w / 2.0, self.y + self.h / 2.0]
     }
 
+    /// Whether all of `other` lies on it.
+    pub fn covers(self, other: Self) -> bool {
+        other.x >= self.x && other.y >= self.y && other.right() <= self.right() && other.bottom() <= self.bottom()
+    }
+
     /// Whether `at` lies on it: its top and left edges are its own, its right and bottom edges
     /// the next rectangle's (`GuiRectangle.contains`).
     pub fn contains(self, at: [f32; 2]) -> bool {

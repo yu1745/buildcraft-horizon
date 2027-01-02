@@ -1057,7 +1057,7 @@ def click(game, checks):
     set_tank(game, tank_engine, 0, "empty", 0)
     game.command("clear @s")
     if game.open_menu(tank_engine, "south"):
-        game._origin = game.origin((80, 47))
+        game._origin = game.origin((80, 52))
         game.raw("give", "buildcraftenergy:oil_bucket", 1, timeout=20)
         game.wait(2)
         select(game, "buildcraftenergy:oil_bucket")
@@ -1218,7 +1218,7 @@ def ui(game, checks):
     if not game.open_menu(iron_pos, "south"):
         checks.that("ui: the combustion menu opens", False, game.screen())
         return game.worlds[-1]
-    game._origin = game.origin((80, 47))
+    game._origin = game.origin((80, 52))
     checks.that("ui: the combustion panel is at (232, 91), GUI scale 2",
                 game._origin == [232.0, 91.0], game._origin)
     empty = game.shot("ui-iron-empty.png")
@@ -1231,7 +1231,7 @@ def ui(game, checks):
     set_tank(game, iron_pos, 2, "empty", 0)
     game.command(f"data merge block {iron_pos[0]} {iron_pos[1]} {iron_pos[2]} {{Power:0L,Heat:20.0d}}")
     if game.open_menu(iron_pos, "south"):
-        game._origin = game.origin((80, 47))
+        game._origin = game.origin((80, 52))
         game.click((187, 46), dx=0.4)
         game.wait(20)
         active = game.shot("ui-iron-active.png")
@@ -1258,7 +1258,7 @@ def ui(game, checks):
     game.set(fe_pos, f"{ENGINE}[type=fe,facing=up]")
     game.command("clear @s")
     if game.open_menu(fe_pos, "south"):
-        game._origin = game.origin((80, 47))
+        game._origin = game.origin((80, 52))
         # The ledgers are client-side state that outlives a menu; close the iron menu's
         # three open tabs before the empty FE baseline.
         for kind in ("help", "owner", "power"):
@@ -1281,7 +1281,7 @@ def ui(game, checks):
     game.set((fe_pos[0], TOP - 1, fe_pos[2]), "minecraft:redstone_block")
     game.wait(4)
     if game.open_menu(fe_pos, "south"):
-        game._origin = game.origin((80, 47))
+        game._origin = game.origin((80, 52))
         game.click((187, 46), dx=0.4)
         game.wait(4)
         game.shot("ui-fe-active.png")

@@ -88,6 +88,11 @@ pub fn set_lag(lag: i64) {
     CLIENT.lock().unwrap().lag = lag.clamp(0, 20);
 }
 
+/// Client ticks since the level came up.
+pub fn now() -> i64 {
+    CLIENT.lock().unwrap().now
+}
+
 pub fn tick() {
     let mut client = CLIENT.lock().unwrap();
     client.now += 1;

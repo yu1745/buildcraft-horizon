@@ -1086,6 +1086,21 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, origin: [f32; 2],
     give(client);
 }
 
+/// What the menu on screen covers outside `window`, its panel's rectangle: the ledgers as far open
+/// as they are now, and controls beside the panel (a gate's statement lists). Recipe viewers such
+/// as JEI ask the host for these areas and lay their own lists out round them.
+pub fn outside(host: &dyn ClientHost, window: Rect) -> Vec<[f32; 4]> {
+    if !shown(host) {
+        return Vec::new();
+    }
+    let client = CLIENT.lock().unwrap();
+    let Some(client) = client.as_ref() else { return Vec::new() };
+    let origin = client.panel_origin();
+    let ledgers = client.shown.rects(origin, client.panel(), client.screen, 0.0).into_iter().map(|(_, rect)| rect);
+    let controls = client.elements.iter().map(|element| element.rect.on_screen(origin));
+    ledgers.chain(controls).filter(|rect| !window.covers(Rect::from(*rect))).collect()
+}
+
 /// What is drawn over the host's slot items (`screen_render_foreground`): the help ledger's
 /// outlines and the ghost slots the pointer is on.
 pub fn overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {

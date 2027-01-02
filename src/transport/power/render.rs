@@ -13,11 +13,13 @@ use crate::fluid::geom;
 use crate::transport::power::sim;
 use crate::transport::power::client;
 use crate::transport::mask_of;
+use crate::transport::reach::Reach;
 
 const POWER_FLOW: &str = "buildcrafttransport:pipes/power_flow";
 const FE_FLOW: &str = "buildcrafttransport:pipes/fe_flow";
 
-type Lines = BTreeMap<[i32; 3], (usize, usize)>;
+/// A straight pipe: its first side, its medium's first model, and how far its two ends go on.
+type Lines = BTreeMap<[i32; 3], (usize, usize, [f32; 2])>;
 static STRAIGHT: LazyLock<Mutex<Arc<Lines>>> = LazyLock::new(|| Mutex::new(Arc::new(Lines::new())));
 static MODELS: Mutex<[Option<ModelRef>; 64]> = Mutex::new([None; 64]);
 static VISIBLE: AtomicU32 = AtomicU32::new(0);
@@ -60,7 +62,7 @@ pub fn draw_straight(event: &mut SubmitCustomGeometryEvent<'_>) {
         return;
     }
     let mut batches: [Vec<ModelInstance>; 64] = std::array::from_fn(|_| Vec::new());
-    for (&pos, &(face, base)) in lines.iter() {
+    for (&pos, &(face, base, [near, far])) in lines.iter() {
         let Some(render) = client::for_render(pos, event.view.partial_tick) else { continue };
         let peak = render.display.iter().copied().max().unwrap_or(0);
         if peak == 0 {
@@ -89,11 +91,11 @@ pub fn draw_straight(event: &mut SubmitCustomGeometryEvent<'_>) {
         let left = render.display[face];
         let right = render.display[face + 1];
         if left == peak && right == peak {
-            add(0.0, 1.0, centre);
+            add(-near, 1.0 + far, centre);
         } else {
-            add(0.0, 0.5 - centre, 0.248 * left as f32 / sim::MICRO as f32);
+            add(-near, 0.5 - centre, 0.248 * left as f32 / sim::MICRO as f32);
             add(0.5 - centre, 0.5 + centre, centre);
-            add(0.5 + centre, 1.0, 0.248 * right as f32 / sim::MICRO as f32);
+            add(0.5 + centre, 1.0 + far, 0.248 * right as f32 / sim::MICRO as f32);
         }
     }
     let models = MODELS.lock().unwrap();
@@ -122,6 +124,7 @@ struct Key {
     display: [i32; 6],
     offsets: [u64; 6],
     centre: [u64; 3],
+    reach: [u32; 6],
 }
 
 static CACHE: LazyLock<Mutex<BTreeMap<[i32; 3], (Key, Vec<Quad>)>>> =
@@ -177,7 +180,7 @@ fn power_box(out: &mut Vec<Quad>, centre: [f64; 3], radius: [f64; 3], offset: [f
 }
 
 /// `renderSidePower`: the box of a connected face, its outer end towards the neighbour.
-fn side_quads(out: &mut Vec<Quad>, side: usize, power: f64, centre_power: f64, offset: f64) {
+fn side_quads(out: &mut Vec<Quad>, side: usize, power: f64, centre_power: f64, offset: f64, beyond: f64) {
     if power < 0.0 {
         return;
     }
@@ -185,10 +188,10 @@ fn side_quads(out: &mut Vec<Quad>, side: usize, power: f64, centre_power: f64, o
     let centre_radius = 0.252 - 0.248 * centre_power;
     let normal = sim::NORMAL[side];
     let centre: [f64; 3] = std::array::from_fn(|axis| {
-        0.5 + f64::from(normal[axis]) * (0.25 + 0.125 - centre_radius / 2.0)
+        0.5 + f64::from(normal[axis]) * (0.25 + 0.125 - centre_radius / 2.0 + beyond / 2.0)
     });
     let mut radii = [radius; 3];
-    radii[sim::axis_of(side)] = 0.125 + centre_radius / 2.0;
+    radii[sim::axis_of(side)] = 0.125 + centre_radius / 2.0 + beyond / 2.0;
     let step = f64::from(sim::AXIS_STEP[side]);
     let moved: [f64; 3] = std::array::from_fn(|axis| f64::from(normal[axis]) * offset * step / 32.0);
     power_box(out, centre, radii, moved, 1 << (side ^ 1));
@@ -203,7 +206,7 @@ fn centre_quads(out: &mut Vec<Quad>, power: f64, offset: [f64; 3]) {
 }
 
 /// One power pipe's column, from `block_entity_submit`.
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState, params: &sim::Params) {
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState, params: &sim::Params, reach: &Reach) {
     let states = host.block_states();
     let mask = mask_of(|key| state.property(&states, key).ok().flatten().map(str::to_owned));
     if !params.extracts && !params.limiter && matches!(mask, 0 | 3 | 12 | 48) {
@@ -214,8 +217,13 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
             return;
         }
         if MODELS.lock().unwrap()[base..base + 32].iter().all(Option::is_some) {
-            Arc::make_mut(&mut STRAIGHT.lock().unwrap()).insert(pos, (mask.trailing_zeros() as usize, base));
-            draw.keep();
+            Arc::make_mut(&mut STRAIGHT.lock().unwrap()).insert(pos, {
+                let face = mask.trailing_zeros() as usize;
+                (face, base, [reach.sides[face], reach.sides[face + 1]])
+            });
+            if reach.settled {
+                draw.keep();
+            }
             return;
         }
     }
@@ -230,6 +238,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         display: render.display,
         offsets: render.offsets.map(f64::to_bits),
         centre: render.centre.map(f64::to_bits),
+        reach: reach.sides.map(f32::to_bits),
     };
     let sprite = match params.medium {
         sim::Medium::Mj => POWER_FLOW,
@@ -254,7 +263,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
             if mask & (1 << side) == 0 {
                 continue;
             }
-            side_quads(&mut quads, side, power[side], centre_power, render.offsets[side]);
+            side_quads(&mut quads, side, power[side], centre_power, render.offsets[side], f64::from(reach.sides[side]));
         }
         centre_quads(&mut quads, centre_power, render.centre);
     }

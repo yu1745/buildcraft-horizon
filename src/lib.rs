@@ -469,6 +469,7 @@ impl Hooks for BuildCraft {
         config::entering();
         compat::hud::reset();
         transport::client::reset();
+        transport::reach::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
         transport::plug::render::reset();
@@ -503,6 +504,7 @@ impl Hooks for BuildCraft {
     fn client_level_unload(&self, _: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         compat::hud::reset();
         transport::client::reset();
+        transport::reach::reset();
         transport::fluid::client::reset();
         transport::power::client::reset();
         transport::behaviour::reset_client();
@@ -602,6 +604,12 @@ impl Hooks for BuildCraft {
         if gui::character(host, event.screen, event.c, event.modifiers) { Flow::Cancel } else { Flow::Continue }
     }
 
+    /// 账本、门的语句栏和“?”按钮画在窗口外，报给 JEI 一类的配方浏览器避让。
+    fn screen_exclusion_areas(&self, host: &dyn ClientHost, event: &mut ScreenExclusionAreasEvent<'_>) {
+        event.areas.extend(gui::outside(host, event.screen));
+        event.areas.extend(guide::button(event.screen));
+    }
+
     fn screen_closing(&self, _: &dyn ClientHost, _: &mut ScreenClosingEvent<'_>) {
         gui::closing();
         robotics::zone::closed();
@@ -694,6 +702,7 @@ impl Hooks for BuildCraft {
         factory::pump::render::forget(Some(event.chunk));
         builders::quarry::render::forget(event.chunk);
         transport::client::forget_chunk((event.chunk[0], event.chunk[1]));
+        transport::reach::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::fluid::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::power::client::forget_chunk((event.chunk[0], event.chunk[1]));
         transport::behaviour::forget_chunk((event.chunk[0], event.chunk[1]));

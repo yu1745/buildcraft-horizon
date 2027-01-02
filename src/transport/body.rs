@@ -11,6 +11,7 @@ use mod_api::*;
 
 use crate::core::items::DYES;
 use crate::transport::behaviour;
+use crate::transport::reach::{self, Reach};
 use crate::transport::sim::{self, MATERIALS};
 use crate::util::Pos;
 
@@ -26,6 +27,10 @@ fn form(name: &str) -> String {
 }
 
 fn model(name: &str) -> String {
+    // The propolis pipe's models are its own package's.
+    if let Some(part) = name.strip_prefix("forestry_") {
+        return format!("buildcraftcompat:block/pipe/{part}");
+    }
     format!("{PREFIX}/{name}")
 }
 
@@ -63,6 +68,12 @@ pub fn standalone_models(forms: &mut Vec<StandaloneModelForm>) {
             names.push(format!("{kind}_{dir}_filled"));
         }
     }
+    // Every kind's plain arms: what goes on past the block's edge is drawn with them.
+    for kind in crate::transport::KINDS.iter().filter(|kind| !crate::transport::WITHOUT_BODY.contains(kind)) {
+        for dir in DIRS {
+            names.push(arm(kind, dir));
+        }
+    }
     for name in names {
         forms.push(StandaloneModelForm::Combined { id: form(&name), parts: vec![model(&name)] });
     }
@@ -83,6 +94,14 @@ pub fn baked(host: &mut dyn ClientHost) {
         let resolved = Identifier::parse(&id).ok().and_then(|id| host.render_assets().model(&id).ok());
         known.insert(id, resolved);
     }
+}
+
+/// The arm the block state shows for `kind` towards `dir`.
+fn arm(kind: &str, dir: &str) -> String {
+    if crate::transport::WITHOUT_BODY.contains(&kind) {
+        return format!("{kind}_white_{dir}");
+    }
+    format!("{kind}_{dir}")
 }
 
 fn with_model(draw: &mut dyn BlockEntityDrawContext, name: &str) -> bool {
@@ -118,18 +137,45 @@ fn joined(host: &dyn ClientHost, state: BlockState) -> u8 {
 }
 
 /// The block entity's own body, by the state the server sent (`block_entity_submit`).
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, _nbt: &Compound) -> &'static str {
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, state: BlockState, _nbt: &Compound) -> (&'static str, Reach) {
     // 同一种方块状态的材质和六面永远相同，动画帧无需重复解析属性串。
     thread_local! {
         static STATES: std::cell::RefCell<HashMap<BlockState, (&'static str, u8)>> = std::cell::RefCell::new(HashMap::new());
     }
     let (name, mask) = STATES.with_borrow_mut(|map| *map.entry(state).or_insert_with(||
         (crate::transport::kind_of_state(host, state), joined(host, state))));
-    draw_body(host, draw, pos, name, mask);
-    name
+    let names = draw_body(host, draw, pos, name, mask);
+    if !names.is_empty() {
+        over(draw, &names);
+    }
+    let reach = reach::of(host, pos, mask);
+    for (side, gap) in reach.sides.into_iter().enumerate().filter(|(_, gap)| *gap > 0.0) {
+        // The same arm the pipe has there, a coloured or filled one included.
+        let own = names.iter().rev().find(|name| name.split('_').any(|part| part == DIRS[side]));
+        let plain = arm(name, DIRS[side]);
+        draw_beyond(draw, own.unwrap_or(&plain), side, gap);
+    }
+    (name, reach)
 }
 
-fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, name: &'static str, mask: u8) {
+/// The arm `name` once more past the block's edge on `side`, squeezed from its quarter block to
+/// `gap`: an arm's texture is the same all along it.
+fn draw_beyond(draw: &mut dyn BlockEntityDrawContext, name: &str, side: usize, gap: f32) {
+    let axis = crate::transport::power::sim::axis_of(side);
+    let squeeze = gap / 0.25;
+    let mut scale = [1.0; 3];
+    scale[axis] = squeeze;
+    let mut by = [0.0; 3];
+    by[axis] = if sim::NORMAL[side][axis] > 0 { 1.0 - 0.75 * squeeze } else { -gap };
+    draw.push();
+    draw.translate(by);
+    draw.scale(scale);
+    let _ = with_model(draw, name);
+    draw.pop();
+}
+
+/// The models the pipe's state puts over the static ones.
+fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: Pos, name: &'static str, mask: u8) -> Vec<String> {
     if let Some(params) = crate::transport::power::params_named(name) {
         if params.limiter {
             let shift = crate::transport::power::client::limit_of(pos);
@@ -141,7 +187,7 @@ fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: 
                         names.push(format!("{}_m{value}_{}", params.name, DIRS[side as usize]));
                     }
                 }
-                over(draw, &names);
+                return names;
             }
         } else if params.extracts {
             let filled = crate::transport::power::client::filled_of(pos) & mask;
@@ -152,29 +198,28 @@ fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: 
                         names.push(format!("{}_{}_filled", params.name, DIRS[side as usize]));
                     }
                 }
-                over(draw, &names);
+                return names;
             }
         }
-        return;
+        return Vec::new();
     }
-    let Some(client) = behaviour::client_state(pos) else { return };
+    let Some(client) = behaviour::client_state(pos) else { return Vec::new() };
     let kind = client.kind;
     let router = MATERIALS[kind as usize].router;
     let dir = usize::try_from(client.dir).ok().filter(|dir| *dir < 6);
     if kind == sim::STRIPES_ITEM && let Some(side) = dir {
         super::plug::render::draw_model(draw, host, "buildcrafttransport:plugs/stripes", side);
     }
+    let mut names = Vec::new();
     match router {
         sim::Router::Lapis => {
             if client.colour != 0 {
                 let dye = DYES[client.colour as usize];
-                let mut names = vec![format!("lapis_item_{dye}_core")];
+                names.push(format!("lapis_item_{dye}_core"));
                 names.extend((0..6u8).filter(|side| mask & (1 << side) != 0).map(|side| format!("lapis_item_{dye}_{}", DIRS[side as usize])));
-                over(draw, &names);
             }
         }
         sim::Router::Daizuli => {
-            let mut names = Vec::new();
             if client.colour != 0 {
                 let dye = DYES[client.colour as usize];
                 names.push(format!("daizuli_item_{dye}_core"));
@@ -183,21 +228,19 @@ fn draw_body(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: 
             if let Some(dir) = dir.filter(|dir| mask & (1 << dir) != 0) {
                 names.push(format!("daizuli_item_{}_{}_filled", DYES[client.colour as usize], DIRS[dir]));
             }
-            if !names.is_empty() {
-                over(draw, &names);
-            }
         }
         sim::Router::Iron => {
             if let Some(dir) = dir.filter(|dir| mask & (1 << dir) != 0) {
-                over(draw, &[format!("iron_item_{}_clear", DIRS[dir])]);
+                names.push(format!("iron_item_{}_clear", DIRS[dir]));
             }
         }
         sim::Router::Plain | sim::Router::WoodDiamond | sim::Router::Emzuli if MATERIALS[kind as usize].extracts => {
             if let Some(dir) = dir.filter(|dir| mask & (1 << dir) != 0) {
                 let kind = MATERIALS[kind as usize].id;
-                over(draw, &[format!("{kind}_{}_filled", DIRS[dir])]);
+                names.push(format!("{kind}_{}_filled", DIRS[dir]));
             }
         }
         _ => {}
     }
+    names
 }

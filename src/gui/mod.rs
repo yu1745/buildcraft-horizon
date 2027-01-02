@@ -119,6 +119,11 @@ pub fn foreground(host: &dyn ClientHost, draw: &mut dyn DrawContext, _: &ScreenV
     frame::overlay(host, draw);
 }
 
+/// `screen_exclusion_areas`: what the menu on screen covers outside its window.
+pub fn outside(host: &dyn ClientHost, screen: &ScreenView<'_>) -> Vec<[f32; 4]> {
+    frame::outside(host, pos::Rect::from(screen.rect))
+}
+
 /// `screen_closing`.
 pub fn closing() {
     frame::input::closing();

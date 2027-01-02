@@ -20,6 +20,7 @@ pub mod menu;
 pub mod plug;
 pub mod power;
 pub mod profile;
+pub mod reach;
 pub mod sim;
 pub mod stripes;
 mod wire;
@@ -144,6 +145,10 @@ struct Server {
     /// its NBT after the hook that writes it).
     sync: BTreeSet<(String, Pos)>,
 }
+
+/// Pipes whose neighbour changed (`update_shape`), by level. Kept apart from `SERVER`: a neighbour
+/// may change state while the net's own tick holds that lock.
+static NEIGHBOURS: Mutex<BTreeSet<(String, Pos)>> = Mutex::new(BTreeSet::new());
 
 static SERVER: LazyLock<Mutex<Server>> = LazyLock::new(|| Mutex::new(Server::default()));
 /// Each pipe item and the kind it places.
@@ -654,6 +659,13 @@ pub fn tick(host: &mut dyn ServerHost, level: LevelRef, name: &str) {
     profile::begin(host, name);
     plug::tick(host, level, name);
     profile::mark(host, "pulses");
+    let changed: Vec<Pos> = NEIGHBOURS.lock().unwrap().extract_if(.., |(found, _)| found == name).map(|(_, pos)| pos).collect();
+    if !changed.is_empty() {
+        let _ = with_known(name, |_, state| {
+            let pipes = &state.net;
+            state.reconnect.extend(changed.into_iter().filter(|pos| pipes.has(*pos)));
+        });
+    }
     let sleeping = with_known(name, |server, state| {
         if !server.gone.is_empty() || !server.sync.is_empty() || state.dirty
             || !state.wake_pending.is_empty() || !state.state_pending.is_empty() || !state.reconnect.is_empty()
@@ -1074,6 +1086,7 @@ pub fn stopped() {
     let mut server = SERVER.lock().unwrap();
     server.levels.clear();
     server.gone.clear();
+    NEIGHBOURS.lock().unwrap().clear();
 }
 
 /// Puts `stack` straight into the pipe at `pos`, entering from `side` at `speed`: a test's way to
@@ -1194,7 +1207,16 @@ impl BlockPart for PipeBlock {
         let name = event.dimension.key().id();
         let mine = [event.pos.x, event.pos.y, event.pos.z];
         let around = [event.neighbour_pos.x, event.neighbour_pos.y, event.neighbour_pos.z];
-        let joined = clear(|at| plug::blocking(name, at), mine, side, around) && accepts(level, kind, event.neighbour);
+        // Another mod's tank or machine is in none of the tags `accepts` reads: whether it has the
+        // capability is only known in a tick, so the face keeps its state until then.
+        let clear = clear(|at| plug::blocking(name, at), mine, side, around);
+        let accepted = accepts(level, kind, event.neighbour);
+        let holds = level.state_property(event.state, sim::SIDES[side]) == Some("true");
+        let pipe = event.neighbour.block() == block_key();
+        let joined = clear && (accepted || (holds && !pipe));
+        if !pipe {
+            NEIGHBOURS.lock().unwrap().insert((name.to_owned(), mine));
+        }
         let tag = level.block_in_tag(event.neighbour.block(), INVENTORIES);
         traced(format!(
             "{:?} {} pipe={} tag={tag:?} state={:?} → {joined}",
@@ -1352,20 +1374,20 @@ impl BlockEntityPart for PipeEntity {
             (0..3).map(|i| (f64::from(event.pos[i]) + 0.5 - camera.position[i]).powi(2)).sum::<f64>() > f64::from(distance * distance)
         }) { return }
         let animated = plug::render::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
-        let name = body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
+        let (name, reach) = body::submit(host, event.draw, event.pos, event.state, &event.entity.nbt);
         // The item pipe's submit keeps the block entity asleep when it holds no item. A fluid
         // pipe never holds an item, so that `keep()` would freeze its fluid drawing for good.
         if let Some(params) = power::params_named(name) {
-            power::render::submit(host, event.draw, event.pos, event.state, params);
+            power::render::submit(host, event.draw, event.pos, event.state, params, &reach);
             return;
         }
         let kind = sim::material(name);
         let fluid = sim::MATERIALS.get(kind as usize).is_some_and(|material| sim::flow(material.id) == sim::Flow::Fluid);
         if !fluid {
-            client::submit(event.draw, event.pos, animated);
+            client::submit(event.draw, event.pos, animated || !reach.settled);
             return;
         }
-        fluid::render::submit(host, event.draw, event.pos, event.state);
+        fluid::render::submit(host, event.draw, event.pos, event.state, &reach);
     }
 }
 

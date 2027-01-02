@@ -33,10 +33,10 @@ FACES = ["down", "up", "north", "south", "west", "east"]
 ROTATE = {
     "down": {"x": 180},
     "up": {},
-    "north": {"x": 270},
-    "south": {"x": 90},
-    "west": {"x": 90, "z": 90},
-    "east": {"x": 90, "z": 270},
+    "north": {"x": 90},
+    "south": {"x": 270},
+    "west": {"x": 270, "y": 90},
+    "east": {"x": 270, "y": 270},
 }
 
 

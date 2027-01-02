@@ -63,8 +63,8 @@ ENGINE_TEXTURES = {
            "buildcraftlib:blocks/engine/trunk_blue"),
 }
 # The shell model points up; these turn it (`RenderEngine_BC8.rotateToFacing`).
-ENGINE_ROTATION = {"up": {}, "down": {"x": 180}, "north": {"x": 270}, "south": {"x": 90},
-                   "west": {"x": 90, "z": 90}, "east": {"x": 90, "z": 270}}
+ENGINE_ROTATION = {"up": {}, "down": {"x": 180}, "north": {"x": 90}, "south": {"x": 270},
+                   "west": {"x": 270, "y": 90}, "east": {"x": 270, "y": 270}}
 # Every pipe kind BCCE registers, in `BCTransportPipes.preInit`'s order: the `kind` property's
 # values. Never reorder or edit in place: saved state ids depend on the order.
 PIPE_KINDS = (

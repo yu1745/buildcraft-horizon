@@ -9,6 +9,7 @@ use mod_api::*;
 
 use crate::fluid::{geom, render as fluid_render, table};
 use crate::transport::fluid::{client, sim};
+use crate::transport::reach::Reach;
 use crate::transport::{kind_of_state, mask_of};
 
 /// The arm a connected face reaches (`Pipe.DEFAULT_CONNECTION_DISTANCE`).
@@ -30,6 +31,7 @@ struct Key {
     capacity: u64,
     amounts: [u64; 7],
     offsets: [[u64; 3]; 7],
+    reach: [u32; 6],
 }
 
 static CACHE: LazyLock<Mutex<BTreeMap<[i32; 3], (Key, Vec<Quad>)>>> =
@@ -170,7 +172,7 @@ fn box_of(
 }
 
 /// One fluid pipe's fluid, from `block_entity_submit`.
-pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState) {
+pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: BlockState, reach: &Reach) {
     let kind = kind_of_state(host, state);
     let Some(params) = sim::params_named(kind) else { return };
     let Some(render) = client::for_render(pos, draw.partial()) else { return };
@@ -199,6 +201,7 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
         capacity: capacity.to_bits(),
         amounts: std::array::from_fn(|index| render.amounts[index].to_bits()),
         offsets: std::array::from_fn(|index| std::array::from_fn(|axis| render.offsets[index][axis].to_bits())),
+        reach: reach.sides.map(f32::to_bits),
     };
     {
         let cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -223,10 +226,11 @@ pub fn submit(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos:
             horizontal = true;
         }
         let normal = sim::NORMAL[face];
-        let center: [f64; 3] = std::array::from_fn(|axis| 0.5 + f64::from(normal[axis]) * (0.245 + CONNECTED / 2.0));
+        let connected = CONNECTED + f64::from(reach.sides[face]);
+        let center: [f64; 3] = std::array::from_fn(|axis| 0.5 + f64::from(normal[axis]) * (0.245 + connected / 2.0));
         let mut radius = [0.24; 3];
         let axis = axis_of(face);
-        radius[axis] = 0.005 + CONNECTED / 2.0;
+        radius[axis] = 0.005 + connected / 2.0;
         if axis == 1 {
             let share = (amount / capacity).clamp(0.0, 1.0).sqrt();
             radius[0] = share * 0.24;

@@ -34,8 +34,9 @@ impl Menu for Dispatcher {
     }
 
     /// The Stirling engine's own panel is 176 by 166 (`GuiEngineStone_BC8`); the combustion and
-    /// FE engines are 176 by 177. The screen's box is the taller one, so the Stirling panel is
-    /// drawn six pixels down from its top: the baseline has it at (232, 97) against (232, 91).
+    /// FE engines are 176 by 177. The host lays the player's rows out once for all of them, from
+    /// the taller box, so the Stirling panel hangs from the box's bottom: both have their rows 82
+    /// above it. That puts it 5 pixels under BCCE's place, and its slots under its own frames.
     fn panel(&self, data: &[i32]) -> [f32; 2] {
         match engine_type(data) {
             2 | 4 => [176.0, 177.0],
@@ -46,15 +47,15 @@ impl Menu for Dispatcher {
     fn shift(&self, data: &[i32]) -> [f32; 2] {
         match engine_type(data) {
             2 | 4 => [0.0, 0.0],
-            _ => [0.0, 6.0],
+            _ => [0.0, self.size()[1] - PANEL_SIZE[1]],
         }
     }
 
     /// Slot 0 is the Stirling fuel slot; slots 1..4 are the FE upgrades. The host lays the
-    /// screen out from the 177-high box, so the Stirling slot sits six pixels lower here to land
+    /// screen out from the 177-high box, so the Stirling slot sits eleven pixels lower here to land
     /// where its shifted panel draws it; the FE slots sit where the 177-high panel does.
     fn slots(&self) -> Vec<Option<[f32; 2]>> {
-        vec![Some([80.0, 47.0]), Some([62.0, 44.0]), Some([80.0, 44.0]), Some([98.0, 44.0]), Some([116.0, 44.0])]
+        vec![Some([80.0, 52.0]), Some([62.0, 44.0]), Some([80.0, 44.0]), Some([98.0, 44.0]), Some([116.0, 44.0])]
     }
 
     fn background(&self, ui: &mut Ui<'_>) {
